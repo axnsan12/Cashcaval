@@ -229,9 +229,7 @@ Future<List<ExternalSource>> linkBankAccounts(
   EbConsentResult result,
   Map<String, EbAccountChoice> choices, {
   required String deviceId,
-  DateTime? now,
 }) async {
-  DateTime at = now ?? DateTime.now();
   EbSession session = result.session;
   DateTime validUntil = session.validUntil ?? result.pending.validUntil;
   List<ExternalSource> linked = [];
@@ -251,7 +249,6 @@ Future<List<ExternalSource>> linkBankAccounts(
             ? ExternalAccountKind.card
             : ExternalAccountKind.bankAccount,
         institution: session.aspspName,
-        matchFrom: DateTime(at.year, at.month, at.day).subtract(const Duration(days: 30)),
       );
     }
     if (account == null) continue;

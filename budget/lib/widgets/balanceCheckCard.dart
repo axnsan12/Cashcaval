@@ -177,21 +177,13 @@ String balanceSpentText(BuildContext context, ExternalAccount account, double di
       args: [balanceBankName(account), balanceDifferenceMoney(context, account, difference)],
     );
 
-// What the card doesn't show about a balance that differs: "Last match Nov 30". With transactions newer
-// than the balance, also what is off without them, because no balance could confirm them yet: "8 newer
-// transactions • 12.50 without them • Last match Nov 30".
-String balanceDifferenceText(BuildContext context, ExternalAccount account, BalanceCheck check) => [
-      if (check.newerEntries.isNotEmpty) ...[
-        externalCount("balance-newer", check.newerEntries.length),
-        "balance-without-newer"
-            .tr(args: [balanceDifferenceMoney(context, account, check.differenceToExplain)]),
-      ],
-      check.anchor != null
-          ? "balance-agreed-on".tr(args: [balanceDayText(check.anchor!)])
-          : check.lines?.slate != null
-              ? "balance-never-agreed".tr(args: [balanceDayText(check.lines!.slate!.time)])
-              : "balance-no-match".tr(),
-    ].join(" • ");
+// What the card doesn't show about a balance that differs: "Last match Nov 30".
+String balanceDifferenceText(BuildContext context, ExternalAccount account, BalanceCheck check) =>
+    check.anchor != null
+        ? "balance-agreed-on".tr(args: [balanceDayText(check.anchor!)])
+        : check.lines?.slate != null
+            ? "balance-never-agreed".tr(args: [balanceDayText(check.lines!.slate!.time)])
+            : "balance-no-match".tr();
 
 // Builds with the account's balance check, again whenever a table it reads changes. Without an
 // account, it builds with null.

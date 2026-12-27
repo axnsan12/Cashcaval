@@ -6,7 +6,8 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
 import 'package:budget/struct/external/pdfText.dart';
 import 'package:budget/struct/external/statementPasswords.dart';
-import 'package:budget/struct/external/statementFiles.dart' show statementsFolderName;
+import 'package:budget/struct/external/statementFiles.dart' show statementsFolderName,
+        suggestedKeptCopy;
 import 'package:budget/struct/storage/storageConnection.dart' show storageFolderPlace;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
@@ -72,7 +73,7 @@ class _StatementPasswordSheetState extends State<StatementPasswordSheet>
     duration: const Duration(milliseconds: 450),
   );
   bool remember = true;
-  ExternalKeptCopy keep = ExternalKeptCopy.original;
+  ExternalKeptCopy keep = suggestedKeptCopy;
   bool wrong = false;
   bool unreadable = false;
   bool opening = false;
@@ -241,7 +242,7 @@ class _StatementPasswordSheetState extends State<StatementPasswordSheet>
   }
 }
 
-// The copy of a statement to keep: Don't Keep, Original File (the default) and, for a
+// The copy of a statement to keep: Don't Keep, Original File (the default with a storage) and, for a
 // protected PDF, Decrypted Copy, with its warning while it is chosen.
 class StatementKeepChoice extends StatelessWidget {
   const StatementKeepChoice({

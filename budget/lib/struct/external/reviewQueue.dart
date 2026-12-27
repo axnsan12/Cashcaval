@@ -131,7 +131,8 @@ class ReviewQueue {
   // Automatic links of the last 14 days, newest first. In a stretch before a clean slate, all of them.
   final List<(ReviewRow, ReviewEntry)> matched;
 
-  int get suggestedCount => suggested.fold(0, (n, card) => n + card.rows.length);
+  // Each card asks one question, also one with several rows.
+  int get suggestedCount => suggested.length;
   int get unmatchedCount => unmatched.length;
   int get conflictCount => conflicts.length;
   // The badge leaves Matched out.
@@ -616,7 +617,7 @@ Future<ReviewQueue> _queueOf(
   suggested.sort((a, b) => b.row.x.eventDate.compareTo(a.row.x.eventDate));
 
   // Matched: automatic links made since `matchedSince`, and payments in another currency that the bank's amount
-  // settled since then, newest first.
+  // settled since then, by the day of the payment, newest first.
   List<(ReviewRow, ReviewEntry)> matched = [];
   for (ExternalTransaction x in current) {
     ReviewRow row = rowOf(x);
@@ -626,7 +627,10 @@ Future<ReviewQueue> _queueOf(
     if (row.matchedAt == null || (matchedSince != null && row.matchedAt!.isBefore(matchedSince))) continue;
     matched.add((row, entry));
   }
-  matched.sort((a, b) => b.$1.matchedAt!.compareTo(a.$1.matchedAt!));
+  matched.sort((a, b) {
+    int byDay = b.$1.x.eventDate.compareTo(a.$1.x.eventDate);
+    return byDay != 0 ? byDay : b.$1.matchedAt!.compareTo(a.$1.matchedAt!);
+  });
 
   return ReviewQueue(
     state: state,

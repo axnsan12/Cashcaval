@@ -6,6 +6,7 @@ import 'package:budget/struct/files/fileUploads.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/issuers/issuers.dart';
 import 'package:budget/struct/external/linkState.dart';
+import 'package:budget/struct/external/matchRunner.dart';
 import 'package:budget/struct/external/merge.dart' show dayGap;
 import 'package:budget/struct/external/pdfText.dart';
 import 'package:budget/struct/external/pdfiumText.dart';
@@ -403,12 +404,13 @@ class StatementEffect {
   final List<ExternalTransaction> awaiting;
 }
 
-// Returns what importing a previewed statement would do. Nothing is written.
+// Returns what importing a previewed statement would do, without what the user left out. Nothing is written.
 Future<StatementEffect> tryStatement(
   FinanceDatabase db, {
   required ExternalAccount account,
   required ExternalSource source,
   required StatementPreview preview,
+  ImportChoices choices = ImportChoices.all,
 }) async {
   // A statement without rows can't be imported.
   ImportEffect effect = preview.hasRows
@@ -420,7 +422,9 @@ Future<StatementEffect> tryStatement(
             periodStart: preview.periodStart,
             periodEnd: preview.periodEnd,
             complete: true,
+            choices: choices,
           ),
+          linkedAfter: () => linkedAfterMatching(db, account.externalAccountPk),
         )
       : const ImportEffect(rows: [], others: []);
   AccountLinkState state = await loadLinkState(db, account);
@@ -443,7 +447,8 @@ Future<StatementEffect> tryStatement(
 
 // Imports a previewed statement. With `saveTemplate`, the mapping of a table statement becomes the
 // source's format; a PDF statement records its issuer's parser instead. When the totals failed,
-// `totalsAccepted` must be true: the import is then marked "totals not verified".
+// `totalsAccepted` must be true: the import is then marked "totals not verified". Matching runs with it, so that no
+// page shows the new rows as unmatched in between.
 Future<ExternalImportResult> importStatement(
   FinanceDatabase db, {
   required ExternalAccount account,
@@ -453,6 +458,7 @@ Future<ExternalImportResult> importStatement(
   required StatementPreview preview,
   bool saveTemplate = false,
   bool totalsAccepted = false,
+  ImportChoices choices = ImportChoices.all,
   ExternalImporter? importer,
 }) async {
   if (preview.totalsFailed && !totalsAccepted) {
@@ -481,14 +487,14 @@ Future<ExternalImportResult> importStatement(
   ExternalTotalsCheck check = totals.check;
   if (check == ExternalTotalsCheck.failed) check = ExternalTotalsCheck.acceptedByUser;
   ExternalSource current = await dao.getSource(source.externalSourcePk) ?? source;
-  return (importer ?? ExternalImporter(db)).apply(
-    ExternalImportRequest(
+  ExternalImportRequest request = ExternalImportRequest(
       accountPk: account.externalAccountPk,
       sourcePk: source.externalSourcePk,
       rows: preview.parse.rows,
       periodStart: preview.periodStart,
       periodEnd: preview.periodEnd,
       complete: true,
+      choices: choices,
       totals: ImportTotals(
         openingBalance: totals.openingBalance,
         closingBalance: totals.closingBalance,
@@ -502,8 +508,12 @@ Future<ExternalImportResult> importStatement(
           ? "$statementTextParserId:$templatePk"
           : setup.pdf?.parser.parserVersion ?? templatePk ?? statementTableParserVersion,
       keptCopy: keptCopyOf(dao.configOf(current)),
-    ),
   );
+  return db.transaction(() async {
+    ExternalImportResult result = await (importer ?? ExternalImporter(db)).apply(request);
+    if (result.importPk != null) await runMatchingForAccount(db, account.externalAccountPk);
+    return result;
+  });
 }
 
 // Keeps the statement file of an import when its source keeps files, and records it on the import. Returns the key of the

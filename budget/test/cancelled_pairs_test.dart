@@ -89,7 +89,8 @@ void main() {
       expect(card.kind, ExternalMatchKind.pairSuggested);
       expect((card.payment.amount, card.refund.amount, card.entry), (-14.12, 14.12, null));
       expect(q.unmatched.single.amount, -14.99);
-      expect(q.badgeCount, 3);
+      // The pair is one question, although it has two rows.
+      expect(q.badgeCount, 2);
 
       await pairUp();
       expect(await waiting(), [[], [-14.99], []]);

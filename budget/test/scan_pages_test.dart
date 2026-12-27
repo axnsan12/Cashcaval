@@ -16,6 +16,7 @@ import 'package:budget/struct/external/scan/scanRun.dart';
 import 'package:budget/struct/external/scan/scanSource.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/guidePictures/restrictedSettingsPicture.dart';
+import 'package:budget/widgets/settingsContainers.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -236,7 +237,8 @@ void main() {
     await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-remove"))));
     await tester.ensureVisible(find.byKey(const ValueKey("scan-remove")));
     await tester.pump();
-    Rect box = tester.getRect(find.byKey(const ValueKey("scan-remove")));
+    Rect box = tester.getRect(find.descendant(
+        of: find.byKey(const ValueKey("scan-remove")), matching: find.byType(SettingsContainer)));
     expect(box.left, greaterThanOrEqualTo(16));
     expect(box.right, lessThanOrEqualTo(344));
   });
@@ -1092,6 +1094,7 @@ void main() {
     await settleIo(tester, until: appears(find.textContaining("2 rows ·")));
     expect(find.textContaining("2 rows ·"), findsOneWidget);
     expect(find.text("No rows read"), findsNothing);
+    await settleScanPreview(tester);
     expect(await dbRun(tester, () => templateOf(db, source)), isNotNull);
 
     // A change to that template is read too.

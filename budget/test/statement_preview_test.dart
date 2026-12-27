@@ -1,5 +1,6 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart' show pushRoute;
+import 'package:budget/pages/external/importPreview.dart';
 import 'package:budget/pages/external/statementPreviewPage.dart';
 import 'package:budget/pages/external/statementUploadPage.dart';
 import 'package:budget/struct/external/externalImporter.dart';
@@ -113,7 +114,8 @@ void main() {
       );
       expect(find.text("3 rows"), findsOneWidget);
       expectImportCounts(added: 3);
-      expect(find.text("New"), findsNWidgets(4));
+      expect(find.text("New"), findsOneWidget);
+      expect(find.textContaining("· New", findRichText: true), findsNWidgets(3));
       expect(find.text("Keep the Statement File"), findsOneWidget);
 
       await tester.tap(find.text("Import 3 Rows"));
@@ -256,14 +258,20 @@ void main() {
           .fold(1.0, (all, o) => all * o.opacity);
       expect(visibility("ZIPRIDE*TRIP"), lessThan(0.8));
       expect(visibility("CARD FEE"), 1);
-      // The headers stand in line with the rows.
+      // The headers stand in line with the checkboxes, and the names with each other.
+      Finder boxes = find.byType(Checkbox);
+      expect(boxes, findsNWidgets(4));
       for (String header in ["Rows", "Deleted"]) {
         expect(
           tester.getTopLeft(find.text(header).last).dx,
-          tester.getTopLeft(find.text("ZIPRIDE*TRIP").first).dx,
+          tester.getCenter(boxes.first).dx - Checkbox.width / 2,
           reason: header,
         );
       }
+      expect(
+        tester.getTopLeft(find.text("ZIPRIDE*TRIP").first).dx,
+        tester.getTopLeft(find.text("CARD FEE").first).dx,
+      );
       expect(tester.takeException(), isNull);
       // Looking changed nothing.
       expect((await imports(tester)).where((i) => i.externalSourceFk == source.externalSourcePk), hasLength(1));
@@ -278,6 +286,52 @@ void main() {
       );
     });
   }
+
+  testWidgets('rows that are unchecked stay out of the import, and a deletion can be refused', (tester) async {
+    phoneScreen(tester, width: 360, height: 2600);
+    await seed(tester);
+    await importNow(tester, novemberStatement());
+    await openPreview(
+      tester,
+      csvStatement("meridian-nov-2.csv", [
+        "Date;Details;Debit;Credit;Balance",
+        "03.11.2026;ZIPRIDE*TRIP;23,40;;1.204,50",
+        "04.11.2026;CARD FEE;12,50;;1.192,00",
+        "05.11.2026;BOOKNOOK;10,00;;1.182,00",
+      ]),
+    );
+    Map<String, double> before = {
+      for (ExternalTransaction t in await run(tester, () => db.select(db.externalTransactions).get()))
+        t.counterparty!: t.amount!,
+    };
+    Finder boxOf(String name) =>
+        find.descendant(of: find.widgetWithText(ImportPreviewRow, name).last, matching: find.byType(Checkbox));
+    // The matched row has nothing to choose.
+    expect(boxOf("ZIPRIDE*TRIP"), findsNothing);
+    await tester.tap(boxOf("CARD FEE"));
+    await settle(tester);
+    expect(find.text("Import 2 Rows"), findsOneWidget);
+    expect(find.textContaining("Left out", findRichText: true), findsOneWidget);
+
+    List<ImportPreviewRow> deleted = [
+      for (ImportPreviewRow r in tester.widgetList<ImportPreviewRow>(find.byType(ImportPreviewRow)))
+        if (r.change?.change == ImportChange.deleted) r,
+    ];
+    expect(deleted, isNotEmpty);
+    for (ImportPreviewRow r in deleted) {
+      await tester.tap(find.descendant(of: find.byKey(r.key!), matching: find.byType(Checkbox)));
+      await settle(tester);
+    }
+    await tester.tap(find.text("Import 2 Rows"));
+    await settle(tester);
+    expect(find.text("Statement Imported"), findsOneWidget);
+    expect(find.byType(Checkbox), findsNothing);
+    Map<String, double> after = {
+      for (ExternalTransaction t in await run(tester, () => db.select(db.externalTransactions).get()))
+        t.counterparty!: t.amount!,
+    };
+    expect(after, {...before, "BOOKNOOK": -10.0});
+  });
 
   testWidgets('a preview that cannot be worked out keeps Import off until it can', (tester) async {
     phoneScreen(tester);
@@ -398,11 +452,28 @@ void main() {
     expect(files.storage.files.keys, [novemberPath]);
   });
 
-  testWidgets('without a storage, the import is done and the card offers to connect one', (tester) async {
+  testWidgets('without a storage, nobody hears about the file that is not kept', (tester) async {
     await run(tester, () => connectTestFiles(connected: false));
     phoneScreen(tester);
     await seed(tester);
     await openPreview(tester, novemberStatement());
+    await tester.tap(find.text("Import 3 Rows"));
+    await settle(tester);
+    expect(find.text("Statement Imported"), findsOneWidget);
+    expect(find.text("No storage to keep the file in"), findsNothing);
+    // Once there is a storage, the next upload asks.
+    ExternalSource stored = (await run(
+      tester, () => db.externalAccountsDao.getSource(source.externalSourcePk)))!;
+    expect(db.externalAccountsDao.configOf(stored), isNot(contains("keepFiles")));
+  });
+
+  testWidgets('without a storage, a user who wants to keep the file is offered to connect one', (tester) async {
+    await run(tester, () => connectTestFiles(connected: false));
+    phoneScreen(tester);
+    await seed(tester);
+    await openPreview(tester, novemberStatement());
+    await tester.tap(find.text("Original File"));
+    await settle(tester);
     await tester.tap(find.text("Import 3 Rows"));
     await settle(tester);
     expect(find.text("No storage to keep the file in"), findsOneWidget);

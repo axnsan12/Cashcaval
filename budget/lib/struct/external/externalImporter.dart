@@ -56,6 +56,7 @@ class ExternalImportRequest {
     this.fileSha256,
     this.parserId,
     this.keptCopy = ExternalKeptCopy.none,
+    this.choices = ImportChoices.all,
   });
   final String accountPk;
   final String sourcePk;
@@ -72,6 +73,19 @@ class ExternalImportRequest {
   final String? fileSha256;
   final String? parserId;
   final ExternalKeptCopy keptCopy;
+  final ImportChoices choices;
+}
+
+// What the user left out of an import. What is stored stays as it is there.
+class ImportChoices {
+  const ImportChoices({this.leftOut = const {}, this.kept = const {}});
+
+  static const ImportChoices all = ImportChoices();
+
+  // The positions of the rows that are not imported.
+  final Set<int> leftOut;
+  // The keys of the external transactions that the import doesn't change or delete.
+  final Set<String> kept;
 }
 
 class ExternalImportResult {
@@ -99,10 +113,20 @@ enum ImportChange { added, matched, changed, deleted }
 // An external transaction before and after an import. `before` is null for a new one, `after` for a deleted
 // one.
 class ImportedTransaction {
-  const ImportedTransaction({required this.change, this.before, this.after});
+  const ImportedTransaction({
+    required this.change,
+    this.before,
+    this.after,
+    this.leftOut = false,
+    this.inCashcaval = false,
+  });
   final ImportChange change;
   final ExternalTransaction? before;
   final ExternalTransaction? after;
+  // The import does nothing for it, because the user left it out.
+  final bool leftOut;
+  // The matching links it with a Cashcaval entry by itself, so it doesn't wait for a review.
+  final bool inCashcaval;
 }
 
 // What an import does to the account's external transactions.
@@ -115,7 +139,12 @@ class ImportEffect {
   // The keys of the transactions that were there before and that a row of the import belongs to.
   final Set<String> listed;
 
-  int count(ImportChange change) => [...rows, ...others].where((t) => t.change == change).length;
+  int count(ImportChange change) =>
+      [...rows, ...others].where((t) => !t.leftOut && t.change == change).length;
+
+  // How many of the new transactions the matching links by itself.
+  int get newInCashcaval =>
+      rows.where((t) => !t.leftOut && t.change == ImportChange.added && t.inCashcaval).length;
 }
 
 class _RolledBack implements Exception {
@@ -175,6 +204,8 @@ MergeRow mergeRowOf(ExternalSourceRow r, ExternalSourceKind kind) => MergeRow(
       mcc: r.mcc,
       firstSeen: r.firstSeen,
     );
+
+DateTime _midnight(DateTime d) => DateTime(d.year, d.month, d.day);
 
 double _round(double value, int decimals) {
   num factor = pow(10, decimals);
@@ -274,7 +305,12 @@ class ExternalImporter {
       ExternalAccount account = (await dao.getAccount(request.accountPk))!;
       ExternalSource source = (await dao.getSource(request.sourcePk))!;
       bool scan = source.kind == ExternalSourceKind.scan;
-      bool learned = scan && await _learnScannedDays(source, request.readDays);
+      // A day of which the user left a row out isn't one that the app lists in full.
+      Set<DateTime> leftOutDays = {
+        for (int i in request.choices.leftOut) _midnight(request.rows[i].eventDate),
+      };
+      bool learned =
+          scan && await _learnScannedDays(source, request.readDays.difference(leftOutDays));
       // Rows that two devices stored each on their own go first, so that no step below meets one that is
       // about to go.
       await _dropRepeatedRows(account.externalAccountPk);
@@ -330,6 +366,27 @@ class ExternalImporter {
               periodStart: request.periodStart!,
             )
           : planUpsert(stored: storedRefs, incoming: incoming);
+      // The plan covers every row that the source lists. What the user left out then drops out of it, so that a
+      // stored row that belongs to a left out one doesn't go as one that the source no longer lists.
+      Set<String> leftOut = {for (int i in request.choices.leftOut) refs[i]};
+      bool kept(String storedPk) =>
+          request.choices.kept.contains(storedByPk[storedPk]!.externalTransactionFk);
+      if (leftOut.isNotEmpty || request.choices.kept.isNotEmpty) {
+        plan = ReplacementPlan(
+          updates: [
+            for ((String, String, ParsedRow) u in plan.updates)
+              if (!leftOut.contains(u.$2) && !kept(u.$1)) u,
+          ],
+          inserts: [
+            for ((String, ParsedRow) i in plan.inserts)
+              if (!leftOut.contains(i.$1)) i,
+          ],
+          deletes: [
+            for (String pk in plan.deletes)
+              if (!kept(pk)) pk,
+          ],
+        );
+      }
 
       List<(String, String, ParsedRow)> changedUpdates = [
         for ((String, String, ParsedRow) u in plan.updates)
@@ -370,7 +427,7 @@ class ExternalImporter {
             fileName: Value(request.fileName),
             fileSha256: Value(request.fileSha256),
             parserId: Value(request.parserId),
-            rowCount: rows.length,
+            rowCount: rows.length - leftOut.length,
             keptCopy: Value(request.keptCopy),
             dateTimeModified: Value(now),
           ));
@@ -559,8 +616,9 @@ class ExternalImporter {
   }
 
   // Returns what `apply` would do to the account's external transactions. It applies the import and takes it
-  // back, so the answer is what the import does, and nothing is written.
-  Future<ImportEffect> tryOut(ExternalImportRequest request) async {
+  // back, so the answer is what the import does, and nothing is written. `linkedAfter` runs before that and
+  // returns the keys of the transactions that have a Cashcaval entry then.
+  Future<ImportEffect> tryOut(ExternalImportRequest request, {Future<Set<String>> Function()? linkedAfter}) async {
     late ImportEffect effect;
     Future<Map<String, ExternalTransaction>> transactions() async => {
           for (ExternalTransaction t in await (db.select(db.externalTransactions)
@@ -578,6 +636,7 @@ class ExternalImporter {
           for (ExternalSourceRow r in await sourceRows()) r.externalSourceRowPk: r.externalTransactionFk,
         };
         await apply(request);
+        Set<String> linked = await linkedAfter?.call() ?? const {};
         Map<String, ExternalTransaction> after = await transactions();
         List<ExternalSourceRow> rowsAfter = await sourceRows();
 
@@ -598,13 +657,19 @@ class ExternalImporter {
         };
         Set<String> seen = {};
         List<ImportedTransaction> rows = [];
-        for (String ref in sourceRefs(source.kind, request.rows, decimals: await _decimalsOf(account))) {
+        List<String> refs = sourceRefs(source.kind, request.rows, decimals: await _decimalsOf(account));
+        for (var (int i, String ref) in refs.indexed) {
+          if (request.choices.leftOut.contains(i)) {
+            rows.add(const ImportedTransaction(change: ImportChange.matched, leftOut: true));
+            continue;
+          }
           ExternalTransaction? now = after[byRef[ref]];
           ExternalTransaction? old =
               before[now?.externalTransactionPk] ?? before[joined[now?.externalTransactionPk]];
           if (now != null) seen.add(now.externalTransactionPk);
           rows.add(old == null
-              ? ImportedTransaction(change: ImportChange.added, after: now)
+              ? ImportedTransaction(
+                  change: ImportChange.added, after: now, inCashcaval: linked.contains(now?.externalTransactionPk))
               : existing(old, now!));
         }
         Set<String> living = {

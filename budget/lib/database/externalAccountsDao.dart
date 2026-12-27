@@ -102,15 +102,16 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
   Future<ExternalAccount?> accountOfWallet(String walletPk) =>
       watchAccountOfWallet(walletPk).first;
 
-  // Creates an external account for a wallet, in the wallet's currency, after the existing ones. The checks
-  // and the review start at `matchFrom`, from a clean slate without a balance.
+  // Creates an external account for a wallet, in the wallet's currency, after the existing ones. It has no clean
+  // slate, so everything that its sources bring is checked. With `matchFrom`, the checks and the review start on that
+  // day, from a clean slate without a balance.
   Future<ExternalAccount> createAccount({
     required String walletPk,
     required String currency,
     required String name,
     required ExternalAccountKind kind,
     String? institution,
-    required DateTime matchFrom,
+    DateTime? matchFrom,
   }) async {
     int order = (await getAccounts()).length;
     ExternalAccountsCompanion row = ExternalAccountsCompanion.insert(
@@ -119,7 +120,7 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
       institution: Value(institution),
       currency: currency.toLowerCase(),
       walletFk: walletPk,
-      matchFrom: matchFrom,
+      matchFrom: matchFrom ?? DateTime.now(),
       order: order,
       // A card's app usually shows the credit left, not what is owed. The limit then applies to
       // readings, app scans and the bank connection's available balance. Other accounts show the
@@ -134,12 +135,14 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
       dateTimeModified: Value(DateTime.now()),
     );
     String pk = (await into(externalAccounts).insertReturning(row)).externalAccountPk;
-    await saveSlate(
-      balancePk: firstSlateKey(pk),
-      accountPk: pk,
-      type: ExternalBalanceType.other,
-      referenceDate: matchFrom,
-    );
+    if (matchFrom != null) {
+      await saveSlate(
+        balancePk: firstSlateKey(pk),
+        accountPk: pk,
+        type: ExternalBalanceType.other,
+        referenceDate: matchFrom,
+      );
+    }
     return (await getAccount(pk))!;
   }
 

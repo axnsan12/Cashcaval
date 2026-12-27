@@ -308,8 +308,15 @@ Works on every platform and needs no external service. It is the first source to
    the rows, and matched ones are faded. The transactions that only earlier statements listed, which the import
    deletes, and those that it changes without listing them have sections of their own. When payments that
    other sources saw near the end of the period are missing, a row says so: "3 payments from Nov 3–5 (−71.50)
-   aren't on this statement yet. They stay, and wait for the next one." (EA-42, below). The preview says what
-   happens in the external account. What Cashcaval has of it is up to the review afterwards.
+   aren't on this statement yet. They stay, and wait for the next one." (EA-42, below). The counts say what
+   happens in the external account. A line under them says how many of the new rows Cashcaval has already. Those
+   rows read "In Cashcaval" in grey, so the ones that need the user stand out with their "New". The text that the bank printed shows only when it says more than the name.
+
+   **Leaving rows out.** Every row that the import does something to has a checkbox, in both previews. A row that is
+   unchecked is neither added nor changed, and a transaction whose deletion is unchecked stays. The import is tried out
+   again after each choice, because it can change what happens to the other rows. The next import that lists the row
+   offers it again, and one that covers the same days without listing a kept transaction asks again before it deletes it.
+   A statement of other days leaves both alone. A scan's day of which a row was left out doesn't count as read in full (§7.2.3).
 6. **Totals do not add up** (EA-09): "The rows don't add up to the statement: debits 1,262.30 on the
    statement, 1,240.10 in the rows. 22.20 is missing." Actions: Review rows (edit a row, add a
    missing one), Import anyway (the import is marked "totals not verified"), Cancel. When a stored
@@ -322,7 +329,8 @@ Works on every platform and needs no external service. It is the first source to
 8. **Chained statements**: when the opening balance differs from the previous statement's closing
    balance, the preview shows a warning line.
 
-After the import the rows merge (§7.2) and the engine runs (§7.4). The page keeps the counts and the rows
+The rows merge (§7.2) and the engine runs (§7.4) in the same database transaction, so that no page counts the new rows
+as unmatched in between. The page keeps the counts and the rows
 under "Statement Imported".
 
 The statement source's page (EA-41) lists the imports: period, file name, totals check and row count.
@@ -361,8 +369,8 @@ first upload (in EA-07 for a protected PDF, on the preview otherwise) and change
   same period gets " (2)".
 - The import stores the key of the file and which copy it is (§6.2), and the sheet of an import on EA-41 opens it.
 - The upload follows the import and never blocks it. Without a connection, the file waits on the device. The preview says
-  where the file goes and what it waits for. Without a storage it says "No storage to
-  keep the file in", with a button to connect one.
+  where the file goes and what it waits for. Without a storage, Don't Keep is selected, and nothing says that the file isn't
+  kept. A user who picks a copy to keep all the same reads "No storage to keep the file in", with a button to connect one.
 - The decrypted copy is written by PDFium without the security handler (`FPDF_SaveAsCopy` with
   `FPDF_REMOVE_SECURITY`, through pdfrx), so text and layout stay as they were.
 
@@ -1069,9 +1077,8 @@ Both pages open with the balance card, which §5.11 describes. Below it:
   the 31.80 difference. 9 scanned rows and 3 Cashcaval transactions since Nov 5 are unmatched." with
   "Review them" and "Ask AI" (EA-46). As a last resort, "Clean slate…" corrects the account, which can be
   undone by deleting the clean slate (§5.11). Correct Balance stays in the Cashcaval account's own menu.
-- **An old balance**: what the user entered since then is named apart, because no balance could confirm it yet:
-  "8 newer transactions • 12.50 without them • Last match Nov 30". The
-  explanation and the amounts on the home page use that rest.
+- **An old balance**: what the user entered since then doesn't count, because no balance could confirm it yet. The
+  card names it, and the explanation and the amounts on the home page use the rest.
 - **No balance** (EA-32): nothing more than "Record balance" and "Upload a statement", because the card says
   that there is no balance yet.
 - **Statements**: each import shows Cashcaval's balance on the statement's last day next to the closing
@@ -1218,7 +1225,7 @@ every state:
 | Expected balance | The bank icon of the external accounts setting | "Expected balance" and the date of the last balance, with the time when it has one | The last balance, plus the external transactions seen since |
 | | | "in bank app", faded, only when an offset is configured (§5.7) | What the bank's app should show for that balance |
 | Transactions ± | The scale icon | "Transactions ±" | The clean slate's balance plus the external transactions since |
-| Result | ✓, or none | "Balance matches" or "Difference" | The difference between Account and Expected balance |
+| Result | ✓, or none | "Balance matches" or "Difference" | The difference between Account and Expected balance, without what the user entered since the last balance |
 
 - **One icon per row.** Expected balance and the faded lines under it are one row, with the bank icon centered
   over all its lines. The middle of the capitals is level with the middle of the icon.
@@ -1236,6 +1243,8 @@ every state:
   waiting or there is no balance yet.
 - **Waiting.** When the whole difference comes from rows too new to be on both sides (§7.9.4), the
   result row stays "Difference" in grey, and a line gives the reason: "1 newer transaction".
+- **Newer transactions.** What the user entered since the last balance can't be wrong yet, so Difference leaves it out,
+  and a faded line says "without 8 newer transactions". The list of external accounts shows the same amount.
 - **No balance yet.** Expected balance shows "–", the result row reads "No balance yet", and Record balance is
   the main button.
 - **No clean slate**, after the user deleted every one. Transactions ± adds up every external transaction from
@@ -1403,26 +1412,18 @@ the clean slate was made from stays. Remove clean slate, once a review is done, 
 What returns waits in the queue: nothing is added to Cashcaval on its own, whatever the account's setting for
 new transactions. Without any clean slate, Transactions ± starts at 0 and every row can be reviewed.
 
-**The first one** can be set while linking the account (EA-56). The sheet asks for the
-**last day the balance was right**, and for the balance at the end of that day:
-
-| Answer | What the clean slate gets |
-|---|---|
-| "I'll set it later", the default | No balance: a start 30 days ago, see below |
-| "2,145.30, as in Cashcaval" | Cashcaval's own balance of the picked day, and so no correction |
-| "Another amount" | An amount the bank gave for the picked day, for example on a statement, and a correction when Cashcaval had another one |
-
-The default claims nothing, because only the user can vouch for a balance. Setting the clean slate later gives
-the same result as setting it here: every line and every sum is worked out again from it. A day that is too
-early costs little: payments since then that are already in Cashcaval are linked on their own, or suggested when
-Cashcaval isn't sure (§7.4.3). For an account without transactions, the sheet asks only for the balance in the
-bank's app now.
+**A new account has none.** The link sheet doesn't ask for one, because only the user can vouch for a balance, and a
+start that the app picks would hide older rows without a word. Everything that the sources bring is checked. What is
+already in Cashcaval is linked on its own, or suggested when Cashcaval isn't sure (§7.4.3), and the rest waits in the
+review. When that queue is long, the card above it offers a clean slate (EA-63). Setting one later gives the same result
+as setting it first: every line and every sum is worked out again from it. For an earlier day, the sheet offers
+Cashcaval's own balance of that day, and so no correction, or another amount that the bank gave for it, such as on a
+statement.
 
 **Which day to pick**, for a user who brings a year of data from Cashew:
 
 1. Import the data first, because an import replaces the database, external accounts included.
-2. Set the clean slate on the last day that is surely right, with "as in Cashcaval", while linking the account
-   or later. When a statement ends earlier and nothing newer is sure, its last day and its closing balance are
+2. Set the clean slate on the last day that is surely right, with "as in Cashcaval". When a statement ends earlier and nothing newer is sure, its last day and its closing balance are
    the better start, because the bank confirms them.
 3. Fill the time since that day with a source that reaches back to it: the bank connection, a statement, or an
    app scan. Notifications only bring what comes after they are turned on.
@@ -2305,7 +2306,9 @@ one template and earlier imports still name it.
    - b. both have original amounts in the same currency, equal within half a minor unit; or
    - c. one side has only an original amount. It is converted at the day's rate (§9, item 5) and must
      be within 5 % of the other, because a bank adds its own margin to the rate. This is a soft match: rule 5
-     must hold with similarity ≥ 0.5. Every import converts, those of a background job too, which reads the
+     must hold with similarity ≥ 0.5. Beyond 1 %, the merchants must be nearly equal: each word of the shorter one is
+     in the other, give or take an ending of two letters. The bank's day then may not come before the payment's
+     either. "Book Corner" is no "Booknook". Every import converts, those of a background job too, which reads the
      stored rates first. Without a known rate the amounts don't agree. When `e` is the side with only an
      original amount and is linked to a payment in another currency, the estimate of that payment takes the place
      of the day's rate, because the user may have typed a better one.
@@ -3558,7 +3561,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 - **PDF text.** Text that a PDF draws several times over itself counts once, and a glyph taller than two
   lines joins one row without merging them.
 - **EA-51, EA-54, EA-57 and EA-61 depart from their mockups.** What a clean slate does shows as labels and values
-  instead of sentences (§5.11). In EA-56, the day shows once the user picks a balance.
+  instead of sentences (§5.11). EA-56 isn't built: the link sheet doesn't ask for a clean slate.
 - **EA-62, EA-65 and EA-66 depart from their mockups.** The drawn list in EA-62 has the newest transaction on top,
   like the list of external transactions. The rows under Unmatched look as in EA-25, and a tap opens their
   actions.
@@ -3775,10 +3778,8 @@ sync like other Cashcaval data. The user grants notification access in Android's
     transaction added before the clean slate would then move the balance away from the bank's.
 27. **Correct balance… on the Balance check page [EA16].** **Decided:** replaced by Clean slate…, which does
     the same to the account and can be undone. The alternative is to offer both.
-28. **The first clean slate [EA16].** **Decided:** the link sheet asks for the last day the balance was right,
-    and offers Cashcaval's own balance of that day. Skipping it is the default and claims nothing. The same sheet
-    sets it at any time later. The alternative is to preselect Cashcaval's balance of 30 days ago, which the
-    user may never have checked.
+28. **The first clean slate [EA16].** **Decided:** a new account has none, and the link sheet doesn't ask. The clean
+    slate sheet sets one at any time. The alternative is a start 30 days ago, which hides most of a first statement.
 29. **Bank rows and pending entries [EA5].** **Decided:** linking a bank row to an upcoming, subscription or
     repetitive transaction marks that occurrence paid. Cashcaval only suggests it, when it is the best
     candidate (§7.4.2), and never does it by itself.
@@ -3788,7 +3789,8 @@ sync like other Cashcaval data. The user grants notification access in Android's
 31. **Explaining clean slates [EA17].** **Decided:** an introduction before the first one is set, and a card in a
     long review queue that suggests one and can be hidden for good.
 32. **How far a converted amount may be off [EA5].** **Decided:** 5 % (§7.2.1). Many banks charge more than the
-    market rate, and a payment that doesn't merge waits in the review a second time.
+    market rate, and a payment that doesn't merge waits in the review a second time. Beyond 1 %, the names must be
+    nearly equal, because another payment of about that amount is as likely.
 
 ---
 

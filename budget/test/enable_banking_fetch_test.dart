@@ -151,7 +151,6 @@ void main() {
       result,
       choices,
       deviceId: device,
-      now: now,
     );
     return sources.single;
   }

@@ -22,7 +22,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'helpers/settle_io.dart';
+import 'helpers/settle_io.dart' hide settle;
 import 'helpers/slate_fixture.dart';
 import 'helpers/statement_harness.dart';
 import 'helpers/widget_harness.dart' show dismissSnackbars, loadAppFonts;

@@ -18,6 +18,10 @@ const int mergeMinimumPostingDelay = 5;
 // How far a soft match's converted amount may differ, as a share of the other amount.
 const double softAmountTolerance = 0.05;
 
+// How far it may differ under names that are only similar. Beyond it, another payment of about the same amount is as
+// likely, so the names must be nearly equal and the bank's day may not come before the payment's.
+const double closeAmountTolerance = 0.01;
+
 // The days between two dates that a pair costs when a scan lists the payment by its booking day. It is more
 // than a pair by the day of the payment costs, so that one is taken first.
 const int bookingDayCost = 2;
@@ -412,6 +416,7 @@ MergeFit? fits(MergeRow r, MergeCandidate e, MergeContext context, {bool anyName
   double amountGap;
   bool exact = true;
   bool soft = false;
+  bool far = false;
   bool accountsEqual = r.amount != null &&
       v.amount != null &&
       (r.amount! - v.amount!).abs() <= context.halfMinor;
@@ -436,9 +441,10 @@ MergeFit? fits(MergeRow r, MergeCandidate e, MergeContext context, {bool anyName
       other = r.amount;
     }
     if (converted == null || other == null || other == 0) return null;
-    if ((converted - other).abs() > softAmountTolerance * other.abs()) return null;
     amountGap = (converted - other).abs();
+    if (amountGap > softAmountTolerance * other.abs()) return null;
     soft = true;
+    far = amountGap > closeAmountTolerance * other.abs();
   }
 
   // Dates: true event dates within a day; a booking date within the posting delay after the event;
@@ -489,12 +495,30 @@ MergeFit? fits(MergeRow r, MergeCandidate e, MergeContext context, {bool anyName
     if (!exact) return null;
   } else if (soft) {
     if (similarity < merchantSimilarityThreshold) return null;
+    if (far) {
+      int bankAfterPayment =
+          r.amount == null ? dayGap(r.eventDate, v.eventDate) : dayGap(v.eventDate, r.eventDate);
+      if (bankAfterPayment < 0) return null;
+      if (!namesEqual && !_nearlyEqual(r.merchantKey!, v.merchantKey!)) return null;
+    }
   } else if (!namesEqual && similarity < merchantSimilarityThreshold && !anyMerchant) {
     return null;
   }
   if (namesEqual) similarity = max(similarity, 1.0);
 
   return MergeFit(cost: gap.abs() + amountGap / 100 - 3 * similarity, soft: soft, proven: proven);
+}
+
+// Whether each word of the shorter merchant is in the other one, give or take an ending of two letters: "carrefour
+// hypermarke" and "carrefour hypermarket", but not "book" and "booknook".
+bool _nearlyEqual(String a, String b) {
+  Set<String> left = similarityWords(a);
+  Set<String> right = similarityWords(b);
+  if (left.length > right.length) (left, right) = (right, left);
+  return left.isNotEmpty &&
+      left.every((word) => right.any((other) =>
+          (word.length - other.length).abs() <= 2 &&
+          (word.startsWith(other) || other.startsWith(word))));
 }
 
 // Whether something first seen at `seen` was already in the list when the user inserted a row at

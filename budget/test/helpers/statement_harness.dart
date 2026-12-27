@@ -16,10 +16,8 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'settle_io.dart';
+import 'settle_io.dart' as io;
 import 'widget_harness.dart';
-
-export 'settle_io.dart' show settle;
 
 // Shared setup of the statement upload and external transactions tests: an in-memory database with
 // one RON account, "Card", linked to the external account "Meridian Card", and the app's English
@@ -40,6 +38,11 @@ final AllWallets cardWallets = AllWallets(
   list: [cardWallet],
   indexedByPk: {"card": cardWallet},
 );
+
+// Lets a page settle. The preview of a statement tries the import and its matching in the database, so these pages take
+// more rounds than others.
+Future<void> settle(WidgetTester tester, {int rounds = 24, Duration step = const Duration(milliseconds: 100)}) =>
+    io.settle(tester, rounds: rounds, step: step);
 
 Future<void> setUpStatementTests() async {
   TestWidgetsFlutterBinding.ensureInitialized();

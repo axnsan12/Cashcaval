@@ -111,6 +111,18 @@ void main() {
       expect(tx[2].date, DateTime(2026, 12, 13));
     });
 
+    test("skips the first letter of a merchant that the app draws before it", () {
+      ScreenReading r = classifier().classify(listScreen(1, [
+        ["Azi"],
+        ["R", "Rye & Shine", "-12,40 RON", "Card •• 1234"],
+        ["M", "Mega Image", "-87,35 RON"],
+        ["X", "-5,00 RON"],
+      ]));
+      List<ScanFields> read = [for (ScanRow row in r.transactions) row.fields!];
+      expect([for (ScanFields f in read) f.merchant], ["Rye & Shine", "Mega Image", "X"]);
+      expect(read[1].note, isNull);
+    });
+
     test("reads own dates, mcc tags and merchants in rows with several texts", () {
       ScreenReading r = classifier().classify(listScreen(1, [
         ["Bolt Ride", "12.12.2026 18:42", "-23,10 RON", "MCC=4121"],

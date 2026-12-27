@@ -189,6 +189,7 @@ ExternalImportRequest _scanRequest(
   ScanOutcome outcome,
   List<ParsedRow> rows,
   StoredScanTemplate? template,
+  ImportChoices choices,
 ) =>
     ExternalImportRequest(
       accountPk: account.externalAccountPk,
@@ -198,15 +199,17 @@ ExternalImportRequest _scanRequest(
       periodEnd: outcome.lastDay,
       readDays: outcome.readDays,
       parserId: template?.pk ?? scanClassifierVersion,
+      choices: choices,
     );
 
-// Builds the preview of a scan for the account. Nothing is written.
+// Builds the preview of a scan for the account, without what the user left out. Nothing is written.
 Future<ScanPreview> previewScan(
   FinanceDatabase db, {
   required ExternalAccount account,
   required ExternalSource source,
   required ScanOutcome outcome,
   StoredScanTemplate? template,
+  ImportChoices choices = ImportChoices.all,
 }) async {
   List<ParsedRow> rows = scanParsedRows(
     outcome,
@@ -217,33 +220,37 @@ Future<ScanPreview> previewScan(
   ImportEffect effect = rows.isEmpty
       ? const ImportEffect(rows: [], others: [])
       : await ExternalImporter(db)
-          .tryOut(_scanRequest(account, source, outcome, rows, template));
+          .tryOut(_scanRequest(account, source, outcome, rows, template, choices),
+              linkedAfter: () => linkedAfterMatching(db, account.externalAccountPk));
   return ScanPreview(outcome: outcome, rows: rows, effect: effect, template: template);
 }
 
 // Imports a previewed scan: the rows replace the source's rows on the days the scan read in full, and
 // are added to the source's rows on the other days. The account's balance that the screens showed is saved as an app-screen
-// balance. Matching runs afterwards.
+// balance. Matching runs with it, so that no page shows the new rows as unmatched in between.
 Future<ExternalImportResult> importScan(
   FinanceDatabase db, {
   required ExternalAccount account,
   required ExternalSource source,
   required ScanPreview preview,
+  ImportChoices choices = ImportChoices.all,
   ExternalImporter? importer,
-}) async {
+}) {
   ScanOutcome outcome = preview.outcome;
-  ExternalImportResult result = await (importer ?? ExternalImporter(db))
-      .apply(_scanRequest(account, source, outcome, preview.rows, preview.template));
-  ScanBalance? balance = outcome.balance;
-  if (balance != null && balance.currency == account.currency.toLowerCase()) {
-    await db.externalAccountsDao.saveSourceBalance(
-      accountPk: account.externalAccountPk,
-      sourcePk: source.externalSourcePk,
-      type: ExternalBalanceType.appScreen,
-      amount: balance.amount,
-      referenceDate: outcome.balanceAt ?? DateTime.now(),
-    );
-  }
-  if (result.importPk != null) await runMatchingForAccount(db, account.externalAccountPk);
-  return result;
+  return db.transaction(() async {
+    ExternalImportResult result = await (importer ?? ExternalImporter(db))
+        .apply(_scanRequest(account, source, outcome, preview.rows, preview.template, choices));
+    ScanBalance? balance = outcome.balance;
+    if (balance != null && balance.currency == account.currency.toLowerCase()) {
+      await db.externalAccountsDao.saveSourceBalance(
+        accountPk: account.externalAccountPk,
+        sourcePk: source.externalSourcePk,
+        type: ExternalBalanceType.appScreen,
+        amount: balance.amount,
+        referenceDate: outcome.balanceAt ?? DateTime.now(),
+      );
+    }
+    if (result.importPk != null) await runMatchingForAccount(db, account.externalAccountPk);
+    return result;
+  });
 }

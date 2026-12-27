@@ -1,32 +1,23 @@
 import 'dart:math';
 
-import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/addSourceSheet.dart';
 import 'package:budget/pages/external/bankConsentPage.dart';
-import 'package:budget/pages/external/cleanSlateSheet.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/notificationSetupPage.dart';
-import 'package:budget/pages/external/recordBalanceSheet.dart' show parseTypedAmount;
 import 'package:budget/pages/external/scanSourcePage.dart';
 import 'package:budget/pages/external/statementUploadPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
-import 'package:budget/struct/external/reconcile.dart' show slateTimeOn;
-import 'package:budget/struct/external/slateKeys.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/selectChips.dart';
-import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
-import 'package:budget/widgets/util/showDatePicker.dart';
-import 'package:drift/drift.dart' hide Column;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
 // Links an external account to a Cashcaval account (EA-03): opens the link sheet, and once it created
 // the account, the first source's setup: the statement upload or the notification setup. Returns
@@ -65,16 +56,11 @@ class LinkedExternalAccount {
   final ExternalSourceKind firstSource;
 }
 
-// Returns the day 30 days before `now`, where the checks of an account start until the user vouches for a
-// balance.
-DateTime defaultMatchFrom(DateTime now) =>
-    DateTime(now.year, now.month, now.day - 30);
-
 String _clampName(String text) =>
     text.substring(0, min(text.length, NAME_LIMIT));
 
-// The link sheet (EA-03): name, kind, institution, the currency of the Cashcaval account, Match from
-// and the first source. Picking Statement upload creates the account and its statement source;
+// The link sheet (EA-03): name, kind, institution, the currency of the Cashcaval account and
+// the first source. Picking Statement upload creates the account and its statement source;
 // picking Notifications creates the account, whose source the notification setup adds. Either
 // pops a LinkedExternalAccount.
 class LinkExternalAccountSheet extends StatefulWidget {
@@ -101,74 +87,11 @@ class _LinkExternalAccountSheetState extends State<LinkExternalAccountSheet> {
   ExternalAccountKind kind = ExternalAccountKind.bankAccount;
   bool saving = false;
 
-  // The first clean slate: its balance and the last day that it was right. By default the user leaves it for
-  // later, because only they can vouch for a balance.
-  SlateBalance balance = SlateBalance.none;
-  DateTime day = DateTime.now().justDay();
-  final TextEditingController amount = TextEditingController();
-  // The paid transactions of the Cashcaval account. Null until they are loaded.
-  List<Transaction>? transactions;
-
-  @override
-  void initState() {
-    super.initState();
-    loadTransactions();
-  }
-
-  Future<void> loadTransactions() async {
-    List<Transaction> loaded = await (database.select(database.transactions)
-          ..where((t) => t.walletFk.equals(widget.wallet.walletPk) & t.paid.equals(true)))
-        .get();
-    if (mounted) setState(() => transactions = loaded);
-  }
-
-  bool get today => day == DateTime.now().justDay();
-
-  // What the Cashcaval account held at the end of `day`, or by now.
-  double get cashcavalThen => (transactions ?? const <Transaction>[])
-      .where((t) => !t.dateCreated.isAfter(slateTimeOn(day)))
-      .fold(0, (sum, t) => sum + t.amount);
-
-  // Whether Cashcaval has a history to compare with. Without one, only the balance of now is asked for.
-  bool get hasHistory => transactions?.isNotEmpty ?? true;
-
-  double? get typedAmount =>
-      balance == SlateBalance.typed ? parseTypedAmount(amount.text) : null;
-
   @override
   void dispose() {
     name.dispose();
     institution.dispose();
-    amount.dispose();
     super.dispose();
-  }
-
-  Future<void> pickDay() async {
-    DateTime? picked = await showCustomDatePicker(context, day);
-    if (picked == null || !mounted) return;
-    DateTime today = DateTime.now().justDay();
-    setState(() => day = picked.isAfter(today) ? today : picked.justDay());
-  }
-
-  void choose(SlateBalance picked) => setState(() => balance = picked);
-
-  // Puts the clean slate with the balance that the user vouches for in the place of the start that a new
-  // account has.
-  Future<void> setFirstSlate(ExternalAccount account) async {
-    double? typed = typedAmount;
-    if (balance != SlateBalance.cashcaval && typed == null) return;
-    await database.externalAccountsDao.saveSlate(
-      balancePk: firstSlateKey(account.externalAccountPk),
-      accountPk: account.externalAccountPk,
-      // The bank's amount for a day is its balance, and the one of now is what its app shows.
-      type: balance == SlateBalance.cashcaval
-          ? ExternalBalanceType.cashcaval
-          : today
-              ? ExternalBalanceType.reading
-              : ExternalBalanceType.closingBooked,
-      amount: typed ?? cashcavalThen,
-      referenceDate: slateTimeOn(day),
-    );
   }
 
   Future<void> link(ExternalSourceKind firstSource) async {
@@ -183,11 +106,7 @@ class _LinkExternalAccountSheetState extends State<LinkExternalAccountSheet> {
       name: _clampName(typedName == "" ? widget.wallet.name : typedName),
       kind: kind,
       institution: typedInstitution == "" ? null : _clampName(typedInstitution),
-      matchFrom: balance == SlateBalance.cashcaval || typedAmount != null
-          ? day
-          : defaultMatchFrom(DateTime.now()),
     );
-    await setFirstSlate(account);
     if (firstSource == ExternalSourceKind.statement) {
       await dao.sourceOfKind(
         account.externalAccountPk,
@@ -237,57 +156,6 @@ class _LinkExternalAccountSheetState extends State<LinkExternalAccountSheet> {
               ],
             ),
           ),
-          SizedBox(height: 8),
-          _FieldLabel(
-            text: (hasHistory ? "external-link-last-right" : "external-link-balance-now").tr(),
-          ),
-          SlateChoice(
-            key: const ValueKey("external-link-slate-later"),
-            selected: balance == SlateBalance.none,
-            text: "external-link-slate-later".tr(),
-            onTap: () => choose(SlateBalance.none),
-          ),
-          if (hasHistory && transactions != null)
-            SlateChoice(
-              key: const ValueKey("external-link-slate-cashcaval"),
-              selected: balance == SlateBalance.cashcaval,
-              text: convertToMoney(
-                Provider.of<AllWallets>(context, listen: false),
-                cashcavalThen,
-                currencyKey: widget.wallet.currency,
-                decimals: widget.wallet.decimals,
-              ),
-              detail: "slate-as-in-cashcaval".tr(),
-              onTap: () => choose(SlateBalance.cashcaval),
-            ),
-          SlateChoice(
-            key: const ValueKey("external-link-slate-amount"),
-            selected: balance == SlateBalance.typed,
-            text: "slate-another-amount".tr(),
-            onTap: () => choose(SlateBalance.typed),
-          ),
-          if (balance != SlateBalance.none && hasHistory) ...[
-            _SheetField(
-              key: const ValueKey("external-link-slate-day"),
-              title: (today ? "date" : "external-link-slate-end-of").tr(),
-              value: today
-                  ? "today".tr()
-                  : getWordedDateShort(day, includeYear: true, showTodayTomorrow: false),
-              icon: externalIcon(Icons.calendar_month_outlined, Icons.calendar_month_rounded),
-              onTap: pickDay,
-            ),
-            _HelpText(text: "external-link-slate-help".tr()),
-          ],
-          if (balance == SlateBalance.typed) ...[
-            SizedBox(height: 6),
-            TextInput(
-              key: const ValueKey("external-link-slate-value"),
-              labelText: "balance-line".tr(),
-              controller: amount,
-              padding: EdgeInsetsDirectional.zero,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
-            ),
-          ],
           SizedBox(height: 14),
           if (widget.forStatement)
             Button(
@@ -384,55 +252,28 @@ class _HelpText extends StatelessWidget {
   }
 }
 
-// A labelled value of the sheet. With `onTap`, it shows `icon` and changes the value.
+// A labelled value of the sheet.
 class _SheetField extends StatelessWidget {
-  const _SheetField({
-    required this.title,
-    required this.value,
-    this.icon,
-    this.onTap,
-    super.key,
-  });
+  const _SheetField({required this.title, required this.value});
 
   final String title;
   final String value;
-  final IconData? icon;
-  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Tappable(
-      onTap: onTap,
-      color: Colors.transparent,
-      borderRadius: 10,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 2,
-          vertical: 7,
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  TextFont(
-                    text: title,
-                    fontSize: 13,
-                    maxLines: 2,
-                    textColor: externalSecondaryText(context),
-                  ),
-                  TextFont(text: value, fontSize: 16, maxLines: 3),
-                ],
-              ),
-            ),
-            if (icon != null)
-              Icon(
-                icon,
-                color: getColor(context, "black").withValues(alpha: 0.6),
-              ),
-          ],
-        ),
+    return Padding(
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 2, vertical: 7),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextFont(
+            text: title,
+            fontSize: 13,
+            maxLines: 2,
+            textColor: externalSecondaryText(context),
+          ),
+          TextFont(text: value, fontSize: 16, maxLines: 3),
+        ],
       ),
     );
   }

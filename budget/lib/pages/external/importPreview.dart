@@ -8,13 +8,63 @@ import 'package:budget/pages/external/externalWidgets.dart'
 import 'package:budget/pages/external/scanScreensPage.dart' show scanAmountText;
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/merge.dart' show dayGap;
+import 'package:budget/struct/merchantNames.dart' show foldDiacritics;
 import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
 // What the previews of an app scan (EA-19) and of a statement (EA-08) share: how many external transactions
 // the import adds, matches, changes and deletes, and the rows with what the import does to each.
+
+// The rows of a preview that the user left out, and what the import would do to them. The page keeps showing them with
+// an empty checkbox.
+class ImportPicks {
+  final Map<int, ImportedTransaction> _rows = {};
+  // By the key of the stored transaction.
+  final Map<String, ImportedTransaction> _others = {};
+
+  ImportChoices get choices => ImportChoices(
+        leftOut: _rows.keys.toSet(),
+        kept: {
+          ..._others.keys,
+          for (ImportedTransaction t in _rows.values) ?t.before?.externalTransactionPk,
+        },
+      );
+
+  bool takesRow(int index) => !_rows.containsKey(index);
+  int get rowsLeftOut => _rows.length;
+  bool takesOther(ImportedTransaction other) =>
+      !_others.containsKey(other.before!.externalTransactionPk);
+
+  // What the import does to a row, or would do to one that is left out.
+  ImportedTransaction? changeOf(int index, ImportEffect? effect) =>
+      _rows[index] ?? effect?.rows.elementAtOrNull(index);
+
+  // The stored transactions that the import changes or deletes without listing them, with the ones left out.
+  List<ImportedTransaction> others(ImportEffect? effect) => [
+        ..._others.values,
+        for (ImportedTransaction t in effect?.others ?? const [])
+          if (takesOther(t)) t,
+      ]..sort((a, b) => b.before!.eventDate.compareTo(a.before!.eventDate));
+
+  void toggleRow(int index, ImportedTransaction change) {
+    if (_rows.remove(index) == null) _rows[index] = change;
+  }
+
+  void toggleOther(ImportedTransaction other) {
+    String pk = other.before!.externalTransactionPk;
+    if (_others.remove(pk) == null) _others[pk] = other;
+  }
+
+  void keepRowsOnly() => _others.clear();
+
+  void clear() {
+    _rows.clear();
+    _others.clear();
+  }
+}
 
 String importChangeName(ImportChange change) => switch (change) {
       ImportChange.added => "scan-count-added".tr(),
@@ -39,6 +89,27 @@ class ImportChangeCounts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    int added = effect?.count(ImportChange.added) ?? 0;
+    int inCashcaval = effect?.newInCashcaval ?? 0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _counts(context),
+        // New here means new to the external account.
+        if (inCashcaval > 0)
+          TextFont(
+            key: const ValueKey("import-in-cashcaval"),
+            text: "import-new-in-cashcaval".tr(args: [inCashcaval.toString(), added.toString()]),
+            fontSize: 13,
+            maxLines: 3,
+            textAlign: TextAlign.center,
+            textColor: externalSecondaryText(context),
+          ),
+      ],
+    );
+  }
+
+  Widget _counts(BuildContext context) {
     return Padding(
       padding: const EdgeInsetsDirectional.only(top: 10, bottom: 4),
       child: Row(
@@ -110,17 +181,17 @@ class ImportPreviewFailed extends StatelessWidget {
   }
 }
 
-// Returns the stored transactions that the import changes in the way `change` although it doesn't list them,
-// under a header with the reason.
+// Returns those of `all` that the import changes in the way `change` although it doesn't list them, under a header
+// with the reason.
 List<Widget> importOthers(
   BuildContext context,
-  ImportEffect? effect,
+  List<ImportedTransaction> all,
   ImportChange change, {
   required String reason,
   required Widget Function(ImportedTransaction other) row,
 }) {
   List<ImportedTransaction> others = [
-    for (ImportedTransaction t in effect?.others ?? const [])
+    for (ImportedTransaction t in all)
       if (t.change == change) t,
   ];
   if (others.isEmpty) return const [];
@@ -153,8 +224,15 @@ String _before(BuildContext context, ExternalTransaction before, ExternalTransac
 // How visible a row is that the import only matches.
 const double _matchedOpacity = 0.55;
 
-// A row of the preview: a transaction's name, its day and what the import does to it, and its amount in the
-// income or expense color. A matched one is faded, so the rows that the import does something to stand out.
+// Whether two texts say the same apart from capitals, accents and spaces.
+bool _sameText(String a, String b) {
+  String plain(String text) => foldDiacritics(text).toLowerCase().replaceAll(RegExp(r"[\s'’.-]+"), "");
+  return plain(a) == plain(b);
+}
+
+// A row of the preview: a checkbox to leave it out, a transaction's name, its day with what the import does to it, and
+// its amount in the income or expense color. A matched one is faded, so the rows that the import does something to
+// stand out. It has no checkbox, because the import does nothing to it.
 class ImportPreviewRow extends StatelessWidget {
   const ImportPreviewRow({
     required this.name,
@@ -164,6 +242,8 @@ class ImportPreviewRow extends StatelessWidget {
     required this.change,
     this.printed = "",
     this.status = ExternalRowStatus.booked,
+    this.taken = true,
+    this.onToggle,
     super.key,
   });
 
@@ -176,24 +256,31 @@ class ImportPreviewRow extends StatelessWidget {
   final String amountText;
   final ExternalRowStatus status;
   final ImportedTransaction? change;
+  // Whether the import takes the row.
+  final bool taken;
+  // Leaves the row out, or takes it again. Null when nothing can be chosen, such as after the import.
+  final VoidCallback? onToggle;
 
   @override
   Widget build(BuildContext context) {
     ImportedTransaction? c = change;
-    String? label = switch (c?.change) {
-      ImportChange.added => "scan-preview-new".tr(),
-      ImportChange.changed => "scan-preview-changed".tr(args: [_before(context, c!.before!, c.after!)]),
-      // Its section says that it is deleted.
-      ImportChange.deleted || ImportChange.matched || null => null,
-    };
+    bool matched = c?.change == ImportChange.matched;
+    VoidCallback? toggle = c == null || matched ? null : onToggle;
+    Color faint = externalSecondaryText(context);
+    // Its section says that a transaction is deleted.
+    String? state = !taken
+        ? "import-left-out".tr()
+        : c?.change == ImportChange.added
+            ? (c!.inCashcaval ? "import-in-cashcaval" : "scan-preview-new").tr()
+            : null;
     Widget row = Padding(
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 5),
+      padding: EdgeInsetsDirectional.only(start: onToggle == null ? 18 : 3, end: 18, top: 5, bottom: 5),
       child: ExternalAmountRow(
         leading: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             TextFont(text: name, fontSize: 15, maxLines: 2),
-            if (printed.isNotEmpty && printed != name)
+            if (printed.isNotEmpty && !_sameText(printed, name))
               TextFont(
                 text: printed,
                 fontSize: 12.5,
@@ -201,18 +288,31 @@ class ImportPreviewRow extends StatelessWidget {
                 textColor: externalSecondaryText(context),
               ),
             TextFont(
-              text: getWordedDateShort(day, includeYear: day.year != DateTime.now().year) +
-                  (status == ExternalRowStatus.booked ? "" : " · " + externalStatusName(status)),
+              text: "",
+              richTextSpan: [
+                TextSpan(
+                  text: getWordedDateShort(day, includeYear: day.year != DateTime.now().year) +
+                      (status == ExternalRowStatus.booked ? "" : " · " + externalStatusName(status)) +
+                      (state == null ? "" : " · "),
+                  style: TextStyle(color: faint),
+                ),
+                if (state != null)
+                  TextSpan(
+                    text: state,
+                    // A row that Cashcaval has already is no news, so the others stand out.
+                    style: TextStyle(color: taken && !c!.inCashcaval ? _changeColor(context, c.change) : faint),
+                  ),
+              ],
               fontSize: 12.5,
               maxLines: 2,
-              textColor: externalSecondaryText(context),
+              textColor: faint,
             ),
-            if (label != null)
+            if (taken && c?.change == ImportChange.changed)
               TextFont(
-                text: label,
+                text: "scan-preview-changed".tr(args: [_before(context, c!.before!, c.after!)]),
                 fontSize: 12.5,
                 maxLines: 3,
-                textColor: _changeColor(context, c!.change),
+                textColor: _changeColor(context, c.change),
               ),
           ],
         ),
@@ -226,6 +326,22 @@ class ImportPreviewRow extends StatelessWidget {
         ),
       ),
     );
-    return c?.change == ImportChange.matched ? Opacity(opacity: _matchedOpacity, child: row) : row;
+    if (matched || !taken) row = Opacity(opacity: _matchedOpacity, child: row);
+    if (onToggle == null) return row;
+    return Tappable(
+      color: Colors.transparent,
+      onTap: toggle,
+      child: Row(
+        children: [
+          // The box stands in line with the section titles.
+          SizedBox(width: 18 - (48 - Checkbox.width) / 2),
+          SizedBox(
+            width: 48,
+            child: toggle == null ? null : Checkbox(value: taken, onChanged: (_) => toggle()),
+          ),
+          Expanded(child: row),
+        ],
+      ),
+    );
   }
 }

@@ -358,9 +358,12 @@ class GenericScanRowReader implements ScanRowReader {
       for (int i = 0; i < texts.length; i++)
         if (!used.contains(i)) words[i],
     ];
-    int merchantAt = rest.indexWhere((t) => t.contains(RegExp(r'\p{L}', unicode: true)));
-    String? merchant = merchantAt == -1 ? null : rest[merchantAt];
-    if (merchantAt != -1) rest.removeAt(merchantAt);
+    // Some apps show the first letter of the merchant in a circle before the name.
+    RegExp letter = RegExp(r'\p{L}', unicode: true);
+    int merchantAt = rest.indexWhere((t) => t.contains(letter) && t.trim().runes.length > 1);
+    if (merchantAt == -1) merchantAt = rest.indexWhere((t) => t.contains(letter));
+    String? merchant = merchantAt == -1 ? null : rest.removeAt(merchantAt);
+    if (merchantAt > 0) rest.removeWhere((t) => t.trim().runes.length == 1 && t.contains(letter));
 
     bool credit = !main.explicitSign && words.any(hasCreditWord);
     double signed = main.explicitSign ? main.signed : (credit ? main.value : -main.value);

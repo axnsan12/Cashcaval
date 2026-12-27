@@ -243,6 +243,24 @@ void main() {
       });
     }
 
+    // 57.50 is 3.7 % away from the rate of the day, and 59.40 is 0.4 %.
+    for ((double, String, int, bool) c in [
+      (-57.50, "BOOKNOOK LISBOA 0123", 12, true),
+      (-57.50, "BOOKNOOKS LISBOA", 13, true),
+      (-57.50, "BOOK CORNER", 12, false),
+      (-57.50, "BOOKNOOK LISBOA", 11, false),
+      (-59.40, "BOOKNOOK LISBOA", 11, true),
+    ]) {
+      test('${c.$4 ? "is" : "isn't"} ${c.$2} at ${c.$1} on the ${c.$3}th', () async {
+        await import(ExternalSourceKind.notification, [notified()]);
+        await import(ExternalSourceKind.psd2, [
+          ParsedRow(
+              eventDate: DateTime(2026, 11, c.$3), amount: c.$1, counterparty: c.$2, sourceId: "P4"),
+        ]);
+        expect(await transactions(), hasLength(c.$4 ? 1 : 2));
+      });
+    }
+
     test('is no payment of the same size at another shop', () async {
       await import(ExternalSourceKind.notification, [notified()]);
       await import(ExternalSourceKind.psd2, [booked(-61.18, merchant: "GADGETHUB")]);

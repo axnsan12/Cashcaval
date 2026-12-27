@@ -22,6 +22,7 @@ import 'package:budget/struct/external/scan/scanSession.dart';
 import 'package:budget/struct/external/scan/scanSource.dart';
 import 'package:budget/struct/external/scan/scanTemplateSession.dart' show pickScanSamples, pickWorstScanScreen;
 import 'package:budget/struct/external/scan/templateInterpreter.dart';
+import 'package:budget/widgets/bottomButtonBar.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/openSnackbar.dart';
@@ -78,11 +79,21 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
   bool imported = false;
   // The import could not be tried out, so nothing says what it would do.
   bool previewFailed = false;
+  final ImportPicks picks = ImportPicks();
+  // Counts the previews that were asked for, so that one that another has overtaken is dropped.
+  int asked = 0;
 
   String get sessionId => widget.result.recorder.id;
 
   // What the import does with the rows on the page. Null while the preview of another reading is replaced.
   ImportEffect? get effect => identical(preview?.outcome, outcome) ? preview!.effect : null;
+
+  // Leaving a row out can change what the import does to the others, so the import is tried out again.
+  void pick(VoidCallback change) {
+    if (busy || imported) return;
+    setState(change);
+    loadPreview();
+  }
 
   @override
   void initState() {
@@ -92,6 +103,8 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
   }
 
   Future<void> loadPreview() async {
+    int turn = ++asked;
+    if (!identical(preview?.outcome, outcome)) picks.clear();
     ScanPreview? built;
     try {
       built = await previewScan(
@@ -100,11 +113,12 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
         source: widget.source,
         outcome: outcome,
         template: template,
+        choices: picks.choices,
       );
     } catch (e) {
       debugPrint("Scan preview: ${e.runtimeType}");
     }
-    if (!mounted) return;
+    if (!mounted || turn != asked) return;
     setState(() {
       preview = built;
       previewFailed = built == null;
@@ -155,6 +169,7 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
       candidateSamples = asked.session.samples;
       outcome = again;
       preview = built;
+      picks.clear();
     });
   }
 
@@ -243,6 +258,7 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
       account: widget.account,
       source: widget.source,
       preview: ready,
+      choices: picks.choices,
     );
     if (!mounted) return;
     setState(() {
@@ -435,16 +451,19 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
 
   List<Widget> rowTiles(BuildContext context) {
     List<ScanRow> rows = outcome.transactions;
-    List<ImportedTransaction>? changes = effect?.rows;
     return [
       ExternalSectionHeader(title: "scan-preview-rows-title".tr()),
-      for (int i = 0; i < rows.length; i++) scannedRow(rows[i], changes?[i]),
+      for (int i = 0; i < rows.length; i++) scannedRow(i, rows[i]),
     ];
   }
 
-  Widget scannedRow(ScanRow row, ImportedTransaction? change) {
+  Widget scannedRow(int index, ScanRow row) {
     ScanFields f = row.fields!;
+    ImportedTransaction? change = picks.changeOf(index, effect);
     return ImportPreviewRow(
+      key: ValueKey("scan-preview-row-$index"),
+      taken: picks.takesRow(index),
+      onToggle: () => pick(() => picks.toggleRow(index, change!)),
       name: f.merchant ?? row.texts.join(" | "),
       day: f.date!,
       amount: f.amount ?? 0,
@@ -458,6 +477,9 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
     ExternalTransaction t = other.after ?? other.before!;
     double amount = t.amount ?? t.originalAmount ?? 0;
     return ImportPreviewRow(
+      key: ValueKey("scan-preview-other-" + t.externalTransactionPk),
+      taken: picks.takesOther(other),
+      onToggle: () => pick(() => picks.toggleOther(other)),
       name: t.displayName ?? t.counterparty ?? "\u2013",
       day: t.eventDate,
       amount: amount,
@@ -476,7 +498,7 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
         ])
           ...importOthers(
             context,
-            effect,
+            picks.others(effect),
             change,
             reason: reason.tr(),
             row: storedRow,
@@ -522,10 +544,22 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
   @override
   Widget build(BuildContext context) {
     bool noRows = outcome.transactions.isEmpty;
+    bool nothingTaken = picks.rowsLeftOut == outcome.transactions.length;
     return PageFramework(
       title: "scan-preview".tr(),
       dragDownToDismiss: true,
       horizontalPaddingConstrained: true,
+      staticOverlay: Align(
+        alignment: AlignmentDirectional.bottomCenter,
+        child: BottomButtonBar(
+          main: BottomButton(
+            key: const ValueKey("scan-preview-import"),
+            label: "scan-preview-import".tr(),
+            disabled: busy || noRows || candidate != null || effect == null || imported || nothingTaken,
+            onTap: import,
+          ),
+        ),
+      ),
       listWidgets: [
         summaryCard(context),
         if (candidate != null) candidateCard(context),
@@ -587,16 +621,7 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
           icon: Icons.bug_report_outlined,
           onTap: openDiagnostics,
         ),
-        Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(18, 14, 18, 30),
-          child: Button(
-            key: const ValueKey("scan-preview-import"),
-            label: "scan-preview-import".tr(),
-            expandedLayout: true,
-            disabled: busy || noRows || candidate != null || effect == null || imported,
-            onTap: import,
-          ),
-        ),
+        SizedBox(height: 130 * MediaQuery.textScalerOf(context).scale(1)),
       ],
     );
   }

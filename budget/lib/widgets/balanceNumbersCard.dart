@@ -388,7 +388,11 @@ class BalanceNumbersCard extends StatelessWidget {
                 label: label("balance-difference".tr(), color),
                 value: TextFont(
                   key: const ValueKey("balance-card-difference"),
-                  text: balanceDifferenceMoney(context, data.account, check.difference),
+                  text: balanceDifferenceMoney(
+                    context,
+                    data.account,
+                    check.kind == BalanceCheckKind.difference ? check.differenceToExplain : check.difference,
+                  ),
                   fontSize: _labelSize,
                   maxLines: 2,
                   textAlign: TextAlign.end,
@@ -397,7 +401,15 @@ class BalanceNumbersCard extends StatelessWidget {
                 ),
               ),
               if (check.kind == BalanceCheckKind.timing)
-                _NumberLine(label: small("balance-card-waiting", balanceWaitingText(check))),
+                _NumberLine(label: small("balance-card-waiting", balanceWaitingText(check)))
+              // No balance could confirm them yet, so they don't count as wrong.
+              else if (check.newerEntries.isNotEmpty)
+                _NumberLine(
+                  label: small(
+                    "balance-card-without-newer",
+                    "balance-without".tr(args: [externalCount("balance-newer", check.newerEntries.length)]),
+                  ),
+                ),
             ],
           ),
         ];

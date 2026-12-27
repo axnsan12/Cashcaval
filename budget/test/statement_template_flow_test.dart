@@ -23,7 +23,7 @@ import 'fakes/fake_pdf_reader.dart';
 import 'fakes/memory_secret_store.dart';
 import 'helpers/file_storage.dart';
 import 'helpers/pdf_statement_fixtures.dart';
-import 'helpers/settle_io.dart';
+import 'helpers/settle_io.dart' hide settle;
 import 'helpers/statement_harness.dart';
 import 'helpers/template_statement_fixtures.dart';
 import 'helpers/widget_harness.dart';
@@ -196,7 +196,7 @@ void main() {
       // The preview shows the rows the template read and says where the format came from.
       expect(find.text("Statement Preview"), findsOneWidget);
       expect(find.text("Import 3 Rows"), findsOneWidget);
-      expect(find.text("FRESHMART STORE"), findsOneWidget);
+      expect(find.text("Freshmart Store"), findsOneWidget);
       expect(
         find.textContaining("Format drafted by AI for Aurora Bank"),
         findsOneWidget,

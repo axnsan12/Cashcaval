@@ -67,11 +67,14 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
   // Whether the source has no keepFiles setting yet, so the import sets it.
   bool firstUpload = false;
   // The password prompt may have asked for the copy to keep already.
-  late ExternalKeptCopy keep = flow.keepChoice ?? ExternalKeptCopy.original;
+  late ExternalKeptCopy keep = flow.keepChoice ?? suggestedKeptCopy;
   bool importing = false;
   // What the import does, and the payments that wait for the next statement (EA-08, EA-42). Null when the
   // import could not be tried out.
   StatementEffect? effect;
+  final ImportPicks picks = ImportPicks();
+  // Counts the tries of the import, so that one that another has overtaken is dropped.
+  int asked = 0;
   String? importError;
   ExternalImportResult? result;
   _FileState fileState = _FileState.idle;
@@ -108,19 +111,38 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
         .toList();
     ExternalSource source =
         await dao.getSource(flow.source.externalSourcePk) ?? flow.source;
-    StatementEffect? nextEffect;
-    try {
-      nextEffect = await tryStatement(database, account: account, source: source, preview: next);
-    } catch (e) {
-      debugPrint("Statement preview: ${e.runtimeType}");
-    }
-    if (!mounted) return;
+    // The period decides which stored transactions the import changes, so the choice of those starts again.
+    if (preview != null) picks.keepRowsOnly();
+    int turn = ++asked;
+    StatementEffect? nextEffect = await tryImport(source, next);
+    if (!mounted || turn != asked) return;
     setState(() {
       preview = next;
       effect = nextEffect;
       rules = loadedRules;
       firstUpload = !dao.configOf(source).containsKey("keepFiles");
     });
+  }
+
+  Future<StatementEffect?> tryImport(ExternalSource source, StatementPreview statement) async {
+    try {
+      return await tryStatement(database,
+          account: account, source: source, preview: statement, choices: picks.choices);
+    } catch (e) {
+      debugPrint("Statement preview: ${e.runtimeType}");
+      return null;
+    }
+  }
+
+  // Leaving a row out can change what the import does to the others, so the import is tried out again.
+  Future<void> pick(VoidCallback change) async {
+    StatementPreview? current = preview;
+    if (current == null || importing || result != null) return;
+    setState(change);
+    int turn = ++asked;
+    StatementEffect? next = await tryImport(flow.source, current);
+    if (!mounted || turn != asked) return;
+    setState(() => effect = next);
   }
 
   Future<void> pickPeriod() async {
@@ -153,7 +175,8 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
     });
     ExternalImportResult imported;
     try {
-      if (firstUpload) {
+      // Without a storage, Don't Keep is no choice of the user's, so the first upload with one asks.
+      if (firstUpload && (storageConnection != null || keep != ExternalKeptCopy.none)) {
         await dao.setSourceConfig(
           flow.source.externalSourcePk,
           "keepFiles",
@@ -169,6 +192,7 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
         preview: current,
         saveTemplate: flow.saveTemplate,
         totalsAccepted: accepted,
+        choices: picks.choices,
       );
     } catch (e) {
       if (mounted) {
@@ -197,13 +221,16 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
   }
 
   // Keeps the statement file when the source keeps files. A failure leaves the import in place and offers Try Again.
+  // Without a storage, only a user who has just asked to keep the file hears of it.
   Future<void> saveFile(String importPk) async {
     ExternalSource source =
         await dao.getSource(flow.source.externalSourcePk) ?? flow.source;
     if (keptCopyOf(dao.configOf(source)) == ExternalKeptCopy.none || !mounted)
       return;
     if (storageConnection == null) {
-      setState(() => fileState = _FileState.noStorage);
+      if (firstUpload && keep != ExternalKeptCopy.none) {
+        setState(() => fileState = _FileState.noStorage);
+      }
       return;
     }
     setState(() => fileState = _FileState.saving);
@@ -871,7 +898,11 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
             : row.originalAmount == null || row.originalCurrency == null
             ? "–"
             : externalOriginalAmountText(context, row.originalAmount!, row.originalCurrency!),
-        change: effect?.effect.rows.elementAtOrNull(index),
+        change: picks.changeOf(index, effect?.effect),
+        taken: picks.takesRow(index),
+        onToggle: result != null
+            ? null
+            : () => pick(() => picks.toggleRow(index, picks.changeOf(index, effect?.effect)!)),
       );
 
   // The transactions that only earlier statements listed and the import deletes, and those that it changes
@@ -883,7 +914,7 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
         ])
           ...importOthers(
             context,
-            effect?.effect,
+            picks.others(effect?.effect),
             change,
             reason: reason.tr(),
             row: storedRow,
@@ -893,6 +924,9 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
   Widget storedRow(ImportedTransaction other) {
     ExternalTransaction x = other.after ?? other.before!;
     return ImportPreviewRow(
+      key: ValueKey("statement-preview-other-" + x.externalTransactionPk),
+      taken: picks.takesOther(other),
+      onToggle: result != null ? null : () => pick(() => picks.toggleOther(other)),
       name: externalTransactionName(x),
       day: x.eventDate,
       amount: x.amount ?? x.originalAmount ?? 0,
@@ -1002,12 +1036,15 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
         main: BottomButton(
           key: ValueKey("statement-preview-import-anyway"),
           label: "statement-preview-import-anyway".tr(),
-          disabled: importing || !current.hasRows || effect == null,
+          disabled: importing ||
+              !current.hasRows ||
+              effect == null ||
+              picks.rowsLeftOut == current.parse.rows.length,
           onTap: () => runImport(accepted: true),
         ),
       );
     } else {
-      int count = current.parse.rows.length;
+      int count = current.parse.rows.length - picks.rowsLeftOut;
       actions = BottomButtonBar(
         main: BottomButton(
           key: ValueKey("statement-preview-import"),
@@ -1016,7 +1053,7 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
               : "statement-preview-import".tr(
                   namedArgs: {"count": count.toString()},
                 ),
-          disabled: importing || !current.hasRows || effect == null,
+          disabled: importing || !current.hasRows || effect == null || count == 0,
           onTap: runImport,
         ),
       );

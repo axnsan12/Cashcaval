@@ -29,6 +29,11 @@ class CashcavalRelease {
 /// leaves this list empty, as `[]` on one line: the Deploy site workflow checks for that line.
 const List<CashcavalChange> nextVersionChanges = [
   CashcavalChange(
+    "changelog-import-choices",
+    "changelog-import-choices-description",
+    Icons.checklist_rounded,
+  ),
+  CashcavalChange(
     "changelog-gemini-busy",
     "changelog-gemini-busy-description",
     Icons.update_rounded,

@@ -14,6 +14,7 @@ import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart' show appStateSettings;
 import 'package:budget/struct/sharedFiles/sharedFile.dart';
+import 'package:budget/widgets/button.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -66,6 +67,17 @@ void main() {
 
   Future<void> waitFor(WidgetTester tester, Finder finder) =>
       settleIo(tester, until: appears(finder));
+
+  // Waits until the preview has tried out the import. The try holds the database, so a read inside runAsync before its
+  // end would never finish.
+  Future<void> waitForPreview(WidgetTester tester) => waitFor(
+        tester,
+        find.byWidgetPredicate((widget) =>
+            widget is Button &&
+            !widget.disabled &&
+            const [ValueKey("statement-preview-import"), ValueKey("statement-preview-import-anyway")]
+                .contains(widget.key)),
+      );
 
   // The account that the preview's first row names.
   Finder previewAccount(String name) =>
@@ -276,6 +288,7 @@ void main() {
     await linkGold(tester);
     await saveFormat(tester, card);
     await share(tester, [shared(novemberStatement())], until: find.text("Statement Preview"));
+    await waitForPreview(tester);
     expect(find.text("Statement Preview"), findsOneWidget);
     // The Change sheet marks the account whose format the file has.
     await tester.tap(key("statement-preview-account"));
@@ -287,7 +300,7 @@ void main() {
     expect(await imports(tester), isEmpty);
 
     await tester.tap(find.text("Import 3 Rows"));
-    await settle(tester);
+    await waitFor(tester, find.text("Statement Imported"));
     ExternalImport imported = (await imports(tester)).single;
     expect(imported.externalAccountFk, card.externalAccountPk);
     expect(imported.fileName, "meridian-nov.csv");
@@ -304,7 +317,7 @@ void main() {
     statementPdfReader = FakePdfReader(fragmentsOf(uniNovember()));
     await share(tester, [document("nov.pdf")], until: find.text("Meridian Card"));
     await tester.tap(find.text("Meridian Card"));
-    await waitFor(tester, find.text("Statement Preview"));
+    await waitForPreview(tester);
     expect(find.text("Statement Preview"), findsOneWidget);
     expect((await sources(tester)).map((s) => s.externalAccountFk), contains(card.externalAccountPk));
 
@@ -319,6 +332,7 @@ void main() {
     await settle(tester);
     await tester.tap(key("shared-account-" + gold.externalAccountPk));
     await waitFor(tester, previewAccount("Meridian Gold"));
+    await waitForPreview(tester);
     expect(find.text("Statement Preview"), findsOneWidget);
     expect(previewAccount("Meridian Gold"), findsOneWidget);
     expect((await sources(tester)).map((s) => s.externalAccountFk), [gold.externalAccountPk]);
@@ -339,7 +353,7 @@ void main() {
     await tester.enterText(find.byType(EditableText).first, "4821");
     await settle(tester);
     await tester.tap(find.text("Open"));
-    await waitFor(tester, find.text("Statement Preview"));
+    await waitForPreview(tester);
     expect(find.text("Statement Preview"), findsOneWidget);
 
     await tester.tap(key("statement-preview-account"));
@@ -364,19 +378,22 @@ void main() {
         "03.01.2027;ZIPRIDE*TRIP;12,40;;1.204,50",
       ])),
     ], until: find.text("Statement 1 of 3"));
+    await waitForPreview(tester);
     expect(find.text("Statement 1 of 3"), findsOneWidget);
     await tester.tap(find.text("Import 3 Rows"));
-    await settle(tester);
+    await waitFor(tester, find.text("Statement Imported"));
     await tester.binding.handlePopRoute();
     await waitFor(tester, find.text("Statement 2 of 3"));
 
     // An imported statement goes straight to the next one. One that is closed asks first.
+    await waitForPreview(tester);
     expect(find.text("Statement 2 of 3"), findsOneWidget);
     await tester.binding.handlePopRoute();
     await waitFor(tester, find.text("1 Statement Left"));
     expect(find.text("1 Statement Left"), findsOneWidget);
     await tester.tap(find.text("Next Statement"));
     await waitFor(tester, find.text("Statement 3 of 3"));
+    await waitForPreview(tester);
     expect(find.text("Statement 3 of 3"), findsOneWidget);
     await tester.binding.handlePopRoute();
     await waitFor(tester, find.text("open"));

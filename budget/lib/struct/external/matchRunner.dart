@@ -578,6 +578,20 @@ Future<MatchRunResult> runMatchingForAccount(FinanceDatabase db, String accountP
       writes: changed.length + settledPayments + corrections, changedExternals: changed);
 }
 
+// Runs the matching of an account and returns the keys of its external transactions that a Cashcaval entry is linked
+// with then.
+Future<Set<String>> linkedAfterMatching(FinanceDatabase db, String accountPk) async {
+  await runMatchingForAccount(db, accountPk);
+  return {
+    for (ExternalMatch m in await (db.select(db.externalMatches)
+          ..where((m) =>
+              m.externalAccountFk.equals(accountPk) &
+              m.kind.equalsValue(ExternalMatchKind.autoLinked)))
+        .get())
+      m.externalTransactionFk,
+  };
+}
+
 // Runs the engine for every external account. Returns whether it wrote anything.
 Future<bool> runMatchingForAll(FinanceDatabase db) async {
   bool wrote = false;
