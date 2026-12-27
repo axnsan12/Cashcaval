@@ -47,7 +47,7 @@ import 'package:budget/struct/driveFolders.dart';
 import 'package:budget/struct/storage/driveFileStorage.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
 import 'package:budget/struct/storage/storageConnection.dart';
-import 'package:budget/pages/storage/copyBackups.dart';
+import 'package:budget/pages/storage/copyToStorage.dart';
 import 'package:budget/struct/files/fileUploads.dart';
 import 'package:budget/pages/storage/storageFlow.dart';
 
@@ -778,7 +778,7 @@ Future<bool> signInAndSync(BuildContext context,
       next: next,
     );
     bool changed = await fileUploads.whilePaused(() async {
-      if (!await offerToCopyBackups(
+      if (!await offerToCopy(
         liveContext(context),
         to: const StorageConnection.googleDrive(),
         open: () => openDriveFolder(interactive: true),

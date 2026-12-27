@@ -85,6 +85,9 @@ class FakeDriveFiles implements DriveFiles {
     return id;
   }
 
+  // Moves a file to Drive's trash. It is in no list any more, and its details and content can still be read.
+  void trash(String fileId) => files[fileId] = (files[fileId]!.$1, files[fileId]!.$2, true);
+
   // Drive answers 404 for a deleted file and for one outside the drive.file scope alike.
   drive.File _readable(String fileId) {
     if (readFailure != null) throw readFailure!;

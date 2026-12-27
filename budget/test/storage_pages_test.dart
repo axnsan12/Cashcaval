@@ -3,16 +3,19 @@ import 'dart:io' show InternetAddress;
 import 'dart:typed_data';
 
 import 'package:budget/colors.dart';
-import 'package:budget/database/tables.dart' show FinanceDatabase;
+import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/accountsPage.dart';
 import 'package:budget/pages/storage/pickFolderPage.dart';
 import 'package:budget/pages/storage/storageFlow.dart';
+import 'package:budget/pages/storage/copyToStorage.dart';
 import 'package:budget/pages/storage/webDavPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/files/fileReader.dart' show attachmentDriveFiles;
 import 'package:budget/struct/files/fileUploads.dart';
 import 'package:budget/struct/files/knownFiles.dart';
 import 'package:budget/struct/files/localFiles.dart';
+import 'package:budget/struct/files/namedFile.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
@@ -28,13 +31,16 @@ import 'package:budget/widgets/openAttachment.dart' show fileStatusText;
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/saveBottomButton.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:googleapis/drive/v3.dart' show DriveApi;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'fakes/fake_drive_files.dart';
 import 'fakes/fake_file_storage.dart';
 import 'fakes/memory_local_files.dart';
 import 'fakes/memory_secret_store.dart';
@@ -444,14 +450,19 @@ void main() {
     expect(find.text("Nextcloud, ownCloud, NAS"), findsOneWidget);
   });
 
-  testWidgets('the Google account of the attachments can be logged out next to WebDAV', (tester) async {
+  testWidgets('a Google account without files can be logged out next to WebDAV', (tester) async {
     await saveWebDavConnection(nextcloud, "x");
     appStateSettings["hasSignedIn"] = true;
     appStateSettings["currentUserEmail"] = "mira@example.org";
     await open(tester, const AccountsPage());
     expect(find.text("cloud.example.org / Cashcaval"), findsOneWidget);
-    expect(find.text("Attachments · mira@example.org"), findsOneWidget);
+    expect(find.text("mira@example.org"), findsOneWidget);
     expectWholeTexts(tester);
+    await tester.ensureVisible(find.byKey(const ValueKey("drive-files")));
+    await tester.tap(find.byKey(const ValueKey("drive-files")));
+    await settle(tester);
+    expect(find.text("Logout"), findsOneWidget);
+    expect(find.text("Copy to WebDAV"), findsNothing);
   });
 
   testWidgets('the backups of the server are listed, and one can be deleted', (tester) async {
@@ -535,7 +546,7 @@ void main() {
         await connectNext(tester, textScale: textScale);
         // What the other devices wrote to the old storage comes first.
         expect(old.listed, ["Backups", "Sync"]);
-        expect(find.text("Copy Backups to WebDAV?"), findsOneWidget);
+        expect(find.text("Copy to WebDAV?"), findsOneWidget);
         expect(find.text("2 backups · 4.0 MB"), findsOneWidget);
         expect(find.text("The originals stay in cloud.example.org / Cashcaval."), findsOneWidget);
         expectWholeTexts(tester);
@@ -546,7 +557,7 @@ void main() {
         await tester.tap(find.text("Copy"));
         await tester.pump();
         await tester.pump(const Duration(seconds: 1));
-        expect(find.text("Copying Backups"), findsOneWidget);
+        expect(find.text("Copying"), findsOneWidget);
         expect(find.text("0 of 2 · 4.0 MB"), findsOneWidget);
         expectWholeTexts(tester);
         expect(isChanged(), isFalse);
@@ -566,7 +577,7 @@ void main() {
         await connectNext(tester, textScale: textScale);
         next.failure = const StorageException(StorageProblem.full, status: 507);
         await tap(tester, "Copy");
-        expect(find.text("Backups Not Copied"), findsOneWidget);
+        expect(find.text("Nothing Copied"), findsOneWidget);
         expect(find.text("nas.example.org / Cashcaval"), findsOneWidget);
         expect(find.text("Storage full · 507"), findsOneWidget);
         expectWholeTexts(tester);
@@ -578,21 +589,22 @@ void main() {
       });
     }
 
-    testWidgets('shows the Google account of the attachments once another storage is used', (tester) async {
+    testWidgets('shows the Google account below the storage once another one is used', (tester) async {
       await saveGoogleDriveConnection();
       appStateSettings["hasSignedIn"] = true;
       appStateSettings["currentUserEmail"] = "mira@example.org";
       googleUser = GoogleUser.fromStoredAccount();
       await open(tester, const AccountsPage());
       expect(find.text("Logout"), findsOneWidget);
-      expect(find.textContaining("Attachments"), findsNothing);
+      expect(find.byKey(const ValueKey("drive-files")), findsNothing);
       await useWebDavStorage(nextcloud, "x");
       await settle(tester);
       expect(find.text("Disconnect"), findsOneWidget);
-      expect(find.text("Attachments · mira@example.org"), findsOneWidget);
+      expect(find.byKey(const ValueKey("drive-files")), findsOneWidget);
+      expect(find.text("mira@example.org"), findsOneWidget);
       await useGoogleDriveStorage();
       await settle(tester);
-      expect(find.textContaining("Attachments"), findsNothing);
+      expect(find.byKey(const ValueKey("drive-files")), findsNothing);
     });
 
     testWidgets('leaves the backups where they are when the user says so', (tester) async {
@@ -607,7 +619,7 @@ void main() {
       await connectNext(tester);
       await tester.tapAt(const Offset(5, 5));
       await settle(tester);
-      expect(find.text("Copy Backups to WebDAV?"), findsNothing);
+      expect(find.text("Copy to WebDAV?"), findsNothing);
       expect(find.byType(WebDavPage), findsOneWidget);
       expect(isChanged(), isFalse);
 
@@ -619,7 +631,7 @@ void main() {
       await tester.tap(find.text("Cancel"));
       next.waitBeforeWrite!.complete();
       await settle(tester);
-      expect(find.text("Copying Backups"), findsNothing);
+      expect(find.text("Copying"), findsNothing);
       expect(find.byType(WebDavPage), findsOneWidget);
       expect(isChanged(), isFalse);
       expect(secrets.values.values, ["x"]);
@@ -629,12 +641,80 @@ void main() {
     testWidgets('goes on without the backups when the old server is gone', (tester) async {
       old.failure = const StorageException(StorageProblem.unreachable);
       await connectNext(tester);
-      expect(find.text("Backups Not Copied"), findsOneWidget);
+      expect(find.text("Nothing Copied"), findsOneWidget);
       expect(find.text("cloud.example.org / Cashcaval"), findsOneWidget);
       expect(find.text("Server not reachable"), findsOneWidget);
       expect(isChanged(), isFalse);
       await tap(tester, "Change Without Copying");
       expect(isChanged(), isTrue);
+    });
+
+    group('takes the files along', () {
+      final Uint8List receipt = Uint8List(1024 * 1024);
+      const String path = "2026-12-26-093000receipt.jpg";
+
+      Future<NamedFile> row() async => (await namedFileOf(global.database, fileKeyOf(receipt)))!;
+
+      setUp(() async {
+        await global.database.into(global.database.namedFiles).insert(NamedFilesCompanion.insert(
+              filePk: fileKeyOf(receipt),
+              provider: nextcloud.place,
+              path: path,
+              size: receipt.length,
+            ));
+        old.files[path] = receipt;
+      });
+
+      testWidgets('before the backups, and names the new storage after the change', (tester) async {
+        await connectNext(tester);
+        expect(find.text("1 file · 2 backups · 5.0 MB"), findsOneWidget);
+        expectWholeTexts(tester);
+        next.beforeWrite = (_) => expect(isChanged(), isFalse);
+        await tap(tester, "Copy");
+        expect(next.writes, [path, ...names]);
+        expect(isChanged(), isTrue);
+        expect((await row()).provider, "nas.example.org / Cashcaval");
+      });
+
+      testWidgets('and leaves the rows alone when the user cancels in the middle', (tester) async {
+        await connectNext(tester);
+        next.waitBeforeWrite = Completer();
+        await tester.tap(find.text("Copy"));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        await tester.tap(find.text("Cancel"));
+        next.waitBeforeWrite!.complete();
+        await settle(tester);
+        expect(isChanged(), isFalse);
+        expect((await row()).provider, nextcloud.place);
+      });
+
+      testWidgets('and says how far it came when the storage is full, before going on without the rest', (tester) async {
+        await connectNext(tester);
+        next.beforeWrite = (written) {
+          if (written != path) throw const StorageException(StorageProblem.full, status: 507);
+        };
+        await tap(tester, "Copy");
+        expect(find.text("1 of 3 Copied"), findsOneWidget);
+        await tap(tester, "Change Without Copying");
+        expect(isChanged(), isTrue);
+        expect((await row()).provider, "nas.example.org / Cashcaval");
+      });
+
+      testWidgets('and a file that waits goes to the new storage alone', (tester) async {
+        Uint8List waits = Uint8List(10);
+        await addFile(global.database, bytes: waits, path: "waits.txt");
+        old.failure = null;
+        await connectNext(tester);
+        // The question is open, and nothing uploads to the old storage meanwhile.
+        await tester.runAsync(() => fileUploads.run());
+        expect(old.files.keys, isNot(contains("waits.txt")));
+        await tap(tester, "Copy");
+        await settle(tester);
+        expect(next.files["waits.txt"], waits);
+        expect(old.files.keys, isNot(contains("waits.txt")));
+        expect(fileUploads.waiting, isEmpty);
+      });
     });
 
     testWidgets('asks nothing when the new storage has the backups', (tester) async {
@@ -654,9 +734,59 @@ void main() {
   });
 
   group('files on Data Backup', () {
-    setUp(() => saveWebDavConnection(nextcloud, "x"));
+    late FakeDriveFiles drive;
+    late List<String> scopes;
+
+    setUp(() async {
+      drive = FakeDriveFiles();
+      scopes = googleScopes;
+      attachmentDriveFiles = openDriveFiles = () async => drive;
+      await saveWebDavConnection(nextcloud, "x");
+    });
+    tearDown(() => googleScopes = scopes);
+
+    // Signs in to Google with access to the files.
+    void signIn() {
+      googleUser = GoogleUser(email: "mira@example.com", displayName: "Mira");
+      googleScopes = [...googleBaseScopes, DriveApi.driveFileScope];
+      appStateSettings["hasSignedIn"] = true;
+      appStateSettings["currentUserEmail"] = "mira@example.com";
+    }
+
+    Future<void> addReceipts(int count) async {
+      await global.database.into(global.database.wallets).insert(
+          WalletsCompanion.insert(walletPk: const Value("card"), name: "Card", order: 0));
+      for (int i = 0; i < count; i++) {
+        String id = drive.addContent("receipt-$i.jpg", Uint8List.fromList([i, 1, 2]));
+        await global.database.into(global.database.transactions).insert(TransactionsCompanion.insert(
+            name: "Shop", amount: -1, note: driveLinkOf(id), categoryFk: "0", walletFk: const Value("card")));
+      }
+    }
+
+    Finder row = find.byKey(const ValueKey("drive-files"));
 
     for (double textScale in [1.0, 1.5]) {
+      testWidgets('count what is still in Google Drive, and copy it at text scale $textScale', (tester) async {
+        await addReceipts(3);
+        signIn();
+        await open(tester, const AccountsPage(), textScale: textScale);
+        expect(find.descendant(of: row, matching: find.text("3 files · mira@example.com")), findsOneWidget);
+        await tester.ensureVisible(row);
+        await settle(tester);
+        await tester.tap(row);
+        await settle(tester);
+        expect(find.text("Logout"), findsOneWidget);
+        expectWholeTexts(tester);
+        await tester.tap(find.text("Copy to WebDAV"));
+        await settle(tester);
+        expect(storage.files, hasLength(3));
+        expect(storageConnection!.place, nextcloud.place);
+        expect(find.text("3 files copied"), findsOneWidget);
+        // The account stays, because the user is still signed in.
+        expect(find.descendant(of: row, matching: find.text("mira@example.com")), findsOneWidget);
+        await dismissSnackbars(tester);
+      });
+
       testWidgets('say how many wait and why at text scale $textScale', (tester) async {
         storage.failure = const StorageException(StorageProblem.unreachable);
         await addFile(global.database, bytes: Uint8List(3), path: "a.txt");
@@ -665,6 +795,7 @@ void main() {
         await open(tester, const AccountsPage(), textScale: textScale);
         expect(find.text("2 files waiting to upload"), findsOneWidget);
         expect(find.text("Server not reachable"), findsOneWidget);
+        expect(row, findsNothing);
         expectWholeTexts(tester);
         storage.failure = null;
         await tester.ensureVisible(find.byKey(const ValueKey("waiting-files")));
@@ -730,6 +861,75 @@ void main() {
       expect(openedByUser, [false, true]);
       expect(storage.files.keys, ["a.txt"]);
       await tester.pump(const Duration(seconds: 3));
+    });
+
+    // A file that the user has deleted in Google Drive.
+    Future<void> addGoneFile() => global.database.into(global.database.namedFiles).insert(NamedFilesCompanion.insert(
+        filePk: fileKeyOf([9]), provider: googleDrivePlace, path: "gone.jpg", size: 1, driveFileId: const Value("gone")));
+
+    testWidgets('are missing from the offer when they are gone from Google Drive, and it says so', (tester) async {
+      await saveGoogleDriveConnection();
+      await addReceipts(2);
+      await addGoneFile();
+      signIn();
+      // The last sync with Google Drive would ask the real one.
+      appStateSettings["backupSync"] = false;
+      await open(tester, const Scaffold());
+      unawaited(offerToCopy(navigatorKey.currentContext!, to: nextcloud, open: () async => storage));
+      await settle(tester);
+      expect(find.text("2 files · 0.0 MB"), findsOneWidget);
+      expect(find.textContaining("No access to 1 file in Google Drive."), findsOneWidget);
+      await tester.tap(find.text("Don't Copy"));
+      await settle(tester);
+      // The storage changes now, and the answer still counts.
+      await saveWebDavConnection(nextcloud, "x");
+      offerFilesInDrive(navigatorKey.currentContext!);
+      await tester.pump(const Duration(seconds: 2));
+      await settle(tester);
+      expect(find.text("Copy to WebDAV?"), findsNothing);
+    });
+
+    testWidgets('say after a copy which of them Cashcaval could not read', (tester) async {
+      await addReceipts(2);
+      await addGoneFile();
+      signIn();
+      await open(tester, const AccountsPage());
+      expect(find.descendant(of: row, matching: find.text("3 files · mira@example.com")), findsOneWidget);
+      await tester.ensureVisible(row);
+      await settle(tester);
+      await tester.tap(row);
+      await settle(tester);
+      await tester.tap(find.text("Copy to WebDAV"));
+      await settle(tester);
+      expect(find.text("2 files copied"), findsOneWidget);
+      expect(find.text("No access to 1 file in Google Drive"), findsOneWidget);
+      expect(find.descendant(of: row, matching: find.text("1 file · mira@example.com")), findsOneWidget);
+      await dismissSnackbars(tester);
+    });
+
+    testWidgets('are offered for a copy once, to a user who changed the storage before', (tester) async {
+      await addReceipts(1);
+      signIn();
+      await open(tester, const Scaffold());
+      offerFilesInDrive(navigatorKey.currentContext!);
+      await tester.pump(const Duration(seconds: 2));
+      await settle(tester);
+      expect(find.text("Copy to WebDAV?"), findsOneWidget);
+      expect(find.text("1 file · Google Drive"), findsOneWidget);
+      await tester.tap(find.text("Not Now"));
+      await settle(tester);
+      expect(storage.files, isEmpty);
+      expect(await offerFilesInDrive(navigatorKey.currentContext!), isFalse);
+      expect(find.text("Copy to WebDAV?"), findsNothing);
+    });
+
+    testWidgets('are not offered without any, or with Google Drive as the storage', (tester) async {
+      await open(tester, const Scaffold());
+      expect(await offerFilesInDrive(navigatorKey.currentContext!), isFalse);
+      await addReceipts(1);
+      await saveGoogleDriveConnection();
+      signIn();
+      expect(await offerFilesInDrive(navigatorKey.currentContext!), isFalse);
     });
   });
 

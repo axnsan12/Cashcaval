@@ -1,6 +1,6 @@
 import 'package:budget/colors.dart';
 import 'package:budget/functions.dart';
-import 'package:budget/pages/storage/copyBackups.dart';
+import 'package:budget/pages/storage/copyToStorage.dart';
 import 'package:budget/pages/storage/pickFolderPage.dart';
 import 'package:budget/pages/storage/storageFlow.dart';
 import 'package:budget/struct/driveFolders.dart' show cashcavalDriveFolderName;
@@ -175,7 +175,7 @@ class _WebDavPageState extends State<WebDavPage> {
       StorageConnection connection =
           StorageConnection.webDav(address: address.toString(), user: user, folder: folder, serverMark: serverMark);
       bool changed = await fileUploads.whilePaused(() async {
-        if (!await offerToCopyBackups(
+        if (!await offerToCopy(
           liveContext(context),
           to: connection,
           open: () => openFileStorage(connection, password: password, byUser: true),

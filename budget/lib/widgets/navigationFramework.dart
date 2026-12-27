@@ -32,6 +32,7 @@ import 'package:budget/pages/walletDetailsPage.dart';
 import 'package:budget/pages/creditDebtTransactionsPage.dart';
 import 'package:budget/struct/exchangeRateUpdates.dart';
 import 'package:budget/struct/files/fileUploads.dart';
+import 'package:budget/pages/storage/copyToStorage.dart';
 import 'package:budget/struct/external/scan/scanDiagnostics.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/pages/tagsFromNotesPage.dart'
@@ -575,6 +576,9 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
           if (inFront) openBackupReminderPopupCheck(context);
         });
       }
+
+      // Cashcaval: a user of another storage can have files in Google Drive from before.
+      offerFilesInDrive(context);
 
       // Cashcaval: after the upgrade that adds people, tells the user about the people read from the
       // notes and offers the tags, once the dialogs above are closed.

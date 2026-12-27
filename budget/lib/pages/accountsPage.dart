@@ -239,11 +239,7 @@ class AccountsPageState extends State<AccountsPage> {
                       ),
                       const SizedBox(height: 25),
                       const WaitingFilesRow(),
-                      if (!isGoogleDriveStorage &&
-                          appStateSettings["hasSignedIn"] == true)
-                        AttachmentsAccountRow(
-                            email: (appStateSettings["currentUserEmail"] ?? "")
-                                .toString()),
+                      const DriveFilesRow(),
                       // if (kIsWeb)
                       //   Padding(
                       //     padding: const EdgeInsetsDirectional.symmetric(

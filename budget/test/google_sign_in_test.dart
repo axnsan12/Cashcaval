@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:budget/colors.dart';
 import 'package:budget/pages/homePage/homePageBackupBanner.dart';
-import 'package:budget/pages/storage/copyBackups.dart';
+import 'package:budget/pages/storage/copyToStorage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
@@ -333,7 +333,7 @@ void main() {
         bool opened = false;
         bool? goOn;
         await runReal(tester, () async {
-          unawaited(offerToCopyBackups(
+          unawaited(offerToCopy(
             navigatorKey.currentContext!,
             to: const StorageConnection.webDav(address: "https://cloud.example.org/dav", user: "mira", folder: "Cashcaval"),
             open: () async {

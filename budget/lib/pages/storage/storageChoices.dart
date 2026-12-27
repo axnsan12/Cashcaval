@@ -1,5 +1,9 @@
+import 'package:budget/pages/storage/copyToStorage.dart';
 import 'package:budget/pages/storage/storageFlow.dart';
+import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/files/driveFilesLeft.dart';
 import 'package:budget/struct/files/fileUploads.dart';
+import 'package:budget/struct/files/knownFiles.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
 import 'package:budget/struct/storage/storageConnection.dart';
@@ -242,40 +246,81 @@ class WaitingFilesRow extends StatelessWidget {
   }
 }
 
-// The Google account that holds the attachments while another storage is in use. Shown for a user who is signed in to
-// one, because Data Backup is where they log out.
-class AttachmentsAccountRow extends StatelessWidget {
-  const AttachmentsAccountRow({required this.email, super.key});
+// Google Drive while another storage is in use: how many files are still there alone, and the account that the user is
+// signed in to. A tap offers to copy the files and to log out. Shows nothing without files and without an account.
+class DriveFilesRow extends StatefulWidget {
+  const DriveFilesRow({super.key});
 
-  final String email;
+  @override
+  State<DriveFilesRow> createState() => _DriveFilesRowState();
+}
 
-  Future<void> askToLogOut(BuildContext context) async {
-    dynamic confirmed = await openPopup(
+class _DriveFilesRowState extends State<DriveFilesRow> {
+  int count = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    loginChanges.addListener(countFiles);
+    knownFiles.addListener(countFiles);
+    countFiles();
+  }
+
+  @override
+  void dispose() {
+    loginChanges.removeListener(countFiles);
+    knownFiles.removeListener(countFiles);
+    super.dispose();
+  }
+
+  // Runs after a change of the storage, too, so it always draws the row again.
+  Future<void> countFiles() async {
+    int found = isGoogleDriveStorage || appDataClosed ? 0 : await countFilesInDrive(database);
+    if (mounted) setState(() => count = found);
+  }
+
+  bool get isSignedIn => appStateSettings["hasSignedIn"] == true;
+
+  // How many files there are, and the account.
+  String get description {
+    String email = isSignedIn ? (appStateSettings["currentUserEmail"] ?? "").toString() : "";
+    return [if (count > 0) fileCountText(count), if (email != "") email].join(" · ");
+  }
+
+  Future<void> open(BuildContext context) async {
+    dynamic choice = await openPopup(
       context,
       icon: MoreIcons.google_drive,
       iconScale: 0.9,
       title: "google-drive".tr(),
-      subtitle: email,
-      description: "logout-attachments-description".tr(),
+      subtitle: count > 0 ? fileCountText(count) : description,
+      description: count == 0 ? null : "files-in-drive-description".tr(),
       onCancel: () => popRoute(context),
       onCancelLabel: "cancel".tr(),
-      onSubmit: () => popRoute(context, true),
-      onSubmitLabel: "logout".tr(),
+      onSubmit: () => popRoute(context, count > 0 ? "copy" : "logout"),
+      onSubmitLabel: count > 0 ? "copy-to".tr(args: [storageConnection!.label]) : "logout".tr(),
+      onExtraLabel2: count > 0 && isSignedIn ? "logout".tr() : null,
+      onExtra2: count > 0 && isSignedIn ? () => popRoute(context, "logout") : null,
     );
-    if (confirmed == true) await signOutGoogle();
+    if (choice == "logout") await signOutGoogle();
+    if (choice == "copy") await copyFilesFromDrive(liveContext(context));
   }
 
   @override
   Widget build(BuildContext context) {
+    if (isGoogleDriveStorage || storageConnection == null || (count == 0 && !isSignedIn)) {
+      return const SizedBox.shrink();
+    }
     return Padding(
       padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
       child: SettingsContainerOutlined(
+        key: const ValueKey("drive-files"),
         title: "google-drive".tr(),
-        description: "attachments".tr() + (email == "" ? "" : " · " + email),
+        description: description,
         icon: MoreIcons.google_drive,
         iconScale: 0.87,
         isWideOutlined: true,
-        onTap: () => askToLogOut(context),
+        onTap: () => open(context),
       ),
     );
   }

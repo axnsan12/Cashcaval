@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:budget/colors.dart';
 import 'package:budget/database/generatePreviewData.dart' show checkLockedFeatureIfInDemoMode;
 import 'package:budget/functions.dart';
+import 'package:budget/pages/storage/copyToStorage.dart';
 import 'package:budget/pages/storage/webDavPage.dart';
 import 'package:budget/struct/files/fileUploads.dart';
 import 'package:budget/struct/settings.dart';
@@ -102,6 +103,8 @@ Future<void> syncNewStorage(BuildContext context) async {
     loadingIndeterminateKey.currentState?.setVisibility(false);
   }
   unawaited(fileUploads.run(interactive: !isGoogleDriveStorage));
+  // The sync brings the rows of the files that another device has copied already.
+  await offerFilesInDrive(liveContext(context));
 }
 
 // Lets the user enter the password again, after the storage has refused the one that Cashcaval has.

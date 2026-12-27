@@ -1,9 +1,9 @@
 import 'dart:typed_data';
 
 import 'package:budget/struct/cloudBackups.dart';
-import 'package:budget/struct/storage/backupCopy.dart';
 import 'package:budget/struct/storage/driveFileStorage.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
+import 'package:budget/struct/storage/storageCopy.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
 
@@ -28,15 +28,18 @@ void main() {
     }
   });
 
-  Future<BackupCopy> prepare() async => BackupCopy.prepare(await CloudBackups(from).list(), to);
+  Future<StorageCopy> prepareCopy(List<CloudBackup> backups, FileStorage to) async =>
+      StorageCopy(await backupsToCopy(backups, to));
 
-  Future<bool> run(BackupCopy copy, {bool Function()? shouldStop, void Function()? onProgress}) =>
+  Future<StorageCopy> prepare() async => prepareCopy(await CloudBackups(from).list(), to);
+
+  Future<bool> run(StorageCopy copy, {bool Function()? shouldStop, void Function()? onProgress}) =>
       copy.run(shouldStop: shouldStop ?? () => false, onProgress: onProgress ?? () {});
 
   test('copies the backups that the new storage lacks, newest first, and leaves the old ones', () async {
     to.files["$backupsFolder/${backupOf(2)}"] = content(20);
     to.files["$backupsFolder/holiday.txt"] = content(1);
-    BackupCopy copy = await prepare();
+    StorageCopy copy = await prepare();
     expect((copy.count, copy.size, copy.copied, copy.copiedSize), (2, 40, 0, 0));
     List<(int, int)> progress = [];
     expect(await run(copy, onProgress: () => progress.add((copy.copied, copy.copiedSize))), isTrue);
@@ -53,7 +56,7 @@ void main() {
     FakeDriveFiles files = FakeDriveFiles();
     DriveFileStorage drive = DriveFileStorage(files);
     await drive.write("$backupsFolder/${backupOf(3)}", content(4));
-    BackupCopy copy = await BackupCopy.prepare(await CloudBackups(from).list(), drive);
+    StorageCopy copy = await prepareCopy(await CloudBackups(from).list(), drive);
     expect(copy.count, 3);
     expect(await run(copy), isTrue);
     List<CloudBackup> copied = await CloudBackups(drive).list();
@@ -62,10 +65,10 @@ void main() {
   });
 
   test('goes on after a failure where it stopped, and says which storage failed', () async {
-    BackupCopy copy = await prepare();
+    StorageCopy copy = await prepare();
     await expectLater(
       run(copy, onProgress: () => to.failure = const StorageException(StorageProblem.full, status: 507)),
-      throwsA(isA<BackupCopyException>()
+      throwsA(isA<StorageCopyException>()
           .having((e) => e.whileReading, "whileReading", isFalse)
           .having((e) => (e.cause as StorageException).problem, "problem", StorageProblem.full)),
     );
@@ -74,7 +77,7 @@ void main() {
     from.failure = const StorageException(StorageProblem.unreachable);
     await expectLater(
       run(copy),
-      throwsA(isA<BackupCopyException>().having((e) => e.whileReading, "whileReading", isTrue)),
+      throwsA(isA<StorageCopyException>().having((e) => e.whileReading, "whileReading", isTrue)),
     );
     from.failure = null;
     int calls = to.calls;
@@ -85,13 +88,14 @@ void main() {
   });
 
   test('leaves out a backup that is gone by now, and ends when it is stopped', () async {
-    BackupCopy copy = await prepare();
+    StorageCopy copy = await prepare();
     from.files.remove("$backupsFolder/${backupOf(3)}");
     expect(await run(copy, shouldStop: () => to.files.isNotEmpty), isFalse);
     expect(to.files.keys, ["$backupsFolder/${backupOf(2)}"]);
-    expect(copy.copied, 2);
+    expect(copy.copied, 1);
     expect(await run(copy), isTrue);
     expect(to.files, hasLength(2));
+    expect((copy.copied, copy.count), (2, 3));
   });
 
   test("the older backups of Google Drive get their time into the name, and rotation keeps them", () async {
@@ -107,7 +111,7 @@ void main() {
       files.contents[id] = content(month);
     }
     List<CloudBackup> older = await listOlderDriveBackups(files, (_) => false);
-    BackupCopy copy = await BackupCopy.prepare(older, to);
+    StorageCopy copy = await prepareCopy(older, to);
     expect(copy.count, 2);
     expect(await run(copy), isTrue);
     List<String> names = [
@@ -117,6 +121,6 @@ void main() {
     expect((await CloudBackups(to).list()).map((backup) => backup.name), names);
     expect(to.files["$backupsFolder/${names.last}"], content(1));
     expect(await CloudBackups(to).rotate(DateTime(2026, 12, 27)), 0);
-    expect((await BackupCopy.prepare(older, to)).count, 0);
+    expect((await prepareCopy(older, to)).count, 0);
   });
 }

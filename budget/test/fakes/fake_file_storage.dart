@@ -25,6 +25,7 @@ class FakeFileStorage implements FileStorage {
 
   void _called() {
     calls++;
+    if (closed) throw const StorageException(StorageProblem.unreachable);
     if (failure != null) throw failure!;
   }
 
