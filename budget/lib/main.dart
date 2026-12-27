@@ -1,5 +1,6 @@
 import 'package:budget/functions.dart';
 import 'package:budget/pages/accountsPage.dart';
+import 'package:budget/struct/appRestart.dart' show setStartScreenTheme;
 import 'package:budget/struct/external/matchRunner.dart' show startExternalMatching;
 import 'package:budget/struct/cashewApp.dart';
 import 'package:budget/struct/currencyFunctions.dart';
@@ -122,6 +123,8 @@ void main() async {
         ),
       ),
     );
+    // Cashcaval: the next start takes the theme from its first frame on.
+    setStartScreenTheme();
   });
 }
 

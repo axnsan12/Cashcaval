@@ -165,6 +165,25 @@ Future<bool> restartApp() async {
   return false;
 }
 
+// Tells Android the app's theme, for the screen that it shows while the app starts. Android keeps the answer for all
+// later starts, also the one after a restore. It otherwise follows the phone's theme, so a dark app on a phone
+// with a light theme starts through a white screen. Android 11 and earlier always do.
+Future<void> setStartScreenTheme() async {
+  if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+  try {
+    await appRestartChannel.invokeMethod<void>(
+      "setNightMode",
+      switch (appStateSettings["theme"]) {
+        "dark" || "black" => true,
+        "light" => false,
+        _ => null,
+      },
+    );
+  } catch (e) {
+    print("Error setting the theme of the start screen: " + e.toString());
+  }
+}
+
 // Completes once the app is in front. Android starts no activity for an app in the background, such as
 // when the user leaves Cashcaval while a backup downloads.
 Future<void> _untilInFront() async {

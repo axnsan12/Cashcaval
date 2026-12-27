@@ -257,7 +257,8 @@ data under the running app. The app then restarts by itself.
   the old one. A start then finds either the new file with its own settings, or the old file with the
   current ones.
 - **Android** starts `RestartActivity` in a process of its own, which ends the app's process and opens the
-  app again, with the app's icon on the splash screen. It waits until Cashcaval is in front, because
+  app again, with the app's icon on the splash screen. From Android 12 on, that screen has the app's theme, which
+  the app tells Android at each start (`setStartScreenTheme`). It waits until Cashcaval is in front, because
   Android opens no activity for an app in the background.
 - **The web** reloads the page at the app's base address, so an app link in the address bar doesn't run
   again on the new data.

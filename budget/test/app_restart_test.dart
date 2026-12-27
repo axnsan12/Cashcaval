@@ -492,6 +492,25 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     });
 
+    testWidgets('has the theme of the app from the first frame on', (tester) async {
+      List<Object?> sent = [];
+      messenger.setMockMethodCallHandler(appRestartChannel, (call) async {
+        expect(call.method, "setNightMode");
+        sent.add(call.arguments);
+        return null;
+      });
+      for (String theme in ["dark", "black", "light", "system"]) {
+        appStateSettings["theme"] = theme;
+        await setStartScreenTheme();
+      }
+      expect(sent, [true, true, false, null]);
+      // An Android without the channel, or one that refuses, leaves the app running.
+      messenger.setMockMethodCallHandler(
+          appRestartChannel, (call) async => throw PlatformException(code: "night"));
+      await setStartScreenTheme();
+      debugDefaultTargetPlatformOverride = null;
+    });
+
     testWidgets('fails at once when Android refuses it', (tester) async {
       messenger.setMockMethodCallHandler(
           appRestartChannel, (call) async => throw PlatformException(code: "restart"));

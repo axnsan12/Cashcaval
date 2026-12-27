@@ -2,6 +2,7 @@ package me.cvjd.cashcaval
 
 import android.app.Activity
 import android.app.ActivityOptions
+import android.app.UiModeManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -26,9 +27,28 @@ class AppRestart(private val activity: Activity, messenger: BinaryMessenger) {
                 } catch (e: Exception) {
                     result.error("restart", e.message ?: e.javaClass.simpleName, null)
                 }
+                "setNightMode" -> {
+                    setNightMode(call.arguments as Boolean?)
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }
+    }
+
+    /**
+     * Sets the theme of the splash screen, where Android can keep one for the app: dark, light, or
+     * the phone's with null.
+     */
+    private fun setNightMode(night: Boolean?) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        activity.getSystemService(UiModeManager::class.java).setApplicationNightMode(
+            when (night) {
+                true -> UiModeManager.MODE_NIGHT_YES
+                false -> UiModeManager.MODE_NIGHT_NO
+                null -> UiModeManager.MODE_NIGHT_AUTO
+            }
+        )
     }
 
     fun detach() {
