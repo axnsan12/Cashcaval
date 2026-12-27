@@ -138,6 +138,9 @@ void main() {
     ]);
     expect([for (var e in grouped) if (e.namesItem) e.item.transactionPk], ["soap-back"]);
     expect([for (var e in grouped) if (e.linkedBelow) e.item.transactionPk], ["milk", "soap", "friends"]);
+    List<ListGroupedEntry<Transaction>> plain =
+        groupListEntries([row("back", amount: 40, linkedTo: "shoes"), row("shoes"), row("tea")], (t) => t, composites);
+    expect([for (var e in plain) if (e.linkedBelow) e.item.transactionPk], ["shoes"]);
   });
 
   test('what is linked to a whole receipt stays where it is when the list has only one item of it', () {

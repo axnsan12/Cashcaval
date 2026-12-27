@@ -1779,11 +1779,15 @@ class _EditorItemRow extends StatelessWidget {
         if (item.tagPks.contains(label.pk))
           UserTagChip(tag: (label as TagLabel).tag),
     ];
-    Widget name = TextFont(
-      text: title,
-      fontSize: 15,
-      maxLines: 1,
-      textColor: unnamed ? getColor(context, "textLight") : null,
+    // Starts at the edge of the chips below it, which have a margin of 3.
+    Widget name = Padding(
+      padding: const EdgeInsetsDirectional.only(start: 3),
+      child: TextFont(
+        text: title,
+        fontSize: 15,
+        maxLines: 1,
+        textColor: unnamed ? getColor(context, "textLight") : null,
+      ),
     );
     return Tappable(
       color: Colors.transparent,
@@ -1813,7 +1817,7 @@ class _EditorItemRow extends StatelessWidget {
               canEditByLongPress: false,
               onTap: onTap,
             ),
-            SizedBox(width: 10),
+            SizedBox(width: 7),
             Expanded(
               child: chips.isEmpty
                   ? NameWithoutChips(name: name, gap: 2)

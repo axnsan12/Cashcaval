@@ -7,8 +7,10 @@ import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/transactionEntries.dart';
 import 'package:budget/widgets/transactionEntry/chipLine.dart';
 import 'package:budget/widgets/transactionEntry/compositeRows.dart';
+import 'package:budget/widgets/transactionEntry/connectorLine.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryAmount.dart';
+import 'package:budget/widgets/transactionEntry/transactionEntryExpandedActions.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
 import 'package:budget/pages/transactionFilters.dart' show SearchFilters;
 import 'package:budget/widgets/watchAllWallets.dart';
@@ -91,6 +93,29 @@ void main() {
       tester.getRect(find.descendant(of: row, matching: find.byType(TransactionEntryAmount)).first);
   double top(WidgetTester tester, Finder row) => tester.getRect(row).top;
 
+  // Returns where the pieces of the line of `row` are on the screen. An elbow is as high as its line and ends at
+  // the icon.
+  List<Rect> linesOf(WidgetTester tester, Finder row) {
+    RenderBox box = tester.renderObject(find.ancestor(of: row, matching: find.byType(LinkedRowLine)));
+    List<Rect> lines = [];
+    if (box.size.isEmpty) {
+      expect(box, paintsNothing);
+      return lines;
+    }
+    expect(
+        box,
+        paints
+          ..everything((method, arguments) {
+            if (arguments.isEmpty || arguments.last is! Paint) return true;
+            Paint paint = arguments.last as Paint;
+            if (paint.style != PaintingStyle.stroke || paint.strokeWidth != 1.5) return true;
+            if (method == #drawLine) lines.add(Rect.fromPoints(arguments[0] as Offset, arguments[1] as Offset));
+            if (method == #drawPath) lines.add((arguments[0] as Path).getBounds());
+            return true;
+          }));
+    return [for (Rect line in lines) line.shift(box.localToGlobal(Offset.zero))];
+  }
+
   for (double scale in [1.0, 1.5]) {
     testWidgets('linked rows of a bill have the layout of its items, at text scale $scale', (tester) async {
       late String bill;
@@ -125,6 +150,8 @@ void main() {
         expect(icon(tester, r).left, closeTo(item.left, 0.5));
         expect(amount(tester, r).right, closeTo(amount(tester, itemOf("TV")).right, 0.5));
         expect(tester.getSize(r).height, closeTo(tester.getSize(itemOf("TV")).height, 1));
+        // The line from the row above ends at the icon's middle.
+        expect(linesOf(tester, r).last.bottom, closeTo(icon(tester, r).center.dy, 0.5));
       }
       // Only the row for an item names it. The one of another day stands alone and names the bill.
       Finder chip(String pk) => find.descendant(of: entryOf(pk), matching: find.byKey(const ValueKey("link-chip")));
@@ -227,6 +254,19 @@ void main() {
       double plain = tester.getSize(itemOf("Plan")).height;
       expect(plain, closeTo(tester.getSize(itemOf("TV")).height, 0.01));
       expect(tester.getSize(itemOf("Boxes")).height, greaterThan(plain + 10));
+      // The line starts behind the icon of the header, also in a header that large text makes higher.
+      Finder header = find.byType(CompositeHeaderRow);
+      Finder column = find.ancestor(
+          of: find.descendant(of: header, matching: find.byType(CategoryIcon)).first,
+          matching: find.byType(CustomPaint));
+      Rect headerIcon = icon(tester, header).shift(-tester.getTopLeft(column.first));
+      expect(
+          tester.renderObject(column.first),
+          paints
+            ..something((method, arguments) =>
+                method == #drawLine &&
+                (arguments[0] as Offset).dy > headerIcon.top &&
+                (arguments[0] as Offset).dy < headerIcon.bottom));
     });
 
     testWidgets('a linked fee without a chip has its icon, name and amount on one line, at text scale $scale',
@@ -266,6 +306,97 @@ void main() {
       await pump(accounts: true);
       expectOverChips(tester, entryOf("game fee"), "game fee", lines: 1);
       expect(tester.getSize(entryOf("game fee")).height, closeTo(plain, 0.01));
+    });
+  }
+
+  // The line starts at the bottom of the icon of `main`, goes on into `linked`, and ends at the middle of its icon.
+  void expectJoined(WidgetTester tester, Finder main, Finder linked) {
+    Rect start = icon(tester, main), end = icon(tester, linked);
+    List<Rect> stem = linesOf(tester, main);
+    Rect elbow = linesOf(tester, linked).last;
+    expect(stem.first.top, closeTo(start.bottom, 0.5));
+    expect(stem.last.bottom, closeTo(tester.getRect(main).bottom, 0.5));
+    for (Rect line in stem) expect(line.left, closeTo(start.center.dx, 0.5));
+    expect(elbow.top, closeTo(stem.last.bottom, 0.5));
+    expect(elbow.left, closeTo(start.center.dx, 0.5));
+    expect(elbow.bottom, closeTo(end.center.dy, 0.5));
+    expect(end.left - elbow.right, inInclusiveRange(0, 3));
+  }
+
+  for (double scale in [1.0, 1.5]) {
+    for (int layout in [0, 1, 2]) {
+      testWidgets('the line of a linked row joins the two icons, in layout $layout at text scale $scale',
+          (tester) async {
+        await loadTestSettings({
+          "selectedWalletPk": "card",
+          "transactionEntryLayoutType": layout,
+          "transactionActionType": 1,
+        });
+        await pumpList(tester, scale: scale, (db) async {
+          await addRow(db, "game", -480, repeats: false);
+          await addRow(db, "game fee", -1.2, category: "fees", to: "game", repeats: false);
+          await addRow(db, "other", -5, repeats: false);
+        });
+        expect(tester.takeException(), isNull);
+        expect(find.byType(LinkedRowLine), findsNWidgets(2));
+        Finder main = entryOf("game"), linked = entryOf("game fee");
+        expectJoined(tester, main, linked);
+        // An open row shows its actions under its first line, and is higher for it.
+        for (Finder row in [main, linked]) {
+          double closed = tester.getSize(row).height;
+          await tester.tap(find.descendant(of: row, matching: find.byType(CategoryIcon)).first);
+          await settle(tester);
+          expect(tester.getSize(row).height, greaterThan(closed + 20));
+          expectJoined(tester, main, linked);
+        }
+      });
+    }
+  }
+
+  testWidgets('the line goes around the action of an open row', (tester) async {
+    await loadTestSettings({"selectedWalletPk": "card", "transactionActionType": 1});
+    await pumpList(tester, (db) async {
+      await addRow(db, "game", -480);
+      await addRow(db, "game fee", -1.2, category: "fees", to: "game", repeats: false);
+    });
+    Finder main = entryOf("game");
+    expect(linesOf(tester, main), hasLength(1));
+    await tester.tap(find.descendant(of: main, matching: find.byType(CategoryIcon)).first);
+    await settle(tester);
+    Rect action = tester.getRect(find.descendant(of: main, matching: find.byType(TransactionEntryActionPill)));
+    List<Rect> lines = linesOf(tester, main);
+    expect(lines, hasLength(2));
+    expect(lines.first.bottom, closeTo(action.top, 0.5));
+    expect(lines.last.top, closeTo(action.bottom, 0.5));
+    expectJoined(tester, main, entryOf("game fee"));
+  });
+
+  for (int layout in [0, 1, 2]) {
+    testWidgets('the line goes when the future payments collapse, in layout $layout', (tester) async {
+      await loadTestSettings({"selectedWalletPk": "card", "transactionEntryLayoutType": layout});
+      DateTime later = DateTime.now().add(const Duration(days: 40));
+      await pumpList(tester, (db) async {
+        await addRow(db, "game", -480, repeats: false, date: later);
+        await addRow(db, "game fee", -1.2, category: "fees", to: "game", repeats: false, date: later);
+        await addRow(db, "other", -5, repeats: false, date: later);
+      });
+      addTearDown(() => globalCollapsedFutureID.value = {});
+      expect(linesOf(tester, entryOf("game")), isNotEmpty);
+      toggleFutureTransactionsSection("links");
+      // Every step of the way, the line stays inside its row.
+      for (int i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 40));
+        expect(tester.takeException(), isNull);
+      }
+      await settle(tester);
+      for (String pk in ["game", "game fee"]) {
+        expect(tester.getSize(entryOf(pk)).height, 0);
+        expect(linesOf(tester, entryOf(pk)), isEmpty);
+      }
+      toggleFutureTransactionsSection("links");
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      expectJoined(tester, entryOf("game"), entryOf("game fee"));
     });
   }
 

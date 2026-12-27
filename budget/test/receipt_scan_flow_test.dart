@@ -27,6 +27,7 @@ import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/receiptScanFlow.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart' show TransactionTag;
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -987,9 +988,18 @@ void main() {
           expect(find.textContaining("The difference goes to the rest item."),
               findsOneWidget);
 
+          // The name of a line starts where the coloured part of the chip below it does.
+          Finder line = find.byKey(const ValueKey("receipt-line-0"));
+          Finder part(Type type) => find.descendant(of: line, matching: find.byType(type)).first;
+          double chip = tester.getRect(part(TransactionTag)).left + 3;
+          expect(tester.getRect(part(TextFont)).left, closeTo(chip, 0.01));
+
           await tester.tap(find.text("By Category"));
           await settle(tester);
           expect(appStateSettings["receiptScanDetail"], "categories");
+          // The count of a folded row without an amber dot starts at the name too.
+          double left(String text) => tester.getRect(find.text(text)).left;
+          expect(left("1 line"), closeTo(left("Household"), 0.01));
           // The folded item, and the receipt's own category in the header card.
           expect(find.text("Groceries"), findsNWidgets(2));
           expect(find.text("4 lines"), findsOneWidget);

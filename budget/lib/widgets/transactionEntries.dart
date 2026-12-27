@@ -17,6 +17,7 @@ import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/pages/compositeTransactionPage.dart';
 import 'package:budget/struct/listGrouping.dart';
 import 'package:budget/widgets/transactionEntry/compositeRows.dart';
+import 'package:budget/widgets/transactionEntry/connectorLine.dart';
 import 'package:budget/widgets/transactionEntry/swipeToSplit.dart';
 import 'package:budget/struct/transactionSort.dart';
 import 'package:budget/widgets/transactionEntry/transferPairHeader.dart';
@@ -157,6 +158,8 @@ class _TransactionEntriesState extends State<TransactionEntries> {
   // How each entry of the lists being built renders, by transaction key: as a
   // transfer leg, a composite's header or item, or a single row.
   Map<String, ListGroupedEntry<TransactionWithCategory>> groupedRoles = {};
+  // The single rows with linked rows under them, by transaction key.
+  Set<String> rowsWithLinked = {};
   AllComposites composites = AllComposites.empty();
 
   bool get groupsByDay => widget.sort?.groupsByDay ?? true;
@@ -253,27 +256,25 @@ class _TransactionEntriesState extends State<TransactionEntries> {
       showExcludedBudgetTag: widget.showExcludedBudgetTag,
       enableFutureTransactionsDivider: enableFutureTransactionsDivider,
     );
+    // Draws the line of linked rows in the column under the icon of a plain row: the row's 13 of padding, the 8
+    // inside it and the middle of the icon.
+    Widget withLine(String key, LinkedRowPart part) => LinkedRowLine(
+          key: ValueKey(key + item.transaction.transactionPk),
+          part: part,
+          start: getHorizontalPaddingConstrained(context,
+                  enabled: widget.useHorizontalPaddingConstrained) +
+              13 +
+              8 +
+              compositeLeadingWidth / 2,
+          child: row,
+        );
     // A linked row hangs from the row it is linked to, right above it.
     if (linkedChild) {
-      // The connector's column sits under the icon of the row above: the row's 13 of padding and the
-      // 8 inside it. It starts a little above this row, so the line meets that icon.
-      return Stack(
-        key: ValueKey("linked-child-" + item.transaction.transactionPk),
-        clipBehavior: Clip.none,
-        children: [
-          row,
-          PositionedDirectional(
-            start: getHorizontalPaddingConstrained(context,
-                    enabled: widget.useHorizontalPaddingConstrained) +
-                13 +
-                8,
-            top: -18,
-            bottom: 0,
-            width: compositeLeadingWidth,
-            child: LinkedRowConnector(last: grouped!.lastItem),
-          ),
-        ],
-      );
+      return withLine("linked-child-",
+          grouped!.lastItem ? LinkedRowPart.lastLinked : LinkedRowPart.linked);
+    }
+    if (rowsWithLinked.contains(item.transaction.transactionPk)) {
+      row = withLine("linked-main-", LinkedRowPart.main);
     }
     // A plain row slides towards its start edge to reveal Split.
     if (grouped == null && canSplit(item.transaction)) {
@@ -417,6 +418,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
           int currentTotalIndex = 0;
 
           groupedRoles = {};
+          rowsWithLinked = {};
           composites = allCompositesOf(context);
           List<TransactionWithCategory> transactionListForDay = [];
           double totalSpentForDay = 0;
@@ -494,6 +496,8 @@ class _TransactionEntriesState extends State<TransactionEntries> {
                   if (entry.role != ListEntryRole.single ||
                       entry.compositePk != null)
                     groupedRoles[entry.item.transaction.transactionPk] = entry;
+                  if (entry.role == ListEntryRole.single && entry.linkedBelow)
+                    rowsWithLinked.add(entry.item.transaction.transactionPk);
                 }
               }
               if (transactionListForDay.length > 0) {

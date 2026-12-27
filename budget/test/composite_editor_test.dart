@@ -12,6 +12,7 @@ import 'package:budget/widgets/compositeItemSheet.dart';
 import 'package:budget/widgets/selectAmount.dart';
 import 'package:budget/widgets/selectCategory.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -475,6 +476,11 @@ void main() {
     expect(middle(find.text("Bread")), closeTo(middle(find.text("−4 USD")), 1.5));
     // Soap has a chip with its category below its name.
     expect(middle(find.text("Soap")), lessThan(middle(find.text("−3 USD")) - 5));
+    // The name starts where the coloured part of the chip does, and every name starts there.
+    double left(Finder finder) => tester.getRect(finder).left;
+    Finder chip = find.widgetWithText(TransactionTag, "Home");
+    expect(left(find.text("Soap")), closeTo(left(chip) + 3, 0.01));
+    expect(left(find.text("Bread")), left(find.text("Soap")));
   });
 
   testWidgets('the category counts as a change only once the user picks one', (tester) async {

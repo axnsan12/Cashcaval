@@ -16,6 +16,7 @@ import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/chipLine.dart';
+import 'package:budget/widgets/transactionEntry/connectorLine.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryAmount.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
@@ -937,30 +938,7 @@ class CompositeItemRow extends StatelessWidget {
   }
 }
 
-// The connector's colour: opaque, so the strokes of adjoining rows meet without darker overlaps.
-Color connectorColor(BuildContext context) => Color.alphaBlend(
-  getColor(context, "textLight").withOpacity(0.35),
-  Theme.of(context).colorScheme.background,
-);
-
 enum _ConnectorPart { none, start, middle, last }
-
-// The line that hangs a linked row, such as a refund, from the row above it: straight down past
-// the rows linked to the same purchase, and into an elbow at the last one.
-class LinkedRowConnector extends StatelessWidget {
-  const LinkedRowConnector({required this.last, super.key});
-  final bool last;
-
-  @override
-  Widget build(BuildContext context) {
-    return CustomPaint(
-      painter: _ConnectorPainter(
-        color: connectorColor(context),
-        part: last ? _ConnectorPart.last : _ConnectorPart.middle,
-      ),
-    );
-  }
-}
 
 // Draws the line that joins a composite's items to its header: from the header's icon down, past
 // every item, and into a rounded elbow at the last one.
@@ -972,27 +950,14 @@ class _ConnectorPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (part == _ConnectorPart.none) return;
-    Paint paint = Paint()
-      ..color = color
-      ..strokeWidth = 1.5
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
     double x = size.width / 2;
-    double mid = size.height / 2;
     if (part == _ConnectorPart.start) {
-      canvas.drawLine(Offset(x, mid), Offset(x, size.height), paint);
+      // Starts behind the header's icon, which is 47 high and stands at the top.
+      drawConnectorLine(canvas, color, x, 47 / 2, size.height);
       return;
     }
-    if (part == _ConnectorPart.middle) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
-    }
-    double radius = 8;
-    Path elbow = Path()
-      ..moveTo(x, 0)
-      ..lineTo(x, mid - radius)
-      ..quadraticBezierTo(x, mid, x + radius, mid)
-      ..lineTo(size.width - 2, mid);
-    canvas.drawPath(elbow, paint);
+    if (part == _ConnectorPart.middle) drawConnectorLine(canvas, color, x, 0, size.height);
+    drawConnectorElbow(canvas, color, x, size.height / 2, size.width - 2);
   }
 
   @override

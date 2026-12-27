@@ -6,6 +6,7 @@ import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/selectedTransactionsAppBar.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/transactionEntry/connectorLine.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTypeButton.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -265,7 +266,7 @@ class TransactionEntryExpandedActions extends StatelessWidget {
                   Flexible(
                     child: Padding(
                       padding: const EdgeInsetsDirectional.only(end: 6),
-                      child: typeAction,
+                      child: RowLineMark(child: typeAction),
                     ),
                   ),
               ],

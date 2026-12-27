@@ -910,20 +910,24 @@ class _ReviewRow extends StatelessWidget {
         : subCategory == null
             ? category!.name
             : category!.name + " · " + subCategory!.name;
+    // Everything under the name starts 3 in, as the margin of a chip has it, and so does the name.
     List<Widget> meta = [
       if (row.flagged) ...[
         Padding(
-          padding: const EdgeInsetsDirectional.only(end: 6),
+          padding: const EdgeInsetsDirectional.only(start: 3, end: 6),
           child: _Dot(color: getColor(context, "warningOrange")),
         ),
       ],
       if (folded)
-        TextFont(
-          text: foldedLines == 1
-              ? "one-line".tr()
-              : "n-lines".tr(args: [foldedLines.toString()]),
-          fontSize: 12,
-          textColor: getColor(context, "textLight"),
+        Padding(
+          padding: const EdgeInsetsDirectional.only(start: 3),
+          child: TextFont(
+            text: foldedLines == 1
+                ? "one-line".tr()
+                : "n-lines".tr(args: [foldedLines.toString()]),
+            fontSize: 12,
+            textColor: getColor(context, "textLight"),
+          ),
         )
       else ...[
         TransactionTag(
@@ -973,15 +977,18 @@ class _ReviewRow extends StatelessWidget {
               borderRadius: 100,
               canEditByLongPress: false,
             ),
-            SizedBox(width: 12),
+            SizedBox(width: 9),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  TextFont(
-                    text: item.name.trim().isEmpty ? categoryLabel : item.name,
-                    fontSize: 15,
-                    maxLines: 2,
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(start: 3),
+                    child: TextFont(
+                      text: item.name.trim().isEmpty ? categoryLabel : item.name,
+                      fontSize: 15,
+                      maxLines: 2,
+                    ),
                   ),
                   if (meta.isNotEmpty)
                     Padding(

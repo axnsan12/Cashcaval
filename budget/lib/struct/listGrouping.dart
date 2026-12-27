@@ -59,7 +59,7 @@ class ListGroupedEntry<T> {
   /// row under its main transaction.
   final bool lastItem;
 
-  /// For a composite's entries, whether linked rows follow its items.
+  /// Whether linked rows follow: under a single row, or for a composite's entries under its items.
   final bool linkedBelow;
 
   /// Whether this is a linked row under a composite that is linked to one of its items.
@@ -250,8 +250,9 @@ List<ListGroupedEntry<T>> _nestLinkedRows<T>(
       if (e.lastItem) out.addAll(linked);
       continue;
     }
-    out.add(e);
-    out.addAll(under(pk));
+    List<ListGroupedEntry<T>> linked = under(pk);
+    out.add(e.role == ListEntryRole.single ? e._with(linkedBelow: linked.isNotEmpty) : e);
+    out.addAll(linked);
     if (e.role == ListEntryRole.transferSecond) out.add(out.removeLast()._with(lastItem: true));
   }
   return out;

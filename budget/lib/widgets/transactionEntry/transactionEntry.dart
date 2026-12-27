@@ -31,6 +31,7 @@ import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 import 'package:budget/widgets/transactionEntry/swipeToSelectTransactions.dart';
 import 'package:budget/widgets/transactionEntry/compositeRows.dart' show ChipLinePlaceholder, NameWithoutChips;
+import 'package:budget/widgets/transactionEntry/connectorLine.dart' show RowLineMark;
 import 'package:budget/widgets/transactionEntry/transactionEntryAmount.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryNote.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
@@ -490,6 +491,7 @@ class TransactionEntry extends StatelessWidget {
                 ],
               );
       }
+      if (transferLegRow == false) categoryIcon = RowLineMark(child: categoryIcon);
       Widget actionButton(EdgeInsetsDirectional padding) {
         if (expandOnTap) return SizedBox.shrink();
         Widget actionButton = TransactionEntryActionButton(
