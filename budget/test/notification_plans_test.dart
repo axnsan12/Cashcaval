@@ -187,10 +187,12 @@ void main() {
       await db.close();
     });
 
-    DateTime inDays(int days, {int hour = 9}) {
-      DateTime now = DateTime.now();
-      return DateTime(now.year, now.month, now.day + days, hour);
-    }
+    // One day for a whole test, also when midnight passes while it runs.
+    late DateTime today;
+    setUp(() => today = DateTime.now());
+
+    DateTime inDays(int days, {int hour = 9}) =>
+        DateTime(today.year, today.month, today.day + days, hour);
 
     Future<void> insert(String name, DateTime date) async {
       await db

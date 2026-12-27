@@ -39,8 +39,11 @@ AllWallets allWalletsOf(List<TransactionWallet> wallets) {
   );
 }
 
-DateTime daysAgo(double days) => DateTime.now()
-    .subtract(Duration(minutes: (days * 24 * 60).round()));
+// Noon of a day, so that a second later is still the same day, whenever the test runs.
+DateTime daysAgo(int days) {
+  DateTime now = DateTime.now();
+  return DateTime(now.year, now.month, now.day - days, 12);
+}
 
 Future<void> insertTransaction(
   FinanceDatabase db,

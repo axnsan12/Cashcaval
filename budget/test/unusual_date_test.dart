@@ -97,9 +97,11 @@ void main() {
   Future<List<Transaction>> rows(WidgetTester tester, FinanceDatabase db) =>
       dbRun(tester, () => db.select(db.transactions).get());
 
-  final DateTime now = DateTime.now();
-  final DateTime tomorrow =
-      DateTime(now.year, now.month, now.day + 1, 12);
+  late DateTime now, tomorrow;
+  setUp(() {
+    now = DateTime.now();
+    tomorrow = DateTime(now.year, now.month, now.day + 1, 12);
+  });
 
   testWidgets('the calendar of a day that stands out is orange', (tester) async {
     await openAdd(tester, DateTime(2020, 12, 28, 18));

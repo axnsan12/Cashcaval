@@ -40,10 +40,12 @@ void main() {
     await loadAppFonts();
   });
 
-  DateTime daysAgo(int days, [int hour = 0, int minute = 0]) {
-    DateTime now = DateTime.now();
-    return DateTime(now.year, now.month, now.day - days, hour, minute);
-  }
+  // One day for a whole test, also when midnight passes while it runs.
+  late DateTime today;
+  setUp(() => today = DateTime.now());
+
+  DateTime daysAgo(int days, [int hour = 0, int minute = 0]) =>
+      DateTime(today.year, today.month, today.day - days, hour, minute);
 
   String day(int days) => balanceDayText(daysAgo(days));
   Finder byKey(String key) => find.byKey(ValueKey(key));
