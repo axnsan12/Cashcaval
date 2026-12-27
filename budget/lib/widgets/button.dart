@@ -47,6 +47,7 @@ class Button extends StatefulWidget {
     this.disabled = false,
     this.onDisabled,
     this.loading = false,
+    this.fullSizeLabel,
   }) : super(key: key);
   final String label;
   final double? width;
@@ -75,6 +76,10 @@ class Button extends StatefulWidget {
   final VoidCallback? onDisabled;
   // Shows a spinner before the label, in place of the icon, while the work the button started runs.
   final bool loading;
+  // Whether the label stays at its full size when the text scale is below 1. Without a value, it does so in
+  // a button that is as wide as the space around it, and follows the text scale in one that is as wide as
+  // its label.
+  final bool? fullSizeLabel;
 
   @override
   _ButtonState createState() => _ButtonState();
@@ -114,6 +119,8 @@ class _ButtonState extends State<Button> with TickerProviderStateMixin {
       maxLines: 5,
       textAlign: widget.icon != null ? TextAlign.start : TextAlign.center,
     );
+    if (widget.fullSizeLabel ?? !_isAsWideAsLabel(context))
+      text = FullSizeLabel(fontSize: widget.fontSize, child: text);
     Color color = buttonColor(context,
         color: widget.color, disabled: widget.disabled);
     double systemBarHeight = widget.expandToFillBottomExtraSafeArea
@@ -219,6 +226,47 @@ class _ButtonState extends State<Button> with TickerProviderStateMixin {
                 ],
               ),
       ),
+    );
+  }
+}
+
+// Returns whether a widget at `context` takes its width from its content: directly in a Row, or in an
+// IntrinsicWidth. The nearest ancestor that sets widths decides.
+bool _isAsWideAsLabel(BuildContext context) {
+  bool result = false;
+  context.visitAncestorElements((element) {
+    Widget widget = element.widget;
+    if (widget is IntrinsicWidth ||
+        (widget is Flex && widget.direction == Axis.horizontal)) {
+      result = true;
+      return false;
+    }
+    return widget is! Flexible && widget is! Flex && widget is! Scrollable;
+  });
+  return result;
+}
+
+// Keeps text of `fontSize` in a button at its full size when the text scale makes it smaller. Small text
+// makes room for more on the screen. A button that is as wide as the screen gains no room from it, only a
+// small label between large paddings. Larger text scales apply as usual.
+class FullSizeLabel extends StatelessWidget {
+  const FullSizeLabel({
+    required this.fontSize,
+    required this.child,
+    super.key,
+  });
+
+  final double fontSize;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    TextScaler scaler = MediaQuery.textScalerOf(context);
+    if (scaler.scale(fontSize) >= fontSize) return child;
+    return MediaQuery(
+      data: MediaQuery.of(context)
+          .copyWith(textScaler: scaler.clamp(minScaleFactor: 1)),
+      child: child,
     );
   }
 }

@@ -1013,6 +1013,8 @@ class _SelectAmountState extends State<SelectAmount> {
                                     const EdgeInsetsDirectional.only(end: 10),
                                 child: Button(
                                   label: "clear".tr(),
+                                  // The same size as in the button beside it.
+                                  fullSizeLabel: true,
                                   color: Theme.of(context)
                                       .colorScheme
                                       .tertiaryContainer,
@@ -1412,9 +1414,12 @@ class CalculatorButton extends StatelessWidget {
                         ? Icon(appStateSettings["outlinedIcons"]
                             ? Icons.backspace_outlined
                             : Icons.backspace_rounded)
-                        : TextFont(
+                        : FullSizeLabel(
                             fontSize: 24,
-                            text: label,
+                            child: TextFont(
+                              fontSize: 24,
+                              text: label,
+                            ),
                           ),
                   ),
                 ),

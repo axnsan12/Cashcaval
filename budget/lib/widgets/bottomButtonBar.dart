@@ -83,6 +83,7 @@ class BottomButton {
       textColor: textColor,
       disabled: disabled,
       flexibleLayout: true,
+      fullSizeLabel: true,
       expandToFillBottomExtraSafeArea: fillsBottom,
       systemBarIcons: icons,
       customBorderRadius: fillsBottom ? bottomBarBorderRadius : null,

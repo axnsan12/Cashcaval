@@ -80,6 +80,8 @@ finished to the standard of the rest of the app:
   navigation bar in a darker shade and keep the system's icons readable on it. Buttons in a sheet stay
   above the bar: a sheet that ends in buttons opens with `fullSnap: true`, so it shows all of its content
   when that fits the screen.
+- A button that takes its width from the screen, such as the ones above, keeps its label at full size when the
+  text size is below 100 %. A button that is as wide as its label, a chip and a row follow the text size.
 - Every Gemini request goes through an "Ask AI" sheet that lists what is sent, with a "See prompt"
   link to the exact request (Prompt Preview), built from the same object that is sent.
 - Each screen is checked on a phone at 360 dp width and at text scale 1.3 before its pull request is
