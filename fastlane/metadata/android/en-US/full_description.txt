@@ -1,0 +1,40 @@
+Cashcaval is a budget and expense tracker for Android and the web. You can type in what you spend, or import your bank's statements and let the app match them with what you've already entered. It's free, it has no ads, and you don't need an account: your data stays on your device, and in your own Google Drive or on your own server if you back it up.
+
+The everyday part
+
+• Accounts, this month's budget, net worth and spending by category on a home page that you arrange yourself.
+• Budgets for a month, a week or a trip. You see what's left and how much that is per day. When you change a limit, past months keep the one they had.
+• Savings goals with a date, and loans.
+• Subscriptions and other repeating payments, with what they cost per month and a reminder before they're due.
+• Widgets for your home screen, a dark theme and a fingerprint lock.
+
+Your bank's side
+
+• Import a CSV, Excel or PDF statement. Cashcaval links each payment to the one you typed in, shows you what's missing, and compares your balance with the bank's. PDFs in a layout it doesn't know need an AI key of your own.
+• Payments from notifications: choose your bank or wallet app, and Cashcaval adds each payment when its notification arrives.
+• Scan the list in your bank's app: for banks without a usable statement, scroll through the payments in the bank's app and Cashcaval reads them (see below).
+• Bank connection through Enable Banking, for European banks. You register your own application there first.
+
+The complicated part
+
+• Tags and people: type #london-weekend or @Freja in a note, and filter by them later.
+• Pay £46.50 from a euro account. The app works out the euros and takes the bank's own amount when it arrives.
+• Split a receipt into items with their own categories. With your own Gemini or OpenRouter key, a photo of the receipt fills them in.
+• Link a refund to its purchase, and keep your friends' share of a dinner out of your spending.
+
+Two permissions to know about
+
+Both are off until you turn them on, and the app works without them.
+
+Notification access: used only to record payments from the apps you choose. The reading happens on your phone. Conversations are left out.
+
+Accessibility Service API: Cashcaval uses it only to scan the list in your bank's app. It reads the text of the transaction list and the balance in the one app you choose, and only from the moment you start a scan until you tap Done. It never taps, scrolls or types, takes no screenshots, and doesn't get around apps that hide their content. What it reads is stored on your device as rows of your account. Cashcaval is not an accessibility tool.
+
+Good to know
+
+Backups and sync go to your own Google Drive or WebDAV server, never through a server of Cashcaval's. AI features are off until you turn them on, and use your own key. The app shows you what it will send before the first request of each kind. There are no analytics.
+
+Cashcaval is open source (GPL-3.0) and based on Cashew by James Kokoska. It's an independent project, not affiliated with or endorsed by Cashew or its author.
+
+Guides and answers: https://cashcaval.cvjd.me
+Source code: https://github.com/axnsan12/Cashcaval

@@ -1,0 +1,5 @@
+• Receipts from screenshots, and photos that upload after saving
+• Clearer balance check for external accounts, with clean slates
+• Tags and people on a row of their own in lists
+• Pay due transactions from the bank's row
+• See what an import adds, changes and deletes before you confirm it
