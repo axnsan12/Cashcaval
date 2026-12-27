@@ -4434,12 +4434,15 @@ Future<void> deleteTransactionPopup(
       popRoute(context);
     }
     await openLoadingPopupTryCatch(() async {
-      if (otherSide.side case Transaction side) {
-        await database.deleteTransaction(side.transactionPk);
-        await deleteLinked(database, otherSide.linked);
-      }
-      await database.deleteTransaction(transaction.transactionPk);
-      if (withLinked) await deleteLinked(database, linked);
+      // One step, so that a failure or the end of the app never leaves half of a transfer.
+      await database.transaction(() async {
+        if (otherSide.side case Transaction side) {
+          await database.deleteTransaction(side.transactionPk);
+          await deleteLinked(database, otherSide.linked);
+        }
+        await database.deleteTransaction(transaction.transactionPk);
+        if (withLinked) await deleteLinked(database, linked);
+      });
       openSnackbar(
         SnackbarMessage(
           title: "deleted-transaction".tr(),

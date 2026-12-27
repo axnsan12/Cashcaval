@@ -486,6 +486,28 @@ void main() {
     }
   }
 
+  testWidgets('a deletion of both sides that fails halfway deletes nothing', (tester) async {
+    FinanceDatabase db = await openPage(
+      tester,
+      (db) async {
+        await addTransfer(db);
+        await addRow(db, "fee", -0.51, category: "fees", to: "out");
+        await db.customStatement("CREATE TRIGGER keep_out BEFORE DELETE ON transactions "
+            "WHEN old.transaction_pk = 'out' BEGIN SELECT RAISE(ABORT, 'kept'); END");
+      },
+      (context, db) => openRow(context, db, "out"),
+    );
+    await tester.tap(find.byTooltip("Delete transaction"));
+    await settle(tester);
+    await tester.tap(find.text("Delete All"));
+    await settle(tester);
+    await tester.tap(find.text("Delete Both"));
+    await settle(tester);
+    expect(await rowsLeft(tester, db), {"in", "out", "fee"});
+    expect(tester.takeException(), isNull);
+    await dismissSnackbars(tester);
+  });
+
   testWidgets('the fees of the other side are asked about before anything is deleted', (tester) async {
     FinanceDatabase db = await openPage(
       tester,
