@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Attract, an invented bank. The showcase of Cashcaval reads its notifications and its transaction list. It has no
+     network access, and every payment in it is made up (showcase/README.md). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.example.attract">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <application
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:theme="@style/Attract">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- Makes a payment: adb shell am broadcast -n com.example.attract/.PaymentReceiver -e shop Sundollars -e amount 4.80 -->
+        <receiver
+            android:name=".PaymentReceiver"
+            android:exported="true" />
+    </application>
+</manifest>
