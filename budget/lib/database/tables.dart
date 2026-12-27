@@ -45,6 +45,7 @@ import 'package:budget/database/datedRatesSql.dart';
 import 'package:budget/database/transferLinks.dart';
 import 'package:flutter/material.dart' show DateTimeRange;
 import 'package:budget/pages/activityPage.dart';
+import 'package:budget/struct/newestOfEach.dart';
 
 import 'package:flutter/material.dart' show RangeValues;
 import 'package:easy_localization/easy_localization.dart';
@@ -6669,14 +6670,14 @@ class FinanceDatabase extends _$FinanceDatabase {
   }
 
   Stream<double?> totalDoubleStream(List<Stream<double?>> mergedStreams) {
-    return StreamZip(mergedStreams)
+    return newestOfEach(mergedStreams)
         .map((list) => list.where((x) => x != null))
         .map((list) => list.reduce((acc, val) => (acc ?? 0) + (val ?? 0)));
   }
 
   Stream<List<CategoryWithTotal>> totalCategoryTotalStream(
       List<Stream<List<CategoryWithTotal>>> mergedStreams) {
-    return StreamZip(mergedStreams).map((lists) {
+    return newestOfEach(mergedStreams).map((lists) {
       final Map<String, CategoryWithTotal> categoryTotals = {};
       for (final list in lists) {
         for (final item in list) {
@@ -8374,7 +8375,7 @@ class FinanceDatabase extends _$FinanceDatabase {
 
   Stream<TotalWithCount?> totalTotalWithCountStream(
       List<Stream<TotalWithCount?>> mergedStreams) {
-    return StreamZip(mergedStreams)
+    return newestOfEach(mergedStreams)
         .map((list) => list.where((x) => x != null))
         .map((list) => list.reduce((acc, val) => TotalWithCount(
             total: (acc?.total ?? 0) + (val?.total ?? 0),
@@ -8904,7 +8905,7 @@ class FinanceDatabase extends _$FinanceDatabase {
       flowTo: null,
     );
     if (sums.isEmpty) return Stream.value({});
-    return StreamZip(sums).map((totals) {
+    return newestOfEach(sums).map((totals) {
       Map<String, double> byCurrency = {};
       for (int i = 0; i < wallets.length; i++) {
         String currency = wallets[i].currency ?? "";

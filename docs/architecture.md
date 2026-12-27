@@ -107,6 +107,9 @@ Work after the first frame happens in `PageNavigationFrameworkState.initState`
 - A navigation tab that was opened once stays built. Widgets that can sit in one use `TabStreamBuilder`
   (`lib/widgets/util/tabStreamBuilder.dart`) instead of `StreamBuilder`: it pauses its stream while the tab is hidden, so
   a write doesn't refresh pages that nobody sees.
+- A total that several queries add up to combines them with `newestOfEach` (`lib/struct/newestOfEach.dart`), not with
+  `StreamZip`. That one pairs values by their count, so after a pause, or two writes close together, its total stays one
+  write behind.
 - A save that writes several rows does it in one `database.transaction`. Closing the app then leaves all of it or nothing,
   and the streams run once.
 - Cashcaval keeps secrets (the Gemini API key) out of `appStateSettings`, in secure storage

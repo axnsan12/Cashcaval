@@ -223,6 +223,11 @@ class AddTransactionPage extends StatefulWidget {
   _AddTransactionPageState createState() => _AddTransactionPageState();
 }
 
+// Takes back the writes of a transaction whose amount can't be saved.
+class _AmountNotSaved implements Exception {
+  const _AmountNotSaved();
+}
+
 class _AddTransactionPageState extends State<AddTransactionPage>
     with SingleTickerProviderStateMixin, SavesOnce {
   TransactionCategory? selectedCategory;
@@ -906,11 +911,13 @@ class _AddTransactionPageState extends State<AddTransactionPage>
 
   // Cashcaval: writes the title, the other side of a transfer, the transaction and its labels in one database
   // transaction. The pages behind this one then read the database once, and closing the app in the middle leaves
-  // nothing half saved. Returns the saved transaction, or null when its amount can't be saved.
+  // nothing half saved. Returns the saved transaction. When its amount can't be saved, it writes nothing and returns
+  // null.
   Future<Transaction?> writeInOneStep(Transaction created,
-      {Transaction? otherSide}) {
+      {Transaction? otherSide}) async {
     AllWallets allWallets = Provider.of<AllWallets>(context, listen: false);
-    return withLoadingBarWhenSlow(() => database.transaction(() async {
+    (Transaction, Transaction)? otherSideSaved;
+    Future<Transaction> write() => database.transaction(() async {
       if (selectedTitle != null &&
           selectedCategory != null &&
           selectedTitle != "") {
@@ -925,18 +932,25 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         );
         Transaction? updated =
             await database.tryGetTransactionFromPk(otherSide.transactionPk);
-        if (updated != null) otherSideChange = (otherSide, updated);
+        if (updated != null) otherSideSaved = (otherSide, updated);
       }
       int? rowId = await database.createOrUpdateTransaction(
         insert: widget.transaction == null,
         created,
         originalTransaction: widget.transaction,
       );
-      if (rowId == null) return null;
+      if (rowId == null) throw const _AmountNotSaved();
       Transaction saved = await database.getTransactionFromRowId(rowId);
       await noteLabels.save(saved.transactionPk);
       return saved;
-    }));
+    });
+    try {
+      Transaction saved = await withLoadingBarWhenSlow(write);
+      otherSideChange = otherSideSaved ?? otherSideChange;
+      return saved;
+    } on _AmountNotSaved {
+      return null;
+    }
   }
 
   // Saves the page, then opens the saved transaction in the composite editor to split it. With

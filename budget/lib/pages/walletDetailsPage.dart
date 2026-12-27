@@ -56,12 +56,12 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:budget/colors.dart';
+import 'package:budget/struct/newestOfEach.dart';
 import 'package:budget/widgets/viewAllTransactionsButton.dart';
 import 'package:flutter_sticky_header/flutter_sticky_header.dart';
 import 'package:provider/provider.dart';
 import 'package:budget/widgets/fab.dart';
 import 'package:budget/widgets/fadeIn.dart';
-import 'package:async/async.dart' show StreamZip;
 import 'package:sliver_tools/sliver_tools.dart';
 import 'package:budget/widgets/util/fullPageDoubleColumnLayout.dart';
 import 'package:budget/widgets/util/contextMenu.dart';
@@ -2496,9 +2496,9 @@ class _AllSpendingPastSpendingGraphState
     }
 
     setState(() {
-      mergedStreamsIncome = StreamZip(watchedStreamsIncome);
-      mergedStreamsExpense = StreamZip(watchedStreamsExpense);
-      mergedStreamsNet = StreamZip(watchedStreamsNet);
+      mergedStreamsIncome = newestOfEach(watchedStreamsIncome);
+      mergedStreamsExpense = newestOfEach(watchedStreamsExpense);
+      mergedStreamsNet = newestOfEach(watchedStreamsNet);
     });
   }
 

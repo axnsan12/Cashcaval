@@ -122,6 +122,41 @@ void main() {
     await dismissSnackbars(tester);
   });
 
+  testWidgets("an amount that can't be saved leaves no title behind", (tester) async {
+    phoneScreen(tester, width: 360, height: 3200);
+    FinanceDatabase db = await openTestDatabase(tester);
+    await dbRun(tester, () => addCategories(db));
+    await pumpAndOpen(
+      tester,
+      (context) async => pushRoute(
+        context,
+        AddTransactionPage(
+          templateTransaction: Transaction(
+            transactionPk: "-1",
+            name: "Endless lunch",
+            amount: double.nan,
+            note: "",
+            categoryFk: "food",
+            walletFk: "card",
+            dateCreated: DateTime(2026, 12, 27),
+            income: false,
+            paid: true,
+            skipPaid: false,
+          ),
+          routesToPopAfterDelete: RoutesToPopAfterDelete.None,
+        ),
+      ),
+    );
+    await settle(tester);
+    await tester.tap(find.descendant(of: find.byType(BottomButtonBar), matching: find.text("Add Transaction")));
+    await settle(tester, rounds: 12);
+    await dbRun(tester, () async {
+      expect(await db.select(db.transactions).get(), isEmpty);
+      expect(await db.select(db.associatedTitles).get(), isEmpty);
+    });
+    await dismissSnackbars(tester);
+  });
+
   testWidgets("a transaction opens with its category in the first frame", (tester) async {
     phoneScreen(tester, width: 360, height: 1200);
     FinanceDatabase db = await openTestDatabase(tester);

@@ -25,7 +25,7 @@ import 'package:budget/colors.dart';
 import 'package:budget/struct/budgetHistory.dart';
 import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:budget/functions.dart';
-import 'package:async/async.dart' show StreamZip;
+import 'package:budget/struct/newestOfEach.dart';
 import 'package:budget/struct/randomConstants.dart';
 import 'package:budget/widgets/util/tabStreamBuilder.dart';
 import 'package:budget/widgets/wavyProgress.dart';
@@ -1181,7 +1181,7 @@ class _BudgetSpenderSummaryState extends State<BudgetSpenderSummary> {
             Provider.of<AllWallets>(context, listen: false), widget.budget),
       ));
     }
-    mergedStreams = StreamZip(watchedSpenderTotals);
+    mergedStreams = newestOfEach(watchedSpenderTotals);
     setState(() {});
   }
 

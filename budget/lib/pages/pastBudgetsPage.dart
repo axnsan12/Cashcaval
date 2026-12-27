@@ -34,7 +34,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:budget/colors.dart';
-import 'package:async/async.dart' show StreamZip;
+import 'package:budget/struct/newestOfEach.dart';
 import 'package:flutter_sticky_header/flutter_sticky_header.dart';
 import 'package:provider/provider.dart';
 import 'package:budget/widgets/countNumber.dart';
@@ -190,8 +190,8 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
     if (!mounted || loading != linesLoading) return;
     setState(() {
       graphPeriods = periods;
-      mergedStreamsBudgetTotal = StreamZip(watchedBudgetTotals);
-      mergedStreamsCategoriesTotal = StreamZip(watchedCategoryTotals);
+      mergedStreamsBudgetTotal = newestOfEach(watchedBudgetTotals);
+      mergedStreamsCategoriesTotal = newestOfEach(watchedCategoryTotals);
     });
     // mergedStreams.listen(
     //   (event) {

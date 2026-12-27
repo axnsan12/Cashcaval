@@ -41,11 +41,11 @@ import 'package:budget/widgets/viewAllTransactionsButton.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:budget/colors.dart';
-import 'package:async/async.dart' show StreamZip;
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:budget/widgets/countNumber.dart';
 import 'package:budget/struct/currencyFunctions.dart';
+import 'package:budget/struct/newestOfEach.dart';
 import 'package:budget/widgets/totalConversionSheet.dart';
 import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:sliver_tools/sliver_tools.dart';
@@ -1224,7 +1224,7 @@ class _BudgetLineGraphState extends State<BudgetLineGraph> {
 
         setState(() {
           mergedStreamsPastSpendingTotals =
-              StreamZip(watchedPastSpendingTotals);
+              newestOfEach(watchedPastSpendingTotals);
         });
       },
     );
