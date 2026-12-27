@@ -6,12 +6,16 @@ import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/struct/appLinkRoutes.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/throttler.dart';
 import 'package:budget/widgets/util/appLinks.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' hide Table;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
 
 AppLink? link(String text) => parseCashcavalLink(Uri.parse(text));
@@ -22,6 +26,17 @@ String jsonLink(Object transactions) => cashcaval(
   "addTransaction?JSON=" +
       Uri.encodeComponent(json.encode({"transactions": transactions})),
 );
+
+class _CountingThrottler extends Throttler {
+  _CountingThrottler(this.onCall) : super(duration: Duration.zero);
+  final VoidCallback onCall;
+
+  @override
+  bool canProceed() {
+    onCall();
+    return true;
+  }
+}
 
 void main() {
   group('parseCashcavalLink', () {
@@ -892,6 +907,25 @@ void main() {
       expect(resolved.wallet, null);
       expect(resolved.toTransaction(defaultWalletPk: "0").walletFk, "0");
     });
+  });
+
+  testWidgets('a link that starts the app runs once', (tester) async {
+    await loadTestSettings({"hasOnboarded": true});
+    // Android keeps the link that started the app as the initial link, and the stream delivers it too.
+    const String started = "https://example.com/addTransaction?amount=1";
+    TestDefaultBinaryMessenger android = tester.binding.defaultBinaryMessenger;
+    android.setMockMethodCallHandler(
+        const MethodChannel("com.llfbandit.app_links/messages"), (call) async => started);
+    android.setMockStreamHandler(const EventChannel("com.llfbandit.app_links/events"),
+        MockStreamHandler.inline(onListen: (_, events) => events.success(started)));
+    List<Uri> run = [];
+    // Lets every link through, however fast it follows the one before.
+    Throttler before = appLinksThrottler;
+    appLinksThrottler = _CountingThrottler(() => run.add(Uri()));
+    addTearDown(() => appLinksThrottler = before);
+    await tester.pumpWidget(const InitializeAppLinks(child: SizedBox()));
+    await settle(tester);
+    expect(run, hasLength(1));
   });
 
   test('the automation switch is off by default and kept per device', () async {

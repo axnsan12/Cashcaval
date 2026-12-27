@@ -144,16 +144,11 @@ class _AppLinksNativeState extends State<AppLinksNative>
     if (state == AppLifecycleState.resumed) processAutomationQueue();
   }
 
+  // The stream also delivers the link that started the app. Asking for getInitialLink too would run that link twice.
   Future<void> initAppLinks() async {
-    Uri? appLink = await _appLinks.getInitialLink();
-    if (appLink != null) {
-      // This delay may or may not be needed...
-      // we need to make sure Material navigator is accessible by the context though!
-      Future.delayed(Duration(milliseconds: 0), () {
-        executeAppLink(navigatorKey.currentContext, appLink);
-      });
-    }
-
+    // Waits for a built frame, so the navigator's context exists.
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
     _linkSubscription = _appLinks.uriLinkStream.listen((uri) {
       executeAppLink(navigatorKey.currentContext, uri);
     });
