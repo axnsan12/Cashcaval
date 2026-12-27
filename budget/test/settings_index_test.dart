@@ -74,7 +74,6 @@ const Set<String> rowsWithoutPopup = {
   "privacy-policy",
   "view-licenses-and-legalese",
   "debug-logging",
-  "delete-all-data",
   // They open the account's own pages and sheets, which hold no settings.
   "clean-slate",
   "balance-shown-row",

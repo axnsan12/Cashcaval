@@ -346,13 +346,13 @@ start by themselves (`struct/sync/syncTriggers.dart`):
 | Two syncs, which share the file for another device's database and the state of the sync | One lock for both (`SyncLock.kt`, `struct/sync/syncLock.dart`). A job that doesn't get it ends. The app waits for it, and a job stops within a moment when the app starts |
 | Two background jobs, also those for notifications and banks | They run one after another. Each ends after five minutes at the latest |
 | A job that Android stops, such as when the network goes | It gets ten seconds to end as it does for the app, so that no transaction stays open |
-| A restore or Delete All Data during a job | Both take the lock until the restart, so that no job stores what it knows about the old data |
+| A restore or the reset of a damaged database during a job | Both take the lock until the restart, so that no job stores what it knows about the old data |
 | Settings that the app changes while a job ends | The job writes no settings. It keeps the times of its sync and its backup under keys of their own |
 | A change that the user makes while a merge runs | The merge compares the row again inside its transaction (§5.2) |
 | The app's copy of the state of the sync, and its open pages | The app reads the state again once it has the lock, and refreshes the pages when a job has synced since |
 | Two backups of the day | One at a time in the app. The job and the app both go by the later of their times |
 | An upload of the app and one of a job that was at work when the app started | The app waits for the lock once before its first upload, and then reads which file the job was writing. No other job starts while the app is in memory |
-| An upload and a change of the storage, a restore or Delete All Data | The app ends the upload and waits for its end first. While the user changes the storage, no upload starts |
+| An upload and a change of the storage, a restore or the reset of a damaged database | The app ends the upload and waits for its end first. While the user changes the storage, no upload starts |
 
 The job needs a connection that Android has checked for internet access. A Wi-Fi network without internet starts it only
 through the app.
@@ -533,7 +533,7 @@ class NamedFiles extends Table {
   such a path goes up under its name alone.
 - **The same content** is one row and one file, however often it is attached.
 - **A row stays** when its links, its import or its external account are deleted, because another note or a restored backup
-  can name it. Only Delete All Data removes the rows, and it leaves the files in the storage.
+  can name it. Only the reset of a damaged database removes the rows, and it leaves the files in the storage.
 - **The note** holds `https://cashcaval.cvjd.me/file#<filePk>`, 57 characters. The part after `#` never
   reaches a server. A note holds at most 500 characters, and a Drive link takes 83. The app shows the file's name from the
   row, in the note's field, the rows below it and the note of a list. The link also opens the file from another app or a
@@ -563,7 +563,7 @@ without a connection.
   device notes the place, the path and the key before each upload, and compares the start of the content.
 - **One file that the storage doesn't take**, such as one over the server's limit, leaves the others to go on.
 - **A change of the storage** ends an upload that runs. The files that wait go to the new storage.
-- **Delete All Data** deletes the files that wait, too. A restored backup keeps them: a file without a row waits until its
+- **Resetting a damaged database** deletes the files that wait, too. A restored backup keeps them: a file without a row waits until its
   row is back, with the next sync or another restore.
 - **What the user sees.** The row of the attachment says "Waiting to upload" with the reason, or how far the upload is. Data
   Backup counts the files that wait, and a tap tries again (ST-14). After a refused password, the tap opens the form, and

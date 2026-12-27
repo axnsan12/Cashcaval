@@ -890,7 +890,6 @@ List<SettingsEntry> _about() => [
       const SettingsEntry("privacy-policy"),
       const SettingsEntry("view-licenses-and-legalese"),
       const SettingsEntry("debug-logging", words: "search-words-logging"),
-      const SettingsEntry("delete-all-data", words: "search-words-delete-data"),
     ];
 
 const List<SettingsEntry> _externalAccount = [

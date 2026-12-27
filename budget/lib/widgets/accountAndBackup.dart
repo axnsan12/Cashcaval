@@ -899,7 +899,7 @@ bool openDatabaseCorruptedPopup(BuildContext context) {
       onCancel: () async {
         popRoute(context);
         await openLoadingPopupTryCatch(
-          () => deleteAppData(deleteFile: true),
+          deleteAppData,
           onSuccess: (_) => restartAppAfterDataChange(),
         );
       },

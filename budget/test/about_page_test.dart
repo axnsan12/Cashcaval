@@ -42,7 +42,6 @@ void main() {
       "privacy-policy",
       "view-licenses-and-legalese",
       "debug-logging",
-      "delete-all-data",
     ];
     for (String row in rows) {
       expect(find.text(row), findsOneWidget, reason: row);

@@ -231,8 +231,8 @@ and whether a grant made through the web client also covers the Android client.
 
 ### 4.8 The restart after a restore
 
-Importing a data file, restoring a cloud or local backup, resetting a damaged database and Delete All
-Data all change the data under the running app. The app then restarts by itself.
+Importing a data file, restoring a cloud or local backup and resetting a damaged database all change the
+data under the running app. The app then restarts by itself.
 
 - **Why a real restart.** `main()` sets up the database, the settings, the streams on them and the
   background work (sync, matching, exchange rates, bank fetches, notifications) once per process, in
@@ -275,10 +275,12 @@ Data all change the data under the running app. The app then restarts by itself.
   sync off or open the sync settings (`confirmSyncAfterRestore`). At a start the question waits until
   the other dialogs are closed. A flag in SharedPreferences, `askBeforeSyncAfterRestore`, keeps it until
   the user answers, also over several starts, and a change syncs nothing until then.
-- **Delete All Data** also deletes the files on the device, those that wait for their upload included. It keeps the settings
-  from being written again until the restart. When the app ends
+- **Resetting a damaged database** also deletes the settings and the files on the device, those that wait for their upload
+  included. It keeps the settings from being written again until the restart. When the app ends
   between the database and the settings, the next start deletes the rest (`finishDeletingAppData`), so it
   isn't empty but still signed in, with a sync that brings the data back.
+- **Deleting all data** has no button in the app. Android's settings can clear the app's storage, and a browser the
+  site's data.
 
 ## 5. Code and tests
 

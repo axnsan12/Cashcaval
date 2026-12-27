@@ -359,7 +359,7 @@ void main() {
   });
 
   group('deleting all data', () {
-    test('empties the database and the settings, and later writes bring nothing back', () async {
+    test('deletes the database and the settings, and later writes bring nothing back', () async {
       await openApp("Before");
       await updateSettings("username", "Ana", updateGlobalState: false);
       failedNotifications().writeAsStringSync("{}");
@@ -368,7 +368,7 @@ void main() {
       expect(global.sharedPreferences.getKeys(), isEmpty);
       expect(failedNotifications().existsSync(), isFalse);
       await expectLater(addWallet(global.database, "Late"), throwsA(anything));
-      expect(walletsIn(databaseFile()), isEmpty);
+      expect(databaseFile().existsSync(), isFalse);
     });
 
     test('takes the files along that wait for their upload, and an upload that runs', () async {
@@ -410,14 +410,14 @@ void main() {
       databaseFile().writeAsStringSync("not a database " * 100);
       global.database = await constructDb("db");
       await expectLater(addWallet(global.database, "x"), throwsA(anything));
-      await deleteAppData(deleteFile: true);
+      await deleteAppData();
       expect(databaseFile().existsSync(), isFalse);
       expect(global.sharedPreferences.getKeys(), isEmpty);
     });
 
     test('a deletion that fails is not finished later', () async {
       await openApp("Before");
-      await global.database.close();
+      messenger.setMockMethodCallHandler(paths, (call) async => throw PlatformException(code: "no folder"));
       await expectLater(deleteAppData(), throwsA(anything));
       expect(global.sharedPreferences.containsKey(deletingAppDataPreference), isFalse);
       expect(walletsIn(databaseFile()), ["Before"]);
@@ -436,9 +436,9 @@ void main() {
         await deleteAppData();
         expect(stored["userSettings"], contains('"hasSignedIn":true'));
 
-        // The app ended after the database was emptied, and before.
-        for (bool emptied in [true, false]) {
-          if (!emptied) File(p.join(folder.path, "before.sqlite")).copySync(databaseFile().path);
+        // The app ended after the database was deleted, and before.
+        for (bool deleted in [true, false]) {
+          if (!deleted) File(p.join(folder.path, "before.sqlite")).copySync(databaseFile().path);
           failedNotifications().writeAsStringSync("{}");
           await startAgain(stored);
           expect(failedNotifications().existsSync(), isFalse);

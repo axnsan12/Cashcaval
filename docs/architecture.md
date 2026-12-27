@@ -46,7 +46,7 @@ settings it checks whether a first start shows the guide for moving from Cashew,
 services that run for the app's lifetime: external-account matching, the exchange rate updates
 (`lib/struct/exchangeRateUpdates.dart`), the notification source (Android) and the bank connections,
 which fetch on start and resume when due.
-After an import, a restore or Delete All Data, the app closes its database and starts again from
+After an import, a restore or the reset of a damaged database, the app closes its database and starts again from
 `main()`, in a new process on Android and by reloading the page on the web (`lib/struct/appRestart.dart`).
 On Android the database works in two background isolates, one for reads and one for writes, so a slow
 query doesn't hold up the UI. The web app runs its queries on the page's only thread.

@@ -1,20 +1,16 @@
 import 'dart:math';
 import 'package:budget/functions.dart';
 import 'package:budget/main.dart';
-import 'package:budget/pages/accountsPage.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/debugPage.dart';
 import 'package:budget/pages/onBoardingPage.dart';
-import 'package:budget/struct/appRestart.dart';
 import 'package:budget/struct/languageMap.dart';
 import 'package:budget/struct/logging.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/cashcavalChangelog.dart';
 import 'package:budget/widgets/moreIcons.dart';
 import 'package:budget/widgets/navigationSidebar.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
-import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/ratingPopup.dart';
 import 'package:budget/widgets/settingHighlight.dart';
@@ -745,91 +741,6 @@ void openLicensesPage(BuildContext context) {
   );
 }
 
-void deleteAllDataFlow(BuildContext context) {
-  openPopup(
-    context,
-    title: "erase-everything".tr(),
-    description: "erase-everything-description".tr(),
-    icon: appStateSettings["outlinedIcons"]
-        ? Icons.warning_outlined
-        : Icons.warning_rounded,
-    onExtraLabel2: "erase-synced-data-and-cloud-backups".tr(),
-    onExtra2: () {
-      popRoute(context);
-      openBottomSheet(
-        context,
-        fullSnap: true,
-        PopupFramework(
-          title: "erase-cloud-data".tr(),
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsetsDirectional.only(
-                  bottom: 18,
-                  start: 5,
-                  end: 5,
-                ),
-                child: TextFont(
-                  text: "erase-cloud-data-description".tr(),
-                  fontSize: 16.5,
-                  textAlign: TextAlign.center,
-                  maxLines: 10,
-                ),
-              ),
-              Row(
-                children: [
-                  Expanded(
-                    child: SyncCloudBackupButton(
-                      onTap: () async {
-                        popRoute(context);
-                        pushRoute(context, AccountsPage());
-                      },
-                    ),
-                  ),
-                  SizedBox(width: 18),
-                  Expanded(
-                    child: BackupsCloudBackupButton(
-                      onTap: () async {
-                        popRoute(context);
-                        pushRoute(context, AccountsPage());
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      );
-    },
-    onSubmit: () async {
-      popRoute(context);
-      openPopup(
-        context,
-        title: "erase-everything-warning".tr(),
-        description: "erase-everything-warning-description".tr(),
-        icon: appStateSettings["outlinedIcons"]
-            ? Icons.warning_amber_outlined
-            : Icons.warning_amber_rounded,
-        onSubmit: () async {
-          popRoute(context);
-          clearDatabase(context);
-        },
-        onSubmitLabel: "erase".tr(),
-        onCancelLabel: "cancel".tr(),
-        onCancel: () {
-          popRoute(context);
-        },
-      );
-    },
-    onSubmitLabel: "erase".tr(),
-    onCancelLabel: "cancel".tr(),
-    onCancel: () {
-      popRoute(context);
-    },
-  );
-}
-
 class AboutLinks extends StatelessWidget {
   const AboutLinks({required this.containerColor, Key? key}) : super(key: key);
   final Color containerColor;
@@ -924,17 +835,6 @@ class AboutLinks extends StatelessWidget {
                   : Icons.terminal_rounded,
               text: "debug-logging".tr(),
             ),
-            const HorizontalBreak(padding: EdgeInsetsDirectional.zero),
-            _buildTappable(
-              context: context,
-              isExternalLink: false,
-              onTap: () => deleteAllDataFlow(context),
-              icon: appStateSettings["outlinedIcons"]
-                  ? Icons.delete_sweep_outlined
-                  : Icons.delete_sweep_rounded,
-              text: "delete-all-data".tr(),
-              color: Colors.red.withOpacity(0.4),
-            ),
           ],
         ),
       ),
@@ -1006,15 +906,6 @@ class AboutDeepLinking extends StatelessWidget {
       ],
     );
   }
-}
-
-// Empties the database and the settings. deleteAppData with deleteFile is for a database that doesn't
-// open.
-Future clearDatabase(BuildContext context) async {
-  await openLoadingPopupTryCatch(
-    () => deleteAppData(),
-    onSuccess: (_) => restartAppAfterDataChange(),
-  );
 }
 
 class TranslationInfoBox extends StatelessWidget {

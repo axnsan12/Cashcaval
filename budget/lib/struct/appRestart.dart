@@ -86,17 +86,16 @@ Future<bool> replaceAppData(Uint8List bytes) async {
 // SharedPreferences flag, outside the settings: deleteAppData has started and not ended yet.
 const String deletingAppDataPreference = "deletingAppData";
 
-// Deletes all data and settings, for a start like the first one. With `deleteFile`, deletes the
-// database file itself, for a database that doesn't open. Once this returns, the app must restart.
-Future<void> deleteAppData({bool deleteFile = false}) async {
+// Deletes the database file, the settings and the files on this device, for a database that doesn't open. The app then
+// starts like the first time. Once this returns, it must restart.
+Future<void> deleteAppData() async {
   await cancelAndPreventSyncOperation();
   await fileUploads.stop();
   void Function() giveBackLock = await syncLock.hold();
   await sharedPreferences.setBool(deletingAppDataPreference, true);
   try {
-    if (!deleteFile) await database.deleteEverything();
     await closeAppData();
-    if (deleteFile) await deleteDefaultDB();
+    await deleteDefaultDB();
   } catch (e) {
     await sharedPreferences.remove(deletingAppDataPreference);
     giveBackLock();
