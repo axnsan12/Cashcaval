@@ -2636,7 +2636,8 @@ Steps:
    - **Older than the first statement.** Without an anchor, and unless a clean slate has a balance, the first
      statement says what the bank had on the day before it: its closing balance without its rows. When that differs from `K`, this
      part of `d0` has no bank row that could explain it. It gets a line of its own, and the steps below explain
-     the rest.
+     the rest. The day on which the bank posted a row decides which part it belongs to, and the Cashcaval entry
+     linked to it goes along: a payment of Nov 30 that the December statement posts on Dec 2 belongs to the rest.
 5. **Candidates** after the anchor, each with its effect on `K`:
    - an unlinked external transaction `x` that no refund cancels out: `+x.amount` (adding it);
    - a Cashcaval entry of W that no external transaction links: minus its total (deleting it; a

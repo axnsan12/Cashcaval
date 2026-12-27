@@ -443,12 +443,22 @@ enum BalanceCheckKind { ok, timing, difference, cantCheck }
 // The part of a difference that was there before the first statement: what the bank had on the day before it, less what
 // Cashcaval had. No bank row is known for that time, so nothing on the page can explain it.
 class EarlierDifference {
-  const EarlierDifference({required this.from, required this.amount, required this.bank});
+  const EarlierDifference({
+    required this.from,
+    required this.amount,
+    required this.bank,
+    this.rows = const {},
+    this.entries = const {},
+  });
   // The statement's first day.
   final DateTime from;
   final double amount;
   // What the bank had at the end of the day before.
   final double bank;
+  // The keys of the bank rows that it holds, and of the Cashcaval entries that are linked to those. They explain
+  // nothing that came later.
+  final Set<String> rows;
+  final Set<String> entries;
 }
 
 class BalanceCheck {
@@ -898,6 +908,7 @@ class BalanceReconciler {
       counted: counted,
       within: within,
       inWindow: inWindow,
+      earlier: earlier,
       knownFrom: earlier?.from ?? (input.slate == null ? _firstKnownDay : null),
       until: comparedAt,
       leftOutEntries: leftOutEntries,
@@ -984,12 +995,58 @@ class BalanceReconciler {
     DateTime before = _addDays(from, -1);
     for (var (DateTime end, int difference, int tolerance, double bank) in _backFrom(first, pointAt(first), before)) {
       if (_day(end) != before) continue;
-      return difference.abs() <= tolerance
+      Set<String> rows = {
+        for (ExternalRowInput x in input.externals)
+          if (!x.voided && !_notYetIn(first, x) && !_postedIn(first, x).isAfter(end)) x.key,
+      };
+      var (Set<String> entries, double? split) = _pairsBefore(end, rows, _leftOutOf(first).$1);
+      if (split == null) return null;
+      int amount = difference - minorOf(split);
+      return amount.abs() <= tolerance
           ? null
-          : EarlierDifference(from: from, amount: ofMinor(difference), bank: ofMinor(minorOf(bank)));
+          : EarlierDifference(
+              from: from, amount: ofMinor(amount), bank: ofMinor(minorOf(bank)), rows: rows, entries: entries);
     }
     return null;
   }
+
+  // Gives each linked pair to one side of `end` as a whole, by the day on which the bank posted it. A card payment is
+  // often posted days after it was made, and Cashcaval's transaction can have another day, too. Returns the entries whose
+  // rows are all among `rows`, the ones posted by `end`, and by how much the pairs that fall on both sides shift the
+  // difference at `end`. That is null when a row's worth isn't known.
+  (Set<String>, double?) _pairsBefore(DateTime end, Set<String> rows, Set<String> leftOut) {
+    Set<String> before = {};
+    double split = 0;
+    for (MapEntry<String, List<ExternalRowInput>> pair in _linked.entries) {
+      List<ExternalRowInput> links = [for (ExternalRowInput x in pair.value) if (!x.voided) x];
+      List<CashcavalRowInput> paid = [
+        for (CashcavalRowInput k in _entries[pair.key] ?? const <CashcavalRowInput>[])
+          if (k.paid && !k.date.isAfter(now)) k,
+      ];
+      if (links.isEmpty ? paid.every((k) => !k.date.isAfter(end)) : links.every((x) => rows.contains(x.key))) {
+        before.add(pair.key);
+        for (CashcavalRowInput k in paid) {
+          if (k.date.isAfter(end)) split += k.amount;
+        }
+        continue;
+      }
+      for (ExternalRowInput x in links) {
+        if (!rows.contains(x.key)) continue;
+        if (x.sumAmount == null) return (before, null);
+        split += x.sumAmount!;
+      }
+      if (leftOut.contains(pair.key)) continue;
+      for (CashcavalRowInput k in paid) {
+        if (!k.date.isAfter(end)) split -= k.amount;
+      }
+    }
+    return (before, split);
+  }
+
+  // The day on which `b` counts a payment: the one it was made on when `b` includes pending payments, else the one the
+  // bank booked it on.
+  DateTime _postedIn(BalanceRowInput b, ExternalRowInput x) =>
+      shown.includesPending(b) ? x.eventDate : (x.bookingDate ?? x.eventDate);
 
   // The first day with a bank row, or of a statement. No row says what the bank had before it.
   late final DateTime _firstKnownDay = [
@@ -1002,8 +1059,7 @@ class BalanceReconciler {
   // were posted after each day. Returns the end of each day with the difference and its tolerance, in minor units, and
   // the bank's balance. It goes no further back than a payment whose worth isn't known.
   Iterable<(DateTime, int, int, double)> _backFrom(BalanceRowInput b, BalancePoint at, DateTime stop) sync* {
-    bool byEvent = shown.includesPending(b);
-    DateTime posted(ExternalRowInput x) => byEvent ? x.eventDate : (x.bookingDate ?? x.eventDate);
+    DateTime posted(ExternalRowInput x) => _postedIn(b, x);
     List<ExternalRowInput> held = [
       for (ExternalRowInput x in input.externals)
         if (!x.voided && !x.eventDate.isAfter(b.time) && !_notYetIn(b, x)) x,
@@ -1047,6 +1103,7 @@ class BalanceReconciler {
     required bool Function(ExternalRowInput x) counted,
     required bool Function(ExternalRowInput x) within,
     required bool Function(DateTime d) inWindow,
+    required EarlierDifference? earlier,
     // Bank rows are known from this day on. A Cashcaval entry from before it can't be missing at the bank.
     required DateTime? knownFrom,
     required DateTime until,
@@ -1069,6 +1126,7 @@ class BalanceReconciler {
       if (!_open(x) || !counted(x) || !inWindow(x.eventDate)) continue;
       CashcavalRowInput? due = pending[x.pendingKey]?.$1;
       if (due != null) paidByRow.add(due.entryKey);
+      if (earlier?.rows.contains(x.key) ?? false) continue;
       found.add(BalanceCandidate(
         kind: due == null ? BalanceCandidateKind.missingInCashcaval : BalanceCandidateKind.unpaid,
         effect: x.amount!,
@@ -1119,7 +1177,7 @@ class BalanceReconciler {
       ));
     });
     _linked.forEach((entryKey, links) {
-      if (leftOutEntries.contains(entryKey)) return;
+      if (leftOutEntries.contains(entryKey) || (earlier?.entries.contains(entryKey) ?? false)) return;
       if (links.every((x) => lines.beforeSlate.contains(x.key))) return;
       List<ExternalRowInput> xs = [for (ExternalRowInput x in links) if (within(x)) x];
       // Nothing compares with a row whose worth isn't known.

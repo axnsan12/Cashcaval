@@ -115,7 +115,9 @@ void main() {
     final DateTime now = DateTime(2026, 12, 20, 12);
     BalanceCheck check({
       double before = -100,
+      double closing = -130,
       List<CashcavalRowInput> cashcaval = const [],
+      List<ExternalRowInput> externals = const [],
       bool statement = true,
       BalanceRowInput? slate,
     }) =>
@@ -130,7 +132,7 @@ void main() {
               BalanceRowInput(
                 key: "import:1",
                 type: statement ? ExternalBalanceType.statementClosing : ExternalBalanceType.closingBooked,
-                amount: -130,
+                amount: closing,
                 referenceDate: dec(18),
                 periodStart: statement ? dec(1) : null,
               ),
@@ -138,6 +140,7 @@ void main() {
             externals: [
               x("a", -20, dec(3), link: "t:a", booked: dec(3), confirmed: true),
               x("b", -10, dec(9), link: "t:b", booked: dec(9), confirmed: true),
+              ...externals,
             ],
             cashcaval: [
               k("old", before, DateTime(2026, 5, 4)),
@@ -186,6 +189,47 @@ void main() {
       BalanceCheck c = check(before: -150, slate: startOn(dec(1)));
       expect([c.earlier?.amount, c.earlier?.bank], [50, -100]);
       expect(c.explanations, isEmpty);
+    });
+
+    final DateTime nov30 = DateTime(2026, 11, 30);
+    List<String?> suspects(BalanceCheck c) =>
+        [for (BalanceCandidate b in c.explanationCandidates) b.externalKeys.firstOrNull ?? b.entryKey];
+
+    test('keeps the bank rows that were posted then', () {
+      // Adding the November row changes the older part, and not what came after it.
+      CashcavalRowInput extra = k("extra", -7.5, dec(5));
+      BalanceCheck c =
+          check(before: -150, cashcaval: [extra], externals: [x("n", 7.5, DateTime(2026, 11, 28))]);
+      expect([c.earlier?.amount, suspects(c)], [50, ["t:extra"]]);
+      // So does a linked pair of November whose amounts differ.
+      c = check(
+        before: -120,
+        cashcaval: [k("p", -30, DateTime(2026, 11, 20)), extra],
+        externals: [x("p", -22.5, DateTime(2026, 11, 20), link: "t:p", booked: DateTime(2026, 11, 21))],
+      );
+      expect([c.earlier?.amount, suspects(c)], [50, ["t:extra"]]);
+    });
+
+    test('leaves a payment that the statement posted to the later part', () {
+      // Made on Nov 30 and posted on Dec 2, so the bank's balance before the statement doesn't hold it.
+      ExternalRowInput late({String? link, double amount = -40}) =>
+          x("late", amount, nov30, link: link, booked: dec(2), confirmed: true);
+      BalanceCheck c = check(before: -150, closing: -137.5, externals: [late(amount: -7.5)]);
+      expect([c.earlier?.amount, suspects(c)], [50, ["late"]]);
+      // Its Cashcaval transaction goes with it, although that one is dated before the statement.
+      c = check(before: -150, closing: -170, cashcaval: [k("s", -40, nov30)], externals: [late(link: "t:s")]);
+      expect([c.differenceToExplain, c.earlier?.amount, suspects(c)], [50, 50, []]);
+      c = check(before: -150, closing: -170, cashcaval: [k("s", -32.5, nov30)], externals: [late(link: "t:s")]);
+      expect([c.earlier?.amount, suspects(c)], [50, ["late"]]);
+    });
+
+    test('holds a transaction that was dated after the bank posted it', () {
+      BalanceCheck c = check(
+        before: -110,
+        cashcaval: [k("r", -40, dec(2))],
+        externals: [x("r", -40, nov30, link: "t:r", booked: nov30, confirmed: true)],
+      );
+      expect([c.differenceToExplain, c.earlier?.amount, suspects(c)], [50, 50, []]);
     });
 
     test('stays unknown without a statement, and is suspected no more', () {
