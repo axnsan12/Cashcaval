@@ -484,6 +484,32 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for ((String, bool) c in [("Remove Payment?", false), ("Remove Skip?", true)]) {
+    testWidgets('"${c.$1}" names the bill, whichever of its items was tapped', (tester) async {
+      late String bill;
+      FinanceDatabase db = await openPage(
+        tester,
+        (db) async => bill = await addBill(db),
+        (context, db) async {
+          Transaction first = (await itemsOf(db, bill)).first;
+          await (c.$2 ? markAsSkipped(transaction: first) : markAsPaid(transaction: first));
+          Transaction last = (await itemsOf(db, bill)).last;
+          if (context.mounted) openTransactionActionFromType(context, last);
+        },
+      );
+      await dismissSnackbars(tester);
+      expect(find.text(c.$1), findsOneWidget);
+      expect(find.text("Phone bill"), findsOneWidget);
+      expect(find.text("TV"), findsNothing);
+      await tester.tap(find.text("Remove"));
+      await settle(tester);
+      for (Transaction t in await dbRun(tester, () => itemsOf(db, bill))) {
+        expect((t.paid, t.skipPaid), (false, false), reason: t.name);
+      }
+      await dismissSnackbars(tester);
+    });
+  }
+
   for (double scale in [1.0, 1.5]) {
     testWidgets('the sheet of an item adds a refund, a fee and a link for the item, at text scale $scale',
         (tester) async {

@@ -278,18 +278,22 @@ String repeatsLeftDescription({
 // The popups of the action buttons close before `runBefore` runs, which saves an open editor. When it returns false,
 // nothing was saved and the transaction stays as it is.
 
+// Returns the itemized transaction that `transaction` is a row of, or `transaction` itself. An itemized transaction is
+// paid and skipped as a whole, whichever of its rows was tapped.
+Future<Transaction> _wholeOf(Transaction transaction) async {
+  String? compositePk = await compositeKeyOf(database, transaction);
+  if (compositePk == null) return transaction;
+  return await mainTransaction(database, wholeCompositeKey(compositePk)) ?? transaction;
+}
+
 Future openPayPopup(
   BuildContext context,
   Transaction transaction, {
   Future<bool> Function()? runBefore,
 }) async {
-  // An itemized transaction is paid as a whole, whichever of its rows was tapped.
-  String? compositePk = await compositeKeyOf(database, transaction);
-  if (compositePk != null) {
-    transaction =
-        await mainTransaction(database, wholeCompositeKey(compositePk)) ?? transaction;
-    if (!context.mounted) return;
-  }
+  transaction = await _wholeOf(transaction);
+  String? compositePk = transaction.compositeFk;
+  if (!context.mounted) return;
   String transactionName = await getTransactionLabel(transaction);
   int? numberRepeats = transaction.createdAnotherFutureTransaction == true
       ? null
@@ -1019,6 +1023,7 @@ Future openRemoveSkipPopup(
   Transaction transaction, {
   Future<bool> Function()? runBefore,
 }) async {
+  transaction = await _wholeOf(transaction);
   String transactionName = await getTransactionLabel(transaction);
   return await openPopup(
     context,
@@ -1049,6 +1054,7 @@ Future openUnpayPopup(
   Transaction transaction, {
   Future<bool> Function()? runBefore,
 }) async {
+  transaction = await _wholeOf(transaction);
   String transactionName = await getTransactionLabel(transaction);
   return await openPopup(context,
       icon: appStateSettings["outlinedIcons"]
