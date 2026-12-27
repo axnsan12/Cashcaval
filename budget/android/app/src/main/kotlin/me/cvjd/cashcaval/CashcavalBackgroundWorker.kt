@@ -61,9 +61,12 @@ object CashcavalBackground {
     @Volatile
     var uiActive = false
 
-    /** Runs a task in the UI's Dart, while the UI's engine exists. Returns once the task has ended. */
+    /**
+     * Runs a task in the UI's Dart, while the UI's engine exists. Returns once the task has ended, with what it
+     * says about another run, or null.
+     */
     @Volatile
-    internal var runInUi: (suspend (task: String) -> Unit)? = null
+    internal var runInUi: (suspend (task: String) -> Boolean?)? = null
 
     @Volatile
     private var drainRunning = false
@@ -148,29 +151,30 @@ object CashcavalBackground {
 }
 
 /**
- * Lets the UI's Dart schedule periodic background tasks over [CHANNEL]
- * (docs/features/external-accounts.md §8.1, §8.5).
+ * Lets Dart schedule background tasks over [CHANNEL] (docs/features/external-accounts.md §8.1, §8.5,
+ * docs/features/storage.md §5.7): the UI, and a background job that makes changes to send.
  *
  * Methods:
  * - `schedulePeriodic({name, task, hours, flexHours, requiresNetwork, batteryNotLow})` enqueues
  *   `task` as unique periodic work under `name` and returns null once it is enqueued.
+ * - `scheduleSync({restart})` enqueues [StorageSync]'s job and returns null once it is enqueued.
  * - `cancel({name})` cancels the work and returns null once it is cancelled.
  * - `scheduled({name})` returns whether the work waits to run or runs.
  *
  * A missing or out-of-range argument fails with the code `badArgs`, and a WorkManager failure with
  * `workManager`.
  */
-class CashcavalBackgroundSchedule(context: Context, messenger: BinaryMessenger) {
+class CashcavalBackgroundSchedule(context: Context, messenger: BinaryMessenger, isUi: Boolean = true) {
     private val appContext = context.applicationContext
     private val channel = MethodChannel(messenger, CHANNEL)
     private val scope = MainScope()
-    private val runInUi: suspend (String) -> Unit = ::runInDart
+    private val runInUi: suspend (String) -> Boolean? = ::runInDart
 
     init {
-        CashcavalBackground.runInUi = runInUi
+        if (isUi) CashcavalBackground.runInUi = runInUi
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
-                "schedulePeriodic", "cancel", "scheduled" -> scope.launch { handle(call, result) }
+                "schedulePeriodic", "scheduleSync", "cancel", "scheduled" -> scope.launch { handle(call, result) }
                 else -> result.notImplemented()
             }
         }
@@ -185,26 +189,26 @@ class CashcavalBackgroundSchedule(context: Context, messenger: BinaryMessenger) 
 
     /** Lets the UI's Dart run [task]. */
     private suspend fun runInDart(task: String) = withContext(Dispatchers.Main) {
-        val done = CompletableDeferred<Unit>()
+        val done = CompletableDeferred<Boolean?>()
         channel.invokeMethod("run", task, object : MethodChannel.Result {
             override fun success(result: Any?) {
-                done.complete(Unit)
+                done.complete(result as? Boolean)
             }
 
             override fun error(code: String, message: String?, details: Any?) {
                 Log.w(TAG, "$task failed in the UI: $message")
-                done.complete(Unit)
+                done.complete(null)
             }
 
             override fun notImplemented() {
-                done.complete(Unit)
+                done.complete(null)
             }
         })
         done.await()
     }
 
     private suspend fun handle(call: MethodCall, result: MethodChannel.Result) {
-        val name = call.argument<String>("name")
+        val name = if (call.method == "scheduleSync") StorageSync.TASK else call.argument<String>("name")
         if (name.isNullOrEmpty()) {
             result.error(BAD_ARGS, "${call.method} needs the string name", null)
             return
@@ -230,6 +234,10 @@ class CashcavalBackgroundSchedule(context: Context, messenger: BinaryMessenger) 
                         .build()
                     CashcavalBackground.schedulePeriodic(appContext, name, task, hours, flexHours, constraints)
                         .await()
+                    result.success(null)
+                }
+                "scheduleSync" -> {
+                    StorageSync.enqueue(appContext, restart = call.argument<Boolean>("restart") == true)
                     result.success(null)
                 }
                 "cancel" -> {
@@ -267,10 +275,19 @@ class CashcavalBackgroundSchedule(context: Context, messenger: BinaryMessenger) 
 class CashcavalBackgroundWorker(context: Context, params: WorkerParameters) :
     CoroutineWorker(context, params) {
 
+    /**
+     * Whether a sync leaves something that a later job may send. Dart says no when only the user can go on, such as
+     * by opening the app after an update. A run that ends without a word leaves it to what waits.
+     */
+    private var mayGoOn = true
+
     override suspend fun doWork(): Result {
         val task = inputData.getString(CashcavalBackground.KEY_TASK) ?: return Result.success()
-        if (task == StorageSync.TASK && !StorageSync.shouldRun(applicationContext)) return Result.success()
-        return oneAtATime.withLock { run(task) }
+        if (task != StorageSync.TASK) return oneAtATime.withLock { run(task) }
+        // Looks once it is its turn, because the job before it may have sent everything.
+        oneAtATime.withLock { if (StorageSync.shouldRun(applicationContext)) run(task) }
+        val goOn = mayGoOn && StorageSync.somethingWaits(applicationContext)
+        return if (goOn && !StorageSync.waitedForWifi(inputData)) Result.retry() else Result.success()
     }
 
     private suspend fun run(task: String): Result {
@@ -279,7 +296,7 @@ class CashcavalBackgroundWorker(context: Context, params: WorkerParameters) :
                 // The UI often stays in memory for days, and Android stops its timers there. The job keeps it awake.
                 Log.i(TAG, "Running $task in the UI")
                 withTimeoutOrNull(TimeUnit.MINUTES.toMillis(TIMEOUT_MINUTES)) {
-                    CashcavalBackground.runInUi?.invoke(task)
+                    mayGoOn = CashcavalBackground.runInUi?.invoke(task) ?: true
                 }
                 return Result.success()
             }
@@ -294,6 +311,7 @@ class CashcavalBackgroundWorker(context: Context, params: WorkerParameters) :
         var notifications: CashcavalNotifications? = null
         var keystore: KeystoreSigner? = null
         var syncLock: SyncLock? = null
+        var schedule: CashcavalBackgroundSchedule? = null
         try {
             withContext(Dispatchers.Main) {
                 val loader = FlutterInjector.instance().flutterLoader()
@@ -307,6 +325,7 @@ class CashcavalBackgroundWorker(context: Context, params: WorkerParameters) :
                         "task" -> result.success(task)
                         "uiActive" -> result.success(CashcavalBackground.uiActive || isStopping)
                         "done" -> {
+                            mayGoOn = call.argument<Boolean>("again") ?: true
                             done.complete(call.argument<Boolean>("ok") == true)
                             result.success(null)
                         }
@@ -316,6 +335,10 @@ class CashcavalBackgroundWorker(context: Context, params: WorkerParameters) :
                 notifications = CashcavalNotifications(applicationContext, messenger, withEvents = false)
                 keystore = KeystoreSigner(applicationContext, messenger)
                 syncLock = SyncLock(messenger)
+                // The sync's own job goes on by itself while something waits.
+                if (task != StorageSync.TASK) {
+                    schedule = CashcavalBackgroundSchedule(applicationContext, messenger, isUi = false)
+                }
                 started.dartExecutor.executeDartEntrypoint(
                     DartExecutor.DartEntrypoint(loader.findAppBundlePath(), ENTRY_POINT)
                 )
@@ -343,6 +366,7 @@ class CashcavalBackgroundWorker(context: Context, params: WorkerParameters) :
                 }
                 notifications?.detach()
                 keystore?.detach()
+                schedule?.detach()
                 engine?.destroy()
                 // After the engine, whose Dart code may still have been at work.
                 syncLock?.detach()

@@ -10,6 +10,7 @@ import 'package:budget/struct/external/enableBanking/ebApp.dart';
 import 'package:budget/struct/external/enableBanking/ebFetch.dart';
 import 'package:budget/struct/external/enableBanking/ebReminders.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/storage/storageConnection.dart' show loadStorageConnection;
 import 'package:budget/struct/syncClient.dart' show noteUnsentChanges;
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -112,6 +113,7 @@ Future<void> fetchBanksInBackground() async {
   if (device == null) return;
   clientID = device;
   appStateSettings = await getUserSettings();
+  loadStorageConnection();
   if (await backgroundUiActive()) return;
   database = await constructDb('db');
   try {

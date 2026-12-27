@@ -12,9 +12,11 @@ import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
 import 'package:budget/struct/storage/storageConnection.dart';
+import 'package:budget/struct/sync/folderSyncStorage.dart';
 import 'package:budget/struct/sync/syncTriggers.dart';
 import 'package:budget/struct/syncClient.dart';
-import 'package:budget/widgets/accountAndBackup.dart' show lastCloudBackup;
+import 'package:budget/widgets/accountAndBackup.dart'
+    show DriveFileAccessMissing, googleBaseScopes, googleUser, lastCloudBackup;
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/navigationSidebar.dart' show getTimeLastSynced;
 import 'package:drift/drift.dart' hide isNull, isNotNull;
@@ -22,9 +24,14 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart' show GoogleSignInPlatform;
+import 'package:googleapis/drive/v3.dart' show DetailedApiRequestError, DriveApi;
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart' show MockClient;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/fake_file_storage.dart';
+import 'fakes/fake_google_sign_in.dart';
 import 'fakes/memory_local_files.dart';
 import 'fakes/memory_secret_store.dart';
 import 'helpers/settle_io.dart';
@@ -99,15 +106,25 @@ void main() {
         TransactionsCompanion.insert(name: name, amount: -1, note: "", categoryFk: "0"),
       );
 
+  // What the app asked of StorageSync.kt.
+  List<String> jobs() => [
+        for (MethodCall call in scheduled)
+          switch (call.method) {
+            "scheduleSync" => call.arguments["restart"] == true ? "restart" : "keep",
+            _ => call.method,
+          },
+      ];
+
   List<String> syncFiles() => [
         for (String path in storage.files.keys)
           if (path.startsWith("Sync/")) path,
       ];
 
-  test('a sync is due for unsent changes, or after an hour without one', () {
+  test('a sync is due for unsent changes, and in front of the user after an hour without one', () {
     DateTime now = DateTime(2026, 12, 26, 18);
-    bool due({bool unsent = false, int? synced, int? tried, bool network = false}) => syncIsDue(
+    bool due({bool unsent = false, int? synced, int? tried, bool network = false, bool inForeground = true}) => syncIsDue(
           hasUnsentChanges: unsent,
+          inForeground: inForeground,
           lastSync: synced == null ? null : now.subtract(Duration(minutes: synced)),
           lastTry: tried == null ? null : now.subtract(Duration(minutes: tried)),
           now: now,
@@ -117,6 +134,8 @@ void main() {
     expect(due(synced: 59), isFalse);
     expect(due(synced: 60), isTrue);
     expect(due(synced: 5, unsent: true), isTrue);
+    expect(due(inForeground: false), isFalse, reason: "the changes of other devices can wait");
+    expect(due(synced: 5, unsent: true, inForeground: false), isTrue);
     // After a sync that failed, it waits, or for another network.
     expect(due(synced: 600, unsent: true, tried: 14), isFalse);
     expect(due(synced: 600, unsent: true, tried: 15), isTrue);
@@ -126,24 +145,115 @@ void main() {
     expect(due(synced: -600, tried: -600), isTrue);
   });
 
-  test('the hourly job is there while a server is connected and sync is on', () async {
-    await scheduleBackgroundSync();
+  for (StorageKind kind in StorageKind.values) {
+    test('the job is there for unsent changes to ${kind.name}, and not to fetch', () async {
+      if (kind == StorageKind.webDav) {
+        await saveWebDavConnection(nas, "x");
+      } else {
+        appStateSettings["hasSignedIn"] = true;
+      }
+      expect(storageConnection!.kind, kind);
+      await noteUnsentChanges(global.database);
+      await scheduleBackgroundSync();
+      expect(scheduled, isEmpty, reason: "nothing waits");
+
+      await addTransaction("Coffee");
+      await noteUnsentChanges(global.database);
+      await addTransaction("Tea");
+      await noteUnsentChanges(global.database);
+      expect(jobs(), ["restart"], reason: "the hour runs from the first change on");
+      // Such as at the next start of the app.
+      await scheduleBackgroundSync();
+      expect(jobs(), ["restart", "keep"]);
+
+      await syncStorageInBackground(JobStorage.folder(storage), shouldStop: () => false);
+      await scheduleBackgroundSync();
+      expect(jobs(), ["restart", "keep"], reason: "the job ends by itself");
+      await addTransaction("Water");
+      await noteUnsentChanges(global.database);
+      expect(jobs(), ["restart", "keep", "restart"]);
+    });
+  }
+
+  for (AppLifecycleState state in [AppLifecycleState.inactive, AppLifecycleState.paused]) {
+    test('a change from right before the app is ${state.name} gets a job', () async {
+      await saveWebDavConnection(nas, "x");
+      await addTransaction("Coffee");
+      SyncTriggers().didChangeAppLifecycleState(state);
+      await waitUntil(() => scheduled.isNotEmpty);
+      expect(jobs().first, "restart");
+      expect(jobHasWork(), isTrue);
+    });
+  }
+
+  test('the first change is noted at once, while the app is open', () async {
     await saveWebDavConnection(nas, "x");
+    SyncTriggers triggers = SyncTriggers()..start();
+    addTearDown(() => WidgetsBinding.instance.removeObserver(triggers));
+    await pumpEventQueue();
+    expect(jobs(), isEmpty);
+    await addTransaction("Coffee");
+    await addTransaction("Tea");
+    await waitUntil(() => scheduled.isNotEmpty);
+    await pumpEventQueue();
+    expect(jobs(), ["restart"]);
+    expect(global.sharedPreferences.getBool("storageUnsentChanges"), isTrue);
+  });
+
+  test('the job tells StorageSync.kt whether a later one has something to do', () async {
+    List<Object?> answers = [];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(backgroundChannel,
+        (call) async {
+      if (call.method == "task") return backgroundTaskSync;
+      if (call.method == "done") answers.add(call.arguments);
+      return null;
+    });
+    for (BackgroundTask task in <BackgroundTask>[
+      () async => true,
+      () async => false,
+      () async => null,
+      () async => throw StateError("invented"),
+    ]) {
+      await runBackgroundJob({backgroundTaskSync: task});
+    }
+    expect(answers, [
+      {"ok": true, "again": true},
+      {"ok": true, "again": false},
+      {"ok": true},
+      {"ok": false},
+    ]);
+  });
+
+  test('no job is there without a storage, or while it may not sync', () async {
+    await addTransaction("Coffee");
+    await noteUnsentChanges(global.database);
+    expect(jobs(), ["cancel"]);
+    await saveWebDavConnection(nas, "x");
+    for (var (String setting, dynamic off, dynamic on) in [
+      ("backupSync", false, true),
+      // The settings of the other devices come first, and the user has to be there for them.
+      ("shouldSyncSettings", true, false),
+    ]) {
+      scheduled.clear();
+      appStateSettings[setting] = off;
+      await scheduleBackgroundSync();
+      appStateSettings[setting] = on;
+      await scheduleBackgroundSync();
+      expect(jobs(), ["cancel", "keep"], reason: setting);
+    }
+    scheduled.clear();
+    await global.sharedPreferences.setBool(askBeforeSyncPreference, true);
     await scheduleBackgroundSync();
-    appStateSettings["backupSync"] = false;
-    await scheduleBackgroundSync();
-    appStateSettings["backupSync"] = true;
-    await deleteStorageConnection();
-    await scheduleBackgroundSync();
-    expect(scheduled.map((call) => call.method), ["cancel", "schedulePeriodic", "cancel", "cancel"]);
-    Map<dynamic, dynamic> job = scheduled[1].arguments;
-    // StorageSync.kt goes by the name.
-    expect((job["name"], job["task"], job["hours"], job["requiresNetwork"]), ("storageSync", "storageSync", 1, true));
+    await global.sharedPreferences.remove(askBeforeSyncPreference);
+    // The user leaves the app after the answer.
+    SyncTriggers().didChangeAppLifecycleState(AppLifecycleState.paused);
+    await pumpEventQueue();
+    expect(jobs(), ["cancel", "keep"]);
   });
 
   test('the job sends the changes, and makes the backup of the day', () async {
     await addTransaction("Coffee");
-    await syncStorageInBackground(storage, shouldStop: () => false);
+    await syncStorageInBackground(JobStorage.folder(storage), shouldStop: () => false);
     expect(syncFiles(), hasLength(1));
     expect(storage.files.keys.where((path) => path.startsWith("Backups/")), isEmpty);
     expect(DateTime.now().difference(getTimeLastSynced()!).inMinutes, 0);
@@ -153,13 +263,13 @@ void main() {
     await addTransaction("Tea");
     await noteUnsentChanges(global.database);
     expect(global.sharedPreferences.getBool("storageUnsentChanges"), isTrue);
-    await syncStorageInBackground(storage, shouldStop: () => false);
+    await syncStorageInBackground(JobStorage.folder(storage), shouldStop: () => false);
     expect(global.sharedPreferences.getBool("storageUnsentChanges"), isFalse);
 
     appStateSettings["autoBackups"] = true;
-    await syncStorageInBackground(storage, shouldStop: () => false);
+    await syncStorageInBackground(JobStorage.folder(storage), shouldStop: () => false);
     expect(DateTime.now().difference(lastCloudBackup()!).inMinutes, 0);
-    await syncStorageInBackground(storage, shouldStop: () => false);
+    await syncStorageInBackground(JobStorage.folder(storage), shouldStop: () => false);
     expect(syncFiles(), hasLength(2), reason: "there was nothing more to send");
     expect(storage.files.keys.where((path) => path.startsWith("Backups/")), hasLength(1));
   });
@@ -168,19 +278,20 @@ void main() {
     await saveWebDavConnection(nas, "x");
     appStateSettings["backupSync"] = false;
     await addFile(global.database, bytes: Uint8List(3), path: "a.txt");
-    await scheduleBackgroundSync();
+    await pumpEventQueue();
+    expect(jobs(), ["restart"]);
     await fileUploads.run();
     await scheduleBackgroundSync();
-    expect(scheduled.map((call) => call.method), ["schedulePeriodic", "cancel"]);
+    expect(jobs(), ["restart", "cancel"]);
   });
 
   group('the job uploads the files that wait', () {
     Future<void> job({bool sync = true, bool Function()? shouldStop}) =>
-        uploadFilesInBackground(storage, nas, shouldStop: shouldStop ?? () => false, sync: sync);
+        uploadFilesInBackground(JobStorage.folder(storage), nas, shouldStop: shouldStop ?? () => false, sync: sync);
 
     test('and then tells the other devices where they are', () async {
       String filePk = await addFile(global.database, bytes: Uint8List(3), path: "a.txt");
-      await syncStorageInBackground(storage, shouldStop: () => false);
+      await syncStorageInBackground(JobStorage.folder(storage), shouldStop: () => false);
       expect(storage.files.keys, isNot(contains("a.txt")));
       // StorageSync.kt learns about them from this alone.
       expect(global.sharedPreferences.getBool("storageFilesWaiting"), isTrue);
@@ -221,11 +332,32 @@ void main() {
       expect(global.sharedPreferences.getBool("storageFilesWaiting"), isTrue);
     });
 
-    test('without a sync while that is off', () async {
+    test('without a sync while that is off, and then ends', () async {
+      await saveWebDavConnection(nas, "x");
+      appStateSettings["backupSync"] = false;
       await addFile(global.database, bytes: Uint8List(3), path: "a.txt");
+      expect(jobHasWork(), isTrue);
       await job(sync: false);
       expect(storage.files.keys, ["a.txt"]);
+      expect(global.sharedPreferences.getBool("storageUnsentChanges"), isTrue);
+      expect(jobHasWork(), isFalse, reason: "it may not send the changes that wait");
     });
+  });
+
+  test('the job sends the changes to Google Drive also without the access to My Drive', () async {
+    appStateSettings["autoBackups"] = true;
+    DateTime? lastBackup = lastCloudBackup();
+    await addTransaction("Coffee");
+    JobStorage drive = JobStorage(
+      sync: FolderSyncStorage(storage),
+      openFiles: () async => throw DriveFileAccessMissing(),
+      close: () {},
+    );
+    await syncStorageInBackground(drive, shouldStop: () => false);
+    await uploadFilesInBackground(drive, const StorageConnection.googleDrive(), shouldStop: () => false, sync: true);
+    expect(storage.files.keys, syncFiles(), reason: "the app asks for the access before it makes a backup");
+    expect(syncFiles(), hasLength(1));
+    expect(lastCloudBackup(), lastBackup);
   });
 
   group('after a refusal', () {
@@ -253,6 +385,26 @@ void main() {
         await forgetRefusal();
         expect(jobWaits(), isFalse);
       }
+      for (var (int status, bool waits) in [(429, false), (503, false), (403, true), (401, true)]) {
+        await noteRefusal(DetailedApiRequestError(status, "invented"));
+        expect(jobWaits(), waits, reason: "Google Drive answers $status");
+        await forgetRefusal();
+      }
+      // Google Drive answers some requests with 403 when there were too many.
+      DriveApi busy = DriveApi(MockClient((_) async => http.Response(
+            '{"error": {"code": 403, "message": "invented", "errors": [{"reason": "userRateLimitExceeded"}]}}',
+            403,
+            headers: {"content-type": "application/json"},
+          )));
+      Object? answer;
+      try {
+        await busy.files.list();
+      } catch (e) {
+        answer = e;
+      }
+      expect(answer, isA<DetailedApiRequestError>());
+      await noteRefusal(answer!);
+      expect(jobWaits(), isFalse);
     });
 
     test('of a file in the app, the job waits too, until the app is open again or the storage changes', () async {
@@ -278,14 +430,14 @@ void main() {
   test('the job leaves the settings alone, because the app may have changed them meanwhile', () async {
     appStateSettings["autoBackups"] = true;
     await global.sharedPreferences.setString("userSettings", '{"theme": "changed by the app"}');
-    await syncStorageInBackground(storage, shouldStop: () => false);
+    await syncStorageInBackground(JobStorage.folder(storage), shouldStop: () => false);
     expect(storage.files, hasLength(2));
     expect(global.sharedPreferences.getString("userSettings"), '{"theme": "changed by the app"}');
   });
 
   test('the job stops when the app starts', () async {
     await addTransaction("Coffee");
-    await expectLater(syncStorageInBackground(storage, shouldStop: () => true), throwsA(anything));
+    await expectLater(syncStorageInBackground(JobStorage.folder(storage), shouldStop: () => true), throwsA(anything));
     expect(storage.files, isEmpty);
     expect(global.sharedPreferences.getInt(storageSyncedAtPreference), isNull);
   });
@@ -330,6 +482,45 @@ void main() {
       await trigger(tester, networkChanged: true);
       expect(storage.calls, calls);
 
+      await tester.runAsync(() => addTransaction("Coffee"));
+      await trigger(tester);
+      expect(syncFiles(), hasLength(2));
+    });
+
+    testWidgets('an app that started without a connection signs in to Google before it syncs', (tester) async {
+      GoogleSignInPlatform before = GoogleSignInPlatform.instance;
+      FakeGoogleSignIn google = FakeGoogleSignIn()..granted = {...googleBaseScopes};
+      GoogleSignInPlatform.instance = google;
+      addTearDown(() {
+        GoogleSignInPlatform.instance = before;
+        googleUser = null;
+        errorSigningInDuringCloud = false;
+      });
+      await open(tester);
+      await tester.runAsync(() async {
+        await saveGoogleDriveConnection();
+        // Nothing is due, because the test has no Google Drive.
+        await global.database.customStatement("UPDATE row_versions SET unsent = 0");
+        await global.sharedPreferences.setInt(storageSyncedAtPreference, DateTime.now().millisecondsSinceEpoch);
+      });
+      appStateSettings.addAll({"hasSignedIn": true, "currentUserEmail": "tester@example.com"});
+      errorSigningInDuringCloud = true;
+      await trigger(tester);
+      expect(googleUser?.email, "tester@example.com");
+      expect(storageSignInFailed, isFalse);
+      expect((google.prompts, google.authentications), (0, 0));
+    });
+
+    testWidgets('while the app is not in front, only unsent changes start a sync', (tester) async {
+      await open(tester);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      addTearDown(() => tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+      await trigger(tester);
+      expect(syncFiles(), hasLength(1), reason: "the primary account is new");
+      int calls = storage.calls;
+      await global.sharedPreferences.remove(storageSyncedAtPreference);
+      await trigger(tester, networkChanged: true);
+      expect(storage.calls, calls);
       await tester.runAsync(() => addTransaction("Coffee"));
       await trigger(tester);
       expect(syncFiles(), hasLength(2));

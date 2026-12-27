@@ -19,109 +19,9 @@ import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'fakes/fake_google_sign_in.dart';
 import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
-
-// Google sign-in as Android's plugin reports it. The consent screen grants only the scopes in
-// `ticked` and still answers with a token. A request without a prompt gets a token only when every
-// scope it names was granted. `authentications` counts the calls that can show an account sheet, and
-// `tokenRequests` every authorization request.
-class FakeGoogleSignIn extends GoogleSignInPlatform {
-  Set<String> ticked = {};
-  Set<String> granted = {};
-  int prompts = 0;
-  int authentications = 0;
-  int tokenRequests = 0;
-  int clearedTokens = 0;
-  String? lastEmail;
-  // Makes a request fail with an error, as Google does for an account that it does not know and for a
-  // passing failure alike.
-  bool failWithError = false;
-  // The account the user picks in the account chooser, or null when the user cancels it.
-  String? picked = "tester@example.com";
-
-  void reset({required Set<String> ticked}) {
-    this.ticked = ticked;
-    granted = {};
-    prompts = 0;
-    authentications = 0;
-    tokenRequests = 0;
-    clearedTokens = 0;
-    lastEmail = null;
-    failWithError = false;
-    picked = "tester@example.com";
-  }
-
-  @override
-  Future<void> clearAuthorizationToken(
-      ClearAuthorizationTokenParams params) async {
-    clearedTokens++;
-  }
-
-  @override
-  Future<void> init(InitParameters params) async {}
-
-  @override
-  Future<AuthenticationResults?>? attemptLightweightAuthentication(
-      AttemptLightweightAuthenticationParameters params) async {
-    authentications++;
-    return null;
-  }
-
-  @override
-  bool supportsAuthenticate() => true;
-
-  @override
-  Future<AuthenticationResults> authenticate(
-      AuthenticateParameters params) async {
-    authentications++;
-    String? email = picked;
-    if (email == null) {
-      throw const GoogleSignInException(
-          code: GoogleSignInExceptionCode.canceled);
-    }
-    return AuthenticationResults(
-      user: GoogleSignInUserData(
-          email: email,
-          id: email,
-          displayName: email == "tester@example.com" ? "Tester" : "Other"),
-      authenticationTokens: const AuthenticationTokenData(idToken: null),
-    );
-  }
-
-  @override
-  bool authorizationRequiresUserInteraction() => false;
-
-  @override
-  Future<ClientAuthorizationTokenData?> clientAuthorizationTokensForScopes(
-      ClientAuthorizationTokensForScopesParameters params) async {
-    List<String> scopes = params.request.scopes;
-    tokenRequests++;
-    lastEmail = params.request.email;
-    if (failWithError) {
-      throw const GoogleSignInException(
-          code: GoogleSignInExceptionCode.unknownError,
-          description: "Cannot find a matching credential.");
-    }
-    if (!granted.containsAll(scopes)) {
-      if (!params.request.promptIfUnauthorized) return null;
-      prompts++;
-      granted.addAll(scopes.where(ticked.contains));
-    }
-    return const ClientAuthorizationTokenData(accessToken: "token");
-  }
-
-  @override
-  Future<ServerAuthorizationTokenData?> serverAuthorizationTokensForScopes(
-          ServerAuthorizationTokensForScopesParameters params) async =>
-      null;
-
-  @override
-  Future<void> signOut(SignOutParams params) async {}
-
-  @override
-  Future<void> disconnect(DisconnectParams params) async {}
-}
 
 // Shows a page with the Home banner, Cashcaval's English strings and the snackbar host.
 Future<void> pumpSnackbarHost(WidgetTester tester) async {
@@ -319,6 +219,46 @@ void main() {
       expect(appStateSettings["currentUserEmail"], "tester@example.com");
       expect(find.text("Sign-in Error"), findsNothing);
       await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets("a background job takes the account without any UI, or says why it can't", (tester) async {
+      await storedAccountWithoutGrant(tester);
+      Matcher fails(StorageProblem problem) =>
+          isA<StorageException>().having((e) => e.problem, "problem", problem);
+
+      expect(await errorOf(tester, restoreGoogleAccountForJob), fails(StorageProblem.needsUser));
+      google.failWithError = true;
+      expect(await errorOf(tester, restoreGoogleAccountForJob), fails(StorageProblem.unreachable));
+      expect(googleUser, isNull);
+
+      google.failWithError = false;
+      google.granted = {...baseScopes};
+      expect(await errorOf(tester, restoreGoogleAccountForJob), isNull);
+      expect(googleUser?.email, "tester@example.com");
+      expect((google.prompts, google.authentications), (0, 0));
+      // The app counts failed launches and asks for a sign-in. A job leaves its settings alone.
+      expect(appStateSettings["googleSignInNeeded"], isNot(true));
+    });
+
+    testWidgets("a token that Google refuses is dropped, and the request runs once more", (tester) async {
+      await storedAccountWithoutGrant(tester);
+      google.granted = {...baseScopes};
+      await errorOf(tester, restoreGoogleAccountForJob);
+      int runs = 0;
+      Future<int> request({required int status, required int failures}) async {
+        if (++runs <= failures) throw drive.DetailedApiRequestError(status, "invented");
+        return runs;
+      }
+
+      expect(await errorOf(tester, () => retryWithNewGoogleToken(() => request(status: 401, failures: 1))), isNull);
+      expect((runs, google.clearedTokens, google.prompts), (2, 1, 0));
+      // A second refusal, and one that no new token helps against, go to the caller.
+      for (var (int status, int expectedRuns) in [(401, 2), (403, 1)]) {
+        runs = 0;
+        expect(await errorOf(tester, () => retryWithNewGoogleToken(() => request(status: status, failures: 9))),
+            isA<drive.DetailedApiRequestError>());
+        expect(runs, expectedRuns);
+      }
     });
 
     // With sync and automatic backups off, no launch signs in.

@@ -3850,6 +3850,8 @@
   "backup-incomplete": "Fișierul este incomplet.",
   "changelog-webdav": "Sincronizare și copii de rezervă fără Google",
   "changelog-webdav-description": "Cashcaval poate sincroniza, face copii de rezervă și salva atașamente și pe serverul tău WebDAV, precum Nextcloud sau un NAS. Recuperează când telefonul revine pe Wi-Fi.",
+  "changelog-background-sync": "Sincronizare cu aplicația închisă",
+  "changelog-background-sync-description": "Pe Android, modificările nesincronizate se trimit după aproximativ o oră, chiar dacă Cashcaval este închis",
   "storage-taken": "Numele este ocupat",
   "my-drive": "Drive-ul meu",
   "file": "Fișier",

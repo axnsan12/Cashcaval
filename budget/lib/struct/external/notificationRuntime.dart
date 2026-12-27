@@ -18,6 +18,7 @@ import 'package:budget/struct/external/notificationFailures.dart';
 import 'package:budget/struct/external/notificationSource.dart';
 import 'package:budget/struct/notificationsGlobal.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/storage/storageConnection.dart' show loadStorageConnection;
 import 'package:budget/struct/syncClient.dart' show noteUnsentChanges;
 import 'package:drift/drift.dart' show TableUpdateQuery;
 import 'package:easy_localization/easy_localization.dart';
@@ -304,6 +305,7 @@ Future<void> drainNotificationsInBackground() async {
   if (device == null) return;
   clientID = device;
   appStateSettings = await getUserSettings();
+  loadStorageConnection();
   await _loadTranslations();
   await loadCurrencyJSON();
   await flutterLocalNotificationsPlugin.initialize(

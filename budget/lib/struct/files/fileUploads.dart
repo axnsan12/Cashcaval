@@ -11,6 +11,7 @@ import 'package:budget/struct/storage/errorForLog.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
 import 'package:budget/struct/storage/storageConnection.dart';
 import 'package:budget/struct/sync/syncLock.dart';
+import 'package:budget/struct/sync/syncTriggers.dart' show scheduleBackgroundSync;
 import 'package:budget/struct/syncClient.dart' show noteRefusal, storageSignInFailed;
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:drift/drift.dart';
@@ -140,9 +141,12 @@ Future<Set<String>> _waitingWithRow(FinanceDatabase db) async => {
         if (await namedFileOf(db, filePk) != null) filePk,
     };
 
-// Notes whether files wait, after a background job may have uploaded some.
-Future<void> noteWaitingFiles(FinanceDatabase db) async =>
-    sharedPreferences.setBool(filesWaitingPreference, (await _waitingWithRow(db)).isNotEmpty);
+// Notes whether files wait, before and after a background job uploads them, and returns it.
+Future<bool> noteWaitingFiles(FinanceDatabase db) async {
+  bool waiting = (await _waitingWithRow(db)).isNotEmpty;
+  await sharedPreferences.setBool(filesWaitingPreference, waiting);
+  return waiting;
+}
 
 // How long the app waits after an upload that failed, unless the network changes or the user adds a file.
 const Duration retryUploadsAfter = Duration(minutes: 15);
@@ -202,6 +206,7 @@ class FileUploads extends ChangeNotifier {
   void _noteWaiting() {
     if (kIsWeb || appDataClosed || sharedPreferences.getBool(filesWaitingPreference) == waiting.isNotEmpty) return;
     sharedPreferences.setBool(filesWaitingPreference, waiting.isNotEmpty);
+    if (waiting.isNotEmpty) scheduleBackgroundSync(restart: true);
   }
 
   // Uploads the files that wait. A second call while an upload runs makes it look again at the end. An `interactive` one

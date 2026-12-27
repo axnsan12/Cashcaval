@@ -19,22 +19,24 @@ const String backgroundTaskSync = "storageSync";
 // Schedules periodic tasks. The job of a sync runs its task over it in the UI, when the UI is in memory.
 const MethodChannel backgroundScheduleChannel = MethodChannel("me.cvjd.cashcaval/backgroundSchedule");
 
-typedef BackgroundTask = Future<void> Function();
+// A task can return whether the job has to run again, which StorageSync.kt goes by.
+typedef BackgroundTask = Future<Object?> Function();
 
 // Asks the job for its task, runs the matching entry of `tasks`, and reports whether it finished.
 // An unknown task finishes at once.
 Future<void> runBackgroundJob(Map<String, BackgroundTask> tasks) async {
   bool finished = false;
+  Object? again;
   try {
     String? task = await backgroundChannel.invokeMethod<String>("task");
     BackgroundTask? run = task == null ? null : tasks[task];
-    if (run != null) await run();
+    if (run != null) again = await run();
     finished = true;
   } catch (e, stack) {
     print("Background task failed: $e\n$stack");
   } finally {
     try {
-      await backgroundChannel.invokeMethod<void>("done", {"ok": finished});
+      await backgroundChannel.invokeMethod<void>("done", {"ok": finished, if (again is bool) "again": again});
     } catch (e) {
       print("Background job could not report back: $e");
     }

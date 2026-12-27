@@ -18,6 +18,7 @@ import 'package:budget/struct/sync/syncFile.dart';
 import 'package:budget/struct/sync/syncLock.dart';
 import 'package:budget/struct/sync/syncState.dart';
 import 'package:budget/struct/sync/syncStorage.dart';
+import 'package:budget/struct/sync/syncTriggers.dart' show scheduleBackgroundSync;
 import 'package:budget/pages/storage/storageFlow.dart' show allowLocalNetwork, reconnectStorage;
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/navigationFramework.dart';
@@ -143,19 +144,26 @@ Future<bool> runForceSignIn(BuildContext context) async {
 // SharedPreferences key of the SyncState, outside the settings, which a restore replaces.
 const String syncStatePreference = "syncState";
 
-// SharedPreferences key of the time of the last sync, in milliseconds. StorageSync.kt reads it.
+// SharedPreferences key of the time of the last sync, in milliseconds.
 const String storageSyncedAtPreference = "storageSyncedAt";
 // SharedPreferences key of whether this device has changes to send. StorageSync.kt reads it, because nothing but the app's
 // own SQLite may open the database file.
 const String storageUnsentPreference = "storageUnsentChanges";
 
-// Notes whether there are changes to send, after anything that may have made or sent some.
+// Whether changes to send have been noted.
+bool hasNotedChanges() => sharedPreferences.getBool(storageUnsentPreference) == true;
+
+// Notes whether there are changes to send, after anything that may have made or sent some. The first one schedules the
+// background job.
 Future<void> noteUnsentChanges(FinanceDatabase db) async {
   if (kIsWeb) return;
   bool unsent = await hasUnsentVersions(db);
-  if (sharedPreferences.getBool(storageUnsentPreference) != unsent) {
-    await sharedPreferences.setBool(storageUnsentPreference, unsent);
-  }
+  if (sharedPreferences.getBool(storageUnsentPreference) == unsent) return;
+  // At once, because Android may be about to end the app.
+  await Future.wait([
+    sharedPreferences.setBool(storageUnsentPreference, unsent),
+    if (unsent) scheduleBackgroundSync(restart: true),
+  ]);
 }
 
 // SharedPreferences key of the time of the last backup that a background job made, in milliseconds. The job doesn't write
@@ -385,14 +393,22 @@ bool isConnectionProblem(Object error) =>
         ? error.problem.isConnection
         : error is http.ClientException || error is SocketException || error is TimeoutException;
 
+// Whether Google Drive is overloaded, or has had too many requests for now. It answers some of those with 403.
+bool _isBusy(Object error) =>
+    error is drive.DetailedApiRequestError &&
+    (error.status == 429 ||
+        (error.status ?? 0) >= 500 ||
+        error.errors.any((detail) => const {"rateLimitExceeded", "userRateLimitExceeded"}.contains(detail.reason)));
+
 // SharedPreferences key of when the storage last refused a sync or a file, in milliseconds. StorageSync.kt reads it.
 const String storageRefusedAtPreference = "storageRefusedAt";
 
 // Notes a failed sync or upload for the background job. After a refusal, such as from a full server, the job waits for 12
-// hours or until the user opens the app. It would send the same again every hour otherwise, and a refused password can
-// lock the user out. A storage that can't be reached costs little, so the job goes on asking for it.
+// hours or until the user opens the app. It would send the same again every few hours otherwise, and a refused password
+// can lock the user out. A storage that can't be reached costs little, so the job goes on asking for it.
 Future<void> noteRefusal(Object error) async {
   if (kIsWeb || appDataClosed) return;
+  if (_isBusy(error)) return;
   bool needsUser = error is StorageException && error.problem == StorageProblem.needsUser;
   if (isConnectionProblem(error) && !needsUser) return;
   await sharedPreferences.setInt(storageRefusedAtPreference, DateTime.now().millisecondsSinceEpoch);

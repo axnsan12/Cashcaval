@@ -317,27 +317,46 @@ A sync runs at each start of the app, when the user asks for one, and after a ch
 isn't enough for a server at home, which can be out of reach for days, or for a phone without a connection. So syncs also
 start by themselves (`struct/sync/syncTriggers.dart`):
 
-- **The user comes back to the app**, or the phone joins a Wi-Fi network while the app is in memory. A sync runs when
-  there are unsent changes, or when the last one is an hour old. After a failure it waits 15 minutes, unless the network
-  changes.
-- **While the app is closed**, on Android and for every storage but Google Drive. WorkManager starts an hourly job when
-  there is a connection. `StorageSync.kt` first looks whether it has something to do, without starting Flutter: there are
-  unsent changes or the last sync is 12 hours old, and the server accepts a connection. The app notes in SharedPreferences
-  whether there are unsent changes. Nothing outside its own SQLite may open the database file: Android's SQLite deletes a
-  file that it finds damaged, and closing a handle on the file ends the locks that the app's SQLite holds on it. When it doesn't and the phone
-  isn't on Wi-Fi, a second job waits for Wi-Fi and runs as soon as it is there. The sync also makes the daily backup when
-  that is due.
+- **The user comes back to the app.** A sync runs when there are unsent changes, or when the last one is an hour old.
+  After a failure it waits 15 minutes, unless the network changes.
+- **The phone joins a Wi-Fi network** while the app is in memory. When the app isn't in front, only unsent changes start
+  a sync.
+- **While the app is closed**, on Android, for every storage in a network. A job exists only while changes or files wait
+  on the device, so that a lost phone doesn't take them along. The changes of other devices wait until the app is open.
+  - **Schedule.** The first unsent change schedules one-time work with WorkManager (`StorageSync.kt`). It runs an hour
+    later, or as soon as there is a connection after that, and not while the battery is low. A try that fails is repeated
+    after one hour, then after two, and so on up to five. The job ends once nothing waits that it may send. WorkManager
+    keeps it over a restart of the phone and an update of the app. After a forced stop, Android runs nothing of the app
+    until the user opens it. The app looks what waits at its start and when the user leaves it, and schedules the job
+    again.
+  - **Cost.** Many changes in a row make one sync, an hour after the first, and it sends the device's copy once (§3). A
+    storage out of reach for a day gets seven tries, after 1, 2, 4, 7, 11, 16 and 21 hours. Each only asks for a
+    connection for up to five seconds.
+  - **A look first.** Before Flutter starts for it, `StorageSync.kt` looks whether something still waits and whether the
+    storage accepts a connection. When it doesn't and the phone isn't on Wi-Fi, a second job waits for Wi-Fi and runs as
+    soon as it is there.
+  - **What waits** stands in SharedPreferences. The app notes the first change at once, and looks again when it loses the
+    focus, because Android ends it within a second when the user swipes it away. Nothing outside the app's own SQLite may
+    open the database file: Android's SQLite deletes a file that it finds damaged, and closing a handle on the file ends
+    the locks that the app's SQLite holds on it. The jobs for notifications and banks (external-accounts.md §8) also note
+    their changes and schedule the job.
+  - **Google Drive** needs an access token that a job can get without a screen. Google Play services gives one for the
+    account of the last sign-in as long as the user's consent holds. When Google wants the user, that counts as a refusal:
+    the job says nothing, and the app asks for the sign-in at its next start. A token that Google refuses is dropped, and
+    the job tries once more with a new one. Without the access to My Drive, the job syncs and makes no backup.
+  - **The daily backup** goes along when it is due.
+  - **With sync off**, the job runs only for files.
 - **Files that wait for their upload** (§8) go up after each of these syncs, also when no sync was due. The job uploads
   them last, because the sync matters more when it runs out of time, and then syncs once more, so that the other devices
-  learn where the files are. It also runs for them alone while the sync is off. Dart notes in SharedPreferences whether
-  files wait, as for unsent changes.
+  learn where the files are.
 - **After a refusal**, such as from a server that is full, read-only or refuses one file, the job waits for 12 hours, or
-  until the user opens the app or changes the connection. It would send the same again every hour otherwise, on mobile
-  data too. A server that wants the user (§6) counts the same. A storage that can't be reached is no refusal. When the
-  server refuses one file, the job still sends the others and tells the other devices about them.
+  until the user opens the app or changes the connection. It would send the same again every few hours otherwise, on
+  mobile data too. A server that wants the user (§6) counts the same. A storage that can't be reached is no refusal, and
+  neither is Google Drive while it is overloaded. When the server refuses one file, the job still sends the others and
+  tells the other devices about them.
 - **None of them says anything** when the storage can't be reached. A refused password shows up at the next start.
 - **The job leaves to the app** what needs the user or belongs to a start: the upgrade of the database after an update, the
-  settings of a first sync, and the question after a restored backup.
+  settings of a first sync, the question after a restored backup, and a sign-in to Google.
 
 **No two syncs at once.** The app and a job are isolates of one process with a database connection each.
 
@@ -554,7 +573,7 @@ without a connection.
   it (`SyncChoice`). A file that still waits on the other device then finds its content at that place, and isn't sent.
   When both have uploaded it, both files stay in the storage, and both devices open the one that the row names.
 - **When.** Right after the user adds a file, at the start of the app, after a sync that the user starts, with the syncs of
-  §5.7, and in the background job of a storage other than Google Drive. After a failure it waits 15 minutes, unless the network changes. A refused password
+  §5.7, and in the background job. After a failure it waits 15 minutes, unless the network changes. A refused password
   stops the uploads until the next start or sync of the user, as for sync.
 - **A taken name** gets " (2)": one that the storage has, that differs only in upper and lower case, or that another row has.
   A file with the same content there is not sent again. This also ends an upload whose app ended before it stored the
@@ -670,7 +689,7 @@ ST-10 to ST-18 have no mockup.
    user copies by hand works too.
 
 **Out of scope:** encryption, more than one storage at a time, other providers (Dropbox, OneDrive), sharing
-data between users, background syncs with Google Drive, merging by column, and a build without
+data between users, background syncs that only fetch, merging by column, and a build without
 Google's libraries.
 
 ## 12. Parts

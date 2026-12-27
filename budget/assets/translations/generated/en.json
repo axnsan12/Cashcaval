@@ -3850,6 +3850,8 @@
   "backup-incomplete": "The file is incomplete.",
   "changelog-webdav": "Sync and Backup Without Google",
   "changelog-webdav-description": "Cashcaval can also sync, back up and save attachments to your own WebDAV server, such as Nextcloud or a NAS. It catches up when your phone is back on Wi-Fi.",
+  "changelog-background-sync": "Sync While Closed",
+  "changelog-background-sync-description": "On Android, changes that aren't synced yet are sent about an hour later, even when Cashcaval is closed",
   "storage-taken": "The name is taken",
   "my-drive": "My Drive",
   "file": "File",

@@ -717,15 +717,25 @@ Future<bool> restoreGoogleAccount(List<String> scopes) async {
   }
 }
 
-// Signs in again after Google refused the current credentials. Off web, this drops the access token
-// that Google refused and asks Google for a new one for the same account without any UI. Returns
-// whether that worked. A missing grant makes the Home banner ask the user to sign in.
-Future<bool> refreshGoogleSignIn() async {
-  if (kIsWeb) {
-    await signOutGoogle(forgetAccount: false);
-    await signInGoogle(silentSignIn: false);
-    return true;
+// Takes the account of the last sign-in for a background job, which can't show anything. Throws `needsUser` when only a
+// sign-in helps, and `unreachable` when Google gave no answer, because a later job may get one.
+Future<void> restoreGoogleAccountForJob() async {
+  if (googleUser != null) return;
+  GoogleUser? stored = GoogleUser.fromStoredAccount();
+  String? token;
+  try {
+    await initializeGoogleSignIn();
+    token = await stored?.accessTokenFor(googleBaseScopes);
+  } catch (e) {
+    print("Silent Google sign-in failed: " + e.toString());
+    throw const StorageException(StorageProblem.unreachable);
   }
+  if (token == null) throw const StorageException(StorageProblem.needsUser);
+  googleUser = stored;
+}
+
+// Drops the access token that Google has refused, so that the next request gets a new one.
+Future<void> _dropGoogleToken() async {
   try {
     String? refused = await googleUser?.accessTokenFor(googleScopes);
     if (refused != null) {
@@ -735,6 +745,29 @@ Future<bool> refreshGoogleSignIn() async {
   } catch (e) {
     print("Dropping the refused Google token failed: " + e.toString());
   }
+}
+
+// Runs `action` once more with a new access token when Google refuses the first one, without any UI.
+Future<T> retryWithNewGoogleToken<T>(Future<T> Function() action) async {
+  try {
+    return await action();
+  } on drive.DetailedApiRequestError catch (e) {
+    if (e.status != 401 || kIsWeb) rethrow;
+  }
+  await _dropGoogleToken();
+  return await action();
+}
+
+// Signs in again after Google refused the current credentials. Off web, this drops the access token
+// that Google refused and asks Google for a new one for the same account without any UI. Returns
+// whether that worked. A missing grant makes the Home banner ask the user to sign in.
+Future<bool> refreshGoogleSignIn() async {
+  if (kIsWeb) {
+    await signOutGoogle(forgetAccount: false);
+    await signInGoogle(silentSignIn: false);
+    return true;
+  }
+  await _dropGoogleToken();
   googleUser = null;
   googleScopes = [...googleBaseScopes];
   try {
