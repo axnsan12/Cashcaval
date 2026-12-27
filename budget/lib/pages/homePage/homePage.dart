@@ -59,25 +59,18 @@ class HomePageState extends State<HomePage> with TickerProviderStateMixin {
     setState(() {});
   }
 
-  void scrollToTop({int duration = 1200}) {
+  void scrollToTop() {
     // if (_scrollController.offset <= 0) {
     //   pushRoute(context, EditHomePage());
     // } else {
 
     // }
-    _scrollController.animateTo(0,
-        duration: Duration(
-            milliseconds:
-                (getPlatform() == PlatformOS.isIOS ? duration * 0.2 : duration)
-  // Whether something can be behind the status bar.
-  final ValueNotifier<bool> _scrolled = ValueNotifier<bool>(false);
-                    .round()),
-        curve: getPlatform() == PlatformOS.isIOS
-            ? Curves.easeInOut
-            : Curves.elasticOut);
+    scrollToVeryTop(_scrollController);
   }
 
   bool showElevation = false;
+  // Whether something can be behind the status bar.
+  final ValueNotifier<bool> _scrolled = ValueNotifier<bool>(false);
   late ScrollController _scrollController;
   late AnimationController _animationControllerHeader;
   late AnimationController _animationControllerHeader2;
@@ -85,8 +78,6 @@ class HomePageState extends State<HomePage> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     _animationControllerHeader = AnimationController(vsync: this, value: 1);
-    // Notifies only when it changes, so scrolling on costs nothing.
-    _scrolled.value = _scrollController.offset > 0;
     _animationControllerHeader2 = AnimationController(vsync: this, value: 1);
 
     _scrollController = ScrollController();
@@ -94,6 +85,8 @@ class HomePageState extends State<HomePage> with TickerProviderStateMixin {
   }
 
   _scrollListener() {
+    // Notifies only when it changes, so scrolling on costs nothing.
+    _scrolled.value = _scrollController.offset > 0;
     double percent = _scrollController.offset / (200);
     if (percent <= 1) {
       double offset = _scrollController.offset;
@@ -101,7 +94,6 @@ class HomePageState extends State<HomePage> with TickerProviderStateMixin {
       _animationControllerHeader.value = 1 - offset / (200);
       _animationControllerHeader2.value = 1 - offset * 2 / (200);
     }
-    _scrolled.dispose();
   }
 
   @override
@@ -109,6 +101,7 @@ class HomePageState extends State<HomePage> with TickerProviderStateMixin {
     _animationControllerHeader.dispose();
     _animationControllerHeader2.dispose();
     _scrollController.dispose();
+    _scrolled.dispose();
     super.dispose();
   }
 
@@ -401,7 +394,6 @@ class HomePageState extends State<HomePage> with TickerProviderStateMixin {
                               : 73,
                     ),
                     // Wipe all remaining pixels off - sometimes graphics artifacts are left behind
-            _StatusBarBand(visible: _scrolled),
                     Container(
                         height: 1,
                         color: Theme.of(context).colorScheme.background),
@@ -409,9 +401,17 @@ class HomePageState extends State<HomePage> with TickerProviderStateMixin {
                 ),
               ),
             ),
+            _StatusBarBand(visible: _scrolled),
             SelectedTransactionsAppBar(
               pageID: "0",
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 // Covers the status bar with the background colour of the page while `visible`, so that what scrolls up
 // doesn't run through the clock and the icons. Home has no app bar that would do so.
 class _StatusBarBand extends StatelessWidget {
@@ -438,13 +438,6 @@ class _StatusBarBand extends StatelessWidget {
                 .scaffoldBackgroundColor
                 .withValues(alpha: visible ? 1 : 0),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-          ],
         ),
       ),
     );

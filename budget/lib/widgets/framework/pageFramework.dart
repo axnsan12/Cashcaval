@@ -27,6 +27,44 @@ refreshPageFrameworks() async {
   callRefreshToPages.value = !callRefreshToPages.value;
 }
 
+// Scrolls the lists of `controller` to their start, also both lists of a
+// NestedScrollView.
+//
+// A list assumes the height of the rows it left behind. On the way up it lays
+// them out again, and moves its offset when they are higher than that. When this
+// happens in the last frame of the animation, the list stands a few rows below
+// its start. So it goes on until nothing moves it any more, or until the user
+// scrolls it. The curve doesn't pass the end, because a list stops its animation
+// there.
+Future<void> scrollToVeryTop(ScrollController controller,
+    {bool animate = true}) async {
+  if (animate) {
+    bool iOS = getPlatform() == PlatformOS.isIOS;
+    await controller.animateTo(
+      0,
+      duration: Duration(milliseconds: iOS ? 240 : 350),
+      curve: iOS ? Curves.easeInOut : Curves.easeOutCubic,
+    );
+  } else {
+    controller.jumpTo(0);
+  }
+  // Each round shows at least one more row.
+  for (int i = 0; i < 100; i++) {
+    await WidgetsBinding.instance.endOfFrame;
+    if (!controller.hasClients) return;
+    List<ScrollPosition> positions = [
+      ...controller.positions,
+      ...?controller.position.context.notificationContext
+          ?.findAncestorStateOfType<NestedScrollViewState>()
+          ?.innerController
+          .positions,
+    ];
+    if (positions.any((position) => position.isScrollingNotifier.value) ||
+        positions.every((position) => position.pixels <= 0)) return;
+    controller.jumpTo(0);
+  }
+}
+
 class PageFramework extends StatefulWidget {
   const PageFramework({
     Key? key,
@@ -176,23 +214,11 @@ class PageFrameworkState extends State<PageFramework>
     }
   }
 
-  void scrollToTop({int duration = 1200}) {
-    if (getDistanceToTop() == null ||
-        (getDistanceToTop() ?? 0) > scrollingLimit ||
-        duration == 0) {
-      _scrollController.jumpTo(0);
-      print("Scrolling via jump, list too long!");
-    } else {
-      _scrollController.animateTo(0,
-          duration: Duration(
-              milliseconds: (getPlatform() == PlatformOS.isIOS
-                      ? duration * 0.2
-                      : duration)
-                  .round()),
-          curve: getPlatform() == PlatformOS.isIOS
-              ? Curves.easeInOut
-              : Curves.elasticOut);
-    }
+  void scrollToTop() {
+    scrollToVeryTop(
+      _scrollController,
+      animate: (getDistanceToTop() ?? double.infinity) <= scrollingLimit,
+    );
   }
 
   void scrollToBottom({int duration = 1200}) {
@@ -483,6 +509,12 @@ class PageFrameworkState extends State<PageFramework>
         )
     ];
 
+    // The action button stands above the space of the system bar and 15 pixels
+    // of its own, so a page with one ends higher.
+    Widget pageBottomPadding = widget.bottomPadding
+        ? PageBottomPadding(space: widget.floatingActionButton == null ? 15 : 30)
+        : SizedBox.shrink();
+
     List<Widget> listWidgets = [
       widget.listWidgets != null
           ? SliverPadding(
@@ -509,12 +541,6 @@ class PageFrameworkState extends State<PageFramework>
           ];
 
     Widget scaffold = Scaffold(
-    // The action button stands above the space of the system bar and 15 pixels
-    // of its own, so a page with one ends higher.
-    Widget pageBottomPadding = widget.bottomPadding
-        ? PageBottomPadding(space: widget.floatingActionButton == null ? 15 : 30)
-        : SizedBox.shrink();
-
       resizeToAvoidBottomInset: widget.resizeToAvoidBottomInset,
       backgroundColor: widget.backgroundColor,
       body: widget.bodyBuilder != null

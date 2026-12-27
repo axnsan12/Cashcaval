@@ -56,19 +56,11 @@ class TransactionsListPageState extends State<TransactionsListPage>
     setState(() {});
   }
 
-  void scrollToTop({int duration = 1200}) {
+  void scrollToTop() {
     if (_scrollController.offset <= 0) {
       pushRoute(context, TransactionsSearchPage());
     } else {
-      _scrollController.animateTo(0,
-          duration: Duration(
-              milliseconds: (getPlatform() == PlatformOS.isIOS
-                      ? duration * 0.2
-                      : duration)
-                  .round()),
-          curve: getPlatform() == PlatformOS.isIOS
-              ? Curves.easeInOut
-              : Curves.elasticOut);
+      scrollToVeryTop(_scrollController);
     }
   }
 
