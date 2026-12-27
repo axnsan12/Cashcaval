@@ -1586,6 +1586,9 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   void fillFromTemplate(Transaction template) {
     selectedTitle = template.name;
     selectedAmount = template.amount.abs();
+    // A linked draft of 0 has no amount yet, so the button asks for it.
+    if (widget.linkTarget != null && template.amount == 0)
+      selectedAmount = null;
     selectedIncome = template.income;
     bool walletExists = Provider.of<AllWallets>(context, listen: false)
             .indexedByPk[template.walletFk] !=

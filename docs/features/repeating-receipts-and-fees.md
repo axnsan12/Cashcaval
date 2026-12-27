@@ -162,7 +162,8 @@ A transfer paid with another amount changes both sides, as today. Its fees keep 
 - A fee comes on top of its main transaction, and "Add Fee" never changes that one's amount. 1,000.00 and a fee of
   0.51 take 1,000.51 from Current, and Savings gets 1,000.00.
 - "Add Fee" fills in the account, the date and the schedule of the main transaction, and the category of the last
-  fee. The first time, the user picks the category.
+  fee. The first time, the user picks the category. The button asks for the amount, which can be 0 for
+  a fee that varies.
 - A fee has its own title, note, tags, category and budgets, like any expense. Without a title it shows its category.
 - An expense that exists already becomes a fee through "Linked To" on its edit page, for example one that came from a
   bank row.
@@ -324,6 +325,8 @@ When it is due:
 - A plain transaction and a side of a transfer get the number pad, as today. A receipt such as the phone bill gets
   RT-05. A receipt counts as 0 when one of its items is 0.
 - When Pay doesn't ask, a user changes the amounts of one payment by editing it after it is paid (§3.2).
+- Pay asks only for the amounts of the transaction itself. A fee that goes along is paid with its scheduled amount, also
+  when that is 0. The circle of the fee asks for its amount by the same setting.
 - On an edit page, Pay and Skip save the page first. When saving fails, or the user turns down an unusual date, nothing
   is paid or skipped and the page stays open.
 - RT-05 lists the items with their amounts and the total. A tap on an item opens the number pad. A tap on the total

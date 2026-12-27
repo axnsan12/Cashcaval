@@ -10,10 +10,13 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/struct/upcomingTransactionsFunctions.dart';
+import 'package:budget/widgets/bottomButtonBar.dart';
 import 'package:budget/widgets/compositeItemSheet.dart';
+import 'package:budget/widgets/navigationFramework.dart' show navigatorKey;
 import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
 import 'package:budget/widgets/repeatBlock.dart';
 import 'package:budget/widgets/textWidgets.dart' show TextFont;
+import 'package:budget/widgets/transactionEntry/transactionEntryTypeButton.dart';
 import 'package:budget/widgets/transactionLinksSection.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:easy_localization/easy_localization.dart';
@@ -74,6 +77,9 @@ void main() {
         transaction: await db.getTransactionFromPk(pk),
         routesToPopAfterDelete: RoutesToPopAfterDelete.One,
       ));
+
+  Finder mainButton(String label) =>
+      find.descendant(of: find.byType(BottomButtonBar), matching: find.text(label));
 
   Future<void> tapText(WidgetTester tester, String text) async {
     await tester.ensureVisible(find.text(text).last);
@@ -387,6 +393,78 @@ void main() {
     expect(find.textContaining("Fee · in, Jan 28"), findsOneWidget);
     expect(tester.takeException(), isNull);
     expect(await dbRun(tester, () => linkedRowsOf(db, "in")), isEmpty, reason: "nothing is saved yet");
+
+    // The page asks for the amount before it adds the fee.
+    expect(mainButton("Add Transaction"), findsNothing);
+    await tester.tap(mainButton("Enter Amount"));
+    await settle(tester);
+    await tester.tap(find.text("5").last);
+    await tester.pump();
+    await tester.tap(find.byKey(const Key("addSuccess")).last);
+    await settle(tester);
+    await tester.tap(mainButton("Add Transaction"));
+    await settle(tester);
+    expect(find.byType(AddTransactionPage), findsNothing);
+    expect([for (Transaction t in await dbRun(tester, () => linkedRowsOf(db, "in"))) (t.amount, t.linkType)],
+        [(-5, TransactionLinkType.fee)]);
+    await dismissSnackbars(tester);
+  });
+
+  testWidgets('a fee of a bill that varies is 0 when the user types 0, and paying it asks for the amount',
+      (tester) async {
+    appStateSettings["confirmUpcomingAmount"] = 1;
+    late String bill;
+    FinanceDatabase db = await openPage(
+      tester,
+      (db) async {
+        bill = await addBill(db);
+        await addRow(db, "old", -3, repeats: false, date: DateTime(2026));
+        await addRow(db, "old fee", -1, category: "fees", to: "old", repeats: false, date: DateTime(2026));
+      },
+      (context, db) async => openAddFee(context, (await mainTransaction(db, wholeCompositeKey(bill)))!),
+    );
+    await tester.tap(mainButton("Enter Amount"));
+    await settle(tester);
+    await tester.tap(find.text("0").last);
+    await tester.pump();
+    Navigator.of(tester.element(find.byType(AddTransactionPage))).pop();
+    await settle(tester);
+    await tester.tap(mainButton("Add Transaction"));
+    await settle(tester);
+    expect(find.byType(AddTransactionPage), findsNothing);
+    await dismissSnackbars(tester);
+    Transaction fee =
+        (await dbRun(tester, () => linkedRowsOf(db, wholeCompositeKey(bill)))).single;
+    expect((fee.amount, fee.type, fee.paid, fee.income), (0, TransactionSpecialType.repetitive, false, false));
+
+    openTransactionActionFromType(navigatorKey.currentContext!, fee);
+    await settle(tester);
+    await tester.tap(find.text("Pay").last);
+    await settle(tester);
+    expect(find.text("Enter Amount"), findsWidgets);
+    await tester.tap(find.text("3").last);
+    await tester.pump();
+    await tester.tap(find.byKey(const Key("addSuccess")).last);
+    await settle(tester);
+    await dbRun(tester, () async {
+      Transaction paid = await db.getTransactionFromPk(fee.transactionPk);
+      expect((paid.amount, paid.paid), (-3, true));
+      expect((await db.getTransactionFromPk(updatePredictableKey(fee.transactionPk))).amount, 0);
+    });
+    await dismissSnackbars(tester);
+  });
+
+  testWidgets('Add Refund asks for the amount when everything came back already', (tester) async {
+    await openPage(
+      tester,
+      (db) async {
+        await addRow(db, "game", -480, repeats: false);
+        await addRow(db, "refund", 480, to: "game", type: TransactionLinkType.refund, repeats: false);
+      },
+      (context, db) async => openAddRefund(context, await db.getTransactionFromPk("game")),
+    );
+    expect(mainButton("Enter Amount"), findsOneWidget);
+    expect(mainButton("Add Transaction"), findsNothing);
   });
 
   testWidgets('Split into Items shows on the edit page of a bill that repeats, and keeps its schedule',
