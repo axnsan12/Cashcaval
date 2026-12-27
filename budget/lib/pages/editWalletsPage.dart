@@ -30,6 +30,7 @@ import 'package:flutter/material.dart' hide SliverReorderableList;
 import 'package:flutter/services.dart' hide TextInput;
 import 'package:budget/widgets/editRowEntry.dart';
 import 'package:budget/modified/reorderable_list.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 import 'package:provider/provider.dart';
 import 'exchangeRatesPage.dart';
 
@@ -200,7 +201,7 @@ class _EditWalletsPageState extends State<EditWalletsPage> {
           //     ),
           //   ),
           // ),
-          StreamBuilder<List<WalletWithDetails>>(
+          TabStreamBuilder<List<WalletWithDetails>>(
             stream: database.watchAllWalletsWithDetails(
                 searchFor: searchValue == "" ? null : searchValue),
             builder: (context, snapshot) {

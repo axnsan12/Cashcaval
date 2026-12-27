@@ -17,6 +17,7 @@ import 'package:carousel_slider/carousel_slider.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:budget/pages/addButton.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 
 class HomePageBudgets extends StatefulWidget {
   const HomePageBudgets({super.key});
@@ -41,7 +42,7 @@ class _HomePageBudgetsState extends State<HomePageBudgets> {
   @override
   Widget build(BuildContext context) {
     return KeepAliveClientMixin(
-      child: StreamBuilder<List<Budget>>(
+      child: TabStreamBuilder<List<Budget>>(
         stream: database.getAllPinnedBudgets().$1,
         builder: (context, snapshot) {
           if (snapshot.hasData) {
@@ -201,7 +202,7 @@ class EditHomePagePinnedBudgetsPopup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<List<Budget>>(
+    return TabStreamBuilder<List<Budget>>(
         stream: database.watchAllBudgets(),
         builder: (context, snapshot) {
           List<Budget> allBudgets = snapshot.data ?? [];

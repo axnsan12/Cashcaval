@@ -26,6 +26,7 @@ import 'package:budget/widgets/browsableChips.dart';
 import 'package:budget/widgets/noteLabelWidgets.dart' show LabelFilterRow;
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/amountRangeSlider.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 
 class SearchFilters {
   SearchFilters({
@@ -693,7 +694,7 @@ class _TransactionFiltersSelectionState
             ),
           ],
         ),
-        StreamBuilder<RangeValues>(
+        TabStreamBuilder<RangeValues>(
           stream: database.getHighestLowestAmount(
             SearchFilters(
               dateTimeRange: selectedFilters.dateTimeRange,
@@ -822,7 +823,7 @@ class _TransactionFiltersSelectionState
           },
         ),
         if (appStateSettings["showMethodAdded"] == true)
-          StreamBuilder<List<MethodAdded?>>(
+          TabStreamBuilder<List<MethodAdded?>>(
             stream: database.watchAllDistinctMethodAdded(),
             builder: (context, snapshot) {
               if (snapshot.data == null || (snapshot.data?.length ?? 0) <= 1)
@@ -866,7 +867,7 @@ class _TransactionFiltersSelectionState
           },
         ),
 
-        StreamBuilder<List<Budget>>(
+        TabStreamBuilder<List<Budget>>(
           stream: database.watchAllAddableBudgets(),
           builder: (context, snapshot) {
             if (snapshot.data != null && snapshot.data!.length <= 0)
@@ -952,7 +953,7 @@ class _TransactionFiltersSelectionState
             }
           },
         ),
-        StreamBuilder<List<Budget>>(
+        TabStreamBuilder<List<Budget>>(
           stream: database.watchAllExcludedTransactionsBudgetsInUse(),
           builder: (context, snapshot) {
             if (snapshot.data != null && snapshot.data!.length <= 0)
@@ -1012,7 +1013,7 @@ class _TransactionFiltersSelectionState
           },
         ),
 
-        StreamBuilder<List<Objective>>(
+        TabStreamBuilder<List<Objective>>(
           stream: database.watchAllObjectives(
               objectiveType: ObjectiveType.goal, archivedLast: true),
           builder: (context, snapshot) {
@@ -1070,7 +1071,7 @@ class _TransactionFiltersSelectionState
           },
         ),
 
-        StreamBuilder<List<Objective>>(
+        TabStreamBuilder<List<Objective>>(
           stream: database.watchAllObjectives(
               objectiveType: ObjectiveType.loan, archivedLast: true),
           builder: (context, snapshot) {

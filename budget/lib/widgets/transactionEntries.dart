@@ -40,6 +40,7 @@ import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:budget/struct/randomConstants.dart';
 import 'package:sticky_and_expandable_list/sticky_and_expandable_list.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 
 enum TransactionEntriesRenderType {
   slivers,
@@ -293,7 +294,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
   }
 
   Widget transactionEntryListBuilder(double? initialNetValue) {
-    return StreamBuilder<List<TransactionWithCategory>>(
+    return TabStreamBuilder<List<TransactionWithCategory>>(
       stream: database.getTransactionCategoryWithDay(
         widget.startDay,
         widget.endDay,
@@ -877,7 +878,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
   Widget build(BuildContext context) {
     if (appStateSettings["netSpendingDayTotal"] == false ||
         groupsByDay == false) return transactionEntryListBuilder(null);
-    return StreamBuilder<double?>(
+    return TabStreamBuilder<double?>(
       // Use a reference point and subtract the totals of the transactions from this reference point to
       // get the net at that point in time
       //

@@ -10,6 +10,7 @@ import 'package:budget/widgets/outlinedButtonStacked.dart';
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
 import 'package:budget/widgets/transactionEntry/transactionLabel.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -209,13 +210,13 @@ class _PinnedAndFrequentBuilderState extends State<PinnedAndFrequentBuilder> {
     bool showFrequent =
         appStateSettings["pinnedTransactionsShowFrequent"] != false;
     updateStreams(pins, showFrequent);
-    return StreamBuilder<Map<String, TransactionCategory>>(
+    return TabStreamBuilder<Map<String, TransactionCategory>>(
       stream: categoriesStream,
       builder: (context, categoriesSnapshot) {
-        return StreamBuilder<List<Transaction>>(
+        return TabStreamBuilder<List<Transaction>>(
           stream: pinnedStream,
           builder: (context, pinnedSnapshot) {
-            return StreamBuilder<List<TransactionWithCount>>(
+            return TabStreamBuilder<List<TransactionWithCount>>(
               stream: frequentStream,
               builder: (context, frequentSnapshot) {
                 PinnedAndFrequent entries = combinePinnedAndFrequent(

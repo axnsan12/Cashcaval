@@ -27,6 +27,7 @@ import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:budget/functions.dart';
 import 'package:async/async.dart' show StreamZip;
 import 'package:budget/struct/randomConstants.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 import 'package:budget/widgets/wavyProgress.dart';
 
 class BudgetContainer extends StatelessWidget {
@@ -63,7 +64,7 @@ class BudgetContainer extends StatelessWidget {
     DateTimeRange budgetRange = period.range;
     bool isOutOfRange = budgetRange.end.difference(DateTime.now()).inDays < 0 ||
         budgetRange.start.difference(DateTime.now()).inDays > 0;
-    var widget = StreamBuilder<List<CategoryWithTotal>>(
+    var widget = TabStreamBuilder<List<CategoryWithTotal>>(
       stream: database.watchTotalSpentInEachCategoryInTimeRangeFromCategories(
         allWallets: Provider.of<AllWallets>(context),
         start: budgetRange.start,
@@ -293,7 +294,7 @@ class BudgetContainer extends StatelessWidget {
                                     : 8.5,
                           )
                         : EdgeInsetsDirectional.symmetric(horizontal: 15),
-                    child: StreamBuilder<double?>(
+                    child: TabStreamBuilder<double?>(
                         stream: database.watchTotalOfBudget(
                           allWallets: Provider.of<AllWallets>(context),
                           start: budgetRange.start,
@@ -1191,7 +1192,7 @@ class _BudgetSpenderSummaryState extends State<BudgetSpenderSummary> {
     if (widget.budget.memberTransactionFilters ==
         [appStateSettings["currentUserEmail"]]) return SizedBox.shrink();
     if (mergedStreams == null) return SizedBox.shrink();
-    return StreamBuilder<List<double?>>(
+    return TabStreamBuilder<List<double?>>(
       stream: mergedStreams,
       builder: (context, snapshot) {
         List<Widget> memberWidgets = [];
@@ -1333,7 +1334,7 @@ class _BudgetSpenderSummaryState extends State<BudgetSpenderSummary> {
                             SizedBox(
                               height: 1,
                             ),
-                            StreamBuilder<List<Transaction>>(
+                            TabStreamBuilder<List<Transaction>>(
                                 stream: database.watchAllTransactionsByUser(
                                     start: widget.budgetRange.start,
                                     end: widget.budgetRange.end,
@@ -1492,7 +1493,7 @@ class BudgetLinkedBackLine extends StatelessWidget {
   Widget build(BuildContext context) {
     if (!linkedCountsWithOriginal()) return SizedBox.shrink();
     AllWallets wallets = Provider.of<AllWallets>(context);
-    return StreamBuilder<double?>(
+    return TabStreamBuilder<double?>(
       stream: database.watchTotalOfBudget(
         allWallets: wallets,
         start: budgetRange.start,

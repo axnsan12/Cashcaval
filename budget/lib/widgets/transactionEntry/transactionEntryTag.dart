@@ -17,6 +17,7 @@ import 'package:budget/widgets/util/infiniteRotationAnimation.dart';
 import 'package:easy_localization/easy_localization.dart' hide TextDirection;
 import 'package:flutter/material.dart';
 import 'package:budget/colors.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 import 'package:provider/provider.dart';
 
 /// Returns whether list rows show tags and people: in [layoutType], or in the layout from the settings.
@@ -145,7 +146,7 @@ class TransactionEntryTag extends StatelessWidget {
               if (subCategory != null) {
                 return SubCategoryTag(category: subCategory!);
               } else {
-                return StreamBuilder<TransactionCategory?>(
+                return TabStreamBuilder<TransactionCategory?>(
                   stream: database.getCategory(transaction.subCategoryFk!).$1,
                   builder: (context, snapshot) {
                     if (snapshot.hasData) {
@@ -166,7 +167,7 @@ class TransactionEntryTag extends StatelessWidget {
                   name: budget?.name ?? "",
                 );
               } else {
-                return StreamBuilder<Budget>(
+                return TabStreamBuilder<Budget>(
                   stream:
                       database.getBudget(transaction.sharedReferenceBudgetPk!),
                   builder: (context, snapshot) {
@@ -193,7 +194,7 @@ class TransactionEntryTag extends StatelessWidget {
                   showObjectivePercentageCheck: showObjectivePercentageCheck,
                 );
               }
-              return StreamBuilder<Objective>(
+              return TabStreamBuilder<Objective>(
                 stream: database.getObjective(transaction.objectiveLoanFk!),
                 builder: (context, snapshot) {
                   if (snapshot.hasData) {
@@ -219,7 +220,7 @@ class TransactionEntryTag extends StatelessWidget {
                   showObjectivePercentageCheck: showObjectivePercentageCheck,
                 );
               }
-              return StreamBuilder<Objective>(
+              return TabStreamBuilder<Objective>(
                 stream: database.getObjective(transaction.objectiveFk!),
                 builder: (context, snapshot) {
                   if (snapshot.hasData) {
@@ -679,7 +680,7 @@ class SharedBudgetLabel extends StatelessWidget {
                 transaction.sharedReferenceBudgetPk == null
                     ? SizedBox.shrink()
                     : Expanded(
-                        child: StreamBuilder<Budget>(
+                        child: TabStreamBuilder<Budget>(
                           stream: database
                               .getBudget(transaction.sharedReferenceBudgetPk!),
                           builder: (context, snapshot) {

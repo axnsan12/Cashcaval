@@ -12,6 +12,7 @@ import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -111,11 +112,11 @@ class _ExternalAccountWatchState extends State<ExternalAccountWatch> {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<List<ExternalSource>>(
+    return TabStreamBuilder<List<ExternalSource>>(
       stream: sources,
       initialData: widget.initialSources,
       builder: (context, sourcesSnapshot) =>
-          StreamBuilder<List<ExternalImport>>(
+          TabStreamBuilder<List<ExternalImport>>(
             stream: imports,
             initialData: widget.initialImports,
             builder: (context, importsSnapshot) => widget.builder(
@@ -301,7 +302,7 @@ class _ExternalAccountStatusCardState extends State<ExternalAccountStatusCard> {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<ExternalAccount?>(
+    return TabStreamBuilder<ExternalAccount?>(
       stream: account,
       builder: (context, snapshot) {
         ExternalAccount? linked = snapshot.data;
@@ -494,7 +495,7 @@ class _ExternalAccountWalletRowState extends State<ExternalAccountWalletRow> {
     return Padding(
       key: const ValueKey("external-account-wallet-row"),
       padding: const EdgeInsetsDirectional.only(start: 24, end: 24, bottom: 10),
-      child: StreamBuilder<ExternalAccount?>(
+      child: TabStreamBuilder<ExternalAccount?>(
         stream: account,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {

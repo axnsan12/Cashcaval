@@ -35,6 +35,7 @@ import 'package:provider/provider.dart';
 import 'package:budget/widgets/textInput.dart';
 
 import 'package:budget/widgets/transactionEntry/incomeAmountArrow.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 
 class UpcomingOverdueTransactions extends StatefulWidget {
   const UpcomingOverdueTransactions(
@@ -242,7 +243,7 @@ class UpcomingOverdueTransactionsState
           SliverToBoxAdapter(
             child: SizedBox(height: 15),
           ),
-          StreamBuilder<List<Transaction>>(
+          TabStreamBuilder<List<Transaction>>(
             stream: database.watchAllOverdueUpcomingTransactions(
                 overdueTransactions,
                 searchString: searchValue),
@@ -326,10 +327,10 @@ class DoubleTotalWithCountStreamBuilder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (totalWithCountStream2 != null) {
-      return StreamBuilder<TotalWithCount?>(
+      return TabStreamBuilder<TotalWithCount?>(
         stream: totalWithCountStream,
         builder: (context, snapshot1) {
-          return StreamBuilder<TotalWithCount?>(
+          return TabStreamBuilder<TotalWithCount?>(
             stream: totalWithCountStream2,
             builder: (context, snapshot2) {
               final total1 = snapshot1.data;
@@ -349,7 +350,7 @@ class DoubleTotalWithCountStreamBuilder extends StatelessWidget {
         },
       );
     }
-    return StreamBuilder<TotalWithCount?>(
+    return TabStreamBuilder<TotalWithCount?>(
       stream: totalWithCountStream,
       builder: builder,
     );

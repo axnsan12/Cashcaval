@@ -7,6 +7,7 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 import 'package:budget/widgets/watchAllWallets.dart' show allCompositesOf;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -79,7 +80,7 @@ class HomePageOverdueBanner extends StatelessWidget {
     if (appStateSettings["showOverdueTransactionsWarning"] != true) {
       return SizedBox.shrink();
     }
-    return StreamBuilder<List<Transaction>>(
+    return TabStreamBuilder<List<Transaction>>(
       stream: database.watchAllOverdueUpcomingTransactions(true),
       builder: (context, snapshot) {
         int count =

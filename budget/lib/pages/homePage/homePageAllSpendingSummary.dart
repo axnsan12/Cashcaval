@@ -12,6 +12,7 @@ import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/util/keepAliveClientMixin.dart';
 import 'package:budget/widgets/transactionsAmountBox.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -22,7 +23,7 @@ class HomePageAllSpendingSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return KeepAliveClientMixin(
-      child: StreamBuilder<List<TransactionWallet>>(
+      child: TabStreamBuilder<List<TransactionWallet>>(
         stream: database
             .getAllPinnedWallets(HomePageWidgetDisplay.AllSpendingSummary)
             .$1,

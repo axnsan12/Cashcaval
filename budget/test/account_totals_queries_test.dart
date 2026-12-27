@@ -89,6 +89,46 @@ void main() {
     expect(selects.count, 6);
   });
 
+  test("the totals of a budget run one query for each currency", () async {
+    Future<double> total({List<String>? walletPks}) async => (await db
+        .watchTotalOfBudget(
+          allWallets: allWallets,
+          start: DateTime(2026, 3, 1),
+          end: DateTime(2026, 3, 31),
+          categoryFks: null,
+          categoryFksExclude: null,
+          budgetTransactionFilters: null,
+          memberTransactionFilters: null,
+          isIncome: false,
+          walletPks: walletPks,
+        )
+        .first)!;
+    double all = await total();
+    expect(selects.count, 2);
+    // Accounts 0, 2 and 4 hold lei and 1, 3 and 5 hold euros, at 5 lei for one euro.
+    expect(all, closeTo(-(10 + 12 + 14) - 5 * (11 + 13 + 15), 0.001));
+    selects.count = 0;
+    expect(await total(walletPks: ["1", "4"]), closeTo(-14 - 5 * 11, 0.001));
+    expect(selects.count, 2);
+
+    selects.count = 0;
+    List<CategoryWithTotal> categories = await db
+        .watchTotalSpentInEachCategoryInTimeRangeFromCategories(
+          allWallets: allWallets,
+          start: DateTime(2026, 3, 1),
+          end: DateTime(2026, 3, 31),
+          categoryFks: null,
+          categoryFksExclude: null,
+          budgetTransactionFilters: null,
+          memberTransactionFilters: null,
+          isIncome: false,
+        )
+        .first;
+    expect(selects.count, 2);
+    expect(categories.single.total, closeTo(all, 0.001));
+    expect(categories.single.transactionCount, 6);
+  });
+
   test("a filter on an account that is gone still gives a total", () async {
     TotalWithCount total = await balance(["deleted"]);
     expect([total.total, total.count], [0, 0]);

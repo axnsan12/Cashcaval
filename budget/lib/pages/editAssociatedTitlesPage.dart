@@ -23,6 +23,7 @@ import 'package:flutter/material.dart' hide SliverReorderableList;
 import 'package:flutter/services.dart' hide TextInput;
 import 'package:budget/widgets/editRowEntry.dart';
 import 'package:budget/modified/reorderable_list.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 
 class EditAssociatedTitlesPage extends StatefulWidget {
   EditAssociatedTitlesPage({
@@ -152,7 +153,7 @@ class _EditAssociatedTitlesPageState extends State<EditAssociatedTitlesPage> {
           //     child: TitlesSettings(),
           //   ),
           // ),
-          StreamBuilder<List<TransactionAssociatedTitleWithCategory>>(
+          TabStreamBuilder<List<TransactionAssociatedTitleWithCategory>>(
             stream: database.watchAllAssociatedTitles(
                 searchFor: searchValue == "" ? null : searchValue),
             builder: (context, snapshot) {

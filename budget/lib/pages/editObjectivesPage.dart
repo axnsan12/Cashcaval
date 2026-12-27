@@ -30,6 +30,7 @@ import 'package:budget/widgets/editRowEntry.dart';
 import 'package:budget/modified/reorderable_list.dart';
 import 'package:provider/provider.dart';
 import 'package:budget/pages/addButton.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 
 class EditObjectivesPage extends StatefulWidget {
   EditObjectivesPage({
@@ -161,7 +162,7 @@ class _EditObjectivesPageState extends State<EditObjectivesPage> {
           //     child: ObjectiveSettings(),
           //   ),
           // ),
-          StreamBuilder<List<Objective>>(
+          TabStreamBuilder<List<Objective>>(
             stream: database.watchAllObjectives(
               objectiveType: widget.objectiveType,
               searchFor: searchValue == "" ? null : searchValue,
@@ -316,7 +317,7 @@ class _EditObjectivesPageState extends State<EditObjectivesPage> {
                                     );
                                   },
                                 ),
-                                // StreamBuilder<int?>(
+                                // TabStreamBuilder<int?>(
                                 //   stream: database
                                 //       .getTotalCountOfTransactionsInObjective(
                                 //           objective.objectivePk)
@@ -482,7 +483,7 @@ Future<dynamic> selectObjectivePopup(
           : "select-goal".tr(),
       child: Column(
         children: [
-          StreamBuilder<List<Objective>>(
+          TabStreamBuilder<List<Objective>>(
             stream: database.watchAllObjectives(objectiveType: objectiveType),
             builder: (context, snapshot) {
               if (snapshot.hasData &&

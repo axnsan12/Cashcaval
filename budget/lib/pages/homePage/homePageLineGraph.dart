@@ -14,6 +14,7 @@ import 'package:flutter/foundation.dart';
 import 'package:budget/struct/datedRates.dart';
 import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:budget/struct/settingsTables.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -46,7 +47,7 @@ class HomePageLineGraph extends StatelessWidget {
             boxShadow: boxShadowCheck(boxShadowGeneral(context)),
           ),
           child: lineGraphShowsBudget(appStateSettings)
-              ? StreamBuilder<Budget>(
+              ? TabStreamBuilder<Budget>(
                   stream: database.getBudget(
                       appStateSettings["lineGraphReferenceBudgetPk"]
                           .toString()),
@@ -81,7 +82,7 @@ class HomePageAllTransactionsLineGraph extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<List<TransactionWallet>>(
+    return TabStreamBuilder<List<TransactionWallet>>(
       stream: database.getAllPinnedWallets(HomePageWidgetDisplay.LineGraph).$1,
       builder: (context, snapshot) {
         bool allWallets = appStateSettings["lineGraphAllWallets"] == true;
@@ -197,7 +198,7 @@ class PastSpendingGraph extends StatelessWidget {
           )
         : Stream.value(null);
 
-    return StreamBuilder<double?>(
+    return TabStreamBuilder<double?>(
       stream: database.getTotalBeforeStartDateInTimeRangeFromCategories(
         customStartDateChecked,
         [],
@@ -219,7 +220,7 @@ class PastSpendingGraph extends StatelessWidget {
           double totalSpentBefore = appStateSettings["ignorePastAmountSpent"]
               ? 0
               : snapshotTotalSpentBefore.data!;
-          return StreamBuilder<List<Transaction>>(
+          return TabStreamBuilder<List<Transaction>>(
             stream: database.getTransactionsInTimeRangeFromCategories(
               customStartDateChecked,
               customEndDateChecked,
@@ -237,7 +238,7 @@ class PastSpendingGraph extends StatelessWidget {
             ),
             builder: (context, snapshot) {
               if (snapshot.hasData) {
-                return StreamBuilder<Map<String, double>?>(
+                return TabStreamBuilder<Map<String, double>?>(
                   stream: balancesBeforeStart,
                   builder: (context, snapshotBalances) {
                 if (netWorthMode && snapshotBalances.hasData == false) {
@@ -304,7 +305,7 @@ class PastSpendingGraph extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (allTimeUpToFirstTransaction) {
-      return StreamBuilder<EarliestLatestDateTime?>(
+      return TabStreamBuilder<EarliestLatestDateTime?>(
         stream: database.watchEarliestLatestTransactionDateTime(
             searchFilters: searchFilters),
         builder: (context, snapshot) {

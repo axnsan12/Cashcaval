@@ -31,6 +31,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 
 class SubscriptionsPage extends StatefulWidget {
   const SubscriptionsPage({Key? key}) : super(key: key);
@@ -125,7 +126,7 @@ class SubscriptionsPageState extends State<SubscriptionsPage> {
               },
             ),
           ),
-          StreamBuilder<List<Transaction>>(
+          TabStreamBuilder<List<Transaction>>(
             stream: database.getAllSubscriptions().$1,
             builder: (context, snapshot) {
               if (snapshot.hasData) {
@@ -373,7 +374,7 @@ class TotalUpcomingHeaderPeriodSwitcher extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          StreamBuilder<List<Transaction>>(
+          TabStreamBuilder<List<Transaction>>(
             stream: transactionListStream,
             builder: (context, snapshot) {
               double total = getTotalSubscriptions(

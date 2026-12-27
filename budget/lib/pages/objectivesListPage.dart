@@ -17,6 +17,7 @@ import 'package:budget/widgets/openContainerNavigation.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart'
     hide SliverReorderableList, ReorderableDelayedDragStartListener;
@@ -191,7 +192,7 @@ class ObjectiveList extends StatelessWidget {
   final List<Objective> Function(List<Objective> objectives)? arrange;
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<List<Objective>>(
+    return TabStreamBuilder<List<Objective>>(
       stream: database.watchAllObjectives(
         objectiveType: objectiveType,
         searchFor: searchFor,
@@ -356,7 +357,7 @@ class ObjectiveListDifferenceLoan extends StatelessWidget {
       return SliverToBoxAdapter(
         child: SizedBox.shrink(),
       );
-    return StreamBuilder<List<Objective>>(
+    return TabStreamBuilder<List<Objective>>(
       stream: database.watchAllObjectives(
         objectiveType: ObjectiveType.loan,
         searchFor: searchFor,
@@ -578,7 +579,7 @@ class ObjectiveContainer extends StatelessWidget {
                                     if (constraints.maxWidth <= 73) {
                                       return SizedBox.shrink();
                                     }
-                                    return StreamBuilder<int?>(
+                                    return TabStreamBuilder<int?>(
                                       stream: database
                                           .getTotalCountOfTransactionsInObjective(
                                               objective.objectivePk)
@@ -881,7 +882,7 @@ class ObjectiveContainerDifferenceLoan extends StatelessWidget {
                                     fontWeight: FontWeight.bold,
                                   ),
                                   SizedBox(height: 1),
-                                  StreamBuilder<int?>(
+                                  TabStreamBuilder<int?>(
                                     stream: database
                                         .getTotalCountOfTransactionsInObjective(
                                             objective.objectivePk)
@@ -1043,12 +1044,12 @@ class WatchTotalAndAmountOfObjective extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<double?>(
+    return TabStreamBuilder<double?>(
       stream: database.watchTotalTowardsObjective(
           Provider.of<AllWallets>(context), objective),
       builder: (context, snapshot) {
         if (objective.type == ObjectiveType.loan) {
-          return StreamBuilder<double?>(
+          return TabStreamBuilder<double?>(
             stream: database.watchTotalAmountObjectiveLoan(
                 Provider.of<AllWallets>(context, listen: true), objective),
             builder: (context, snapshotAmount) {

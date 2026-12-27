@@ -33,6 +33,7 @@ import 'package:provider/provider.dart';
 import 'package:implicitly_animated_reorderable_list/implicitly_animated_reorderable_list.dart';
 import 'package:implicitly_animated_reorderable_list/transitions.dart';
 import 'package:budget/widgets/textInput.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 import 'package:sliver_tools/sliver_tools.dart';
 
 /// The Loans page: One Time and Long Term tabs under one total, with the All /
@@ -144,7 +145,7 @@ class CreditDebtTransactionsState extends State<CreditDebtTransactions>
 
   List<Widget> oneTimeLoanList() {
     return [
-      StreamBuilder<List<Transaction>>(
+      TabStreamBuilder<List<Transaction>>(
         stream: database.watchAllCreditDebtTransactions(
             filter.isCredit, loanSearchQuery(searchValue)),
         builder: (context, snapshot) {

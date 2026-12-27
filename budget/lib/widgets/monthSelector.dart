@@ -10,6 +10,7 @@ import 'package:budget/colors.dart';
 import 'package:budget/widgets/util/multiDirectionalInfiniteScroll.dart';
 import 'package:budget/pages/transactionFilters.dart';
 import 'package:budget/database/tables.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 
 class MonthSelector extends StatefulWidget {
   const MonthSelector({
@@ -82,7 +83,7 @@ class MonthSelectorState extends State<MonthSelector> {
   @override
   Widget build(BuildContext context) {
     double monthWidth = 100;
-    return StreamBuilder<EarliestLatestDateTime?>(
+    return TabStreamBuilder<EarliestLatestDateTime?>(
       stream: database.watchEarliestLatestTransactionDateTime(
           searchFilters: SearchFilters(dateTimeRange: null), paid: null),
       builder: (context, snapshot) {

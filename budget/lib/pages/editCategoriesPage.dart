@@ -30,6 +30,7 @@ import 'package:flutter/material.dart' hide SliverReorderableList;
 import 'package:flutter/services.dart' hide TextInput;
 import 'package:budget/widgets/editRowEntry.dart';
 import 'package:budget/modified/reorderable_list.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 
 class EditCategoriesPage extends StatefulWidget {
   EditCategoriesPage({
@@ -135,13 +136,13 @@ class _EditCategoriesPageState extends State<EditCategoriesPage> {
               ),
             ),
           ),
-          StreamBuilder<Map<String, List<TransactionCategory>>>(
+          TabStreamBuilder<Map<String, List<TransactionCategory>>>(
               stream: database.watchAllSubCategoriesIndexedByMainCategoryPk(),
               builder: (context, snapshotSubCategories) {
                 Map<String, List<TransactionCategory>>
                     subCategoriesIndexedByMainPk =
                     snapshotSubCategories.data ?? {};
-                return StreamBuilder<List<CategoryWithDetails>>(
+                return TabStreamBuilder<List<CategoryWithDetails>>(
                   stream: database.watchAllMainCategoriesWithDetails(
                       searchFor: null),
                   // Do the search below, we search through any subcategories that may have a name

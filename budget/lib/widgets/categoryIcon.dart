@@ -7,6 +7,7 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 import 'package:flutter/material.dart';
 
 class CategoryIcon extends StatelessWidget {
@@ -210,7 +211,7 @@ class CategoryIcon extends StatelessWidget {
     if (category != null) {
       return categoryIconWidget(context, category);
     } else if (categoryPk != null) {
-      return StreamBuilder<TransactionCategory>(
+      return TabStreamBuilder<TransactionCategory>(
         stream: database.getCategory(categoryPk!).$1,
         builder: (context, snapshot) {
           return categoryIconWidget(context, snapshot.data);

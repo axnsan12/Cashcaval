@@ -16,6 +16,7 @@ import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/outlinedButtonStacked.dart';
 import 'package:budget/widgets/periodCyclePicker.dart';
 import 'package:budget/widgets/transactionsAmountBox.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -26,7 +27,7 @@ class HomePageNetWorth extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return KeepAliveClientMixin(
-      child: StreamBuilder<List<TransactionWallet>>(
+      child: TabStreamBuilder<List<TransactionWallet>>(
           stream:
               database.getAllPinnedWallets(HomePageWidgetDisplay.NetWorth).$1,
           builder: (context, snapshot) {

@@ -16,6 +16,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:budget/pages/addButton.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 
 // Groups the accounts by colour, in the order each colour first appears.
 List<List<WalletWithDetails>> groupWalletsByColor(
@@ -118,7 +119,7 @@ class HomePageWalletList extends StatelessWidget {
               },
               child: Column(
                 children: [
-                  StreamBuilder<List<WalletWithDetails>>(
+                  TabStreamBuilder<List<WalletWithDetails>>(
                     stream: database.watchAllWalletsWithDetails(
                         homePageWidgetDisplay: HomePageWidgetDisplay.WalletList,
                         hideArchived: true),
@@ -176,7 +177,7 @@ class HomePageWalletList extends StatelessWidget {
                           true)
                     HorizontalBreakAbove(
                       padding: EdgeInsetsDirectional.zero,
-                      child: StreamBuilder<List<WalletWithDetails>>(
+                      child: TabStreamBuilder<List<WalletWithDetails>>(
                         stream: database.watchAllWalletsWithDetails(
                             mergeLikeCurrencies: true),
                         builder: (context, snapshot) {

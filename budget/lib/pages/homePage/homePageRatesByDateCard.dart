@@ -7,6 +7,7 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 import 'package:drift/drift.dart' show Variable;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/gestures.dart';
@@ -41,7 +42,7 @@ class HomePageRatesByDateCard extends StatelessWidget {
     }
     String? primary = primaryCurrency(Provider.of<AllWallets>(context));
     if (primary == null) return SizedBox.shrink();
-    return StreamBuilder<bool>(
+    return TabStreamBuilder<bool>(
       stream: watchHasPastForeignTransactions(primary),
       builder: (context, snapshot) {
         if (snapshot.data != true) return SizedBox.shrink();

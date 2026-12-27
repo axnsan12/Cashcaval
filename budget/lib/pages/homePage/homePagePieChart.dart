@@ -24,6 +24,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:expandable_page_view/expandable_page_view.dart';
 import 'package:budget/widgets/pageIndicator.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 
 class HomePagePieChart extends StatefulWidget {
   const HomePagePieChart({super.key});
@@ -257,7 +258,7 @@ class _PieChartHomeAndCategorySummaryState
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<List<TransactionWallet>>(
+    return TabStreamBuilder<List<TransactionWallet>>(
       stream: database.getAllPinnedWallets(HomePageWidgetDisplay.PieChart).$1,
       builder: (context, snapshot) {
         if (snapshot.hasData ||
@@ -266,7 +267,7 @@ class _PieChartHomeAndCategorySummaryState
               (snapshot.data ?? []).map((item) => item.walletPk).toList();
           if (walletPks.length <= 0 ||
               appStateSettings["pieChartAllWallets"] == true) walletPks = null;
-          return StreamBuilder<List<CategoryWithTotal>>(
+          return TabStreamBuilder<List<CategoryWithTotal>>(
             stream:
                 database.watchTotalSpentInEachCategoryInTimeRangeFromCategories(
               allWallets: Provider.of<AllWallets>(context),

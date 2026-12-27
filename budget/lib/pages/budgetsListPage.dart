@@ -9,6 +9,7 @@ import 'package:budget/widgets/navigationSidebar.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/openPopup.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart'
     hide SliverReorderableList, ReorderableDelayedDragStartListener;
@@ -79,7 +80,7 @@ class BudgetsListPageState extends State<BudgetsListPage> {
           ),
       ],
       slivers: [
-        StreamBuilder<List<Budget>>(
+        TabStreamBuilder<List<Budget>>(
           stream: database.watchAllBudgets(hideArchived: true),
           builder: (context, snapshot) {
             if (snapshot.hasData && (snapshot.data ?? []).length <= 0) {

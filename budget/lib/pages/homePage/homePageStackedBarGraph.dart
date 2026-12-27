@@ -11,6 +11,7 @@ import 'package:budget/widgets/stackedBarGraph.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/transactionEntry/incomeAmountArrow.dart';
 import 'package:budget/widgets/util/keepAliveClientMixin.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -134,7 +135,7 @@ class _HomePageStackedBarGraphState extends State<HomePageStackedBarGraph> {
   @override
   Widget build(BuildContext context) {
     return KeepAliveClientMixin(
-      child: StreamBuilder<List<TransactionWallet>>(
+      child: TabStreamBuilder<List<TransactionWallet>>(
         stream: database
             .getAllPinnedWallets(HomePageWidgetDisplay.StackedBarGraph)
             .$1,
@@ -147,10 +148,10 @@ class _HomePageStackedBarGraphState extends State<HomePageStackedBarGraph> {
               .map((TransactionWallet wallet) => wallet.walletPk)
               .toList();
           if (walletPks.isEmpty || allWallets) walletPks = null;
-          return StreamBuilder<List<CategoryWithTotal>>(
+          return TabStreamBuilder<List<CategoryWithTotal>>(
             stream: watchSide(walletPks, false),
             builder: (context, expenseSnapshot) {
-              return StreamBuilder<List<CategoryWithTotal>>(
+              return TabStreamBuilder<List<CategoryWithTotal>>(
                 stream: watchSide(walletPks, true),
                 builder: (context, incomeSnapshot) {
                   if (!expenseSnapshot.hasData && !incomeSnapshot.hasData)

@@ -27,6 +27,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide SliverReorderableList;
 import 'package:flutter/services.dart' hide TextInput;
 import 'package:budget/modified/reorderable_list.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 import 'package:provider/provider.dart';
 
 String? hiddenOnSearchValue;
@@ -177,7 +178,7 @@ class _EditBudgetPageState extends State<EditBudgetPage> {
           //     child: BudgetSettings(),
           //   ),
           // ),
-          StreamBuilder<List<Budget>>(
+          TabStreamBuilder<List<Budget>>(
             stream: database.watchAllBudgets(
                 searchFor: searchValue == "" ? null : searchValue),
             builder: (context, snapshot) {
@@ -567,7 +568,7 @@ Future<dynamic> selectAddableBudgetPopup(BuildContext context,
     context,
     PopupFramework(
       title: "select-budget".tr(),
-      child: StreamBuilder<List<Budget>>(
+      child: TabStreamBuilder<List<Budget>>(
         stream: database.watchAllAddableBudgets(),
         builder: (context, snapshot) {
           if (snapshot.hasData &&

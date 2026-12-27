@@ -65,6 +65,7 @@ import 'package:async/async.dart' show StreamZip;
 import 'package:sliver_tools/sliver_tools.dart';
 import 'package:budget/widgets/util/fullPageDoubleColumnLayout.dart';
 import 'package:budget/widgets/util/contextMenu.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 
 // Also known as the all spending page
 
@@ -100,7 +101,7 @@ class WatchedWalletDetailsPage extends StatelessWidget {
   final String walletPk;
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<TransactionWallet>(
+    return TabStreamBuilder<TransactionWallet>(
       stream: database.getWallet(walletPk),
       builder: (context, snapshot) {
         if (snapshot.hasData) {
@@ -958,7 +959,7 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
                             onlyIncomeAndExpense: true,
                           ),
                         ),
-                        StreamBuilder<TransactionCategory?>(
+                        TabStreamBuilder<TransactionCategory?>(
                             stream: database.watchBalanceCorrectionCategory(),
                             builder: (context, snapshot) {
                               TransactionCategory? category = snapshot.data;
@@ -2153,17 +2154,17 @@ class _WalletCategoryPieChartState extends State<WalletCategoryPieChart> {
               List<CategoryWithTotal>? incomeData)
           builder) {
     if (widget.isAllSpending == false) {
-      return StreamBuilder<List<CategoryWithTotal>>(
+      return TabStreamBuilder<List<CategoryWithTotal>>(
         stream: watchCategoryTotals(context, isIncome),
         builder: (context, snapshot) => isIncome
             ? builder(context, null, snapshot.data)
             : builder(context, snapshot.data, null),
       );
     }
-    return StreamBuilder<List<CategoryWithTotal>>(
+    return TabStreamBuilder<List<CategoryWithTotal>>(
       stream: watchCategoryTotals(context, false),
       builder: (context, expenseSnapshot) =>
-          StreamBuilder<List<CategoryWithTotal>>(
+          TabStreamBuilder<List<CategoryWithTotal>>(
         stream: watchCategoryTotals(context, true),
         builder: (context, incomeSnapshot) =>
             builder(context, expenseSnapshot.data, incomeSnapshot.data),
@@ -2685,7 +2686,7 @@ class _AllSpendingPastSpendingGraphState
   ) {
     if (mergedStreamsIncome == null && mergedStreamsExpense == null)
       return SliverToBoxAdapter(child: SizedBox.shrink());
-    return StreamBuilder<double?>(
+    return TabStreamBuilder<double?>(
       stream: database.watchTotalNetBeforeStartDate(
         searchFilters: widget.searchFilters
             ?.copyWith(forceSetDateTimeRange: true, dateTimeRange: null),
@@ -2697,7 +2698,7 @@ class _AllSpendingPastSpendingGraphState
         isIncome: false,
       ),
       builder: (context, snapshotTotalExpenseBefore) {
-        return StreamBuilder<double?>(
+        return TabStreamBuilder<double?>(
           stream: database.watchTotalNetBeforeStartDate(
             searchFilters: widget.searchFilters
                 ?.copyWith(forceSetDateTimeRange: true, dateTimeRange: null),
@@ -2713,16 +2714,16 @@ class _AllSpendingPastSpendingGraphState
                 (snapshotTotalExpenseBefore.data ?? 0);
             double totalIncomeBefore = snapshotTotalIncomeBefore.data ?? 0;
             double totalExpenseBefore = snapshotTotalExpenseBefore.data ?? 0;
-            return StreamBuilder<List<TotalWithCount?>>(
+            return TabStreamBuilder<List<TotalWithCount?>>(
               stream: mergedStreamsNet,
               builder: (context, snapshotNet) {
                 List<TotalWithCount?> netData = snapshotNet.data ?? [];
-                return StreamBuilder<List<TotalWithCount?>>(
+                return TabStreamBuilder<List<TotalWithCount?>>(
                   stream: mergedStreamsIncome,
                   builder: (context, snapshotIncome) {
                     List<TotalWithCount?> incomeData =
                         snapshotIncome.data ?? [];
-                    return StreamBuilder<List<TotalWithCount?>>(
+                    return TabStreamBuilder<List<TotalWithCount?>>(
                       stream: mergedStreamsExpense,
                       builder: (context, snapshotExpense) {
                         List<TotalWithCount?> expenseData =

@@ -18,6 +18,7 @@ import 'package:budget/widgets/util/keepAliveClientMixin.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntries.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -52,7 +53,7 @@ class _HomePageHeatMapState extends State<HomePageHeatMap> {
   @override
   Widget build(BuildContext context) {
     return KeepAliveClientMixin(
-      child: StreamBuilder<List<Transaction>>(
+      child: TabStreamBuilder<List<Transaction>>(
         stream: database.getTransactionsInTimeRangeFromCategories(
           DateTime.now().justDay(monthOffset: -monthsToLoad),
           DateTime.now().justDay(),
@@ -369,7 +370,7 @@ Future<dynamic> openTransactionsOnDayBottomSheet(
     context,
     PopupFramework(
       hasPadding: false,
-      customSubtitleWidget: StreamBuilder<double?>(
+      customSubtitleWidget: TabStreamBuilder<double?>(
         stream: database.watchTotalSpentInTimeRangeFromCategories(
           allWallets: Provider.of<AllWallets>(context, listen: false),
           start: day ?? DateTime.now(),

@@ -20,6 +20,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:budget/pages/addButton.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 
 class HomePageWalletSwitcher extends StatelessWidget {
   const HomePageWalletSwitcher({super.key});
@@ -29,7 +30,7 @@ class HomePageWalletSwitcher extends StatelessWidget {
     return KeepAliveClientMixin(
       child: Padding(
         padding: const EdgeInsetsDirectional.only(bottom: 13.0),
-        child: StreamBuilder<List<WalletWithDetails>>(
+        child: TabStreamBuilder<List<WalletWithDetails>>(
           stream: database.watchAllWalletsWithDetails(
               homePageWidgetDisplay: HomePageWidgetDisplay.WalletSwitcher,
               hideArchived: true),
@@ -98,7 +99,7 @@ class EditHomePagePinnedWalletsPopup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<List<TransactionWallet>>(
+    return TabStreamBuilder<List<TransactionWallet>>(
       stream: database.getAllPinnedWallets(homePageWidgetDisplay).$1,
       builder: (context, snapshot2) {
         Map<String, TransactionWallet> walletsIndexedByPk =

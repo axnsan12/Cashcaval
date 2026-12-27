@@ -24,6 +24,7 @@ import 'package:provider/provider.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 
 import 'package:budget/pages/addButton.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 import 'sliverStickyLabelDivider.dart';
 import 'tappableTextEntry.dart';
 
@@ -65,7 +66,7 @@ class _CategoryLimitsState extends State<CategoryLimits> {
     return SliverPadding(
       padding: EdgeInsetsDirectional.symmetric(
           horizontal: getHorizontalPaddingConstrained(context)),
-      sliver: StreamBuilder<List<TransactionCategory>>(
+      sliver: TabStreamBuilder<List<TransactionCategory>>(
         stream: database.watchAllCategories(),
         builder: (context, snapshot) {
           if (snapshot.hasData && snapshot.data != null) {
@@ -265,7 +266,7 @@ class CategoryLimitEntry extends StatelessWidget {
                   to: currencyKey,
                 )
             : categoryLimit!.amount;
-    return StreamBuilder<List<TransactionCategory>>(
+    return TabStreamBuilder<List<TransactionCategory>>(
       stream: database.watchAllSubCategoriesOfMainCategory(category.categoryPk),
       builder: (context, snapshot) {
         List<TransactionCategory> subCategories = snapshot.data ?? [];
@@ -726,7 +727,7 @@ class _LimitOfCategory extends StatelessWidget {
         ownLimits!.where((limit) => limit.categoryFk == categoryPk).firstOrNull,
       );
     }
-    return StreamBuilder<CategoryBudgetLimit?>(
+    return TabStreamBuilder<CategoryBudgetLimit?>(
       stream: database.getCategoryLimit(budgetPk, categoryPk).$1,
       builder: (context, snapshot) => builder(context, snapshot.data),
     );
@@ -757,7 +758,7 @@ class _TotalOfLimits extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (ownLimits == null) return StreamBuilder<double?>(stream: stream(), builder: builder);
+    if (ownLimits == null) return TabStreamBuilder<double?>(stream: stream(), builder: builder);
     AllWallets allWallets = Provider.of<AllWallets>(context);
     Set<String> counted = {
       for (TransactionCategory category in categories)

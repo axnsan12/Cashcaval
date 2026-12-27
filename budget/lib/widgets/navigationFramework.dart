@@ -80,6 +80,7 @@ import 'package:flutter_lazy_indexed_stack/flutter_lazy_indexed_stack.dart';
 import 'package:googleapis/drive/v3.dart';
 import 'package:provider/provider.dart';
 import 'package:budget/struct/scrollCapture.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 // import 'package:feature_discovery/feature_discovery.dart';
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
@@ -1191,10 +1192,23 @@ class FadeIndexedStackState extends State<FadeIndexedStack>
   late final AnimationController _controller =
       AnimationController(vsync: this, duration: widget.duration);
 
+  // Whether each page is on the screen (TabStreamBuilder).
+  late final List<ValueNotifier<bool>> _shown = [
+    for (int i = 0; i < widget.children.length; i++)
+      ValueNotifier(i == widget.index),
+  ];
+
   @override
   void didUpdateWidget(FadeIndexedStack oldWidget) {
     if (widget.index != oldWidget.index) {
       _controller.forward(from: 0.0);
+      // The page comes up with the data it has. Its streams go on after that frame.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        for (int i = 0; i < _shown.length; i++) {
+          _shown[i].value = i == widget.index;
+        }
+      });
     }
     super.didUpdateWidget(oldWidget);
   }
@@ -1208,6 +1222,9 @@ class FadeIndexedStackState extends State<FadeIndexedStack>
   @override
   void dispose() {
     _controller.dispose();
+    for (ValueNotifier<bool> shown in _shown) {
+      shown.dispose();
+    }
     super.dispose();
   }
 
@@ -1225,8 +1242,11 @@ class FadeIndexedStackState extends State<FadeIndexedStack>
         // Each page keeps a list of its own tickers. A widget that leaves a page searches that list, so the
         // tickers of the hidden pages would slow down scrolling the one on the screen.
         children: [
-          for (Widget child in widget.children)
-            TickerMode(enabled: true, child: child),
+          for (int i = 0; i < widget.children.length; i++)
+            NavigationTab(
+              shown: _shown[i],
+              child: TickerMode(enabled: true, child: widget.children[i]),
+            ),
         ],
       ),
     );

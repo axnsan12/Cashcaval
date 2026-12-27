@@ -9,6 +9,7 @@ import 'package:budget/struct/scheduledEntries.dart';
 import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
 import 'package:budget/widgets/transactionEntry/compositeRows.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 import 'package:budget/widgets/watchAllWallets.dart' show allCompositesOf;
 import 'package:flutter/material.dart';
 
@@ -44,7 +45,7 @@ class ScheduledEntryRow extends StatelessWidget {
     );
     String? compositePk = entry.compositePk;
     if (compositePk == null) return plainRow(context, entry.first, aboveWidget: heading);
-    return StreamBuilder<Map<String, TransactionCategory>>(
+    return TabStreamBuilder<Map<String, TransactionCategory>>(
       stream: database.watchAllCategoriesIndexed(),
       builder: (context, snapshot) {
         Map<String, TransactionCategory>? categories = snapshot.data;

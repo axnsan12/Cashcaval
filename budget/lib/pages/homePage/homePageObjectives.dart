@@ -18,6 +18,7 @@ import 'package:carousel_slider/carousel_slider.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:budget/pages/addButton.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 
 class HomePageObjectives extends StatefulWidget {
   const HomePageObjectives({super.key, required this.objectiveType});
@@ -35,7 +36,7 @@ class _HomePageObjectivesState extends State<HomePageObjectives> {
     Widget child = KeepAliveClientMixin(
       child: Column(
         children: [
-          StreamBuilder<List<Objective>>(
+          TabStreamBuilder<List<Objective>>(
             stream: database
                 .getAllPinnedObjectives(
                   objectiveType: widget.objectiveType,
@@ -186,7 +187,7 @@ class _HomePageObjectivesState extends State<HomePageObjectives> {
             },
           ),
           if (appStateSettings["longTermLoansDifferenceFeature"] == true)
-            StreamBuilder<List<Objective>>(
+            TabStreamBuilder<List<Objective>>(
               stream: database
                   .getAllPinnedObjectives(
                     objectiveType: widget.objectiveType,
@@ -269,7 +270,7 @@ class EditHomePagePinnedGoalsPopup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<List<Objective>>(
+    return TabStreamBuilder<List<Objective>>(
       stream: database.watchAllObjectives(
         objectiveType: objectiveType,
       ),

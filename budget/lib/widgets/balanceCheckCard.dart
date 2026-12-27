@@ -32,6 +32,7 @@ import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
@@ -212,7 +213,7 @@ class _BalanceCheckWatchState extends State<BalanceCheckWatch> {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<BalanceCheckData?>(
+    return TabStreamBuilder<BalanceCheckData?>(
       stream: data,
       initialData:
           widget.accountPk == null ? null : lastBalanceCheck(database, widget.accountPk!),
@@ -572,7 +573,7 @@ class _BalanceMismatchMarkState extends State<BalanceMismatchMark> {
   @override
   Widget build(BuildContext context) {
     // The same widgets surround the builder with and without a mark, so it keeps its state.
-    return StreamBuilder<ExternalAccount?>(
+    return TabStreamBuilder<ExternalAccount?>(
       stream: account,
       builder: (context, snapshot) {
         ExternalAccount? linked = snapshot.data;
@@ -1187,7 +1188,7 @@ class _BalanceSettingsRowsState extends State<BalanceSettingsRows> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        StreamBuilder<List<ExternalBalanceOffset>>(
+        TabStreamBuilder<List<ExternalBalanceOffset>>(
           stream: offsets,
           builder: (context, snapshot) => SettingsContainer(
             key: const ValueKey("balance-shown-row"),
