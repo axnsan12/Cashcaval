@@ -278,7 +278,7 @@ deletes rows of type 6 and moves types 7 and 8 down by one. Tombstones only matt
 a safety measure rather than a compatibility requirement. Cashcaval's own types follow `Tag`: 9
 `CustomCurrency`, 10 `CustomRate`, 11 `PinnedTransaction`, 12 `ScannerTemplate` (Cashcaval syncs scanner
 templates again), 13 `CompositeTransaction`, 14–24 the external-account tables, 25 `MerchantRenameRule`,
-26 `Person` and 27 `BudgetSpan` (`DeleteLogType` in `tables.dart`). A new type goes at the end. Export to Cashew removes
+26 `Person`, 27 `BudgetSpan` and 28 `NamedFile` (`DeleteLogType` in `tables.dart`). A new type goes at the end. Export to Cashew removes
 delete logs of these types.
 
 Biweekly and quarterly repeats are 2 × weekly and 3 × monthly through `period_length`, not separate
@@ -308,6 +308,7 @@ version migrates from the one before; a Cashew file migrates through v47–v49 f
 | 1014 | Payments that a refund cancels out: `external_match_decisions.paired_external_fk`, and the match kind `pairSuggested`. The column holds the key of the other half of a pair, `""` in a decision without one, and null in a decision that an older version wrote, which says nothing about a pair. A pair counts only when both decisions are `ignored` and name each other. A decision that names one half alone settles nothing. See [features/cancelled-pairs.md §4](features/cancelled-pairs.md#4-what-is-stored) |
 | 1015 | Transactions in another currency: columns `original_amount`, `original_currency` and `amount_source` on `transactions`, all three or none. `original_amount` is what was paid, signed like `amount`, in `original_currency`, a lower-case code that is never the account's. `amount_source` says where `amount` comes from: 0 the rate of the day, 1 a rate that the user typed, 2 an amount that the user typed, 3 pending at the bank, 4 booked by the bank. 0, 1 and 3 are estimates. The rate columns of such a row hold the rate that follows from the two amounts, with origin `user`. Existing rows stay null, which means the currency of the account. See [features/transaction-currency.md §4](features/transaction-currency.md#4-data-model) |
 | 1016 | Links to a whole composite: column `linked_composite_fk` on `transactions`, the composite that a row is linked to instead of a transaction. An empty text says that the link was taken off, and null that there is none or that a version without the column wrote the row. `link_type` gets the value `fee`, which an older app doesn't know, and upcoming and repeating rows can be items of a composite. See [features/repeating-receipts-and-fees.md §5](features/repeating-receipts-and-fees.md#5-data-model) |
+| 1017 | Files with a row: table `named_files`, the attachments and statement files that Cashcaval saved, by the hash of their content, and column `named_file_fk` on `external_imports`. The table starts empty: attachments from before are links to Google Drive in the notes, and statement files keep their `drive_file_id`, until a copy to another storage gives them a row. See [features/storage.md §8](features/storage.md#8-backups-and-files) |
 
 **The key "-1".** The add page gives a transaction this key until it is saved, and no stored row may have
 it. Cashcaval up to 7.1.0 could store one item of a new refund receipt there. `rekeyPlaceholderTransaction`

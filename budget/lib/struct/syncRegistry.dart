@@ -119,6 +119,14 @@ final SyncChoice _wholeLinkChoice = SyncChoice(
       newer["linked_composite_fk"] == null && newer["linked_transaction_fk"] == null,
 );
 
+// Where a file is. A device that adds a file which another one has uploaded already writes a newer row without a place.
+// Only a device that hasn't uploaded the file does so, so the place from the other row stays.
+final SyncChoice _filePlaceChoice = SyncChoice(
+  const ["provider", "path", "drive_file_id"],
+  isMade: (row) => row["provider"] != "",
+  appliesTo: (newer, _) => newer["provider"] == "",
+);
+
 final List<SyncedTable> syncedTables = [
   SyncedTable(
     "wallets",
@@ -203,6 +211,13 @@ final List<SyncedTable> syncedTables = [
     "scanner_templates",
     "scanner_template_pk",
     DeleteLogType.ScannerTemplate.index,
+  ),
+  // The files that notes and imports name. The files themselves stay in the storage.
+  SyncedTable(
+    "named_files",
+    "file_pk",
+    DeleteLogType.NamedFile.index,
+    choices: [_filePlaceChoice],
   ),
   // The headers of composite transactions. Their items are transaction rows; repairComposites runs
   // after each merge and fixes items that another device changed alone.

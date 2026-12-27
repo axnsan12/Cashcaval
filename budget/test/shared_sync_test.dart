@@ -323,6 +323,35 @@ void main() {
     await b.db.close();
   });
 
+  test('the place of a file stays when another device adds the same file later', () async {
+    Device a = Device("a", folder);
+    Device b = Device("b", folder);
+    Future<void> add(Device device, String path, DateTime modified, {String provider = "", String? driveFileId}) =>
+        device.db.into(device.db.namedFiles).insert(NamedFilesCompanion.insert(
+              filePk: "4oymiquy7qobjgx36tejs35zeq",
+              provider: provider,
+              path: path,
+              size: 120,
+              driveFileId: Value(driveFileId),
+              dateTimeModified: Value(modified),
+            ));
+    await add(a, "bill.pdf", at(1), provider: "cloud.example.org / Cashcaval", driveFileId: "drive-1");
+    // Device b hasn't uploaded it, so its newer row has no place.
+    await add(b, "copy.pdf", at(5));
+    await a.sync(remote, clock: clock);
+    await b.sync(remote, clock: clock);
+    await a.sync(remote, clock: clock);
+    for (Device device in [a, b]) {
+      NamedFile file = (await device.db.select(device.db.namedFiles).get()).single;
+      expect((file.provider, file.path, file.driveFileId), ("cloud.example.org / Cashcaval", "bill.pdf", "drive-1"));
+    }
+    for (Device device in [b, a]) {
+      expect((await device.sync(remote, clock: clock)).uploaded, isFalse, reason: device.name);
+    }
+    await a.db.close();
+    await b.db.close();
+  });
+
   test('tags and the tags of transactions sync', () async {
     Device a = Device("a", folder);
     Device b = Device("b", folder);

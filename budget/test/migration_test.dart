@@ -708,6 +708,20 @@ void main() {
     await db.close();
   });
 
+  test('a v1016 file keeps the id of its statement file, and has no named files', () async {
+    final schema = await verifier.schemaAt(1016);
+    schema.rawDatabase.execute(
+      "INSERT INTO external_imports (external_import_pk, external_source_fk, external_account_fk, period_start, "
+      "period_end, complete, status, totals_check, row_count, drive_file_id, date_created) "
+      "VALUES ('i1', 's', 'a', 1000, 2000, 1, 0, 0, 3, 'drive-1', 1000)",
+    );
+    FinanceDatabase db = FinanceDatabase(schema.newConnection());
+    ExternalImport import = (await db.select(db.externalImports).get()).single;
+    expect((import.driveFileId, import.namedFileFk), ("drive-1", null));
+    expect(await db.select(db.namedFiles).get(), isEmpty);
+    await db.close();
+  });
+
   test('recreates indexes that an imported file lacks', () async {
     final schema = await verifier.schemaAt(schemaVersionGlobal);
     for (final row in schema.rawDatabase

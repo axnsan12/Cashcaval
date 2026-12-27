@@ -53,6 +53,16 @@ void main() {
           fileName: Value("nov.csv"),
           keptCopy: Value(ExternalKeptCopy.original),
           driveFileId: Value("drive-1"),
+          namedFileFk: Value("4oymiquy7qobjgx36tejs35zeq"),
+        ));
+    await db.into(db.namedFiles).insert(NamedFilesCompanion.insert(
+          filePk: "4oymiquy7qobjgx36tejs35zeq",
+          provider: "cloud.example.org / Cashcaval",
+          path: "Statements/Meridian Card/2026-11-05 Meridian Card statement.csv",
+          mimeType: Value("text/csv"),
+          size: 120,
+          driveFileId: Value("drive-1"),
+          dateCreated: Value(day),
         ));
     await db.into(db.externalTransactions).insert(ExternalTransactionsCompanion.insert(
           externalTransactionPk: "e-r1",

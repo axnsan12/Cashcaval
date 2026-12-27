@@ -139,8 +139,10 @@ class ExternalImports extends Table {
   // The parser that read the import, such as "template:<pk>".
   TextColumn get parserId => text().nullable()();
   IntColumn get rowCount => integer()();
-  // The statement file kept in the user's Drive, set by the importing device after the upload.
+  // The statement file that a version before 1017 kept in the user's Drive.
   TextColumn get driveFileId => text().nullable()();
+  // The key of the statement file in named_files.
+  TextColumn get namedFileFk => text().nullable()();
   IntColumn get keptCopy =>
       intEnum<ExternalKeptCopy>().withDefault(const Constant(0))();
   DateTimeColumn get dateCreated =>

@@ -11,6 +11,7 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/database/budgetSpansTable.dart';
 import 'package:budget/database/externalAccountsDao.dart';
 import 'package:budget/database/externalTables.dart';
+import 'package:budget/database/namedFilesTable.dart';
 import 'package:budget/database/rowVersions.dart';
 import 'package:budget/database/placeholderTransaction.dart';
 import 'package:budget/database/searchFunctions.dart';
@@ -33,6 +34,7 @@ import 'package:drift/drift.dart';
 export 'platform/shared.dart';
 export 'package:budget/database/budgetSpansTable.dart';
 export 'package:budget/database/externalTables.dart';
+export 'package:budget/database/namedFilesTable.dart';
 export 'package:budget/database/externalAccountsDao.dart';
 import 'dart:convert';
 import 'package:budget/struct/currencyFunctions.dart';
@@ -48,7 +50,7 @@ import 'package:flutter/material.dart' show RangeValues;
 import 'package:easy_localization/easy_localization.dart';
 part 'tables.g.dart';
 
-int schemaVersionGlobal = 1016;
+int schemaVersionGlobal = 1017;
 
 // Whether budgets and the Summary count a refund, cashback or reimbursement with the transaction it
 // is linked to: on that transaction's date and side ("Count with the Purchase").
@@ -347,6 +349,7 @@ enum DeleteLogType {
   MerchantRenameRule,
   Person,
   BudgetSpan,
+  NamedFile,
 }
 
 // Mirrors DeleteLogType.
@@ -379,6 +382,7 @@ enum UpdateLogType {
   MerchantRenameRule,
   Person,
   BudgetSpan,
+  NamedFile,
 }
 
 @DataClassName('DeleteLog')
@@ -1172,6 +1176,7 @@ class CategoryWithTotal {
   ExternalParseTemplates,
   MerchantRenameRules,
   RowVersions,
+  NamedFiles,
 ], daos: [
   ExternalAccountsDao,
 ])
@@ -1819,6 +1824,12 @@ class FinanceDatabase extends _$FinanceDatabase {
               await _addColumnOnce(
                   m, schema.transactions, schema.transactions.linkedCompositeFk);
               await createLocalIndexes(schema.entities.whereType<Index>());
+            },
+            // Files that notes and imports name by a key. The table starts empty: attachments from before are links to
+            // Google Drive, and stay that way.
+            from1016To1017: (m, schema) async {
+              await m.createTable(schema.namedFiles);
+              await _addColumnOnce(m, schema.externalImports, schema.externalImports.namedFileFk);
             },
           ),
         );

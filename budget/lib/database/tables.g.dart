@@ -16623,6 +16623,17 @@ class $ExternalImportsTable extends ExternalImports
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _namedFileFkMeta = const VerificationMeta(
+    'namedFileFk',
+  );
+  @override
+  late final GeneratedColumn<String> namedFileFk = GeneratedColumn<String>(
+    'named_file_fk',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   late final GeneratedColumnWithTypeConverter<ExternalKeptCopy, int> keptCopy =
       GeneratedColumn<int>(
@@ -16678,6 +16689,7 @@ class $ExternalImportsTable extends ExternalImports
     parserId,
     rowCount,
     driveFileId,
+    namedFileFk,
     keptCopy,
     dateCreated,
     dateTimeModified,
@@ -16823,6 +16835,15 @@ class $ExternalImportsTable extends ExternalImports
         ),
       );
     }
+    if (data.containsKey('named_file_fk')) {
+      context.handle(
+        _namedFileFkMeta,
+        namedFileFk.isAcceptableOrUnknown(
+          data['named_file_fk']!,
+          _namedFileFkMeta,
+        ),
+      );
+    }
     if (data.containsKey('date_created')) {
       context.handle(
         _dateCreatedMeta,
@@ -16922,6 +16943,10 @@ class $ExternalImportsTable extends ExternalImports
         DriftSqlType.string,
         data['${effectivePrefix}drive_file_id'],
       ),
+      namedFileFk: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}named_file_fk'],
+      ),
       keptCopy: $ExternalImportsTable.$converterkeptCopy.fromSql(
         attachedDatabase.typeMapping.read(
           DriftSqlType.int,
@@ -16974,6 +16999,7 @@ class ExternalImport extends DataClass implements Insertable<ExternalImport> {
   final String? parserId;
   final int rowCount;
   final String? driveFileId;
+  final String? namedFileFk;
   final ExternalKeptCopy keptCopy;
   final DateTime dateCreated;
   final DateTime? dateTimeModified;
@@ -16995,6 +17021,7 @@ class ExternalImport extends DataClass implements Insertable<ExternalImport> {
     this.parserId,
     required this.rowCount,
     this.driveFileId,
+    this.namedFileFk,
     required this.keptCopy,
     required this.dateCreated,
     this.dateTimeModified,
@@ -17043,6 +17070,9 @@ class ExternalImport extends DataClass implements Insertable<ExternalImport> {
     if (!nullToAbsent || driveFileId != null) {
       map['drive_file_id'] = Variable<String>(driveFileId);
     }
+    if (!nullToAbsent || namedFileFk != null) {
+      map['named_file_fk'] = Variable<String>(namedFileFk);
+    }
     {
       map['kept_copy'] = Variable<int>(
         $ExternalImportsTable.$converterkeptCopy.toSql(keptCopy),
@@ -17090,6 +17120,9 @@ class ExternalImport extends DataClass implements Insertable<ExternalImport> {
       driveFileId: driveFileId == null && nullToAbsent
           ? const Value.absent()
           : Value(driveFileId),
+      namedFileFk: namedFileFk == null && nullToAbsent
+          ? const Value.absent()
+          : Value(namedFileFk),
       keptCopy: Value(keptCopy),
       dateCreated: Value(dateCreated),
       dateTimeModified: dateTimeModified == null && nullToAbsent
@@ -17125,6 +17158,7 @@ class ExternalImport extends DataClass implements Insertable<ExternalImport> {
       parserId: serializer.fromJson<String?>(json['parserId']),
       rowCount: serializer.fromJson<int>(json['rowCount']),
       driveFileId: serializer.fromJson<String?>(json['driveFileId']),
+      namedFileFk: serializer.fromJson<String?>(json['namedFileFk']),
       keptCopy: $ExternalImportsTable.$converterkeptCopy.fromJson(
         serializer.fromJson<int>(json['keptCopy']),
       ),
@@ -17159,6 +17193,7 @@ class ExternalImport extends DataClass implements Insertable<ExternalImport> {
       'parserId': serializer.toJson<String?>(parserId),
       'rowCount': serializer.toJson<int>(rowCount),
       'driveFileId': serializer.toJson<String?>(driveFileId),
+      'namedFileFk': serializer.toJson<String?>(namedFileFk),
       'keptCopy': serializer.toJson<int>(
         $ExternalImportsTable.$converterkeptCopy.toJson(keptCopy),
       ),
@@ -17185,6 +17220,7 @@ class ExternalImport extends DataClass implements Insertable<ExternalImport> {
     Value<String?> parserId = const Value.absent(),
     int? rowCount,
     Value<String?> driveFileId = const Value.absent(),
+    Value<String?> namedFileFk = const Value.absent(),
     ExternalKeptCopy? keptCopy,
     DateTime? dateCreated,
     Value<DateTime?> dateTimeModified = const Value.absent(),
@@ -17210,6 +17246,7 @@ class ExternalImport extends DataClass implements Insertable<ExternalImport> {
     parserId: parserId.present ? parserId.value : this.parserId,
     rowCount: rowCount ?? this.rowCount,
     driveFileId: driveFileId.present ? driveFileId.value : this.driveFileId,
+    namedFileFk: namedFileFk.present ? namedFileFk.value : this.namedFileFk,
     keptCopy: keptCopy ?? this.keptCopy,
     dateCreated: dateCreated ?? this.dateCreated,
     dateTimeModified: dateTimeModified.present
@@ -17257,6 +17294,9 @@ class ExternalImport extends DataClass implements Insertable<ExternalImport> {
       driveFileId: data.driveFileId.present
           ? data.driveFileId.value
           : this.driveFileId,
+      namedFileFk: data.namedFileFk.present
+          ? data.namedFileFk.value
+          : this.namedFileFk,
       keptCopy: data.keptCopy.present ? data.keptCopy.value : this.keptCopy,
       dateCreated: data.dateCreated.present
           ? data.dateCreated.value
@@ -17287,6 +17327,7 @@ class ExternalImport extends DataClass implements Insertable<ExternalImport> {
           ..write('parserId: $parserId, ')
           ..write('rowCount: $rowCount, ')
           ..write('driveFileId: $driveFileId, ')
+          ..write('namedFileFk: $namedFileFk, ')
           ..write('keptCopy: $keptCopy, ')
           ..write('dateCreated: $dateCreated, ')
           ..write('dateTimeModified: $dateTimeModified')
@@ -17295,7 +17336,7 @@ class ExternalImport extends DataClass implements Insertable<ExternalImport> {
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     externalImportPk,
     externalSourceFk,
     externalAccountFk,
@@ -17313,10 +17354,11 @@ class ExternalImport extends DataClass implements Insertable<ExternalImport> {
     parserId,
     rowCount,
     driveFileId,
+    namedFileFk,
     keptCopy,
     dateCreated,
     dateTimeModified,
-  );
+  ]);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -17338,6 +17380,7 @@ class ExternalImport extends DataClass implements Insertable<ExternalImport> {
           other.parserId == this.parserId &&
           other.rowCount == this.rowCount &&
           other.driveFileId == this.driveFileId &&
+          other.namedFileFk == this.namedFileFk &&
           other.keptCopy == this.keptCopy &&
           other.dateCreated == this.dateCreated &&
           other.dateTimeModified == this.dateTimeModified);
@@ -17361,6 +17404,7 @@ class ExternalImportsCompanion extends UpdateCompanion<ExternalImport> {
   final Value<String?> parserId;
   final Value<int> rowCount;
   final Value<String?> driveFileId;
+  final Value<String?> namedFileFk;
   final Value<ExternalKeptCopy> keptCopy;
   final Value<DateTime> dateCreated;
   final Value<DateTime?> dateTimeModified;
@@ -17383,6 +17427,7 @@ class ExternalImportsCompanion extends UpdateCompanion<ExternalImport> {
     this.parserId = const Value.absent(),
     this.rowCount = const Value.absent(),
     this.driveFileId = const Value.absent(),
+    this.namedFileFk = const Value.absent(),
     this.keptCopy = const Value.absent(),
     this.dateCreated = const Value.absent(),
     this.dateTimeModified = const Value.absent(),
@@ -17406,6 +17451,7 @@ class ExternalImportsCompanion extends UpdateCompanion<ExternalImport> {
     this.parserId = const Value.absent(),
     required int rowCount,
     this.driveFileId = const Value.absent(),
+    this.namedFileFk = const Value.absent(),
     this.keptCopy = const Value.absent(),
     this.dateCreated = const Value.absent(),
     this.dateTimeModified = const Value.absent(),
@@ -17436,6 +17482,7 @@ class ExternalImportsCompanion extends UpdateCompanion<ExternalImport> {
     Expression<String>? parserId,
     Expression<int>? rowCount,
     Expression<String>? driveFileId,
+    Expression<String>? namedFileFk,
     Expression<int>? keptCopy,
     Expression<DateTime>? dateCreated,
     Expression<DateTime>? dateTimeModified,
@@ -17459,6 +17506,7 @@ class ExternalImportsCompanion extends UpdateCompanion<ExternalImport> {
       if (parserId != null) 'parser_id': parserId,
       if (rowCount != null) 'row_count': rowCount,
       if (driveFileId != null) 'drive_file_id': driveFileId,
+      if (namedFileFk != null) 'named_file_fk': namedFileFk,
       if (keptCopy != null) 'kept_copy': keptCopy,
       if (dateCreated != null) 'date_created': dateCreated,
       if (dateTimeModified != null) 'date_time_modified': dateTimeModified,
@@ -17484,6 +17532,7 @@ class ExternalImportsCompanion extends UpdateCompanion<ExternalImport> {
     Value<String?>? parserId,
     Value<int>? rowCount,
     Value<String?>? driveFileId,
+    Value<String?>? namedFileFk,
     Value<ExternalKeptCopy>? keptCopy,
     Value<DateTime>? dateCreated,
     Value<DateTime?>? dateTimeModified,
@@ -17507,6 +17556,7 @@ class ExternalImportsCompanion extends UpdateCompanion<ExternalImport> {
       parserId: parserId ?? this.parserId,
       rowCount: rowCount ?? this.rowCount,
       driveFileId: driveFileId ?? this.driveFileId,
+      namedFileFk: namedFileFk ?? this.namedFileFk,
       keptCopy: keptCopy ?? this.keptCopy,
       dateCreated: dateCreated ?? this.dateCreated,
       dateTimeModified: dateTimeModified ?? this.dateTimeModified,
@@ -17572,6 +17622,9 @@ class ExternalImportsCompanion extends UpdateCompanion<ExternalImport> {
     if (driveFileId.present) {
       map['drive_file_id'] = Variable<String>(driveFileId.value);
     }
+    if (namedFileFk.present) {
+      map['named_file_fk'] = Variable<String>(namedFileFk.value);
+    }
     if (keptCopy.present) {
       map['kept_copy'] = Variable<int>(
         $ExternalImportsTable.$converterkeptCopy.toSql(keptCopy.value),
@@ -17609,6 +17662,7 @@ class ExternalImportsCompanion extends UpdateCompanion<ExternalImport> {
           ..write('parserId: $parserId, ')
           ..write('rowCount: $rowCount, ')
           ..write('driveFileId: $driveFileId, ')
+          ..write('namedFileFk: $namedFileFk, ')
           ..write('keptCopy: $keptCopy, ')
           ..write('dateCreated: $dateCreated, ')
           ..write('dateTimeModified: $dateTimeModified, ')
@@ -24954,6 +25008,539 @@ class RowVersionsCompanion extends UpdateCompanion<StoredRowVersion> {
   }
 }
 
+class $NamedFilesTable extends NamedFiles
+    with TableInfo<$NamedFilesTable, NamedFile> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $NamedFilesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _filePkMeta = const VerificationMeta('filePk');
+  @override
+  late final GeneratedColumn<String> filePk = GeneratedColumn<String>(
+    'file_pk',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _providerMeta = const VerificationMeta(
+    'provider',
+  );
+  @override
+  late final GeneratedColumn<String> provider = GeneratedColumn<String>(
+    'provider',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _pathMeta = const VerificationMeta('path');
+  @override
+  late final GeneratedColumn<String> path = GeneratedColumn<String>(
+    'path',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _mimeTypeMeta = const VerificationMeta(
+    'mimeType',
+  );
+  @override
+  late final GeneratedColumn<String> mimeType = GeneratedColumn<String>(
+    'mime_type',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _sizeMeta = const VerificationMeta('size');
+  @override
+  late final GeneratedColumn<int> size = GeneratedColumn<int>(
+    'size',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _driveFileIdMeta = const VerificationMeta(
+    'driveFileId',
+  );
+  @override
+  late final GeneratedColumn<String> driveFileId = GeneratedColumn<String>(
+    'drive_file_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _dateCreatedMeta = const VerificationMeta(
+    'dateCreated',
+  );
+  @override
+  late final GeneratedColumn<DateTime> dateCreated = GeneratedColumn<DateTime>(
+    'date_created',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    clientDefault: () => DateTime.now(),
+  );
+  static const VerificationMeta _dateTimeModifiedMeta = const VerificationMeta(
+    'dateTimeModified',
+  );
+  @override
+  late final GeneratedColumn<DateTime> dateTimeModified =
+      GeneratedColumn<DateTime>(
+        'date_time_modified',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+        clientDefault: () => DateTime.now(),
+      );
+  @override
+  List<GeneratedColumn> get $columns => [
+    filePk,
+    provider,
+    path,
+    mimeType,
+    size,
+    driveFileId,
+    dateCreated,
+    dateTimeModified,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'named_files';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<NamedFile> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('file_pk')) {
+      context.handle(
+        _filePkMeta,
+        filePk.isAcceptableOrUnknown(data['file_pk']!, _filePkMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_filePkMeta);
+    }
+    if (data.containsKey('provider')) {
+      context.handle(
+        _providerMeta,
+        provider.isAcceptableOrUnknown(data['provider']!, _providerMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_providerMeta);
+    }
+    if (data.containsKey('path')) {
+      context.handle(
+        _pathMeta,
+        path.isAcceptableOrUnknown(data['path']!, _pathMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_pathMeta);
+    }
+    if (data.containsKey('mime_type')) {
+      context.handle(
+        _mimeTypeMeta,
+        mimeType.isAcceptableOrUnknown(data['mime_type']!, _mimeTypeMeta),
+      );
+    }
+    if (data.containsKey('size')) {
+      context.handle(
+        _sizeMeta,
+        size.isAcceptableOrUnknown(data['size']!, _sizeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sizeMeta);
+    }
+    if (data.containsKey('drive_file_id')) {
+      context.handle(
+        _driveFileIdMeta,
+        driveFileId.isAcceptableOrUnknown(
+          data['drive_file_id']!,
+          _driveFileIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('date_created')) {
+      context.handle(
+        _dateCreatedMeta,
+        dateCreated.isAcceptableOrUnknown(
+          data['date_created']!,
+          _dateCreatedMeta,
+        ),
+      );
+    }
+    if (data.containsKey('date_time_modified')) {
+      context.handle(
+        _dateTimeModifiedMeta,
+        dateTimeModified.isAcceptableOrUnknown(
+          data['date_time_modified']!,
+          _dateTimeModifiedMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {filePk};
+  @override
+  NamedFile map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return NamedFile(
+      filePk: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}file_pk'],
+      )!,
+      provider: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}provider'],
+      )!,
+      path: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}path'],
+      )!,
+      mimeType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}mime_type'],
+      ),
+      size: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}size'],
+      )!,
+      driveFileId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}drive_file_id'],
+      ),
+      dateCreated: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}date_created'],
+      )!,
+      dateTimeModified: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}date_time_modified'],
+      ),
+    );
+  }
+
+  @override
+  $NamedFilesTable createAlias(String alias) {
+    return $NamedFilesTable(attachedDatabase, alias);
+  }
+}
+
+class NamedFile extends DataClass implements Insertable<NamedFile> {
+  final String filePk;
+  final String provider;
+  final String path;
+  final String? mimeType;
+  final int size;
+  final String? driveFileId;
+  final DateTime dateCreated;
+  final DateTime? dateTimeModified;
+  const NamedFile({
+    required this.filePk,
+    required this.provider,
+    required this.path,
+    this.mimeType,
+    required this.size,
+    this.driveFileId,
+    required this.dateCreated,
+    this.dateTimeModified,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['file_pk'] = Variable<String>(filePk);
+    map['provider'] = Variable<String>(provider);
+    map['path'] = Variable<String>(path);
+    if (!nullToAbsent || mimeType != null) {
+      map['mime_type'] = Variable<String>(mimeType);
+    }
+    map['size'] = Variable<int>(size);
+    if (!nullToAbsent || driveFileId != null) {
+      map['drive_file_id'] = Variable<String>(driveFileId);
+    }
+    map['date_created'] = Variable<DateTime>(dateCreated);
+    if (!nullToAbsent || dateTimeModified != null) {
+      map['date_time_modified'] = Variable<DateTime>(dateTimeModified);
+    }
+    return map;
+  }
+
+  NamedFilesCompanion toCompanion(bool nullToAbsent) {
+    return NamedFilesCompanion(
+      filePk: Value(filePk),
+      provider: Value(provider),
+      path: Value(path),
+      mimeType: mimeType == null && nullToAbsent
+          ? const Value.absent()
+          : Value(mimeType),
+      size: Value(size),
+      driveFileId: driveFileId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(driveFileId),
+      dateCreated: Value(dateCreated),
+      dateTimeModified: dateTimeModified == null && nullToAbsent
+          ? const Value.absent()
+          : Value(dateTimeModified),
+    );
+  }
+
+  factory NamedFile.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return NamedFile(
+      filePk: serializer.fromJson<String>(json['filePk']),
+      provider: serializer.fromJson<String>(json['provider']),
+      path: serializer.fromJson<String>(json['path']),
+      mimeType: serializer.fromJson<String?>(json['mimeType']),
+      size: serializer.fromJson<int>(json['size']),
+      driveFileId: serializer.fromJson<String?>(json['driveFileId']),
+      dateCreated: serializer.fromJson<DateTime>(json['dateCreated']),
+      dateTimeModified: serializer.fromJson<DateTime?>(
+        json['dateTimeModified'],
+      ),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'filePk': serializer.toJson<String>(filePk),
+      'provider': serializer.toJson<String>(provider),
+      'path': serializer.toJson<String>(path),
+      'mimeType': serializer.toJson<String?>(mimeType),
+      'size': serializer.toJson<int>(size),
+      'driveFileId': serializer.toJson<String?>(driveFileId),
+      'dateCreated': serializer.toJson<DateTime>(dateCreated),
+      'dateTimeModified': serializer.toJson<DateTime?>(dateTimeModified),
+    };
+  }
+
+  NamedFile copyWith({
+    String? filePk,
+    String? provider,
+    String? path,
+    Value<String?> mimeType = const Value.absent(),
+    int? size,
+    Value<String?> driveFileId = const Value.absent(),
+    DateTime? dateCreated,
+    Value<DateTime?> dateTimeModified = const Value.absent(),
+  }) => NamedFile(
+    filePk: filePk ?? this.filePk,
+    provider: provider ?? this.provider,
+    path: path ?? this.path,
+    mimeType: mimeType.present ? mimeType.value : this.mimeType,
+    size: size ?? this.size,
+    driveFileId: driveFileId.present ? driveFileId.value : this.driveFileId,
+    dateCreated: dateCreated ?? this.dateCreated,
+    dateTimeModified: dateTimeModified.present
+        ? dateTimeModified.value
+        : this.dateTimeModified,
+  );
+  NamedFile copyWithCompanion(NamedFilesCompanion data) {
+    return NamedFile(
+      filePk: data.filePk.present ? data.filePk.value : this.filePk,
+      provider: data.provider.present ? data.provider.value : this.provider,
+      path: data.path.present ? data.path.value : this.path,
+      mimeType: data.mimeType.present ? data.mimeType.value : this.mimeType,
+      size: data.size.present ? data.size.value : this.size,
+      driveFileId: data.driveFileId.present
+          ? data.driveFileId.value
+          : this.driveFileId,
+      dateCreated: data.dateCreated.present
+          ? data.dateCreated.value
+          : this.dateCreated,
+      dateTimeModified: data.dateTimeModified.present
+          ? data.dateTimeModified.value
+          : this.dateTimeModified,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('NamedFile(')
+          ..write('filePk: $filePk, ')
+          ..write('provider: $provider, ')
+          ..write('path: $path, ')
+          ..write('mimeType: $mimeType, ')
+          ..write('size: $size, ')
+          ..write('driveFileId: $driveFileId, ')
+          ..write('dateCreated: $dateCreated, ')
+          ..write('dateTimeModified: $dateTimeModified')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    filePk,
+    provider,
+    path,
+    mimeType,
+    size,
+    driveFileId,
+    dateCreated,
+    dateTimeModified,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is NamedFile &&
+          other.filePk == this.filePk &&
+          other.provider == this.provider &&
+          other.path == this.path &&
+          other.mimeType == this.mimeType &&
+          other.size == this.size &&
+          other.driveFileId == this.driveFileId &&
+          other.dateCreated == this.dateCreated &&
+          other.dateTimeModified == this.dateTimeModified);
+}
+
+class NamedFilesCompanion extends UpdateCompanion<NamedFile> {
+  final Value<String> filePk;
+  final Value<String> provider;
+  final Value<String> path;
+  final Value<String?> mimeType;
+  final Value<int> size;
+  final Value<String?> driveFileId;
+  final Value<DateTime> dateCreated;
+  final Value<DateTime?> dateTimeModified;
+  final Value<int> rowid;
+  const NamedFilesCompanion({
+    this.filePk = const Value.absent(),
+    this.provider = const Value.absent(),
+    this.path = const Value.absent(),
+    this.mimeType = const Value.absent(),
+    this.size = const Value.absent(),
+    this.driveFileId = const Value.absent(),
+    this.dateCreated = const Value.absent(),
+    this.dateTimeModified = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  NamedFilesCompanion.insert({
+    required String filePk,
+    required String provider,
+    required String path,
+    this.mimeType = const Value.absent(),
+    required int size,
+    this.driveFileId = const Value.absent(),
+    this.dateCreated = const Value.absent(),
+    this.dateTimeModified = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : filePk = Value(filePk),
+       provider = Value(provider),
+       path = Value(path),
+       size = Value(size);
+  static Insertable<NamedFile> custom({
+    Expression<String>? filePk,
+    Expression<String>? provider,
+    Expression<String>? path,
+    Expression<String>? mimeType,
+    Expression<int>? size,
+    Expression<String>? driveFileId,
+    Expression<DateTime>? dateCreated,
+    Expression<DateTime>? dateTimeModified,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (filePk != null) 'file_pk': filePk,
+      if (provider != null) 'provider': provider,
+      if (path != null) 'path': path,
+      if (mimeType != null) 'mime_type': mimeType,
+      if (size != null) 'size': size,
+      if (driveFileId != null) 'drive_file_id': driveFileId,
+      if (dateCreated != null) 'date_created': dateCreated,
+      if (dateTimeModified != null) 'date_time_modified': dateTimeModified,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  NamedFilesCompanion copyWith({
+    Value<String>? filePk,
+    Value<String>? provider,
+    Value<String>? path,
+    Value<String?>? mimeType,
+    Value<int>? size,
+    Value<String?>? driveFileId,
+    Value<DateTime>? dateCreated,
+    Value<DateTime?>? dateTimeModified,
+    Value<int>? rowid,
+  }) {
+    return NamedFilesCompanion(
+      filePk: filePk ?? this.filePk,
+      provider: provider ?? this.provider,
+      path: path ?? this.path,
+      mimeType: mimeType ?? this.mimeType,
+      size: size ?? this.size,
+      driveFileId: driveFileId ?? this.driveFileId,
+      dateCreated: dateCreated ?? this.dateCreated,
+      dateTimeModified: dateTimeModified ?? this.dateTimeModified,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (filePk.present) {
+      map['file_pk'] = Variable<String>(filePk.value);
+    }
+    if (provider.present) {
+      map['provider'] = Variable<String>(provider.value);
+    }
+    if (path.present) {
+      map['path'] = Variable<String>(path.value);
+    }
+    if (mimeType.present) {
+      map['mime_type'] = Variable<String>(mimeType.value);
+    }
+    if (size.present) {
+      map['size'] = Variable<int>(size.value);
+    }
+    if (driveFileId.present) {
+      map['drive_file_id'] = Variable<String>(driveFileId.value);
+    }
+    if (dateCreated.present) {
+      map['date_created'] = Variable<DateTime>(dateCreated.value);
+    }
+    if (dateTimeModified.present) {
+      map['date_time_modified'] = Variable<DateTime>(dateTimeModified.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('NamedFilesCompanion(')
+          ..write('filePk: $filePk, ')
+          ..write('provider: $provider, ')
+          ..write('path: $path, ')
+          ..write('mimeType: $mimeType, ')
+          ..write('size: $size, ')
+          ..write('driveFileId: $driveFileId, ')
+          ..write('dateCreated: $dateCreated, ')
+          ..write('dateTimeModified: $dateTimeModified, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$FinanceDatabase extends GeneratedDatabase {
   _$FinanceDatabase(QueryExecutor e) : super(e);
   $FinanceDatabaseManager get managers => $FinanceDatabaseManager(this);
@@ -25020,6 +25607,7 @@ abstract class _$FinanceDatabase extends GeneratedDatabase {
   late final $MerchantRenameRulesTable merchantRenameRules =
       $MerchantRenameRulesTable(this);
   late final $RowVersionsTable rowVersions = $RowVersionsTable(this);
+  late final $NamedFilesTable namedFiles = $NamedFilesTable(this);
   late final Index transactionsCategoryDate = Index(
     'transactions_category_date',
     'CREATE INDEX transactions_category_date ON transactions (category_fk, date_created)',
@@ -25126,6 +25714,7 @@ abstract class _$FinanceDatabase extends GeneratedDatabase {
     externalParseTemplates,
     merchantRenameRules,
     rowVersions,
+    namedFiles,
     transactionsCategoryDate,
     transactionsSubcategoryDate,
     transactionsDateTimeModified,
@@ -39090,6 +39679,7 @@ typedef $$ExternalImportsTableCreateCompanionBuilder =
       Value<String?> parserId,
       required int rowCount,
       Value<String?> driveFileId,
+      Value<String?> namedFileFk,
       Value<ExternalKeptCopy> keptCopy,
       Value<DateTime> dateCreated,
       Value<DateTime?> dateTimeModified,
@@ -39114,6 +39704,7 @@ typedef $$ExternalImportsTableUpdateCompanionBuilder =
       Value<String?> parserId,
       Value<int> rowCount,
       Value<String?> driveFileId,
+      Value<String?> namedFileFk,
       Value<ExternalKeptCopy> keptCopy,
       Value<DateTime> dateCreated,
       Value<DateTime?> dateTimeModified,
@@ -39285,6 +39876,11 @@ class $$ExternalImportsTableFilterComposer
 
   ColumnFilters<String> get driveFileId => $composableBuilder(
     column: $table.driveFileId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get namedFileFk => $composableBuilder(
+    column: $table.namedFileFk,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -39460,6 +40056,11 @@ class $$ExternalImportsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get namedFileFk => $composableBuilder(
+    column: $table.namedFileFk,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get keptCopy => $composableBuilder(
     column: $table.keptCopy,
     builder: (column) => ColumnOrderings(column),
@@ -39592,6 +40193,11 @@ class $$ExternalImportsTableAnnotationComposer
 
   GeneratedColumn<String> get driveFileId => $composableBuilder(
     column: $table.driveFileId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get namedFileFk => $composableBuilder(
+    column: $table.namedFileFk,
     builder: (column) => column,
   );
 
@@ -39732,6 +40338,7 @@ class $$ExternalImportsTableTableManager
                 Value<String?> parserId = const Value.absent(),
                 Value<int> rowCount = const Value.absent(),
                 Value<String?> driveFileId = const Value.absent(),
+                Value<String?> namedFileFk = const Value.absent(),
                 Value<ExternalKeptCopy> keptCopy = const Value.absent(),
                 Value<DateTime> dateCreated = const Value.absent(),
                 Value<DateTime?> dateTimeModified = const Value.absent(),
@@ -39754,6 +40361,7 @@ class $$ExternalImportsTableTableManager
                 parserId: parserId,
                 rowCount: rowCount,
                 driveFileId: driveFileId,
+                namedFileFk: namedFileFk,
                 keptCopy: keptCopy,
                 dateCreated: dateCreated,
                 dateTimeModified: dateTimeModified,
@@ -39778,6 +40386,7 @@ class $$ExternalImportsTableTableManager
                 Value<String?> parserId = const Value.absent(),
                 required int rowCount,
                 Value<String?> driveFileId = const Value.absent(),
+                Value<String?> namedFileFk = const Value.absent(),
                 Value<ExternalKeptCopy> keptCopy = const Value.absent(),
                 Value<DateTime> dateCreated = const Value.absent(),
                 Value<DateTime?> dateTimeModified = const Value.absent(),
@@ -39800,6 +40409,7 @@ class $$ExternalImportsTableTableManager
                 parserId: parserId,
                 rowCount: rowCount,
                 driveFileId: driveFileId,
+                namedFileFk: namedFileFk,
                 keptCopy: keptCopy,
                 dateCreated: dateCreated,
                 dateTimeModified: dateTimeModified,
@@ -45135,6 +45745,276 @@ typedef $$RowVersionsTableProcessedTableManager =
       StoredRowVersion,
       PrefetchHooks Function()
     >;
+typedef $$NamedFilesTableCreateCompanionBuilder = NamedFilesCompanion Function({
+  required String filePk,
+  required String provider,
+  required String path,
+  Value<String?> mimeType,
+  required int size,
+  Value<String?> driveFileId,
+  Value<DateTime> dateCreated,
+  Value<DateTime?> dateTimeModified,
+  Value<int> rowid,
+});
+typedef $$NamedFilesTableUpdateCompanionBuilder = NamedFilesCompanion Function({
+  Value<String> filePk,
+  Value<String> provider,
+  Value<String> path,
+  Value<String?> mimeType,
+  Value<int> size,
+  Value<String?> driveFileId,
+  Value<DateTime> dateCreated,
+  Value<DateTime?> dateTimeModified,
+  Value<int> rowid,
+});
+
+class $$NamedFilesTableFilterComposer
+    extends Composer<_$FinanceDatabase, $NamedFilesTable> {
+  $$NamedFilesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get filePk => $composableBuilder(
+    column: $table.filePk,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get provider => $composableBuilder(
+    column: $table.provider,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get path => $composableBuilder(
+    column: $table.path,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get mimeType => $composableBuilder(
+    column: $table.mimeType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get size => $composableBuilder(
+    column: $table.size,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get driveFileId => $composableBuilder(
+    column: $table.driveFileId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get dateCreated => $composableBuilder(
+    column: $table.dateCreated,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get dateTimeModified => $composableBuilder(
+    column: $table.dateTimeModified,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$NamedFilesTableOrderingComposer
+    extends Composer<_$FinanceDatabase, $NamedFilesTable> {
+  $$NamedFilesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get filePk => $composableBuilder(
+    column: $table.filePk,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get provider => $composableBuilder(
+    column: $table.provider,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get path => $composableBuilder(
+    column: $table.path,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get mimeType => $composableBuilder(
+    column: $table.mimeType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get size => $composableBuilder(
+    column: $table.size,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get driveFileId => $composableBuilder(
+    column: $table.driveFileId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get dateCreated => $composableBuilder(
+    column: $table.dateCreated,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get dateTimeModified => $composableBuilder(
+    column: $table.dateTimeModified,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$NamedFilesTableAnnotationComposer
+    extends Composer<_$FinanceDatabase, $NamedFilesTable> {
+  $$NamedFilesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get filePk =>
+      $composableBuilder(column: $table.filePk, builder: (column) => column);
+
+  GeneratedColumn<String> get provider =>
+      $composableBuilder(column: $table.provider, builder: (column) => column);
+
+  GeneratedColumn<String> get path =>
+      $composableBuilder(column: $table.path, builder: (column) => column);
+
+  GeneratedColumn<String> get mimeType =>
+      $composableBuilder(column: $table.mimeType, builder: (column) => column);
+
+  GeneratedColumn<int> get size =>
+      $composableBuilder(column: $table.size, builder: (column) => column);
+
+  GeneratedColumn<String> get driveFileId => $composableBuilder(
+    column: $table.driveFileId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get dateCreated => $composableBuilder(
+    column: $table.dateCreated,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get dateTimeModified => $composableBuilder(
+    column: $table.dateTimeModified,
+    builder: (column) => column,
+  );
+}
+
+class $$NamedFilesTableTableManager
+    extends
+        RootTableManager<
+          _$FinanceDatabase,
+          $NamedFilesTable,
+          NamedFile,
+          $$NamedFilesTableFilterComposer,
+          $$NamedFilesTableOrderingComposer,
+          $$NamedFilesTableAnnotationComposer,
+          $$NamedFilesTableCreateCompanionBuilder,
+          $$NamedFilesTableUpdateCompanionBuilder,
+          (
+            NamedFile,
+            BaseReferences<_$FinanceDatabase, $NamedFilesTable, NamedFile>,
+          ),
+          NamedFile,
+          PrefetchHooks Function()
+        > {
+  $$NamedFilesTableTableManager(_$FinanceDatabase db, $NamedFilesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$NamedFilesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$NamedFilesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$NamedFilesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> filePk = const Value.absent(),
+                Value<String> provider = const Value.absent(),
+                Value<String> path = const Value.absent(),
+                Value<String?> mimeType = const Value.absent(),
+                Value<int> size = const Value.absent(),
+                Value<String?> driveFileId = const Value.absent(),
+                Value<DateTime> dateCreated = const Value.absent(),
+                Value<DateTime?> dateTimeModified = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => NamedFilesCompanion(
+                filePk: filePk,
+                provider: provider,
+                path: path,
+                mimeType: mimeType,
+                size: size,
+                driveFileId: driveFileId,
+                dateCreated: dateCreated,
+                dateTimeModified: dateTimeModified,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String filePk,
+                required String provider,
+                required String path,
+                Value<String?> mimeType = const Value.absent(),
+                required int size,
+                Value<String?> driveFileId = const Value.absent(),
+                Value<DateTime> dateCreated = const Value.absent(),
+                Value<DateTime?> dateTimeModified = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => NamedFilesCompanion.insert(
+                filePk: filePk,
+                provider: provider,
+                path: path,
+                mimeType: mimeType,
+                size: size,
+                driveFileId: driveFileId,
+                dateCreated: dateCreated,
+                dateTimeModified: dateTimeModified,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$NamedFilesTable, NamedFile>(table),
+                  BaseReferences<
+                    _$FinanceDatabase,
+                    $NamedFilesTable,
+                    NamedFile
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$NamedFilesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$FinanceDatabase,
+      $NamedFilesTable,
+      NamedFile,
+      $$NamedFilesTableFilterComposer,
+      $$NamedFilesTableOrderingComposer,
+      $$NamedFilesTableAnnotationComposer,
+      $$NamedFilesTableCreateCompanionBuilder,
+      $$NamedFilesTableUpdateCompanionBuilder,
+      (
+        NamedFile,
+        BaseReferences<_$FinanceDatabase, $NamedFilesTable, NamedFile>,
+      ),
+      NamedFile,
+      PrefetchHooks Function()
+    >;
 
 class $FinanceDatabaseManager {
   final _$FinanceDatabase _db;
@@ -45222,4 +46102,6 @@ class $FinanceDatabaseManager {
       $$MerchantRenameRulesTableTableManager(_db, _db.merchantRenameRules);
   $$RowVersionsTableTableManager get rowVersions =>
       $$RowVersionsTableTableManager(_db, _db.rowVersions);
+  $$NamedFilesTableTableManager get namedFiles =>
+      $$NamedFilesTableTableManager(_db, _db.namedFiles);
 }
