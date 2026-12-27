@@ -27,6 +27,7 @@ import 'package:budget/struct/morePageEntries.dart';
 import 'package:budget/struct/navBarIconsData.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
+import 'package:budget/widgets/androidAppOnly.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/ratingPopup.dart';
@@ -44,7 +45,7 @@ bool isMorePageEntryAvailable(BuildContext context, String key) {
     case "morePageTransactions":
       return false;
     case "morePageNotifications":
-      return notificationsGlobalEnabled;
+      return notificationsGlobalEnabled || isWebApp;
     case "morePageSettings":
     case "morePageAllSpending":
     case "morePageGoogleAccountLogin":
@@ -280,6 +281,15 @@ Widget morePageEntryTile(BuildContext context, String key) {
   }
   if (key == "morePageGoogleAccountLogin")
     return GoogleAccountLoginButton(key: settingsGoogleAccountLoginButtonKey);
+  if (key == "morePageNotifications" && isWebApp)
+    return Padding(
+      padding: EdgeInsetsDirectional.symmetric(vertical: 5, horizontal: 4),
+      child: AndroidAppOnlySetting(
+        title: morePageEntryLabel(key),
+        icon: morePageEntryIcon(key),
+        isOutlined: true,
+      ),
+    );
   Widget? page = morePageEntryPage(key);
   if (page != null)
     return SettingsContainerOpenPage(

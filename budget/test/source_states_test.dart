@@ -1,10 +1,13 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/external/addSourceSheet.dart';
 import 'package:budget/pages/external/externalAccountPage.dart';
+import 'package:budget/pages/morePageTiles.dart';
 import 'package:budget/pages/settingsPage.dart' show BiometricLockSetting;
+import 'package:budget/pages/settingsSections.dart' show settingsSectionRows;
 import 'package:budget/struct/external/notificationSource.dart';
 import 'package:budget/widgets/androidAppOnly.dart';
 import 'package:budget/widgets/automationAppsSetting.dart';
+import 'package:budget/widgets/settingsContainers.dart' show SettingsContainerOutlined;
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart' hide Table;
 import 'package:flutter_test/flutter_test.dart';
@@ -82,4 +85,41 @@ void main() {
     expect(find.text("Android app only"), findsNWidgets(2));
     expect(find.byType(Switch), findsNothing);
   });
+
+  for (double scale in [1.0, 1.5]) {
+    testWidgets("the web app greys Notifications on the More page and in Settings at text scale $scale", (tester) async {
+      phoneScreen(tester, width: 360, height: 2400);
+      webAppOverride = true;
+      addTearDown(() => webAppOverride = null);
+      await openTestDatabase(tester);
+      await pumpExternalApp(
+        tester,
+        Scaffold(
+          body: SingleChildScrollView(
+            child: Builder(
+              builder: (context) => Column(
+                children: [
+                  Row(children: [
+                    for (String key in ["morePageNotifications", "morePageCalendar"])
+                      if (isMorePageEntryAvailable(context, key)) Expanded(child: morePageEntryTile(context, key)),
+                  ]),
+                  ...settingsSectionRows(context),
+                ],
+              ),
+            ),
+          ),
+        ),
+        textScale: scale,
+      );
+      expect(find.text("Notifications"), findsNWidgets(2));
+      expect(find.text("Calendar"), findsOneWidget);
+      double heightOf(String title) => tester
+          .getSize(find.ancestor(of: find.text(title).first, matching: find.byType(SettingsContainerOutlined)))
+          .height;
+      // Large text needs more lines.
+      if (scale == 1) expect(heightOf("Notifications"), closeTo(heightOf("Calendar"), 5));
+      expect(find.text("Android app only"), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

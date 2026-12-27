@@ -12,10 +12,19 @@ bool? webAppOverride;
 /// A setting that the web app can't have, greyed and with the label "Android app only", so that a user of the web app
 /// knows that it exists.
 class AndroidAppOnlySetting extends StatelessWidget {
-  const AndroidAppOnlySetting({required this.title, required this.icon, super.key});
+  const AndroidAppOnlySetting({
+    required this.title,
+    required this.icon,
+    this.isOutlined = false,
+    this.backgroundColor,
+    super.key,
+  });
 
   final String title;
   final IconData icon;
+  // Draws it as a tile, as on the More page.
+  final bool isOutlined;
+  final Color? backgroundColor;
 
   @override
   Widget build(BuildContext context) => Opacity(
@@ -24,6 +33,10 @@ class AndroidAppOnlySetting extends StatelessWidget {
           title: title,
           description: "android-app-only".tr(),
           icon: icon,
+          isOutlined: isOutlined,
+          // Keeps a tile about as high as the ones beside it, which have no second line.
+          verticalPadding: isOutlined ? 7 : null,
+          backgroundColor: backgroundColor,
         ),
       );
 }

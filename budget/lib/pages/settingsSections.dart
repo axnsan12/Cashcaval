@@ -137,10 +137,16 @@ IconData _icon(IconData outlined, IconData rounded) =>
 /// Returns the rows of the settings root, one per section page.
 List<Widget> settingsSectionRows(BuildContext context) => [
   for (SettingsPageEntry section in settingsSections())
-    if (section.isAvailable(context) &&
-        // The sidebar already opens Notifications with side navigation.
-        !(section.titleKey == "notifications" && getIsFullScreen(context)))
-      _pageRow(section),
+    // The sidebar already opens Notifications with side navigation.
+    if (!(section.titleKey == "notifications" && getIsFullScreen(context)))
+      if (section.titleKey == "notifications" && isWebApp)
+        AndroidAppOnlySetting(
+          title: section.title,
+          icon: section.icon!(),
+          backgroundColor: settingsCardColor(context),
+        )
+      else if (section.isAvailable(context))
+        _pageRow(section),
 ];
 
 /// Returns the rows under Tools & Extras.
