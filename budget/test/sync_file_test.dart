@@ -66,18 +66,20 @@ void main() {
     late List<Map<String, Object>> files;
     late Map<String, List<int>> contents;
     late DriveSyncStorage storage;
-    DateTime server = DateTime.now();
+    // How far the server's clock is ahead.
+    Duration clockAhead = Duration.zero;
 
+    // The time in an answer is the one at which the server gives it, however long the test takes to get there.
     http.Response json(Object body) => http.Response(jsonEncode(body), 200, headers: {
           "content-type": "application/json",
-          "date": HttpDate.format(server),
+          "date": HttpDate.format(DateTime.now().add(clockAhead)),
         });
 
     setUp(() {
       requests = [];
       files = [];
       contents = {};
-      server = DateTime.now();
+      clockAhead = Duration.zero;
       storage = DriveSyncStorage(MockClient((request) async {
         requests.add(request);
         String path = request.url.path;
@@ -138,7 +140,7 @@ void main() {
     });
 
     test("the listing measures the device's clock", () async {
-      server = DateTime.now().add(const Duration(hours: 2));
+      clockAhead = const Duration(hours: 2);
       expect((await storage.list()).clockError, closeTo(const Duration(hours: 2).inMilliseconds, 60000));
     });
 
