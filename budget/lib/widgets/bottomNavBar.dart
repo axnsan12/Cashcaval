@@ -816,6 +816,7 @@ Future<void> openNavigationBarSettings(BuildContext context) async {
     PopupFramework(
       title: "navigation-bar".tr(),
       subtitle: "navigation-bar-hint".tr(),
+      hasPadding: false,
       child: NavigationBarSettings(),
     ),
   );
@@ -918,6 +919,7 @@ class _NavigationBarSettingsState extends State<NavigationBarSettings> {
       children: [
         AnimatedContainer(
           key: ValueKey("navigation-bar-preview"),
+          margin: EdgeInsetsDirectional.symmetric(horizontal: 18),
           duration: Duration(milliseconds: 250),
           curve: Curves.easeInOutCubic,
           padding: EdgeInsetsDirectional.all(floating ? 6 : 0),

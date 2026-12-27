@@ -754,6 +754,7 @@ class _BudgetPageContentState extends State<_BudgetPageContent> {
                                       budget: budget,
                                       budgetRange: budgetRange,
                                       totalSpent: s.totalSpent,
+                                      centered: true,
                                     ),
                                   ),
                                   isPastBudget == true

@@ -19,6 +19,7 @@ import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/fab.dart';
 import 'package:budget/widgets/fadeIn.dart';
 import 'package:budget/widgets/noResults.dart';
+import 'package:budget/widgets/nameAmountRow.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/settingsContainers.dart';
@@ -195,41 +196,47 @@ class UpcomingTransactionDateHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     int daysDifference =
         calendarDayDifference(transaction.dateCreated, DateTime.now());
+    String date = getWordedDateShortMore(transaction.dateCreated);
+    String days = daysDifference == 0
+        ? ""
+        : daysDifference.abs().toString() +
+            " " +
+            (daysDifference.abs() == 1 ? "day".tr() : "days".tr()) +
+            (daysDifference > 0 ? " " + "overdue".tr().toLowerCase() : "");
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Flexible(
           child: Padding(
             padding: const EdgeInsetsDirectional.only(bottom: 3, end: 5),
-            // The days go on a line of their own when large text leaves no room beside the date.
-            child: Wrap(
-              children: [
+            // The days go on a line of their own, without the dot, when there is no room beside the date.
+            child: LayoutBuilder(builder: (context, constraints) {
+              bool oneLine = textFontWidth(context, date + " • " + days, 17,
+                      fontWeight: FontWeight.bold) <=
+                  constraints.maxWidth;
+              List<Widget> parts = [
                 TextFont(
-                  text: getWordedDateShortMore(
-                    transaction.dateCreated,
-                  ),
+                  text: date,
                   fontWeight: FontWeight.bold,
                   fontSize: 17,
                 ),
-                if (daysDifference != 0)
+                if (days != "")
                   TextFont(
                     fontSize: 17,
                     textColor: daysDifference > 0
                         ? getColor(context, "unPaidOverdue")
                         : getColor(context, "textLight"),
-                    text: " • " +
-                        daysDifference.abs().toString() +
-                        " " +
-                        (daysDifference.abs() == 1
-                            ? "day".tr()
-                            : "days".tr()) +
-                        (daysDifference > 0
-                            ? " " + "overdue".tr().toLowerCase()
-                            : ""),
+                    text: (oneLine ? " • " : "") + days,
                     fontWeight: FontWeight.bold,
                   ),
-              ],
-            ),
+              ];
+              return oneLine
+                  ? Wrap(children: parts)
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: parts,
+                    );
+            }),
           ),
         ),
         transaction.type == TransactionSpecialType.repetitive ||

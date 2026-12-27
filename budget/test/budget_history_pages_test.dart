@@ -322,6 +322,16 @@ void main() {
         await pumpPage(tester, const PastBudgetsPage(budgetPk: "household"), textScale: textScale);
         BudgetHistoryLineGraph graph = tester.widget(find.byType(BudgetHistoryLineGraph));
         expect(graph.limits!.take(3), [1200, 1000, 1000]);
+        // The month names under the graph have the height of their line, with the descenders.
+        RenderParagraph months = tester.renderObject(find.descendant(
+          of: find.descendant(
+            of: find.byType(BudgetHistoryLineGraph),
+            matching: find.text(DateFormat("MMM", "en").format(month(-1))),
+          ),
+          matching: find.byType(RichText),
+        ));
+        expect(months.size.height,
+            greaterThanOrEqualTo(months.getMaxIntrinsicHeight(double.infinity)));
         String line = short(month(0)) + r" · Limit $1,000 → $1,200 · + 1 more";
         expect(find.text(line), findsOneWidget);
         expect(find.byType(BudgetChangeLine), findsOneWidget);

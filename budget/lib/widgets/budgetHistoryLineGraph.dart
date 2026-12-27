@@ -643,7 +643,8 @@ class _BudgetHistoryLineGraphState extends State<_BudgetHistoryLineGraph> {
               sideTitles: SideTitles(
                 interval: null,
                 showTitles: true,
-                reservedSize: widget.labelsWithDay ? 38 : 22,
+                // The space above the text, and one or two lines with their descenders.
+                reservedSize: 7 + (widget.labelsWithDay ? 40 : 20),
                 getTitlesWidget: (value, meta) {
                   DateTime startDate = widget.dateRanges[0].start;
                   if ((widget.spots.firstOrNull ?? []).length -

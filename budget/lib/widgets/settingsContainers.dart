@@ -5,6 +5,7 @@ import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/editRowEntry.dart';
 import 'package:budget/widgets/fadeIn.dart';
+import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openContainerNavigation.dart';
 import 'package:budget/widgets/settingHighlight.dart';
@@ -207,8 +208,11 @@ class SettingsContainerOpenPage extends StatelessWidget {
       child: OpenContainerNavigation(
         onClosed: onClosed,
         onOpen: onOpen,
-        closedColor:
-            backgroundColor ?? Theme.of(context).colorScheme.background,
+        closedColor: backgroundColor ??
+            // The row covers what is under it, and a sheet has a colour of its own.
+            (context.findAncestorWidgetOfExactType<PopupFramework>() == null
+                ? Theme.of(context).colorScheme.background
+                : getPopupBackgroundColor(context)),
         borderRadius: isOutlined == true
             ? 10
             : getIsFullScreen(context)
@@ -301,6 +305,7 @@ class SettingsContainerDropdown extends StatefulWidget {
     this.enableBorderRadius = false,
     this.faintValues = const [],
     this.backgroundColor,
+    this.belowTitle = false,
     this.belowTitleAtLargeText = false,
   }) : super(key: key);
 
@@ -315,6 +320,8 @@ class SettingsContainerDropdown extends StatefulWidget {
   final bool enableBorderRadius;
   final List<String> faintValues;
   final Color? backgroundColor;
+  // Puts the dropdown below the title and the description, for values that leave them too little room.
+  final bool belowTitle;
   // Moves the dropdown below the title at a large text size. For long values in a narrow place, such as a sheet,
   // where the title and the value don't fit beside each other.
   final bool belowTitleAtLargeText;
@@ -329,8 +336,9 @@ class _SettingsContainerDropdownState extends State<SettingsContainerDropdown> {
 
   @override
   Widget build(BuildContext context) {
-    bool belowTitle = widget.belowTitleAtLargeText &&
-        MediaQuery.textScalerOf(context).scale(1) > 1.1;
+    bool belowTitle = widget.belowTitle ||
+        (widget.belowTitleAtLargeText &&
+            MediaQuery.textScalerOf(context).scale(1) > 1.1);
     Widget dropdown = Padding(
       padding: belowTitle
           ? const EdgeInsetsDirectional.only(top: 6)
@@ -671,8 +679,6 @@ class SettingsContainer extends StatelessWidget {
                                         fontWeight: FontWeight.bold,
                                         maxLines: 5,
                                       ),
-                                      if (descriptionWidget != null)
-                                        descriptionWidget!,
                                       if (description != null)
                                         Padding(
                                           padding:
@@ -689,6 +695,8 @@ class SettingsContainer extends StatelessWidget {
                                             ),
                                           ),
                                         ),
+                                      if (descriptionWidget != null)
+                                        descriptionWidget!,
                                     ],
                                   ),
                           ),

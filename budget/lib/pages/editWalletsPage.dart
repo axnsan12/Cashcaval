@@ -274,15 +274,17 @@ class _EditWalletsPageState extends State<EditWalletsPage> {
                           currentReorder != -1 && currentReorder != index,
                       index: index,
                       accentColor: accentColor,
+                      heading: TextFont(
+                        text: wallet.name,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 21,
+                        maxLines: 2,
+                      ),
+                      padding: EdgeInsetsDirectional.only(
+                          start: 25 - 3, end: 10, top: 2, bottom: 15),
                       content: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          TextFont(
-                            text: wallet.name,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 21,
-                          ),
-                          Container(height: 2),
                           TextFont(
                             textAlign: TextAlign.start,
                             text: convertToMoney(

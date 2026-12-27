@@ -1480,11 +1480,13 @@ class BudgetLinkedBackLine extends StatelessWidget {
     required this.budget,
     required this.budgetRange,
     required this.totalSpent,
+    this.centered = false,
     super.key,
   });
   final Budget budget;
   final DateTimeRange budgetRange;
   final double totalSpent;
+  final bool centered;
 
   @override
   Widget build(BuildContext context) {
@@ -1516,6 +1518,8 @@ class BudgetLinkedBackLine extends StatelessWidget {
           key: const ValueKey("budget-linked-back"),
           padding: const EdgeInsetsDirectional.only(top: 2),
           child: Row(
+            mainAxisAlignment:
+                centered ? MainAxisAlignment.center : MainAxisAlignment.start,
             children: [
               Flexible(
                 child: TextFont(
@@ -1523,7 +1527,7 @@ class BudgetLinkedBackLine extends StatelessWidget {
                       args: [money(totalSpent + back), money(back)]),
                   fontSize: 13,
                   maxLines: 2,
-                  textAlign: TextAlign.start,
+                  textAlign: centered ? TextAlign.center : TextAlign.start,
                 ),
               ),
             ],

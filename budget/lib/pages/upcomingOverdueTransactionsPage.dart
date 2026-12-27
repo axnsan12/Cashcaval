@@ -524,6 +524,7 @@ class ConfirmPaidAmountSetting extends StatelessWidget {
     return SettingsContainerDropdown(
       title: "check-paid-amount".tr(),
       description: "check-paid-amount-description".tr(),
+      belowTitle: true,
       icon: appStateSettings["outlinedIcons"]
           ? Icons.price_check_outlined
           : Icons.price_check_rounded,

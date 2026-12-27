@@ -42,7 +42,11 @@ class WidgetThemeSetting extends StatelessWidget {
 Future openWidgetThemeSettings(BuildContext context) {
   return openBottomSheet(
     context,
-    PopupFramework(title: "widget-theme".tr(), child: WidgetThemeSettings()),
+    PopupFramework(
+      title: "widget-theme".tr(),
+      hasPadding: false,
+      child: WidgetThemeSettings(),
+    ),
   );
 }
 

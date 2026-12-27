@@ -17,6 +17,7 @@ class EditRowEntry extends StatelessWidget {
   const EditRowEntry({
     required this.index,
     required this.content,
+    this.heading,
     this.accentColor,
     required this.openPage,
     this.onDelete,
@@ -43,6 +44,8 @@ class EditRowEntry extends StatelessWidget {
   }) : super(key: key);
   final int index;
   final Widget content;
+  // Stands above the content and the icons, across the full width of the row.
+  final Widget? heading;
   final Color? accentColor;
   final Widget openPage;
   final Future<bool> Function()? onDelete;
@@ -134,7 +137,14 @@ class EditRowEntry extends StatelessWidget {
                             : 5,
                   ),
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      if (heading != null)
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(
+                              start: 25 - 3, end: 20, top: 15),
+                          child: heading,
+                        ),
                       Builder(builder: (context) {
                         Widget child = Row(
                           crossAxisAlignment: CrossAxisAlignment.center,
