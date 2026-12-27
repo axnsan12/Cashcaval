@@ -606,7 +606,7 @@ class _TransferBalancePageState extends State<TransferBalancePage>
                                     : formatTransferRate(currentRate)
                                         .replaceAll(".", getDecimalSeparator())),
                             fontSize: 15,
-                            textColor: getColor(context, "textLight"),
+                            textColor: _secondaryText(context),
                           ),
                         ),
                       ),
@@ -734,6 +734,11 @@ class _TransferBalancePageState extends State<TransferBalancePage>
   }
 }
 
+// The colour of the numbers and the small buttons beside the amounts. They stand on cards, where the text
+// colour "textLight" is hard to read in the dark theme and makes a button look switched off.
+Color _secondaryText(BuildContext context) =>
+    getColor(context, "black").withValues(alpha: 0.65);
+
 /// Formats an exchange rate with up to four decimals and no trailing zeros.
 String formatTransferRate(double rate) {
   String text = rate.toStringAsFixed(4);
@@ -828,7 +833,7 @@ class TransferAccountCard extends StatelessWidget {
                         return TextFont(
                           text: money(total),
                           fontSize: 13,
-                          textColor: getColor(context, "textLight"),
+                          textColor: _secondaryText(context),
                         );
                       }
                       return Column(
@@ -840,14 +845,14 @@ class TransferAccountCard extends StatelessWidget {
                                 money(change.abs()),
                             fontSize: 13,
                             maxLines: 2,
-                            textColor: getColor(context, "textLight"),
+                            textColor: _secondaryText(context),
                           ),
                           TextFont(
                             text: "= " + money(total + change),
                             fontSize: 13,
                             maxLines: 1,
                             fontWeight: FontWeight.bold,
-                            textColor: getColor(context, "textLight"),
+                            textColor: _secondaryText(context),
                           ),
                         ],
                       );
@@ -869,7 +874,7 @@ class TransferAccountCard extends StatelessWidget {
                               child: Icon(
                                 Icons.close_rounded,
                                 size: 18,
-                                color: getColor(context, "textLight"),
+                                color: _secondaryText(context),
                               ),
                             ),
                           ),
@@ -935,13 +940,13 @@ class TransferAccountCard extends StatelessWidget {
                                 : Icons.add_rounded,
                             size: 16,
                             applyTextScaling: true,
-                            color: getColor(context, "textLight"),
+                            color: _secondaryText(context),
                           ),
                           SizedBox(width: 4),
                           TextFont(
                             text: "add-fee".tr(),
                             fontSize: 13,
-                            textColor: getColor(context, "textLight"),
+                            textColor: _secondaryText(context),
                           ),
                         ],
                       ),
@@ -990,7 +995,7 @@ class _TransferFeeRow extends StatelessWidget {
                         child: TextFont(
                           text: "select-category".tr(),
                           fontSize: 14,
-                          textColor: getColor(context, "textLight"),
+                          textColor: _secondaryText(context),
                         ),
                       )
                     : StreamBuilder<TransactionCategory>(

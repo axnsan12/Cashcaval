@@ -279,10 +279,9 @@ class _ExchangeRatesPageState extends State<ExchangeRatesPage> {
                         appStateSettings["customCurrencyAmounts"]?[key] == null;
                     String calculatedExchangeRateString = isUnsetCustomCurrency
                         ? "1"
-                        : (1 /
-                                ((amountRatioToPrimaryCurrency(
-                                    Provider.of<AllWallets>(context), key))))
-                            .toStringAsFixed(14);
+                        : formatRateDigits(1 /
+                            amountRatioToPrimaryCurrency(
+                                Provider.of<AllWallets>(context), key));
                     return ScaledAnimatedSwitcher(
                       keyToWatch: (appStateSettings["customCurrencyAmounts"]
                               ?[key])

@@ -727,6 +727,8 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
           convertTo: toCurrency == null
               ? null
               : primaryCurrency(Provider.of<AllWallets>(context)),
+          // Summary shows the currency as every other amount does.
+          addCurrencyName: widget.wallet != null,
           totalWithCountStream: database.watchTotalWithCountOfWallet(
             isIncome: null,
             toCurrency: toCurrency,

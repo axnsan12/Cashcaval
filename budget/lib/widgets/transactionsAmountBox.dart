@@ -29,6 +29,7 @@ class TransactionsAmountBox extends StatelessWidget {
     this.currencyKey,
     this.decimals,
     this.convertTo,
+    this.addCurrencyName,
     super.key,
   });
   final Widget? openPage;
@@ -39,13 +40,16 @@ class TransactionsAmountBox extends StatelessWidget {
   final Color textColor;
   final bool absolute;
   final bool invertSign;
-  // The currency of the total, shown as symbol and code. Null is the primary currency, by its label.
+  // The currency of the total. Null is the primary currency.
   final String? currencyKey;
   // The decimals of the total. Null follows the selected account.
   final int? decimals;
   // Adds a smaller line below the total with its value in this currency at today's rate. The line is missing
   // when the total is in that currency already, or when no rate is known.
   final String? convertTo;
+  // Whether the amount shows both the symbol and the code of its currency. By default it does so when it
+  // has a currencyKey.
+  final bool? addCurrencyName;
   final Function(double)? getTextColor;
 
   @override
@@ -113,7 +117,8 @@ class TransactionsAmountBox extends StatelessWidget {
                                       Provider.of<AllWallets>(context), number,
                                       currencyKey: currencyKey,
                                       decimals: decimals,
-                                      addCurrencyName: currencyKey != null,
+                                      addCurrencyName:
+                                          addCurrencyName ?? currencyKey != null,
                                       finalNumber: finalAmount),
                                   textColor: amountColor,
                                   fontWeight: FontWeight.bold,

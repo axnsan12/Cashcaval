@@ -176,9 +176,10 @@ class _RatesByDateCardState extends State<RatesByDateCard> {
                         getWordedDateShort(DateTime(2024, 3, 2),
                             includeYear: true),
                       ]),
-                      fontSize: 12,
+                      fontSize: 13,
                       maxLines: 6,
-                      textColor: getColor(context, "textLight"),
+                      textColor:
+                          getColor(context, "black").withValues(alpha: 0.65),
                     ),
                   ],
                 );

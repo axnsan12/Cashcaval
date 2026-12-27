@@ -1,11 +1,15 @@
+import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/editWalletsPage.dart';
 import 'package:budget/pages/subscriptionsPage.dart';
 import 'package:budget/pages/transactionsListPage.dart' show AddingTransactionsSettings;
+import 'package:budget/pages/transferBalancePage.dart';
 import 'package:budget/pages/upcomingOverdueTransactionsPage.dart';
+import 'package:budget/pages/walletDetailsPage.dart';
 import 'package:budget/struct/currencyFunctions.dart' show loadCurrencyJSON;
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/bottomNavBar.dart';
 import 'package:budget/widgets/budgetContainer.dart' show BudgetLinkedBackLine;
 import 'package:budget/widgets/dropdownSelect.dart';
@@ -13,6 +17,8 @@ import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/homeScreenWidgetSettings.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/settingsContainers.dart';
+import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/transactionsAmountBox.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -204,6 +210,28 @@ void main() {
     });
   }
 
+  testWidgets("only an account's page shows the symbol and the code of its total",
+      (tester) async {
+    phoneScreen(tester, width: 360, height: 1200);
+    await openTestDatabase(tester);
+    Future<void> open(TransactionWallet? wallet) async {
+      await pumpAndOpen(
+          tester,
+          (context) async =>
+              pushRoute(context, WalletDetailsPage(wallet: wallet)));
+      await settle(tester);
+    }
+
+    Finder total(String text) => find.descendant(
+        of: find.byType(TransactionsAmountBox), matching: find.text(text));
+    await open(null);
+    expect(total("lei0"), findsOneWidget);
+    expect(total("lei0 RON"), findsNothing);
+    await tester.pumpWidget(Container());
+    await open(testWallets.first);
+    expect(total("lei0 RON"), findsOneWidget);
+  });
+
   testWidgets("what came back in a budget stands in the middle of its page",
       (tester) async {
     phoneScreen(tester, width: 360, height: 800);
@@ -272,5 +300,58 @@ void main() {
     expect(line, findsNWidgets(2));
     expect(tester.getCenter(line.first).dx, closeTo(180, 1));
     expect(left(tester, line.last), 0);
+  });
+
+  testWidgets("the calculation and Add Fee of a transfer are readable in the dark theme",
+      (tester) async {
+    // Returns the contrast of `color` on `background`.
+    double contrast(Color color, Color background) {
+      double a = Color.alphaBlend(color, background).computeLuminance() + 0.05;
+      double b = background.computeLuminance() + 0.05;
+      return a > b ? a / b : b / a;
+    }
+
+    phoneScreen(tester, width: 360, height: 1400);
+    await openTestDatabase(tester);
+    await pumpExternalApp(
+      tester,
+      Theme(
+        data: getDarkTheme(),
+        child: Scaffold(
+          body: TransferAccountCard(
+            wallet: testWallets.first,
+            signedAmount: -100,
+            onTap: () {},
+            onAmountTap: () {},
+            onFeeAmount: (_) {},
+          ),
+        ),
+      ),
+    );
+    await settle(tester);
+    BuildContext card = tester.element(find.byType(TransferAccountCard));
+    Color background = getColor(card, "lightDarkAccentHeavyLight");
+    for (String text in ["lei0 − lei100", "= -lei100", "Add Fee"]) {
+      TextFont font = tester.widget(
+          find.byWidgetPredicate((w) => w is TextFont && w.text == text));
+      expect(contrast(font.textColor!, background), greaterThan(4.5),
+          reason: text);
+    }
+  });
+
+  test("a rate in the list of currencies has six digits at most", () async {
+    await loadTestSettings();
+    expect(formatRateDigits(3.93914348313732), "3.93914");
+    expect(formatRateDigits(440.77165180365017), "440.772");
+    expect(formatRateDigits(0.00214810108274), "0.0021481");
+    expect(formatRateDigits(0.0000012345678), "0.00000123457");
+    expect(formatRateDigits(19712.34567), "19712.3");
+    expect(formatRateDigits(1234567.8), "1234568");
+    expect(formatRateDigits(0.5), "0.5");
+    expect(formatRateDigits(100), "100");
+    expect(formatRateDigits(1), "1");
+    appStateSettings["customNumberFormat"] = true;
+    appStateSettings["numberFormatDecimal"] = ",";
+    expect(formatRateDigits(4.97), "4,97");
   });
 }

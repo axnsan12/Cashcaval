@@ -452,13 +452,13 @@ void main() {
     testWidgets('follows new rates while it is open', (tester) async {
       ExchangeRateUpdates updates = await openPage(tester);
       // 1 RON in GBP: 0.75 / 4.59, then 0.9 / 4.5.
-      expect(find.textContaining("0.1633986", findRichText: true), findsOneWidget);
+      expect(find.textContaining("0.163399", findRichText: true), findsOneWidget);
       api.latest = {"eur": 0.9, "ron": 4.5, "gbp": 0.9};
       now = now.add(const Duration(days: 1));
       await updates.check();
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump(const Duration(milliseconds: 500));
-      expect(find.textContaining("0.1633986", findRichText: true), findsNothing);
+      expect(find.textContaining("0.163399", findRichText: true), findsNothing);
       await close(tester, updates);
     });
   });

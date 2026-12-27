@@ -363,6 +363,16 @@ String formatRate(AllWallets allWallets, double rate) => convertToMoney(
       customSymbol: "",
     );
 
+// Formats an exchange rate of any size with six significant digits at most: "4.97", "440.771",
+// "0.00214812". The list of all currencies has rates far below and above 1.
+String formatRateDigits(double rate) {
+  if (rate == 0 || !rate.isFinite) return rate.toString();
+  int magnitude = (log(rate.abs()) / ln10).floor();
+  String text = rate.toStringAsFixed((5 - magnitude).clamp(0, 20));
+  if (text.contains(".")) text = text.replaceFirst(RegExp(r"\.?0+$"), "");
+  return text.replaceFirst(".", getDecimalSeparator());
+}
+
 String formatOutputWithNewDelimiterAndDecimal({
   required double amount,
   required String input,
