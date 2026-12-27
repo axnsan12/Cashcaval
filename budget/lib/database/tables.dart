@@ -2441,7 +2441,9 @@ class FinanceDatabase extends _$FinanceDatabase {
     // the date, which acts as the end point and everything before this day is inclusive
     // for onlyShowBasedOnTimeRange, but we don't want to include this day
     List<Stream<double?>> mergedStreams = [];
-    for (TransactionWallet wallet in accountsToTotal(allWallets, searchFilters?.walletPks)) {
+    for (MapEntry<String?, List<String>> accounts in accountsByCurrency(
+            accountsToTotal(allWallets, searchFilters?.walletPks), null)
+        .entries) {
       final totalAmt =
           transactions.amount.sum(filter: transactions.paid.equals(true));
       final query = selectOnly(transactions)
@@ -2464,7 +2466,7 @@ class FinanceDatabase extends _$FinanceDatabase {
               subCategories.categoryPk.equalsExp(transactions.subCategoryFk)),
         ])
         ..addColumns([totalAmt])
-        ..where(transactions.walletFk.equals(wallet.walletPk) &
+        ..where(transactions.walletFk.isIn(accounts.value) &
             // If we use a budget time period,
             // Only calculate the net spending within that period!
             (end == null
@@ -2511,7 +2513,7 @@ class FinanceDatabase extends _$FinanceDatabase {
       mergedStreams.add(query
           .map((row) =>
               (row.read(totalAmt) ?? 0) *
-              (amountRatioToPrimaryCurrency(allWallets, wallet.currency)))
+              (amountRatioToPrimaryCurrency(allWallets, accounts.key)))
           .watchSingle());
     }
     return totalDoubleStream(mergedStreams);
@@ -8195,15 +8197,17 @@ class FinanceDatabase extends _$FinanceDatabase {
   }) {
     // we have to convert currencies to account for all wallets
     List<Stream<TotalWithCount?>> mergedStreams = [];
-    for (TransactionWallet wallet in accountsToTotal(allWallets, searchFilters?.walletPks)) {
+    for (MapEntry<String?, List<String>> accounts in accountsByCurrency(
+            accountsToTotal(allWallets, searchFilters?.walletPks), null)
+        .entries) {
       final flow = asBalance
           ? (
               amount: transactions.amount,
-              factor: amountRatioToPrimaryCurrency(allWallets, wallet.currency,
+              factor: amountRatioToPrimaryCurrency(allWallets, accounts.key,
                   to: toCurrency)
             )
           : flowAmount(this, transactions,
-              accountCurrency: wallet.currency,
+              accountCurrency: accounts.key,
               to: toCurrency ?? primaryCurrency(allWallets),
               attributeLinked: attributeLinked);
       final totalAmt = useAbsoluteSum
@@ -8225,7 +8229,7 @@ class FinanceDatabase extends _$FinanceDatabase {
               attributeLinked: attributeLinked,
               itemsOnCategorySide: itemsOnCategorySide,
             ) &
-            transactions.walletFk.equals(wallet.walletPk) &
+            transactions.walletFk.isIn(accounts.value) &
             (onlyShowIfNotBalanceCorrection(transactions, isIncome) |
                 Constant(includeBalanceCorrection)) &
             onlyShowIfOnlyExpenseAndIncome(transactions, onlyIncomeAndExpense) &
@@ -8304,9 +8308,9 @@ class FinanceDatabase extends _$FinanceDatabase {
       ],
       orElse: coalesce([transactions.compositeFk, transactions.transactionPk]),
     );
-    for (TransactionWallet wallet in accounts) {
+    for (MapEntry<String?, List<String>> group in accountsByCurrency(accounts, null).entries) {
       final flow = flowAmount(this, transactions,
-          accountCurrency: wallet.currency,
+          accountCurrency: group.key,
           to: toCurrency ?? primaryCurrency(allWallets));
       final totalAmt = flow.amount.sum();
       final totalCount = entry.count(distinct: true);
@@ -8344,7 +8348,7 @@ class FinanceDatabase extends _$FinanceDatabase {
             // transactions.income.equals(false) &
             transactions.paid.equals(false) &
             transactions.skipPaid.equals(false) &
-            transactions.walletFk.equals(wallet.walletPk) &
+            transactions.walletFk.isIn(group.value) &
             (isOverdueTransactions == null
                 ? Constant(true)
                 : isOverdueTransactions == true
@@ -8394,7 +8398,9 @@ class FinanceDatabase extends _$FinanceDatabase {
     String? toCurrency,
   }) {
     List<Stream<TotalWithCount?>> mergedStreams = [];
-    for (TransactionWallet wallet in accountsToTotal(allWallets, searchFilters?.walletPks)) {
+    for (MapEntry<String?, List<String>> accounts in accountsByCurrency(
+            accountsToTotal(allWallets, searchFilters?.walletPks), null)
+        .entries) {
       final totalAmt = transactions.amount.sum();
       final totalCount = transactions.transactionPk.count();
       final $CategoriesTable subCategories = alias(categories, 'subCategories');
@@ -8447,7 +8453,7 @@ class FinanceDatabase extends _$FinanceDatabase {
                   // Only apply this tab specific total when searching
                   : objectives.name.matchesSearch(searchString)) &
               transactions.paid.equals(true) &
-              transactions.walletFk.equals(wallet.walletPk) &
+              transactions.walletFk.isIn(accounts.value) &
               (isCredit == null
                   ? transactions.type
                           .equals(TransactionSpecialType.credit.index) |
@@ -8468,7 +8474,7 @@ class FinanceDatabase extends _$FinanceDatabase {
         // print(row.rawData.data);
         return TotalWithCount(
             total: (row.read(totalAmt) ?? 0) *
-                (amountRatioToPrimaryCurrency(allWallets, wallet.currency,
+                (amountRatioToPrimaryCurrency(allWallets, accounts.key,
                     to: toCurrency)),
             count: row.read(totalCount) ?? 0);
       }).watchSingle());
@@ -8572,9 +8578,11 @@ class FinanceDatabase extends _$FinanceDatabase {
     String? toCurrency,
   }) {
     List<Stream<TotalWithCount?>> mergedStreams = [];
-    for (TransactionWallet wallet in accountsToTotal(allWallets, searchFilters?.walletPks)) {
+    for (MapEntry<String?, List<String>> accounts in accountsByCurrency(
+            accountsToTotal(allWallets, searchFilters?.walletPks), null)
+        .entries) {
       final flow = flowAmount(this, transactions,
-          accountCurrency: wallet.currency,
+          accountCurrency: accounts.key,
           to: toCurrency ?? primaryCurrency(allWallets));
       final totalAmt = flow.amount.sum();
       final totalCount = transactions.transactionPk.count();
@@ -8607,7 +8615,7 @@ class FinanceDatabase extends _$FinanceDatabase {
                     forcedDateTimeRange: forcedDateTimeRange,
                   )) &
             transactions.paid.equals(true) &
-            transactions.walletFk.equals(wallet.walletPk));
+            transactions.walletFk.isIn(accounts.value));
       mergedStreams.add(query.map((row) {
         // print(row.rawData.data);
         return TotalWithCount(
@@ -8745,13 +8753,15 @@ class FinanceDatabase extends _$FinanceDatabase {
     // the date, which acts as the end point and everything before this day is inclusive
     // for onlyShowBasedOnTimeRange, but we don't want to include this day
     List<Stream<double?>> mergedStreams = [];
-    for (TransactionWallet wallet in accountsToTotal(allWallets, searchFilters?.walletPks)) {
+    for (MapEntry<String?, List<String>> accounts in accountsByCurrency(
+            accountsToTotal(allWallets, searchFilters?.walletPks), null)
+        .entries) {
       final totalAmt =
           transactions.amount.sum(filter: transactions.paid.equals(true));
       final query = selectOnly(transactions)
         ..addColumns([totalAmt])
         ..where(
-          transactions.walletFk.equals(wallet.walletPk) &
+          transactions.walletFk.isIn(accounts.value) &
               // This needs to be isSmallerThanValue
               // otherwise midnight transactions on start of month
               // will be counted twice in all spending page cumulative total!
@@ -8770,7 +8780,7 @@ class FinanceDatabase extends _$FinanceDatabase {
       mergedStreams.add(query
           .map((row) =>
               (row.read(totalAmt) ?? 0) *
-              (amountRatioToPrimaryCurrency(allWallets, wallet.currency)))
+              (amountRatioToPrimaryCurrency(allWallets, accounts.key)))
           .watchSingle());
     }
     return totalDoubleStream(mergedStreams);

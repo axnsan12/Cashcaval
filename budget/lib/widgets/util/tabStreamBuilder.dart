@@ -60,16 +60,18 @@ class _TabStreamBuilderState<T> extends State<TabStreamBuilder<T>> {
     super.dispose();
   }
 
+  // A stream that comes while the tab is hidden isn't listened to before the tab is shown, because listening runs the
+  // query once.
   void _subscribe() {
     if (widget.stream == null) return;
+    _snapshot = widget.afterConnected(_snapshot);
+    if (_shown?.value == false) return;
     _subscription = widget.stream!.listen(
       (T data) => setState(() => _snapshot = widget.afterData(_snapshot, data)),
       onError: (Object error, StackTrace stackTrace) => setState(
           () => _snapshot = widget.afterError(_snapshot, error, stackTrace)),
       onDone: () => setState(() => _snapshot = widget.afterDone(_snapshot)),
     );
-    _snapshot = widget.afterConnected(_snapshot);
-    if (_shown?.value == false) _subscription!.pause();
   }
 
   void _unsubscribe() {
@@ -79,10 +81,12 @@ class _TabStreamBuilderState<T> extends State<TabStreamBuilder<T>> {
 
   void _followTab() {
     StreamSubscription<T>? subscription = _subscription;
-    if (subscription == null) return;
     bool shown = _shown!.value;
-    if (shown && subscription.isPaused) subscription.resume();
-    if (!shown && !subscription.isPaused) subscription.pause();
+    if (subscription == null) {
+      if (shown) _subscribe();
+    } else if (shown == subscription.isPaused) {
+      shown ? subscription.resume() : subscription.pause();
+    }
   }
 
   @override

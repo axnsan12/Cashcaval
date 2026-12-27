@@ -8,7 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers/widget_harness.dart';
 
-// The totals of an account's page ask the database about that account alone, however many accounts there are.
+// The totals of an account's page ask the database about that account alone, however many accounts there are. A total
+// of several accounts runs one query for each currency.
 class _Selects extends QueryInterceptor {
   int count = 0;
 
@@ -78,7 +79,7 @@ void main() {
 
   test("a total of some accounts, or of all of them, adds up their totals", () async {
     double some = (await balance(["0", "1", "4"])).total;
-    expect(selects.count, 3);
+    expect(selects.count, 2);
     double each = 0;
     for (String pk in ["0", "1", "4"]) each += (await balance([pk])).total;
     expect(some, closeTo(each, 0.001));
@@ -86,7 +87,7 @@ void main() {
     selects.count = 0;
     TotalWithCount all = await balance([]);
     expect(all.count, 12);
-    expect(selects.count, 6);
+    expect(selects.count, 2);
   });
 
   test("the totals of a budget run one query for each currency", () async {
