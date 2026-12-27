@@ -2,13 +2,14 @@
 
 Google Drive as one of several places that can hold a user's sync data, backups and files, next to WebDAV,
 S3 and a local folder that another app copies between devices. Status: ST1 (row versions), ST2 (one sync file per
-device) and ST3 (WebDAV for sync and backups) are built, the rest is an agreed design.
+device), ST3 (WebDAV for sync and backups) and ST6 (attachments and statement files) are built, the rest is an agreed
+design.
 
 - Mockups: [mockups/storage.html](mockups/storage.html). Screens are cited as **ST-nn**.
 - What the app does today: [backup-and-sync.md](backup-and-sync.md) and
   [../storage-format.md](../storage-format.md) §5.3 (sync), §4 (backup files).
-- Parts that change with it: [external-accounts.md](external-accounts.md) §5.4 (statement files),
-  [attachment-compression.md](attachment-compression.md) (uploads).
+- Parts that build on it: [external-accounts.md](external-accounts.md) §5.4 (statement files),
+  [attachment-compression.md](attachment-compression.md) (what is uploaded).
 
 Sample data is invented.
 
@@ -326,6 +327,14 @@ start by themselves (`struct/sync/syncTriggers.dart`):
   file that it finds damaged, and closing a handle on the file ends the locks that the app's SQLite holds on it. When it doesn't and the phone
   isn't on Wi-Fi, a second job waits for Wi-Fi and runs as soon as it is there. The sync also makes the daily backup when
   that is due.
+- **Files that wait for their upload** (§8) go up after each of these syncs, also when no sync was due. The job uploads
+  them last, because the sync matters more when it runs out of time, and then syncs once more, so that the other devices
+  learn where the files are. It also runs for them alone while the sync is off. Dart notes in SharedPreferences whether
+  files wait, as for unsent changes.
+- **After a refusal**, such as from a server that is full, read-only or refuses one file, the job waits for 12 hours, or
+  until the user opens the app or changes the connection. It would send the same again every hour otherwise, on mobile
+  data too. A server that wants the user (§6) counts the same. A storage that can't be reached is no refusal. When the
+  server refuses one file, the job still sends the others and tells the other devices about them.
 - **None of them says anything** when the storage can't be reached. A refused password shows up at the next start.
 - **The job leaves to the app** what needs the user or belongs to a start: the upgrade of the database after an update, the
   settings of a first sync, and the question after a restored backup.
@@ -342,6 +351,8 @@ start by themselves (`struct/sync/syncTriggers.dart`):
 | A change that the user makes while a merge runs | The merge compares the row again inside its transaction (§5.2) |
 | The app's copy of the state of the sync, and its open pages | The app reads the state again once it has the lock, and refreshes the pages when a job has synced since |
 | Two backups of the day | One at a time in the app. The job and the app both go by the later of their times |
+| An upload of the app and one of a job that was at work when the app started | The app waits for the lock once before its first upload, and then reads which file the job was writing. No other job starts while the app is in memory |
+| An upload and a change of the storage, a restore or Delete All Data | The app ends the upload and waits for its end first. While the user changes the storage, no upload starts |
 
 The job needs a connection that Android has checked for internet access. A Wi-Fi network without internet starts it only
 through the app.
@@ -356,26 +367,30 @@ changes it. Every path is relative to that folder and is the same on every provi
 |---|---|
 | `Sync/` | The files of §5.3 |
 | `Backups/` | Cloud backups |
-| `Attachments/2026-12-26-093000 receipt-1.avif` | An attachment |
-| `Statements/ING/2026-12.pdf` | A statement file, by the name of its external account |
+| `2026-12-26-093000receipt-1.avif` | An attachment, by the time at which it was added and its name |
+| `Statements/ING/2026-12-31 ING statement.pdf` | A statement file, by its external account and the end of its period |
 
 ```dart
-// The folder of a storage provider. Paths are relative to it, such as "Statements/ING/2026-12.pdf". A file is written
-// once and never changes.
+// The folder of a storage provider. Paths are relative to it, such as "Backups/a.sqlite". A file is written once and
+// never changes.
 abstract class FileStorage {
   // Lists the files directly in a folder, with the error of the device's clock (§5.6). The list is empty when the
   // folder doesn't exist.
   Future<StorageListing> list(String folder);
-  Future<Uint8List> read(String path);
-  // Creates the folders that are missing.
-  Future<void> write(String path, Uint8List bytes, {String? mimeType});
+  Future<Uint8List> read(String path, {void Function(int bytes)? onProgress});
+  // Creates the folders that are missing. Returns the id of the new file in a storage that finds files by id.
+  Future<String?> write(String path, Uint8List bytes,
+      {String? mimeType, bool onlyNew = false, void Function(int bytes)? onProgress});
   // Does nothing when the file is gone.
   Future<void> delete(String path);
+  // Ends the connection, with the request that runs.
   void close();
 }
 ```
 
-- **Attachments** need the progress of a transfer and a way to cancel an upload. ST6 adds both to `read` and `write`.
+- **`onlyNew`** asks a WebDAV server to refuse a file under a taken name (`If-None-Match: *`). It closes the moment between
+  the listing and the upload, on a server that knows the header. No code relies on it. A browser doesn't send it, because
+  a server would have to allow it for the web app.
 - **Errors** are one `StorageException` with a `StorageProblem`, such as a refused password, a folder that can only be
   read or a full storage, and the HTTP status. The errors of Google's API pass through, because the app renews a refused
   sign-in there.
@@ -419,16 +434,18 @@ abstract class FileStorage {
   an empty storage only when the server has the user's files at the address. Otherwise the sync ends, before anything is
   sent and before the clock of that device counts.
 - **A server that names no realm** gives an answer that many devices give. Over plain HTTP, it gets the password only when
-  the user starts a sync or a backup, or opens the list of the backups. The syncs and backups that the app starts leave
-  it out. The standard for Basic authentication asks for a realm, so this is rare. A server that is open to everybody is
-  known by its WebDAV answer (207).
+  the user starts a sync or a backup, attaches or opens a file, or opens the list of the backups. The syncs, backups and
+  uploads that the app starts leave it out. The files wait meanwhile: their rows say "Start it on Data Backup", and the
+  row there says "Tap to upload" (ST-14, ST-16). The standard for Basic authentication asks for a realm, so this is rare.
+  A server that is open to everybody is known by its WebDAV answer (207).
 
 ## 7. Connection and sign-in
 
 - **The connection** stays on the device: its kind, address, user name and folder in SharedPreferences
   (`storageConnection`), and its password in the secret store. It never enters the settings, the database, backups or
-  sync. After a restore, the device keeps its own connection. Two devices can reach one provider by different addresses,
-  or pick the local folder at different places.
+  sync. Only the server's host, with its port, and the folder do, as the provider in the rows of files (§8). After a
+  restore, the device keeps its own connection. Two devices can reach one provider by different addresses, or pick the
+  local folder at different places.
 - **Android's own backup** of the phone includes the connection without the password, and the privacy policy says so. A
   phone that Android sets up from another one asks for the password at the first sync.
 - **"Connected"** takes the place of "signed in to Google" for sync, backups, the backup banner, pull to refresh and
@@ -436,9 +453,9 @@ abstract class FileStorage {
 - **Google Drive** has no stored connection. It is the storage of a device that is signed in to Google and never picked
   another one, so nothing changes for existing users. After another storage was picked or disconnected, the choice of
   Google Drive has to come from the user.
-- **Google sign-in** at the start of the app runs only while Drive is the storage. Attachments go to Drive until ST6, so
-  a user of WebDAV signs in to Google when they attach or open one. That doesn't change the storage. Data Backup shows the
-  account below the connected storage, and lets the user log out.
+- **Google sign-in** at the start of the app runs only while Drive is the storage. A user of WebDAV signs in to Google only
+  to open or copy files that are still in Drive (§8). That doesn't change the storage. Data Backup shows how many files
+  these are and the account below the connected storage, and lets the user copy the files and log out.
 - **Connecting** looks for WebDAV at the address, then writes, reads and deletes a small file in the folder. A server
   that sends the request on to another address of the same host, such as from HTTP to HTTPS, is stored with that address.
   The password never goes to another host, or from HTTPS to HTTP. A failure shows its reason under the field that it is
@@ -450,7 +467,7 @@ abstract class FileStorage {
   with a dot, are left out.
 - **Changing the storage** (ST-10) starts on Data Backup. The old storage stays in use until the new one works. The device
   then syncs with the old one for the last time, which brings what the other devices wrote there, and offers to copy the
-  backups (§8). After that it publishes to the new storage. The device takes the settings of the newest device there, as in
+  files and the backups (§8). After that it publishes to the new storage. The device takes the settings of the newest device there, as in
   its first sync (§5.4), and its first backup is due at once. The old storage keeps its files, and no longer gets new ones.
   Each device changes by itself. A user can also disconnect the old storage first, but then nothing is copied, because its
   password is gone.
@@ -468,58 +485,130 @@ abstract class FileStorage {
 a server can be the one at which the user copied it there. Rotation leaves files with other names alone. Two devices can
 delete the same old backup, which is harmless.
 
-**Copying the backups** to a new storage (ST-11, ST-12) happens before the storage changes. When the user cancels, or the
-app ends in the middle of it, the old storage stays in use, and the next try copies only what is missing. A file with the
-same name and another size counts as missing, because its upload was cut off. The newest backups go first, and the
-originals stay. When a copy fails, the user sees which of the two storages failed and why, and can try again or change
-without the rest. The older backups of Drive's app-data folder have no time in their names, so their copies get names with
-the time, marked as manual to keep rotation away from them.
+**Copying to a new storage** (ST-11, ST-12) happens before the storage changes. When the user cancels, or the
+app ends in the middle of it, the old storage stays in use, and the next try copies only what is missing. The files go first
+and then the backups, the newest ones first: the new storage gets a new backup right after the change, but nothing else
+brings the files there. The originals stay. When a copy fails, the user sees which of the two storages failed and why, and
+can try again or change without the rest.
 
-**Files with a row.** Attachments and statement files get a row in a synced table:
+- **A backup** with the same name and another size counts as missing, because its upload was cut off. The older backups of
+  Drive's app-data folder have no time in their names, so their copies get names with the time, marked as manual to keep
+  rotation away from them.
+- **A file** keeps its path, or gets a number when another file has it in the new storage. The rows name the new storage
+  once the copy ends and the storage changes.
+- **A file with the same path and size** in the new storage counts as copied. Its content isn't compared, because that
+  would download every file. When two devices used different storages and gave one name to two files of the same size, the
+  row then leads to the other file, and opening it says that the file has changed. The original stays in the old storage.
+
+**Files with a row.** Attachments, receipts and statement files get a row in a synced table (schema 1017):
 
 ```dart
-// A file in a provider's folder. The row names it, and the hash says whether a file is the right one.
+// A file that Cashcaval saved in the folder of a storage. Notes and imports name the row, the row says where the file is,
+// and the key says whether a file is the right one.
 @DataClassName('NamedFile')
 class NamedFiles extends Table {
   // The first 128 bits of the SHA-256 of the content, in lower-case base32: 26 characters.
   TextColumn get filePk => text()();
-  // The provider the file was written to, such as "cloud.example.org / Cashcaval".
+  // The provider that the file was written to, such as "cloud.example.org / Cashcaval". Empty until the device that
+  // added the file has uploaded it.
   TextColumn get provider => text()();
-  // Relative to the provider's folder, such as "Statements/ING/2026-12.pdf".
+  // Relative to the folder of the provider, such as "Statements/ING/2026-12-31 ING statement.pdf".
   TextColumn get path => text()();
   TextColumn get mimeType => text().nullable()();
+  // In bytes.
   IntColumn get size => integer()();
   // Set for a file in Google Drive, which finds files by id.
   TextColumn get driveFileId => text().nullable()();
-  DateTimeColumn get dateCreated => dateTime()();
-  DateTimeColumn get dateTimeModified => dateTime().nullable()();
+  DateTimeColumn get dateCreated => dateTime().clientDefault(() => DateTime.now())();
+  DateTimeColumn get dateTimeModified => dateTime().clientDefault(() => DateTime.now()).nullable()();
   @override
   Set<Column> get primaryKey => {filePk};
 }
 ```
 
-- **Opening a file** reads `path` from the connected provider, also when the row names another one, and
-  checks the hash. A user who copies the `Cashcaval` folder from one provider to another keeps every
-  attachment without a change to a row. When the file isn't there, the message names the provider of the
-  row.
+- **Folders and names** are those that Cashcaval has always used in Drive. Characters that a file system forbids become a
+  dash, and a name takes at most 200 bytes.
+- **A path stays in the folder of the provider.** A row can come from another device or a backup, so every storage refuses
+  a path that is absolute or has an empty part, `.`, `..` or a backslash. Such a file isn't read. A file that waits with
+  such a path goes up under its name alone.
 - **The same content** is one row and one file, however often it is attached.
-- **A taken name.** A different file with the same path gets " (2)", as statement files do today. Two
-  devices that write the same path while apart make a Syncthing conflict copy. When the hash doesn't match,
-  the reader looks at the conflict copies next to the file.
+- **A row stays** when its links, its import or its external account are deleted, because another note or a restored backup
+  can name it. Only Delete All Data removes the rows, and it leaves the files in the storage.
 - **The note** holds `https://cashcaval.cvjd.me/file#<filePk>`, 57 characters. The part after `#` never
-  reaches a server. The app shows the file's name from the row. A note holds at most 500 characters, and a
-  Drive link takes 83.
-- **Drive links** in existing notes stay and open as before. New attachments on Drive get a row and the
-  short link too. Export to Cashew and the CSV export write the Drive link in its place when the row has a
-  `driveFileId`.
-- **Uploads wait.** The hash is known before the upload. The note gets its link at once, and the file waits
-  in a queue on the device until the provider takes it. A file that was opened or attached on this device
-  stays in a cache.
-- **Statement files**: `external_imports` gets a column for the `filePk` next to `drive_file_id`.
+  reaches a server. A note holds at most 500 characters, and a Drive link takes 83. The app shows the file's name from the
+  row, in the note's field, the rows below it and the note of a list. The link also opens the file from another app or a
+  browser, in the Android app or in the web app.
+- **Adding a file** needs a storage. Without one, the app asks for it first (ST-13). The import of a statement doesn't ask:
+  it is done, and its card offers to connect a storage for the file.
+
+**Uploads wait.** The file and its row are on the device before the note gets the link, so the link works at once, also
+without a connection.
+
+- **Where the file lies** says whether it waits: in one folder until its upload, and in another as a copy
+  (`struct/files/localFiles.dart`). There is no other list of the queue, so the app can end at any step, and a background
+  job sees the same. The web app uses two stores of an IndexedDB database in the same way.
+- **The row's provider is empty** until the upload, so another device can tell a file that is on its way from one that is
+  gone. It says "Not Uploaded Yet" for it, and that the file is only on the device that added it. That stays so when the
+  device never comes back. Attaching the same file again, on any device, uploads it for the row that is there.
+- **The same file added on two devices** that are apart is one row after a sync, with the place from the one that uploaded
+  it (`SyncChoice`). A file that still waits on the other device then finds its content at that place, and isn't sent.
+  When both have uploaded it, both files stay in the storage, and both devices open the one that the row names.
+- **When.** Right after the user adds a file, at the start of the app, after a sync that the user starts, with the syncs of
+  §5.7, and in the background job of a storage other than Google Drive. After a failure it waits 15 minutes, unless the network changes. A refused password
+  stops the uploads until the next start or sync of the user, as for sync.
+- **A taken name** gets " (2)": one that the storage has, that differs only in upper and lower case, or that another row has.
+  A file with the same content there is not sent again. This also ends an upload whose app ended before it stored the
+  result.
+- **Half a file** from an upload that broke off, which some servers keep, is replaced only by the device that wrote it. The
+  device notes the place, the path and the key before each upload, and compares the start of the content.
+- **One file that the storage doesn't take**, such as one over the server's limit, leaves the others to go on.
+- **A change of the storage** ends an upload that runs. The files that wait go to the new storage.
+- **Delete All Data** deletes the files that wait, too. A restored backup keeps them: a file without a row waits until its
+  row is back, with the next sync or another restore.
+- **What the user sees.** The row of the attachment says "Waiting to upload" with the reason, or how far the upload is. Data
+  Backup counts the files that wait, and a tap tries again (ST-14). After a refused password, the tap opens the form, and
+  without Android's permission for the local network, it asks for that.
+
+**Opening a file** reads the device's copy, then `path` from the storage in use, also when the row names another provider,
+and checks the hash. A user who copies the `Cashcaval` folder from one provider to another keeps every attachment without a
+change to a row.
+
+- In Drive, the id comes before the path, so a file that the user renamed or moved still opens.
+- Two devices that wrote the same path while apart can leave a conflict copy. When the content at the path isn't the right
+  one, the reader looks at the files of the same size next to it whose names start the same.
+- A file that isn't in the storage in use, but has an id in Drive, opens from there after a sign-in to Google.
+- A copy to another storage changes `provider`, and `path` when the name was taken there. A device that still uses the old
+  storage opens the file from there: by the same path, or by the name without the number.
+- When the file is nowhere, the message names the provider of the row, or says that the file was never uploaded.
+- When another file is in its place, or the user changed the file there, it never opens and never goes to another storage.
+  The message says that the file isn't the one that was saved (ST-17).
+- An image opens in the app, any other file in the app that Android has for it. The web app downloads it. A file that is
+  open already doesn't open again, because Android can hand over a link twice.
+- Copies take at most 200 MB on a phone and 50 MB in a browser. The ones that nobody opened for the longest time go first.
+
+**Files in Google Drive from before.**
+
+- **Drive links** in existing notes stay and open as before, until their file has a row.
+- **Copying** gives such a file a row with its `driveFileId`, so the link in the note opens the file from the new storage,
+  without Google. The notes stay as they are. Only when two Drive files have the same content does the second link
+  become the link of the row, because a row holds one id. An import from before gets the key of its file.
+- **A user who changed the storage without copying**, or before ST6, is asked once at the start of the app (ST-15). Data
+  Backup shows how many files are still in Drive, and copies them on a tap.
+- **Files that Cashcaval may not read**, such as Cashew's, need the user's pick in Google's file picker first
+  ([backup-and-sync.md](backup-and-sync.md#47-attachments-imported-from-cashew)). The copy offers it on Android.
+- **A file that is in Drive's trash** is copied like any other. One that is gone from Drive, or that has other content there
+  by now, stays in Data Backup's count, and the offer and the message after a copy say how many there are.
+
+**Elsewhere.**
+
+- **Statement files**: `external_imports` has `named_file_fk` next to `drive_file_id`, which only imports from before
+  version 1017 have. The sheet of an import opens the file.
 - **Removing a link** never deletes the file, as today.
-- **Export to Cashew** leaves the other links in the notes. The export popup says that Cashew can't open them.
-- **Copying files** to a new storage is part of the offer to copy the backups. The files keep their paths. A user who
-  changed the storage before ST6 gets the offer for the files that are still in Google Drive.
+- **Names in a path**, such as those of accounts, and the provider go only into the user's storage, backups and sync files,
+  as the privacy policy says. The log leaves them out (`struct/storage/errorForLog.dart`), and so do Export to Cashew and
+  the requests to AI.
+- **Export to Cashew** and the CSV export write the Drive link in the place of the short one when the row has a
+  `driveFileId`. The other links stay in the notes. The export popup says that Cashew can't open them.
 
 ## 9. Screens
 
@@ -535,8 +624,13 @@ class NamedFiles extends Table {
 | ST-08 | Sync sheet with a device on a newer version |
 | ST-09 | Last page of onboarding |
 | ST-10 | Change Storage: the storages to change to |
-| ST-11 | The offer to copy the backups, and its progress |
+| ST-11 | The offer to copy the files and the backups, and its progress |
 | ST-12 | A copy that failed |
+| ST-13 | The storages to pick from, for a user who adds an attachment without one |
+| ST-14 | Data Backup: the files that wait for their upload, and the files still in Google Drive |
+| ST-15 | The offer to copy the files from Google Drive, after the storage has changed |
+| ST-16 | The attachments of a transaction: uploaded, on their way and waiting |
+| ST-17 | An opened image, and a file that can't be opened |
 | ST-18 | The folders on the server, to pick one from |
 
 ST-07 and ST-08 differ from their mockups in one way: the link to the web app stays, below the devices. The sheet shows what the last sync saw, so it opens without a connection. The
@@ -544,9 +638,8 @@ devices are hidden while sync is off.
 
 ST-01 lists the storages that are built: Google Drive and WebDAV, then Local Folder with ST4 and S3 with ST5. For that
 reason ST-09 has a WebDAV button in the place of Other Storage until there is a second one. In ST-02, a user who is signed
-in to Google for the attachments has a row with that account below the buttons. On the web, ST-01 leaves out Local Folder.
-The texts that name Google Drive ("Attachments are added to your Google Drive") get the name of the storage in use with
-ST6. ST-10 to ST-12 and ST-18 have no mockup.
+in to Google, or has files there, has a row for it below the buttons (ST-14). On the web, ST-01 leaves out Local Folder.
+ST-10 to ST-18 have no mockup.
 
 ## 10. Risks
 
@@ -573,7 +666,7 @@ ST6. ST-10 to ST-12 and ST-18 have no mockup.
 3. **Attachments without a provider**: they need one, as they need Google today. On the device alone they
    would be lost with the phone, and no backup holds them. A local folder needs no account.
 4. **Order**: WebDAV, local folder, S3.
-5. **Moving to another storage**: the app offers to copy the backups, and with ST6 the files (§8). A folder that the
+5. **Moving to another storage**: the app offers to copy the files and the backups (§8). A folder that the
    user copies by hand works too.
 
 **Out of scope:** encryption, more than one storage at a time, other providers (Dropbox, OneDrive), sharing
@@ -591,10 +684,10 @@ Each part is one pull request and leaves `main` ready to release.
 | ST3 (built) | `FileStorage`, the connection, Google sign-in only for Drive, WebDAV for sync and backups (ST-01 to ST-04, ST-09, ST-18), copying the backups to a new storage (ST-10 to ST-12) | ST2 |
 | ST4 | Local folder on Android (ST-06) | ST3 |
 | ST5 | S3 (ST-05) | ST3 |
-| ST6 | Named files: attachments and statement files on every provider, with the upload queue, and copying them to a new storage (§8) | ST3 |
+| ST6 (built) | Named files: attachments and statement files on every provider, with the upload queue, and copying them to a new storage (§8, schema 1017, ST-13 to ST-17) | ST3 |
 
 ST1 and ST2 help Drive users on their own: smaller transfers, no "Another device is syncing", and no lockout
-by a newer version. ST4 to ST6 don't depend on each other.
+by a newer version. ST4 and ST5 don't depend on each other.
 
 ST2 and later are tested with several devices on one fake storage that delays, reorders and truncates files
 (`sync_harness.dart`), on a real Nextcloud and a MinIO server, and with Syncthing between two emulators.
@@ -613,7 +706,10 @@ Code paths are relative to `budget/lib/` and tests to `budget/test/`.
 | Syncs by themselves (§5.7) | `struct/sync/syncTriggers.dart`, `struct/sync/syncLock.dart`, `StorageSync.kt`, `SyncLock.kt`, `CashcavalBackgroundWorker.kt` | `sync_triggers_test.dart`, `sync_lock_test.dart` |
 | Storage screens (ST-01 to ST-04, ST-18) | `pages/accountsPage.dart`, `pages/storage/` | `storage_pages_test.dart` |
 | Cloud backups (§8) | `struct/cloudBackups.dart`, `widgets/accountAndBackup.dart` | `cloud_backups_test.dart` |
-| Copying the backups (§8, ST-10 to ST-12) | `struct/storage/backupCopy.dart`, `pages/storage/copyBackups.dart` | `backup_copy_test.dart`, `storage_pages_test.dart` |
+| Copying to another storage (§8, ST-10 to ST-12, ST-15) | `struct/storage/storageCopy.dart`, `struct/files/filesCopy.dart`, `struct/files/driveFilesLeft.dart`, `pages/storage/copyToStorage.dart` | `storage_copy_test.dart`, `files_copy_test.dart`, `storage_pages_test.dart` |
+| Keys, links and paths of files (§8) | `struct/files/namedFile.dart`, `struct/files/knownFiles.dart`, `database/namedFilesTable.dart` | `named_file_test.dart`, `named_files_sync_test.dart` |
+| Adding and uploading files (§8, ST-13, ST-14, ST-16) | `struct/files/fileUploads.dart`, `struct/files/fileWriter.dart`, `struct/files/attachFiles.dart`, `struct/files/localFiles.dart`, `struct/uploadAttachment.dart` | `file_uploads_test.dart`, `file_writer_test.dart`, `local_files_test.dart` |
+| Opening files (§8, ST-17) | `struct/files/fileReader.dart`, `widgets/openAttachment.dart`, `OpenFile.kt` | `file_reader_test.dart`, `open_attachment_test.dart` |
 | Change-over (§5.5) | `struct/sync/sharedDatabaseFolder.dart` | `shared_database_folder_test.dart` |
 | Wrong clock (§5.6) | `database/rowVersions.dart`, `struct/sync/serverClock.dart` | `clock_correction_test.dart` |
 | Sync sheet (ST-07, ST-08) | `widgets/syncSheet.dart`, `struct/syncClient.dart` | `sync_sheet_test.dart` |
@@ -621,3 +717,4 @@ Code paths are relative to `budget/lib/` and tests to `budget/test/`.
 `helpers/sync_harness.dart` runs several devices, each with a clock of its own, on one storage. The storage can stop a
 sync at any step, run another device's sync in the middle of it, or bring the files late, in any order and in halves.
 `helpers/dav_server.dart` is a WebDAV server inside the test that answers as Nextcloud does.
+`helpers/file_storage.dart` connects the app to a storage in memory, for the tests of pages that attach files.

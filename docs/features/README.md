@@ -18,7 +18,7 @@ code comments also call them plans, as in "rename plan §6.1".
 | Tags and people (tag picker for hundreds of tags, `#` and `@` read from the notes, People, searchable lists behind long chip rows) | [tags-and-people.md](tags-and-people.md) | 42 screens |
 | Budgets that keep past periods (a change counts from the current period on) | [budget-history.md](budget-history.md) | 10 screens |
 | Backup and sync (data settings in synced tables, visible cloud backups, tiered retention, safety snapshots) | [backup-and-sync.md](backup-and-sync.md) | — |
-| Storage (sync and backups on Google Drive or WebDAV; a local folder and S3 are designed, not built) | [storage.md](storage.md) | 12 screens |
+| Storage (sync, backups, attachments and statement files on Google Drive or WebDAV; a local folder and S3 are designed, not built) | [storage.md](storage.md) | 17 screens |
 | Attachment compression (a Compress box on each upload; AVIF or JPEG at 1080p) | [attachment-compression.md](attachment-compression.md) | — |
 | Gemini prompts (one page to edit the system prompt of each kind of Gemini request) | [gemini-prompts.md](gemini-prompts.md) | — |
 | AI providers (OpenRouter beside Gemini; Ollama and vLLM are designed, not built) | [ai-providers.md](ai-providers.md) | 15 screens |
@@ -97,7 +97,7 @@ The main decisions behind these features. Each document records its own in full.
 - **Backups and sync:** custom currencies, custom rates and pinned transactions live in synced
   tables; other settings sync only on a device's first sync. Cloud backups go to a visible
   My Drive › Cashcaval › Backups folder, kept daily for 7 days, weekly for 8 weeks and monthly for 12
-  months. Backups keep links to attachments, not the files.
+  months. Backups keep links to attachments, not the files. Attachments and statement files go to the same storage.
 - **Cashew attachments:** Cashcaval reaches the Drive files of imported attachments through the Google
   Picker, which grants `drive.file` access to the files the user picks. Cashcaval requests no broader
   Drive scope.

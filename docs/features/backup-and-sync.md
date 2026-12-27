@@ -24,7 +24,7 @@ no local backups, and it can't yet open the attachments of a Cashew import (§4.
 | `delete_logs` | Database | Yes | Merged from all devices | |
 | Settings JSON | SharedPreferences, copied into `app_settings` before each backup or upload | Yes, without secrets | **Only on a device's first sync after sign-in** | Device keys keep their local values (`deviceSettingsKeys`) |
 | Secrets: the Gemini key, saved statement passwords, the Enable Banking application and sessions, the password of a WebDAV server | Secure storage | No | No | By design. External plan §6.6 shows "Set up on this device" after a restore |
-| Attachments, receipt photos, statement files | The user's Drive (`Cashcaval` folder) | Links only | Links travel with their rows | |
+| Attachments, receipt photos, statement files | The user's storage, with copies on the device ([storage.md](storage.md) §8) | Links and `named_files`, which says where they are | Links and `named_files` | Files wait on the device until their upload |
 | Home-screen widget data, `clientID`, the state of the sync, the address of a WebDAV server, other SharedPreferences | Device | No | No | Device state |
 | Local backups | App-private folder: daily, the newest 7 kept, and up to 5 safety snapshots (§4.5) | — | — | Not on the web |
 | Cloud backups | The `Backups` folder of the storage, in Google Drive My Drive › Cashcaval › Backups: daily, kept in tiers (§4.4) | — | — | |
@@ -56,7 +56,7 @@ In Cashew's way of keeping backups and syncing:
 2. Cloud backups go to a visible folder, My Drive › Cashcaval › Backups.
 3. Automatic cloud backups are kept in tiers: daily for 7 days, weekly for 8 weeks and monthly for 12
    months.
-4. Backups keep links to attachments and statement files. The files stay in Drive.
+4. Backups keep links to attachments and statement files. The files stay in the storage.
 5. Secrets stay out of backups and sync, as the external accounts plan decided.
 
 ## 4. Design
@@ -132,7 +132,7 @@ class PinnedTransactions extends Table {
   creates both through `drive.file`, so it sees them and the files it wrote, and nothing else in My
   Drive. It looks the folders up by name. If the user deleted or trashed the folder, the next backup
   creates a new one; a moved folder is still found.
-- **Scope.** Backups need `drive.file`, which sign-in otherwise asks for only when attachments are
+- **Scope.** Backups need `drive.file`, which sign-in otherwise asks for only when files are
   first used. A backup the user starts asks for it. An automatic backup cannot, so it stops, and the
   home page banner asks the user to sign in again.
 - **Unticked scopes.** Google's consent screen lets the user untick a Drive scope. Without
@@ -146,7 +146,7 @@ class PinnedTransactions extends Table {
   there.
 - **On a WebDAV server** the folder is `Backups` in the folder that the user picked, and holds no older backups. The list
   also shows a `.sqlite` file that the user put there. It counts a backup's age by the time in its name.
-- **Changing the storage** offers to copy the backups to the new one ([storage.md](storage.md) §8).
+- **Changing the storage** offers to copy the backups to the new one, along with the files ([storage.md](storage.md) §8).
 - **Files Cashcaval didn't write.** In Google Drive, `drive.file` hides a backup that another app or the user put into the
   folder. The user restores such a file through Import (the file picker), or picks it in the Google
   Picker (§4.7), which grants Cashcaval access to it.
@@ -223,8 +223,8 @@ the Google Picker joins the files `drive.file` covers, so Cashcaval needs no bro
   after the restart clears it, and on Android shows a popup when notes link Drive files. That startup
   leaves the changelog, the rating popup, the Cashew support dialog and the backup reminder for the next
   one.
-- The files stay where they are, and notes keep their links. Cashcaval's own uploads go to its "Cashcaval"
-  folder.
+- The files stay where they are, and notes keep their links, until the user copies them to another storage
+  ([storage.md](storage.md) §8). Cashcaval's own files go to its "Cashcaval" folder.
 
 Not known: whether picking the "Cashew" folder grants the files in it, how many IDs one picker accepts,
 and whether a grant made through the web client also covers the Android client.
@@ -275,7 +275,8 @@ Data all change the data under the running app. The app then restarts by itself.
   sync off or open the sync settings (`confirmSyncAfterRestore`). At a start the question waits until
   the other dialogs are closed. A flag in SharedPreferences, `askBeforeSyncAfterRestore`, keeps it until
   the user answers, also over several starts, and a change syncs nothing until then.
-- **Delete All Data** also keeps the settings from being written again until the restart. When the app ends
+- **Delete All Data** also deletes the files on the device, those that wait for their upload included. It keeps the settings
+  from being written again until the restart. When the app ends
   between the database and the settings, the next start deletes the rest (`finishDeletingAppData`), so it
   isn't empty but still signed in, with a sync that brings the data back.
 

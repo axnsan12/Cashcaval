@@ -3859,7 +3859,7 @@
   "storage-failed": "Eroare de server",
   "backup-incomplete": "Fișierul este incomplet.",
   "changelog-webdav": "Sincronizare și copii de rezervă fără Google",
-  "changelog-webdav-description": "Cashcaval poate sincroniza și salva copii de rezervă și pe serverul tău WebDAV, precum Nextcloud sau un NAS. Recuperează când telefonul revine pe Wi-Fi. Atașamentele au în continuare nevoie de Google Drive.",
+  "changelog-webdav-description": "Cashcaval poate sincroniza, face copii de rezervă și salva atașamente și pe serverul tău WebDAV, precum Nextcloud sau un NAS. Recuperează când telefonul revine pe Wi-Fi.",
   "storage-taken": "Numele este ocupat",
   "my-drive": "Drive-ul meu",
   "file": "Fișier",
@@ -3905,5 +3905,7 @@
   "statement-preview-file-no-storage": "Nicio stocare în care să fie păstrat fișierul",
   "statement-preview-file-not-kept": "Fișierul nu a fost păstrat",
   "export-to-cashew-lost-files": "Atașamentele din afara Google Drive. Linkurile lor rămân în note.",
+  "changelog-files": "Atașamentele așteaptă conexiunea",
+  "changelog-files-description": "Poți atașa o fotografie sau un fișier și fără internet. Se deschide imediat și se încarcă mai târziu. Când schimbi stocarea, aplicația îți oferă să copieze fișierele și copiile de rezervă în cea nouă.",
   "download-file": "Descarcă"
 }

@@ -101,15 +101,14 @@ One rule covers every case: a shared file waits until the user can see Cashcaval
 
 ## 6. New transaction with the file
 
-SH-05 is the add page with the file in a row under the note. It is uploaded after Save, with the popup that the
-receipt scan uses, so a failed upload can't lose the transaction and a discarded transaction leaves no file in
-Drive. Photos have the Compress box ([attachment-compression.md](attachment-compression.md)). The upload uses the
-attachment code as it is, so it follows when attachments move to other storages. Scan Receipt on this page reads the
+SH-05 is the add page with the file in a row under the note. It is attached on Save, and its upload follows by itself
+([storage.md](storage.md) §8). So nothing that goes wrong with it can lose the transaction, and a discarded transaction
+leaves no file in the storage. Photos have the Compress box ([attachment-compression.md](attachment-compression.md)). Scan Receipt on this page reads the
 waiting files. With more than three it is greyed, as in SH-01, and a tap says "Up to 3 photos". The Transfer tab is
 hidden, because a transfer has no attachments.
 
 A scan turns the page into a composite, and so does a refund of several items. The waiting files move along: their
-rows show under the composite's note, and they upload after its save. A review that read them takes them off, because
+rows show under the composite's note, and they are attached on its save. A review that read them takes them off, because
 its "Attach the photo" switch decides about them. A scan that is cancelled or fails leaves them there. The same holds
 for a scan from SH-01, unless "Attach Receipt Photos" is off in the AI settings.
 

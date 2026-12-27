@@ -7,8 +7,8 @@ schema versions or log types.
 
 ## Goal
 
-Attachments go to the user's Google Drive as they were picked. A phone photo of a receipt is 3 to
-6 MB, so a year of receipts fills Drive and takes long to upload on a mobile connection. A receipt
+Attachments go to the user's storage ([storage.md](storage.md) §8) as they were picked. A phone photo of a receipt is 3
+to 6 MB, so a year of receipts fills it and takes long to upload on a mobile connection. A receipt
 stays readable at a fraction of that size.
 
 With compression, a photo is turned upright, scaled down, stripped of its EXIF data (the place it
@@ -17,7 +17,7 @@ so the user decides per photo; the settings hold its default, the size and the f
 
 ### User stories
 
-1. A user photographs a receipt and attaches it. The photo goes to Drive at 1080 px on its shorter
+1. A user photographs a receipt and attaches it. The photo goes to the storage at 1080 px on its shorter
    side, a few hundred KB instead of several MB, and without the place it was taken.
 2. A user attaches a photo of a contract they want to keep sharp. They untick Compress for that upload
    and the photo goes up as it is.
@@ -36,7 +36,7 @@ so the user decides per photo; the settings hold its default, the size and the f
 
 The Add attachment sheet under a transaction's notes offers Take Photo, Select Photo (both not on the
 web) and Select File. The picked bytes go to the `Cashew` folder in Drive unchanged, EXIF included,
-and the note gets the file's link. Cashcaval keeps this flow and its `Cashcaval` folder.
+and the note gets the file's link.
 
 The receipt scan (C8) already prepares its photos before Gemini sees them: upright, at most 1600 px
 on the long side, JPEG, no EXIF (`struct/receiptPhotos.dart`). With "Attach the Photo" on, that copy
@@ -50,7 +50,7 @@ The sheet gains a Compress box above its buttons:
 
 ```
 Add Attachment
-Attachments are added to your Google Drive
+Saved to cloud.example.org / Cashcaval
 
 [x] Compress photos
     Shorter side up to 1080 px, AVIF, without location data. Other files are attached as they are.
@@ -64,7 +64,7 @@ Attachments are added to your Google Drive
   only; the setting stays as it is.
 - The line under it names the size and the format this device will write: JPEG where AVIF can't be
   encoded (see [Formats](#formats)).
-- The box sits above the buttons because a button closes the sheet and starts the upload.
+- The box sits above the buttons because a button closes the sheet and attaches the file.
 - The sheet is `widgets/addAttachmentSheet.dart`; it pops an `AttachmentChoice` (source and box), and
   the notes field in `pages/addTransactionPage.dart` runs the upload as before.
 
@@ -83,7 +83,7 @@ When the composite is saved:
 
 A photo that the scan read from the transaction's own attachments
 ([composite-transactions.md](composite-transactions.md#scanning-an-attachment)) shows neither the switch
-nor the box, because it is in Drive already.
+nor the box, because it is attached already.
 
 ### AC-3: Settings › Transactions › Adding Transactions › Photo Compression
 
@@ -208,7 +208,7 @@ in the settings JSON, and a device takes them on its first sync after sign-in, a
 settings. They are not device settings: what a device can encode is checked when it uploads, not
 stored. Cashew ignores the keys in an exported file.
 
-The compressed files themselves live in Drive like any attachment; backups keep only their links.
+The compressed files themselves live in the user's storage like any attachment; backups keep only their links.
 
 ## Code
 

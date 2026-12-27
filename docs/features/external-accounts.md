@@ -73,8 +73,8 @@ Cashcaval's accounts and transactions stay as they are.
     leaves the user's transactions alone.
 11. A user opens a transaction and sees which sources saw it.
 12. All of a card's statements use the same password. The user types it once, and Cashcaval opens the next
-    ones on its own. The user can keep each statement, or a copy without the password, in a Drive
-    folder they can see.
+    ones on its own. The user can keep each statement, or a copy without the password, in a folder of
+    their storage.
 13. A user's statement ends on the 5th, and what they paid on the 3rd to the 5th posts later. Cashcaval
     keeps those transactions, expects them on the next statement, and asks the user only if that one
     lacks them too.
@@ -328,8 +328,8 @@ under "Statement Imported".
 
 The statement source's page (EA-41) lists the imports: period, file name, totals check and row count.
 "Remove this import" deletes its rows. External transactions left without rows go too, with their
-matches and decisions. Cashcaval transactions stay, and so does the file in Drive unless the user ticks
-"Also move the file to Drive's trash". The page also holds the saved password, the choice of which
+matches and decisions. Cashcaval transactions stay, and so does the statement file. The sheet of an import
+opens that file. The page also holds the saved password, the choice of which
 copy to keep, and the posting delay.
 
 **Saved passwords.** Banks usually protect every statement of an account with the same password, so
@@ -353,18 +353,17 @@ first upload (in EA-07 for a protected PDF, on the preview otherwise) and change
 |---|---|
 | Don't keep | Nothing. The file stays wherever the user picked it from |
 | Original file (default) | Uploads the file as it came, with its password |
-| Decrypted copy | Uploads a copy without the password. Never the default; EA-41 warns next to it: "No password: anyone who can open your Drive can read it." CSV and XLSX files have no password, so the two values give the same file |
+| Decrypted copy | Uploads a copy without the password. Never the default; EA-41 warns next to it: "No password: anyone who can open your storage can read it." CSV and XLSX files have no password, so the two values give the same file |
 
-- The files go to the user's visible Google Drive, the way transaction attachments do: same
-  `drive.file` scope and the same upload code (`struct/uploadAttachment.dart`), extended with a
-  folder path. The folder is `My Drive › Cashcaval › Statements › <external account name>`, created on
-  the first upload; attachments stay directly in `Cashcaval`.
+- The files go to the storage of the user, as transaction attachments do ([storage.md](storage.md) §8). The folder is
+  `Statements › <external account name>` in the folder of Cashcaval; attachments lie directly in that one.
 - The file name is `<period end> <account> statement` with the file's own extension (`.pdf`,
-  `.csv` or `.xlsx`), for example `2026-11-05 Meridian Card statement.pdf`. A second upload of the
+  `.csv` or `.xlsx`), for example `2026-11-05 Meridian Card statement.pdf`. Another file of the
   same period gets " (2)".
-- The import stores the Drive file ID and which copy it is (§6.2), and EA-41 opens the folder.
-- The upload runs after the import and never blocks it. A failed upload shows "The statement was
-  imported, but Cashcaval couldn't save the file to Drive." with "Try again".
+- The import stores the key of the file and which copy it is (§6.2), and the sheet of an import on EA-41 opens it.
+- The upload follows the import and never blocks it. Without a connection, the file waits on the device. The preview says
+  where the file goes and what it waits for. Without a storage it says "No storage to
+  keep the file in", with a button to connect one.
 - The decrypted copy is written by PDFium without the security handler (`FPDF_SaveAsCopy` with
   `FPDF_REMOVE_SECURITY`, through pdfrx), so text and layout stay as they were.
 
@@ -1130,7 +1129,7 @@ that used it.
 - **Unlink the external account**, from its page or from Edit account. The sheet states the counts:
   "Removes the external account, its 3 sources, 412 external transactions and their links, 4 balance
   readings and the credit limit, and the saved statement password on this phone. Your Cashcaval
-  transactions stay, including the 58 created from it. Statement files in your Drive stay. Its 3
+  transactions stay, including the 58 created from it. The statement files stay. Its 3
   rename rules stay and apply to all accounts: ZIPRIDE* → ZipRide, FRESHMART* → FreshMart, CAFE LUNA*
   → Café Luna. Ends bank access at Enable Banking." The
   fetching device revokes the session (`DELETE /sessions/{id}`) at once, or when it next syncs if
@@ -1166,7 +1165,8 @@ the source; the rows below them go with the parent (§6.5).
 | Old binary `.xls` file | Upload | "Cashcaval reads .xlsx files. Save this one as .xlsx or CSV first." | Pick another file |
 | Wrong PDF password | Password prompt | "Wrong password." | Retry |
 | Saved password doesn't open a statement | Password prompt | "The saved password didn't open this statement." | Type the new one; "Remember" replaces the saved one |
-| Statement file not saved to Drive | Statement source, after an import | "The statement was imported, but Cashcaval couldn't save the file to Drive." | Try again. The import stays |
+| Statement file without a storage | Preview, after an import | "No storage to keep the file in" | Connect Storage. The import stays |
+| Statement file not kept, such as on a full device | Preview, after an import | "The file wasn't kept" | Try again. The import stays |
 | A reading far from Cashcaval, or with the wrong sign | Record balance sheet | "Did the app show available credit?" | Change "Shown as", or save anyway |
 | Scan rows don't parse (over 20 %) | Scan preview | "Most rows couldn't be read." | Ask AI for a template, Cancel |
 | A template that fails its self-check after one repair | Scan preview | "Gemini's template doesn't read the samples the way Gemini does. Cashcaval won't use it." | Try again later, Cancel |
@@ -1186,7 +1186,7 @@ the source; the rows below them go with the parent (§6.5).
 | Enable Banking | Yes, fetching device | View only (Keychain signing is possible later) | View only (Enable Banking's API sends no CORS headers) |
 | Notifications | Yes | No (no notification access on iOS) | No |
 | Saved statement passwords | Yes, per device | Yes, per device | Never: asked at every upload |
-| Statement files in Drive | Yes | Yes | Yes |
+| Statement files in the storage | Yes | Yes | Yes |
 | App scan | Yes | No | No |
 | Other APIs (EA11) | Yes | Yes | Depends on each service's CORS, checked with its terms |
 | View, review, balance check, readings, offset | Yes | Yes | Yes |
@@ -1586,7 +1586,7 @@ enum ExternalSourceKind { psd2, notification, statement, scan, api, manual }
 // What the bank's app shows as the balance (§5.7).
 enum ExternalShownBalanceMode { balance, availableCredit, balancePlusAmount }
 
-// Which copy of a statement the import kept in the user's Drive (§5.4).
+// Which copy of a statement the import kept in the user's storage (§5.4).
 enum ExternalKeptCopy { none, original, decrypted }
 
 enum ExternalSourceStatus { active, paused, needsSetup, needsAttention, expired }
@@ -1745,8 +1745,10 @@ class ExternalImports extends Table {
   // The parser that read the import, such as "builtin:meridian-card-pdf@1" or "template:<pk>".
   TextColumn get parserId => text().nullable()();
   IntColumn get rowCount => integer()();
-  // The statement file kept in the user's Drive, set by the importing device after the upload.
+  // The statement file that a version before 1017 kept in the user's Drive.
   TextColumn get driveFileId => text().nullable()();
+  // The key of the statement file in named_files (storage.md §8).
+  TextColumn get namedFileFk => text().nullable()();
   IntColumn get keptCopy =>
       intEnum<ExternalKeptCopy>().withDefault(const Constant(0))();
   DateTimeColumn get dateCreated =>
@@ -2127,7 +2129,7 @@ separate "Export to Cashew" action. Nothing else has to stay Cashew-compatible.
   Recovery snapshots and the sync files contain all the tables above, because they are
   part of `db.sqlite`; restoring one brings back every external account with its rows, matches,
   decisions, readings, offsets and templates. Device-local state (§6.6) is not in them, and neither
-  are the statement files kept in Drive: those are the user's files in My Drive.
+  are the statement files, which are in the user's storage.
 - **Export to Cashew** (`struct/external/externalExport.dart`) leaves external-account data out: it drops
   `external_*` and `merchant_rename_rules`. The only exception is `scanner_templates`, whose rows it writes back as they were imported (below).
   Transactions created from external rows are plain transactions, and no Cashew table refers to a
@@ -3371,7 +3373,7 @@ Nothing of a stretch is stored, so there is nothing to sync or migrate.
 | Renewal reminders | Local notifications scheduled at `valid_until` minus 14, 7 and 1 days | 3 per consent | Rescheduled after each renewal |
 | Consolidation and matching | After imports and syncs | — | UI isolate; large runs in `Isolate.run` |
 | Statement upload, scan, readings, Gemini requests | User only | — | — |
-| Statement file upload to Drive | Right after an import | Once per import, retried on the next app start when it failed | Network connected |
+| Statement file upload | Right after an import, then as for attachments ([storage.md](storage.md) §8) | Once per file | Network connected |
 
 ### 8.2 The Enable Banking budget
 
@@ -3524,7 +3526,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 |---|---|---|
 | EA1 Data model | `database/externalTables.dart`, `database/externalEnums.dart`, `database/externalAccountsDao.dart`, `externalExport.dart` | `test/external_dao_test.dart`, `test/external_backup_test.dart`, `test/migration_test.dart`, `test/cashew_export_test.dart` |
 | EA2 Merge engine | `struct/merchantNames.dart`, `parsedRow.dart`, `merge.dart`, `replacement.dart`, `externalImporter.dart` | `test/external_merge_test.dart`, `test/external_consolidation_test.dart` |
-| EA3 Statement upload (CSV and XLSX), files in Drive | `struct/csvParsing.dart`, `statementTableParser.dart`, `xlsxRows.dart`, `statementTotals.dart`, `statementImport.dart`, `statementFiles.dart`; `statementUploadPage.dart`, `statementColumnsPage.dart`, `statementPreviewPage.dart`, `statementSourcePage.dart` | `test/statement_table_test.dart`, `test/statement_files_test.dart`, `test/statement_upload_test.dart`, `test/statement_preview_test.dart` |
+| EA3 Statement upload (CSV and XLSX), statement files | `struct/csvParsing.dart`, `statementTableParser.dart`, `xlsxRows.dart`, `statementTotals.dart`, `statementImport.dart`, `statementFiles.dart`; `statementUploadPage.dart`, `statementColumnsPage.dart`, `statementPreviewPage.dart`, `statementSourcePage.dart` | `test/statement_table_test.dart`, `test/statement_files_test.dart`, `test/statement_upload_test.dart`, `test/statement_preview_test.dart` |
 | EA3 The external account screens | `externalAccountsPage.dart`, `externalAccountPage.dart`, `externalAccountCards.dart`, `linkExternalAccountSheet.dart`, `addSourceSheet.dart`, `externalTransactionsPage.dart`, `externalTransactionPage.dart`, `unlinkSheets.dart` | `test/external_accounts_pages_test.dart`, `test/external_link_flow_test.dart`, `test/external_transactions_page_test.dart`, `test/external_unlink_test.dart` |
 | EA3 The home section (EA-58) | `pages/homePage/homePageExternalAccounts.dart`, `pages/homePage/homeExternalData.dart` (one load for this section and the review queue's), `widgets/accountCard.dart` (the card shared with the accounts), `struct/homeLayoutDefaults.dart` | `test/home_external_accounts_test.dart`, `test/home_layout_update_test.dart` |
 | EA4 PDF statements and saved passwords | `pdfText.dart`, `pdfiumText.dart`, `issuers/`, `statementPasswords.dart`; `statementPasswordSheet.dart` | `test/statement_pdf_parsers_test.dart`, `test/statement_pdf_import_test.dart`, `test/statement_pdfium_test.dart`, `test/statement_passwords_test.dart`, `test/statement_password_sheet_test.dart` |
@@ -3581,7 +3583,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | The phone's public IP address | The IP echo on cashcaval.cvjd.me | User-present PSD2 fetches. The server keeps no access log for that path |
 | `code` and `state` | cashcaval.cvjd.me/eb/callback, in the URL | Once per consent. Useless without the key |
 | API keys, and the answers | Each service's API (Splitwise, a broker) | API fetches |
-| Statement files, original or without their password, when the user keeps them | The user's own Google Drive, folder `Cashcaval/Statements/<account>`, with the `drive.file` scope that attachments use | After each import |
+| Statement files, original or without their password, when the user keeps them | The user's own storage, folder `Statements/<account>` in the folder of Cashcaval: Google Drive with the `drive.file` scope that attachments use, or the server that the user connected | After each import |
 | A statement's transaction table, sample scan rows as text (digits masked by default), the texts of unmatched rows that can belong together (pseudonymised) | Gemini, with the user's key | Only when the user asks, after consent for that use, and after the dialog showed what goes out |
 | A reconciliation request whose answer could not be read, as sent (pseudonymised, digits masked), with Gemini's answer and a report, encrypted to the developers' public key | The developers, by email or as a file, as above | Only through the same sheet, which says that a person reads it |
 | A statement that did not parse, in plain text, with the extracted text, its layout and a report, encrypted to the developers' public key | The developers, by email (cashcaval@cvjd.me) or as a file the user passes on | Only when the user ticks the confirmation in the "Send to the Developers" sheet and taps Send or Save ([../diagnostics.md](../diagnostics.md)) |
@@ -3635,7 +3637,7 @@ Requests can also go to OpenRouter, with the same rules and a consent of its own
 - Saved statement passwords are secrets too: stored only when the user ticks "Remember", per
   device, removable in EA-41, and removed when the account is unlinked. The web build never stores
   one, because the browser would hold the key that protects it.
-- A decrypted statement copy in Drive is readable by anyone who can open the user's Drive. It is off
+- A decrypted statement copy is readable by anyone who can open the user's storage. It is off
   by default and EA-41 says so next to the choice.
 
 ### 11.4 Notification access

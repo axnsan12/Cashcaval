@@ -43,17 +43,19 @@
   </ul>
 
   <h2 id="on-device">Data on your device</h2>
-  <p>Transactions, accounts, budgets, categories, attachments and settings are stored in a database
-    on your device. In the web app they are stored in your browser's storage for
+  <p>Transactions, accounts, budgets, categories and settings are stored in a database on your device.
+    The app also keeps attachments and statement files there until they're uploaded, and copies of the
+    ones you added or opened lately. In the web app all of this is stored in your browser's storage for
     <code>cashcaval.cvjd.me</code>. Uninstalling the app, or clearing the site's data in the browser,
-    deletes them.</p>
+    deletes it.</p>
   <p><strong>Android's own backup.</strong> If backup is on in your phone's settings, Android also saves a
     copy of the app's data, usually to your Google account, to restore it on this phone or another one.
     That copy can include the database, the settings, the backups kept on the phone, the address and
     username of your WebDAV server, and the recent notifications the app keeps. Your passwords, your API
     keys and the bank connection's private key can't be read from it: they're protected by a key that
-    never leaves your phone. The diagnostics log and AI suggestions you haven't answered yet aren't in it.
-    Cashcaval doesn't run this backup and can't see it. You can turn it off in Android's settings.</p>
+    never leaves your phone. The diagnostics log, AI suggestions you haven't answered yet and files that
+    still wait for their upload aren't in it. Cashcaval doesn't run this backup and can't see it. You can
+    turn it off in Android's settings.</p>
 
   <h2 id="google">Google sign-in, backups and sync</h2>
   <p>Signing in with Google is optional. When you sign in, Cashcaval asks Google for:</p>
@@ -78,15 +80,22 @@
     <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services
     User Data Policy</a>, including the Limited Use requirements.</p>
 
-  <h2 id="webdav">Backups and sync on a WebDAV server (optional)</h2>
+  <h2 id="webdav">Backups, sync and attachments on a WebDAV server (optional)</h2>
   <p>Instead of Google Drive, you can connect a WebDAV server, such as a Nextcloud account or a NAS at
-    home. The data that syncs your devices and your backups then go into a folder there, directly from
-    your device and never through a server run by Cashcaval. The files aren't encrypted, so whoever
-    runs the server can read them. Cashcaval keeps the server's address, your username and your password on
-    your device. <a href="#on-device">Android's own backup</a>, if it's on, includes the address and the
-    username. When the server is in your home network, Android 17 and later ask you to let Cashcaval reach
-    nearby devices; it uses that only to reach your server. Transaction attachments still go to Google
-    Drive.</p>
+    home. The data that syncs your devices, your backups, and the attachments and statement files you add
+    then go into a folder there, directly from your device and never through a server run by Cashcaval.
+    The files aren't encrypted, so whoever runs the server can read them. Files you attached earlier stay
+    in your Google Drive unless you ask Cashcaval to copy them.</p>
+  <p>Cashcaval keeps your username, your password and the server's full address on your device, and leaves
+    them out of your synced data and backups. The server's name (or its IP address) and the folder do go
+    in, for example <code>cloud.example.org / Cashcaval</code>, because the app saves them with each
+    attachment and statement file to tell you where it is. If you switch to Google Drive later, they can
+    end up there too. <a href="#on-device">Android's own backup</a>, if it's on, includes the address and
+    the username.</p>
+  <p>When the server is in your home network, Android 17 and later ask you to let Cashcaval reach nearby
+    devices; it uses that only to reach your server.</p>
+  <p>The link that Cashcaval puts in a transaction's note for an attachment holds a code made from the
+    file's content, after a # sign. Browsers don't send that part to any server.</p>
 
   <h2 id="exchange-rates">Exchange rates</h2>
   <p>To convert between currencies, Cashcaval downloads public exchange-rate files from

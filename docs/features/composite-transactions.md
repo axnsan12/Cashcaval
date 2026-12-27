@@ -47,7 +47,8 @@ other account and counts in neither.
 ### What the app does without composites
 
 - Cashew has no split transactions. One transaction has one category and one subcategory.
-- Attachments: a photo or file goes to the user's Drive and its link is appended to the note.
+- Attachments: a photo or file goes to the user's storage and its link is appended to the note
+  ([storage.md](storage.md) §8).
 - A transfer is two Balance Correction rows (category "0") in two accounts, with opposite signs. One
   leg names the other in `paired_transaction_fk` (`struct/balanceTransfer.dart`, `saveBalanceTransfer`).
   Only that link makes a pair, and a row is in one pair at most
@@ -455,7 +456,7 @@ scan fills its items. In the editor, a scan replaces the items already there onc
 A photo or a PDF that another app shares with Cashcaval opens a sheet with Scan Receipt, which starts a new composite
 with it ([share-target.md](share-target.md)).
 
-A receipt that is attached already can be scanned too. On the same pages, the row of each Drive file under
+A receipt that is attached already can be scanned too. On the same pages, the row of each attachment under
 the note has a scan icon, "Scan as Receipt", between the ones that view and remove it
 (see [Scanning an attachment](#scanning-an-attachment)).
 
@@ -532,7 +533,7 @@ Flow:
      because it can repeat discounts that the lines already count.
    - VAT summary lines and payment lines are left out by the prompt; they repeat amounts already
      counted.
-   - Switch "Attach the photo": uploads the photos through the existing attachment flow and puts
+   - Switch "Attach the photo": attaches the photos like any other file and puts
      their links in the composite's note. Each scan starts from "Attach Receipt Photos" in Gemini
      settings (`receiptScanAttachPhoto`, default on); the switch changes that scan only. It is hidden for
      a photo that is attached already: its link stays in the note, and nothing is uploaded.
@@ -545,11 +546,11 @@ Flow:
    - A day that was read from the receipt and stands out needs the user's word first: "Check the Date:
      Dec 28, 2020 is far in the past. Are you sure it is correct?", with "Save" and "Change Date". A day
      that the user set, here or in the review, is saved without the question.
-   - The transaction is saved before its photos upload, so an upload that fails, never ends or is cut
-     off by Android can't lose it. A popup then shows the upload's progress, and Cancel ends it. The
-     percentage shows only while part of the photos is sent: the system takes a small photo at once, and a
-     browser takes every file whole.
-     Each photo's link goes in the note as soon as that photo is uploaded.
+   - The transaction is saved before its photos are compressed and attached, so nothing that goes wrong with a
+     photo can lose it. Each photo's link goes in the note at once, and the upload follows by itself, also
+     later and without a connection ([storage.md](storage.md) §8). The editor closes without waiting for it.
+   - A user without a storage is asked to pick one (ST-13). When they don't, the transaction stays without the
+     photos, and a snackbar says so.
 
 States (screen 8):
 
@@ -576,18 +577,18 @@ States (screen 8):
 - **A scan that was closed:** the photos stay in memory, and the next scan offers them again. They go
   once a receipt uses them ("Use Items"), once the transaction that the scan was started in is saved,
   with items from the scan or typed by hand, or when a new scan replaces them.
-- **A failed photo upload:** "Photo Upload Failed" says that the transaction is saved without the photo
-  and how to add it later, and shows the error. "Try Again" uploads the photos that are left; "Skip"
-  closes the editor.
+- **A photo that can't be attached**, such as one whose link doesn't fit the note any more: a snackbar gives the
+  reason, and the transaction is saved without the photo.
 - **Android ended the app while the camera or the gallery was open:** at the next startup Cashcaval reads
   the photo that came in, says "Your receipt photo is still here", and a tap goes on with the scan in
   a new composite. The unsaved draft that the scan started from is lost.
 
 #### Scanning an attachment
 
-An attachment is a link in the note to a file in the user's Google Drive. The link says nothing about the
-file, so the scan icon shows on every link to a Drive file, and Drive is asked for the name and the type
-when the user starts a scan. Other links, Google Docs among them, get no icon.
+An attachment is the link of a file in the note ([storage.md](storage.md) §8). Its row says what it is, so the scan icon
+shows for images and PDFs. An attachment from before version 1017 is a link to a file in the user's Google Drive, which
+says nothing about the file. So the icon shows on every such link, and Drive is asked for the name and the type when the
+user starts a scan. Other links, Google Docs among them, get no icon.
 
 - **From the attachment's row**, the file is read first. The add page stays open and unsaved until that
   worked, then the scan goes on as in step 2: the add page saves and splits an existing transaction, or
@@ -595,17 +596,19 @@ when the user starts a scan. Other links, Google Docs among them, get no icon.
 - **From "Scan Receipt"**, the source sheet offers the attachments above the camera, the gallery and the
   file picker. One attachment is a button, "Use the Attachment". Several are a list with a box each, for a
   long receipt photographed in parts: up to three can be ticked, they go in the order of the note, and
-  "Use Selected" reads them. The rows show the file names and the days they were attached when Cashcaval
-  is signed in to Drive already, and "Attachment 1", "Attachment 2" otherwise. A file that is neither an
+  "Use Selected" reads them. The rows show the file names and the days they were attached. For links to Drive
+  without a row, they do so when Cashcaval is signed in to Drive already, and show "Attachment 1",
+  "Attachment 2" otherwise. A file that is neither an
   image nor a PDF can't be ticked.
 - A file goes through the same steps as a new photo: the same size, JPEG, no EXIF data, a screenshot
-  without this phone's bars, a PDF as it is, and nothing is sent to Gemini before Send. The file in Drive
+  without this phone's bars, a PDF as it is, and nothing is sent to Gemini before Send. The attached file
   doesn't change. AVIF and HEIC photos are decoded by Android or the browser
   (`struct/platformPhotoDecoder.dart`).
 - The file stays in memory like any photo of a scan. A rescan or a failed request reads it from there, and
   the sheet shows its picture and starts with it ticked. When the photo is used in another transaction,
   the review offers to attach it there.
-- **When a file can't be read**, a message says why, and the page stays as it was:
+- **When a file can't be read**, a message says why, and the page stays as it was. A file with a row gets the
+  messages of [storage.md](storage.md) §8. For a link to Drive without one, the reasons are:
   - offline: the attachment is in Google Drive, so it needs the internet;
   - signed out, or Google withdrew the access: "Sign In" signs in and goes on with the scan;
   - not found: Drive gives the same answer for a deleted file and for one that Cashew attached and
@@ -1092,7 +1095,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | C6 Selection, bulk edit, duplicate, delete | `struct/compositeSelection.dart`, `struct/bulkEdit.dart`, `widgets/selectedTransactionsAppBar.dart` | `test/composite_selection_test.dart`, `test/kept_total_test.dart`, `test/bulk_edit_test.dart` |
 | C7 CSV and Export to Cashew | `struct/compositeExport.dart`, `widgets/exportCSV.dart`, `widgets/importCSV.dart` | `test/composite_export_test.dart` |
 | C8 Receipt scan | `struct/receiptScan.dart`, `struct/receiptDate.dart`, `struct/receiptPhotos.dart`, `widgets/receiptScanFlow.dart`, `pages/receiptReviewPage.dart` | `test/receipt_scan_test.dart`, `test/receipt_date_test.dart`, `test/receipt_scan_flow_test.dart` |
-| C8 Saving a scanned receipt: the photo upload, the date question | `struct/receiptPhotoUpload.dart`, `widgets/receiptUploadPopup.dart`, `struct/unusualDate.dart`, `widgets/unusualDatePopup.dart` | `test/receipt_photo_upload_test.dart`, `test/unusual_date_test.dart`, `test/receipt_scan_flow_test.dart` |
+| C8 Saving a scanned receipt: the photos, the date question | `struct/uploadAttachment.dart`, `struct/files/attachFiles.dart`, `struct/unusualDate.dart`, `widgets/unusualDatePopup.dart` | `test/file_uploads_test.dart`, `test/unusual_date_test.dart`, `test/receipt_scan_flow_test.dart` |
 | C8 Scanning an attachment | `struct/attachedReceipts.dart`, `widgets/attachedReceiptSources.dart` | `test/attached_receipts_test.dart`, `test/attached_receipt_scan_test.dart` |
 | C8 Gemini requests, shared with external accounts | `struct/ai/`, `widgets/askAiSheet.dart`, `pages/promptPreviewPage.dart`, `pages/aiSettingsPage.dart` | `test/gemini_client_test.dart`, `test/ai_retry_test.dart`, `test/ai_ui_test.dart` |
 | C10 The receipt's category: the rule, editing categories, sync | `struct/compositeCategory.dart`, `struct/syncRegistry.dart`, `struct/sharedSync.dart` | `test/composite_category_test.dart`, `test/shared_sync_test.dart` |
@@ -1122,7 +1125,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
   user's own API quota, and Gemini runs only when the user asks.
 - **Privacy.** Receipt photos can show a card's last digits, a loyalty number or a name. The Ask
   AI sheet and the prompt preview show exactly what goes out, and nothing is sent without Send
-  unless the user turned the sheet off. Attached photos go to the user's own Drive.
+  unless the user turned the sheet off. Attached photos go to the user's own storage.
 - **Rounding.** Folding lines by category, scaling to a charged total and quantity × unit price produce
   sums that can be one cent off; the rest absorbs it.
 - **Sync of the repair.** Two devices repairing the same composite write different modified times; the
@@ -1144,7 +1147,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
    "<composite name>: <item name>". Cashcaval's backup and CSV keep composites and bare item names.
 8. **Quantity and unit price.** **Decided:** items get nullable `quantity`, `quantity_unit` and
    `unit_price`, which the receipt scan fills. Item price statistics over time are future work.
-9. **Receipt photos.** **Decided:** attached through the existing attachment flow (Drive upload, link
+9. **Receipt photos.** **Decided:** attached through the existing attachment flow (upload, link
    in the note); "Attach the photo" defaults to on and remembers the last choice.
 10. **Where Split lives.** **Decided:** in the add page's More Options, the selection menu after a
     long-press, and a swipe action on a transaction row.

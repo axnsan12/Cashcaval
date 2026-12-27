@@ -171,7 +171,8 @@ serves the same links under `/app/`.
 | `lib/colors.dart` | Themes, `AppColors` extension, `HexColor` |
 | `lib/functions.dart` | Money/date formatting, routing helpers, `getPlatform()`, `openUrl`, clipboard |
 | `lib/database/` | drift `tables.dart` (+ `.g.dart`), `externalTables.dart` and its DAO, `schema_versions.dart`, `cashewSchemaV49.dart` (Cashew's v49 tables for Export to Cashew), `platform/{native,web,shared}.dart`, default data, demo data |
-| `lib/struct/` | Non-UI logic: settings, defaults, currency/exchange rates (with dated rates), languages, notifications, biometrics, quick actions, Drive sync and backups, attachment upload, recurrence, icons, logging, app links and the automation receiver, composites, links, rename rules, tags and people, secrets |
+| `lib/struct/` | Non-UI logic: settings, defaults, currency/exchange rates (with dated rates), languages, notifications, biometrics, quick actions, Drive sync and backups, attachments, recurrence, icons, logging, app links and the automation receiver, composites, links, rename rules, tags and people, secrets |
+| `lib/struct/files/` | Attachments and statement files: their keys, links and paths, the files kept on the device, the uploads that wait, opening and copying them ([features/storage.md §8](features/storage.md#8-backups-and-files)) |
 | `lib/struct/sharedFiles/` | Files shared from other apps: what each one is, where it goes and when it opens |
 | `lib/struct/external/` | External accounts: statement import (CSV, XLSX, PDF), notification sources and templates, Enable Banking (`enableBanking/`), the app scan (`scan/`), per-bank statement parsers (`issuers/`), the merge and matching engine, the review queue |
 | `lib/struct/ai/` | The clients of Gemini and OpenRouter, requests, retries, settings and prompts (the built-in system prompts and the user's own), used only on request with the user's own key |

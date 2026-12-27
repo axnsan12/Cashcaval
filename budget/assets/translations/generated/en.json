@@ -3859,7 +3859,7 @@
   "storage-failed": "Server error",
   "backup-incomplete": "The file is incomplete.",
   "changelog-webdav": "Sync and Backup Without Google",
-  "changelog-webdav-description": "Cashcaval can also sync and back up to your own WebDAV server, such as Nextcloud or a NAS. It catches up when your phone is back on Wi-Fi. Attachments still need Google Drive.",
+  "changelog-webdav-description": "Cashcaval can also sync, back up and save attachments to your own WebDAV server, such as Nextcloud or a NAS. It catches up when your phone is back on Wi-Fi.",
   "storage-taken": "The name is taken",
   "my-drive": "My Drive",
   "file": "File",
@@ -3905,5 +3905,7 @@
   "statement-preview-file-no-storage": "No storage to keep the file in",
   "statement-preview-file-not-kept": "The file wasn't kept",
   "export-to-cashew-lost-files": "Attachments outside Google Drive. Their links stay in the notes.",
+  "changelog-files": "Attachments Wait for a Connection",
+  "changelog-files-description": "You can attach a photo or a file while you're offline. It opens right away and uploads later. When you change the storage, the app offers to copy your files and backups to the new one.",
   "download-file": "Download"
 }

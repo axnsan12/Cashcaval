@@ -93,6 +93,11 @@ const List<CashcavalChange> nextVersionChanges = [
     "changelog-webdav-description",
     Icons.dns_rounded,
   ),
+  CashcavalChange(
+    "changelog-files",
+    "changelog-files-description",
+    Icons.cloud_upload_rounded,
+  ),
 ];
 
 /// The releases after [cashewComparisonVersion] that have cards, newest first.
