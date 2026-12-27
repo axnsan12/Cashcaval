@@ -5,6 +5,7 @@ import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart' show FinanceDatabase;
 import 'package:budget/functions.dart';
 import 'package:budget/pages/accountsPage.dart';
+import 'package:budget/pages/storage/pickFolderPage.dart';
 import 'package:budget/pages/storage/storageFlow.dart';
 import 'package:budget/pages/storage/webDavPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
@@ -12,12 +13,14 @@ import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
 import 'package:budget/struct/storage/storageConnection.dart';
+import 'package:budget/struct/storage/webDavStorage.dart';
 import 'package:budget/struct/syncClient.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/openPopup.dart';
+import 'package:budget/widgets/saveBottomButton.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -38,6 +41,36 @@ const StorageConnection nextcloud = StorageConnection.webDav(
   user: "mira",
   folder: "Cashcaval",
 );
+
+// A server with folders, by their path. It answers when the test lets it, and fails while `failure` is set.
+class _FolderServer extends Fake implements WebDavStorage {
+  _FolderServer(this.folders);
+
+  @override
+  final Uri address = Uri.parse("https://cloud.example.org/remote.php/dav/files/mira");
+  final Set<String> folders;
+  StorageException? failure;
+  Completer<void>? wait;
+  bool closed = false;
+
+  @override
+  Future<WebDavStorage> find() async => failure == null ? this : throw failure!;
+
+  @override
+  Future<List<String>?> foldersIn(String path) async {
+    await wait?.future;
+    if (failure != null) throw failure!;
+    if (path != "" && !folders.contains(path)) return null;
+    String start = path == "" ? "" : "$path/";
+    return [
+      for (String folder in folders)
+        if (folder.startsWith(start) && !folder.substring(start.length).contains("/")) folder.substring(start.length),
+    ];
+  }
+
+  @override
+  void close() => closed = true;
+}
 
 void main() {
   late MemorySecretStore secrets;
@@ -199,6 +232,143 @@ void main() {
       tester.getTopLeft(find.text("Folder is read-only")).dy,
       greaterThan(tester.getBottomLeft(field("folder")).dy),
     );
+  });
+
+  group('the folder picker', () {
+    late _FolderServer server;
+    setUp(() => server = _FolderServer({"Documents", "Documents/Apps", "Documents/Apps/Old", "Photos"}));
+
+    Finder button = find.byKey(const ValueKey("webdav-pick-folder"));
+    String folderText(WidgetTester tester) => tester.widget<TextFormField>(field("folder")).controller!.text;
+    String place(WidgetTester tester) => tester.widget<TextFont>(find.byKey(const ValueKey("folder-place"))).text;
+
+    Future<void> openForm(WidgetTester tester, {double textScale = 1}) async {
+      await open(tester, WebDavPage(open: (_, _, _) => server), textScale: textScale);
+      await fill(tester);
+    }
+
+    Future<void> tap(WidgetTester tester, Finder target) async {
+      await tester.ensureVisible(target);
+      await settle(tester);
+      await tester.tap(target);
+      await settle(tester);
+    }
+
+    for (double textScale in [1.0, 1.5]) {
+      testWidgets('opens from the button in the box and fills it in at text scale $textScale', (tester) async {
+        await openForm(tester, textScale: textScale);
+        // The button is inside the box, at its end and in the middle of its height.
+        Rect box = tester.getRect(find.byKey(const ValueKey("webdav-folder")));
+        Rect icon = tester.getRect(button);
+        expect(box.contains(icon.centerRight - const Offset(1, 0)), isTrue);
+        expect(icon.right, greaterThan(box.right - 40));
+        expect(icon.center.dy, moreOrLessEquals(box.center.dy, epsilon: 1));
+
+        await tap(tester, button);
+        expect(place(tester), "cloud.example.org");
+        expect(find.byKey(const ValueKey("parent-folder")), findsNothing);
+        expectWholeTexts(tester);
+        await tap(tester, find.text("Documents"));
+        await tap(tester, find.text("Apps"));
+        expect(place(tester), "cloud.example.org / Documents / Apps");
+        expectWholeTexts(tester);
+        await tap(tester, find.text("Old"));
+        expect(find.text("No folders"), findsOneWidget);
+        await tap(tester, find.text("Parent Folder"));
+        await tap(tester, find.text("Use This Folder"));
+        expect(find.byType(PickFolderPage), findsNothing);
+        expect(folderText(tester), "Documents/Apps");
+        expect(connectButton(tester).disabled, isFalse);
+        expect(server.closed, isTrue);
+      });
+    }
+
+    testWidgets('has no button to tap before the server is known', (tester) async {
+      await open(tester, WebDavPage(open: (_, _, _) => server));
+      expect(tester.widget<IconButton>(button).onPressed, isNull);
+      await fill(tester);
+      expect(tester.widget<IconButton>(button).onPressed, isNotNull);
+      // It helps with an empty box, too.
+      await tester.enterText(field("folder"), "");
+      await tester.pump();
+      expect(tester.widget<IconButton>(button).onPressed, isNotNull);
+    });
+
+    testWidgets('offers a new folder, and none next to one with the name', (tester) async {
+      await openForm(tester);
+      await tap(tester, button);
+      // The files of the user are no folder to use.
+      expect(
+        tester.widget<SaveBottomButton>(find.widgetWithText(SaveBottomButton, "Use This Folder")).disabled,
+        isTrue,
+      );
+      await tap(tester, find.text("Documents"));
+      await tap(tester, find.text("New folder"));
+      expect(folderText(tester), "Documents/Cashcaval");
+      server.folders.addAll(["cashcaval", "Documents/Cashcaval", "Documents/Cashcaval/Sync"]);
+      await tap(tester, button);
+      // The picker starts in the folder of the box.
+      expect(place(tester), "cloud.example.org / Documents / Cashcaval");
+      expect(find.text("New folder"), findsNothing);
+      await tap(tester, find.text("Parent Folder"));
+      expect(find.text("New folder"), findsNothing);
+    });
+
+    testWidgets('starts in the closest folder that exists, and changes nothing when it is closed', (tester) async {
+      await openForm(tester);
+      await tester.enterText(field("folder"), "Documents/Missing/Deeper");
+      await tap(tester, button);
+      expect(place(tester), "cloud.example.org / Documents");
+      popRoute(navigatorKey.currentContext!);
+      await settle(tester);
+      expect(folderText(tester), "Documents/Missing/Deeper");
+      expect(server.closed, isTrue);
+    });
+
+    testWidgets('stays closed when the server refuses, and the reason stands under its field', (tester) async {
+      server.failure = const StorageException(StorageProblem.refused, status: 401);
+      await openForm(tester);
+      await tap(tester, button);
+      expect(find.byType(PickFolderPage), findsNothing);
+      double top = tester.getTopLeft(find.text("Username or password refused · 401")).dy;
+      expect(top, greaterThan(tester.getBottomLeft(field("password")).dy));
+      expect(top, lessThan(tester.getTopLeft(field("folder")).dy));
+      expect(server.closed, isTrue);
+    });
+
+    testWidgets('stays in its folder when another one fails, and shows the way up when one is gone', (tester) async {
+      await openForm(tester);
+      await tap(tester, button);
+      await tap(tester, find.text("Documents"));
+      server.failure = const StorageException(StorageProblem.denied, status: 403);
+      await tap(tester, find.text("Apps"));
+      expect(find.text("No access to the folder · 403"), findsOneWidget);
+      expect(place(tester), "cloud.example.org / Documents");
+      await dismissSnackbars(tester);
+      server.failure = null;
+      server.folders.removeWhere((folder) => folder.startsWith("Documents"));
+      await tap(tester, find.text("Apps"));
+      expect(place(tester), "cloud.example.org");
+      expect(find.text("Documents"), findsNothing);
+    });
+
+    testWidgets('does not open after the user has left the form', (tester) async {
+      server.wait = Completer();
+      await open(tester, const Scaffold());
+      pushRoute(navigatorKey.currentContext!, WebDavPage(open: (_, _, _) => server));
+      await settle(tester);
+      await fill(tester);
+      await tester.tap(button);
+      await tester.pump();
+      expect(connectButton(tester).disabled, isTrue);
+      popRoute(navigatorKey.currentContext!);
+      await settle(tester);
+      server.wait!.complete();
+      await settle(tester);
+      expect(find.byType(PickFolderPage), findsNothing);
+      expect(server.closed, isTrue);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   testWidgets('Connect stores the address that the server sent the request on to', (tester) async {

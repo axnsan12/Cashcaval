@@ -442,6 +442,11 @@ abstract class FileStorage {
   that sends the request on to another address of the same host, such as from HTTP to HTTPS, is stored with that address.
   The password never goes to another host, or from HTTPS to HTTP. A failure shows its reason under the field that it is
   about.
+- **Picking the folder** (ST-18) starts with the button in the folder's box, once the form has an address, a user name and
+  a password. The page lists the folders on the server one level at a time, from the folder in the box or the closest one
+  above it that exists. It offers a new folder named Cashcaval where none exists, and the server gets it when the user
+  connects. The top level can't be picked, because Cashcaval needs a folder of its own. Hidden folders, whose names start
+  with a dot, are left out.
 - **Changing the storage** (ST-10) starts on Data Backup. The old storage stays in use until the new one works. The device
   then syncs with the old one for the last time, which brings what the other devices wrote there, and offers to copy the
   backups (§8). After that it publishes to the new storage. The device takes the settings of the newest device there, as in
@@ -531,6 +536,7 @@ class NamedFiles extends Table {
 | ST-10 | Change Storage: the storages to change to |
 | ST-11 | The offer to copy the backups, and its progress |
 | ST-12 | A copy that failed |
+| ST-18 | The folders on the server, to pick one from |
 
 ST-07 and ST-08 differ from their mockups in one way: the link to the web app stays, below the devices. The sheet shows what the last sync saw, so it opens without a connection. The
 devices are hidden while sync is off.
@@ -539,7 +545,7 @@ ST-01 lists the storages that are built: Google Drive and WebDAV, then Local Fol
 reason ST-09 has a WebDAV button in the place of Other Storage until there is a second one. In ST-02, a user who is signed
 in to Google for the attachments has a row with that account below the buttons. On the web, ST-01 leaves out Local Folder.
 The texts that name Google Drive ("Attachments are added to your Google Drive") get the name of the storage in use with
-ST6. ST-10 to ST-12 have no mockup.
+ST6. ST-10 to ST-12 and ST-18 have no mockup.
 
 ## 10. Risks
 
@@ -581,7 +587,7 @@ Each part is one pull request and leaves `main` ready to release.
 |---|---|---|
 | ST1 (built) | Row versions, triggers and the order of §5.2, in schema 1010 | — |
 | ST2 (built) | One file per device on Google Drive, no lock, the change-over of §5.5, the correction of a wrong clock (§5.6, schema 1012), the list of devices (ST-07, ST-08) | ST1 |
-| ST3 (built) | `FileStorage`, the connection, Google sign-in only for Drive, WebDAV for sync and backups (ST-01 to ST-04, ST-09), copying the backups to a new storage (ST-10 to ST-12) | ST2 |
+| ST3 (built) | `FileStorage`, the connection, Google sign-in only for Drive, WebDAV for sync and backups (ST-01 to ST-04, ST-09, ST-18), copying the backups to a new storage (ST-10 to ST-12) | ST2 |
 | ST4 | Local folder on Android (ST-06) | ST3 |
 | ST5 | S3 (ST-05) | ST3 |
 | ST6 | Named files: attachments and statement files on every provider, with the upload queue, and copying them to a new storage (§8) | ST3 |
@@ -604,7 +610,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/test/`.
 | Sync on a storage | `struct/sync/driveSyncStorage.dart` and `struct/sync/folderSyncStorage.dart` behind `struct/sync/syncStorage.dart` | `sync_file_test.dart`, `webdav_sync_test.dart` |
 | Connection (§7) | `struct/storage/storageConnection.dart`, `pages/storage/storageFlow.dart` | `storage_connection_test.dart` |
 | Syncs by themselves (§5.7) | `struct/sync/syncTriggers.dart`, `struct/sync/syncLock.dart`, `StorageSync.kt`, `SyncLock.kt`, `CashcavalBackgroundWorker.kt` | `sync_triggers_test.dart`, `sync_lock_test.dart` |
-| Storage screens (ST-01 to ST-04) | `pages/accountsPage.dart`, `pages/storage/` | `storage_pages_test.dart` |
+| Storage screens (ST-01 to ST-04, ST-18) | `pages/accountsPage.dart`, `pages/storage/` | `storage_pages_test.dart` |
 | Cloud backups (§8) | `struct/cloudBackups.dart`, `widgets/accountAndBackup.dart` | `cloud_backups_test.dart` |
 | Copying the backups (§8, ST-10 to ST-12) | `struct/storage/backupCopy.dart`, `pages/storage/copyBackups.dart` | `backup_copy_test.dart`, `storage_pages_test.dart` |
 | Change-over (§5.5) | `struct/sync/sharedDatabaseFolder.dart` | `shared_database_folder_test.dart` |

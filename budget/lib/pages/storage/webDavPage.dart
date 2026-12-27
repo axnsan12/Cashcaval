@@ -1,8 +1,10 @@
 import 'package:budget/colors.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/storage/copyBackups.dart';
+import 'package:budget/pages/storage/pickFolderPage.dart';
 import 'package:budget/pages/storage/storageFlow.dart';
 import 'package:budget/struct/driveFolders.dart' show cashcavalDriveFolderName;
+import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
 import 'package:budget/struct/storage/localNetwork.dart';
 import 'package:budget/struct/storage/storageConnection.dart';
@@ -58,15 +60,22 @@ Future<(Uri, String?)> _checkWebDav(Uri address, String user, String password, S
   }
 }
 
+// Opens a server to list its folders.
+typedef WebDavOpen = WebDavStorage Function(Uri address, String user, String password);
+
+WebDavStorage _openWebDav(Uri address, String user, String password) =>
+    WebDavStorage(address: address, user: user, password: password, folder: "");
+
 enum _Field { address, user, password, folder }
 
 // The form of a WebDAV server (ST-03, ST-04). Pops true once the server is connected.
 class WebDavPage extends StatefulWidget {
-  const WebDavPage({this.current, this.check = _checkWebDav, super.key});
+  const WebDavPage({this.current, this.check = _checkWebDav, this.open = _openWebDav, super.key});
 
   // The connection to change, or null for a new one.
   final StorageConnection? current;
   final WebDavCheck check;
+  final WebDavOpen open;
 
   @override
   State<WebDavPage> createState() => _WebDavPageState();
@@ -80,6 +89,8 @@ class _WebDavPageState extends State<WebDavPage> {
     _Field.folder: TextEditingController(text: widget.current?.folder ?? cashcavalDriveFolderName),
   };
   bool connecting = false;
+  // Whether the server lists its folders, or the page with them is open.
+  bool pickingFolder = false;
   StorageException? failure;
 
   @override
@@ -92,11 +103,15 @@ class _WebDavPageState extends State<WebDavPage> {
 
   String textOf(_Field field) => controllers[field]!.text.trim();
 
-  bool get isFilled =>
+  bool get isBusy => connecting || pickingFolder;
+
+  // Whether the server can be asked for its folders.
+  bool get hasServer =>
       parseServerAddress(textOf(_Field.address)) != null &&
       textOf(_Field.user) != "" &&
-      textOf(_Field.password) != "" &&
-      parseStorageFolder(textOf(_Field.folder)) != null;
+      textOf(_Field.password) != "";
+
+  bool get isFilled => hasServer && parseStorageFolder(textOf(_Field.folder)) != null;
 
   bool get isPlainHttp => parseServerAddress(textOf(_Field.address))?.isScheme("http") == true;
 
@@ -112,22 +127,48 @@ class _WebDavPageState extends State<WebDavPage> {
         _ => _Field.address,
       };
 
-  Future<void> connect() async {
-    if (connecting || !isFilled) return;
+  // Runs an action with what the user has entered. The reason of a failure stands under the field that it is about.
+  Future<void> withServer(Future<void> Function(Uri address, String user, String password) action) async {
     minimizeKeyboard(context);
-    setState(() {
-      connecting = true;
-      failure = null;
-    });
+    setState(() => failure = null);
     loadingIndeterminateKey.currentState?.setVisibility(true);
-    String user = textOf(_Field.user);
-    String password = textOf(_Field.password);
-    String folder = parseStorageFolder(textOf(_Field.folder))!;
     try {
       Uri address = parseServerAddress(textOf(_Field.address))!;
       if (!await mayReachHost(address.host, explain: () => explainLocalNetwork(context))) {
         throw const StorageException(StorageProblem.localNetworkDenied);
       }
+      await action(address, textOf(_Field.user), textOf(_Field.password));
+    } catch (e) {
+      print("Error connecting to WebDAV: " + e.toString());
+      failure = e is StorageException ? e : const StorageException(StorageProblem.failed);
+    } finally {
+      loadingIndeterminateKey.currentState?.setVisibility(false);
+      if (mounted) setState(() => connecting = pickingFolder = false);
+    }
+  }
+
+  Future<void> pickFolder() async {
+    if (isBusy || !hasServer) return;
+    setState(() => pickingFolder = true);
+    await withServer((address, user, password) async {
+      WebDavStorage server = widget.open(address, user, password);
+      try {
+        server = await server.find();
+        if (!mounted) return;
+        String? folder =
+            await pickFolderOnServer(context, server, parseStorageFolder(textOf(_Field.folder)) ?? "");
+        if (folder != null && mounted) controllers[_Field.folder]!.text = folder;
+      } finally {
+        server.close();
+      }
+    });
+  }
+
+  Future<void> connect() async {
+    if (isBusy || !isFilled) return;
+    setState(() => connecting = true);
+    String folder = parseStorageFolder(textOf(_Field.folder))!;
+    await withServer((address, user, password) async {
       String? serverMark;
       (address, serverMark) = await widget.check(address, user, password, folder);
       StorageConnection connection =
@@ -139,18 +180,28 @@ class _WebDavPageState extends State<WebDavPage> {
       )) return;
       await useWebDavStorage(connection, password);
       if (mounted) popRoute(context, true);
-    } catch (e) {
-      print("Error connecting to WebDAV: " + e.toString());
-      failure = e is StorageException ? e : const StorageException(StorageProblem.failed);
-    } finally {
-      loadingIndeterminateKey.currentState?.setVisibility(false);
-      if (mounted) setState(() => connecting = false);
-    }
+    });
   }
 
   Widget note(String text, Color color) => Padding(
         padding: const EdgeInsetsDirectional.fromSTEB(22, 6, 22, 0),
         child: TextFont(text: text, fontSize: 13, maxLines: 6, textColor: color),
+      );
+
+  // The button at the end of the folder's field.
+  Widget folderButton() => PositionedDirectional(
+        top: 0,
+        bottom: 0,
+        end: 20,
+        child: Center(
+          child: IconButton(
+            key: const ValueKey("webdav-pick-folder"),
+            tooltip: "choose-folder".tr(),
+            color: Theme.of(context).colorScheme.secondary,
+            icon: Icon(appStateSettings["outlinedIcons"] ? Icons.folder_open_outlined : Icons.folder_open_rounded),
+            onPressed: isBusy || !hasServer ? null : pickFolder,
+          ),
+        ),
       );
 
   // A field with its label above it, and what there is to say about it below.
@@ -170,18 +221,25 @@ class _WebDavPageState extends State<WebDavPage> {
           padding: const EdgeInsetsDirectional.fromSTEB(22, 14, 22, 5),
           child: TextFont(text: label, fontSize: 14, maxLines: 2, textColor: storageSecondaryText(context)),
         ),
-        TextInput(
-          key: ValueKey("webdav-${field.name}"),
-          labelText: hint,
-          controller: controllers[field],
-          keyboardType: keyboardType,
-          obscureText: field == _Field.password,
-          autocorrect: false,
-          textCapitalization: TextCapitalization.none,
-          textInputAction: isLast ? TextInputAction.done : TextInputAction.next,
-          readOnly: connecting,
-          onSubmitted: isLast ? (_) => connect() : null,
-          onChanged: (_) => setState(() => failure = null),
+        Stack(
+          children: [
+            TextInput(
+              key: ValueKey("webdav-${field.name}"),
+              labelText: hint,
+              controller: controllers[field],
+              keyboardType: keyboardType,
+              obscureText: field == _Field.password,
+              autocorrect: false,
+              textCapitalization: TextCapitalization.none,
+              textInputAction: isLast ? TextInputAction.done : TextInputAction.next,
+              readOnly: isBusy,
+              // The text ends before the button.
+              paddingRight: field == _Field.folder ? 52 : 12,
+              onSubmitted: isLast ? (_) => connect() : null,
+              onChanged: (_) => setState(() => failure = null),
+            ),
+            if (field == _Field.folder) folderButton(),
+          ],
         ),
         if (failure != null && _fieldOf(failure!.problem) == field)
           note(failure!.message, Theme.of(context).colorScheme.error),
@@ -201,7 +259,7 @@ class _WebDavPageState extends State<WebDavPage> {
         alignment: AlignmentDirectional.bottomCenter,
         child: SaveBottomButton(
           label: (connecting ? "connecting" : "connect").tr(),
-          disabled: connecting || !isFilled,
+          disabled: isBusy || !isFilled,
           onTap: connect,
         ),
       ),

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show SocketException, TlsException;
+import 'dart:math' show max;
 import 'dart:typed_data';
 
 import 'package:budget/struct/databaseGlobal.dart' show uuid;
@@ -224,10 +225,9 @@ class WebDavStorage implements FileStorage {
     if (!_isDone(status) && status != 404 && status != 410) throw _refusal(status, writing: true);
   }
 
-  // Checks the address, the user and the folder: looks for WebDAV at the address, then writes a small file into the
-  // folder, reads it and deletes it. Returns the address to use from now on, which differs when the server sent the
-  // request on, such as from HTTP to HTTPS.
-  Future<Uri> check() async {
+  // Looks for WebDAV at the address. Returns the storage at the address to use from now on, which differs when the server
+  // sent the request on, such as from HTTP to HTTPS. Both share the connection.
+  Future<WebDavStorage> find() async {
     Uri base = address;
     for (int redirects = 0;; redirects++) {
       http.StreamedResponse response = await _propfind(_uri(base, const [], isFolder: true), depth: 0);
@@ -242,8 +242,13 @@ class WebDavStorage implements FileStorage {
       if (status == 401 || status == 403 || status == 429 || status >= 500) throw _refusal(status);
       throw StorageException(StorageProblem.wrongAddress, status: status);
     }
-    WebDavStorage storage =
-        WebDavStorage(address: base, user: user, password: password, folder: folder, client: _client);
+    return WebDavStorage(address: base, user: user, password: password, folder: folder, client: _client);
+  }
+
+  // Checks the address, the user and the folder: looks for WebDAV at the address, then writes a small file into the
+  // folder, reads it and deletes it. Returns the address to use from now on.
+  Future<Uri> check() async {
+    WebDavStorage storage = await find();
     String name = "connection-test-${uuid.v4().substring(0, 8)}.txt";
     Uint8List content = utf8.encode("Cashcaval writes this file to check the connection, and deletes it.");
     await storage._createFolders(const []);
@@ -251,7 +256,17 @@ class WebDavStorage implements FileStorage {
     Uint8List read = await storage.read(name);
     await storage.delete(name);
     if (!listEquals(read, content)) throw const StorageException(StorageProblem.failed);
-    return base;
+    return storage.address;
+  }
+
+  // Returns the names of the folders directly in a path below the address, for the user to pick one. Null when the path
+  // is missing.
+  Future<List<String>?> foldersIn(String path) async {
+    http.StreamedResponse response = await _propfind(_uri(address, _segments(path), isFolder: true), depth: 1);
+    Uint8List body = await _bodyOf(response);
+    if (response.statusCode == 404) return null;
+    if (response.statusCode != 207) throw _refusal(response.statusCode);
+    return readFolders(body);
   }
 
   // Returns the address that a server sends the request on to, or null. The password goes only to the same host, and
@@ -300,34 +315,62 @@ class WebDavStorage implements FileStorage {
   }
 }
 
-// Returns the files in the answer to a PROPFIND request, without the folders.
-List<StorageEntry> readMultiStatus(Uint8List body) {
-  XmlDocument document;
+// Returns the entries in the answer to a PROPFIND request.
+Iterable<XmlElement> _entriesIn(Uint8List body) {
   try {
-    document = XmlDocument.parse(utf8.decode(body, allowMalformed: true));
+    return XmlDocument.parse(utf8.decode(body, allowMalformed: true))
+        .findAllElements("response", namespaceUri: "DAV:");
   } on XmlException {
     throw const StorageException(StorageProblem.failed);
   }
+}
+
+String? _textOf(XmlElement entry, String name) =>
+    entry.findAllElements(name, namespaceUri: "DAV:").firstOrNull?.innerText.trim();
+
+bool _isFolder(XmlElement entry) => entry.findAllElements("collection", namespaceUri: "DAV:").isNotEmpty;
+
+// Returns the files in the answer to a PROPFIND request, without the folders.
+List<StorageEntry> readMultiStatus(Uint8List body) {
   List<StorageEntry> files = [];
-  for (XmlElement response in document.findAllElements("response", namespaceUri: "DAV:")) {
-    String? textOf(String name) =>
-        response.findAllElements(name, namespaceUri: "DAV:").firstOrNull?.innerText.trim();
-    if (response.findAllElements("collection", namespaceUri: "DAV:").isNotEmpty) continue;
-    String? name = _nameIn(textOf("href") ?? "");
+  for (XmlElement entry in _entriesIn(body)) {
+    if (_isFolder(entry)) continue;
+    String? name = _partsOfHref(entry)?.lastOrNull;
     if (name == null) continue;
     files.add(StorageEntry(
       name: name,
-      size: int.tryParse(textOf("getcontentlength") ?? "") ?? 0,
-      modified: parseHttpDate(textOf("getlastmodified")),
+      size: int.tryParse(_textOf(entry, "getcontentlength") ?? "") ?? 0,
+      modified: parseHttpDate(_textOf(entry, "getlastmodified")),
     ));
   }
   return files;
 }
 
-// Returns the last part of an address or a path, or null when it can't be read.
-String? _nameIn(String href) {
+// Returns the names of the folders in the answer to a PROPFIND request of depth 1, in alphabetical order. Leaves out the
+// hidden ones.
+List<String> readFolders(Uint8List body) {
+  List<(List<String>, bool)> entries = [
+    for (XmlElement entry in _entriesIn(body))
+      if (_partsOfHref(entry) case List<String> parts) (parts, _isFolder(entry)),
+  ];
+  // The folder itself is an entry, too. Its address has one part less than those of its content. It isn't compared with
+  // the address of the request, because a proxy in front of the server can change the start of it.
+  int depth = entries.fold(0, (depth, entry) => max(depth, entry.$1.length));
+  if (entries.length < 2 || depth == 0) return [];
+  return [
+    for (var (List<String> parts, bool isFolder) in entries)
+      if (isFolder && parts.length == depth && !parts.last.startsWith(".") && _fitsInPath(parts.last)) parts.last,
+  ]..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+}
+
+// Whether a path can lead to a folder with the name. Slashes separate the parts of a path, and the spaces around a part
+// get lost.
+bool _fitsInPath(String name) => !name.contains("/") && name.trim() == name;
+
+// Returns the parts of an entry's address or path. Null when it can't be read, such as one that isn't UTF-8.
+List<String>? _partsOfHref(XmlElement entry) {
   try {
-    return Uri.parse(href).pathSegments.where((segment) => segment != "").lastOrNull;
+    return Uri.parse(_textOf(entry, "href") ?? "").pathSegments.where((segment) => segment != "").toList();
   } catch (e) {
     return null;
   }

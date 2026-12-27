@@ -270,6 +270,56 @@ void main() {
     expect((error as StorageException).problem, StorageProblem.unreachable);
   });
 
+  group('the folders to pick from', () {
+    test('are the ones directly in a path, in alphabetical order, without files and hidden folders', () async {
+      server.folders.addAll(["Photos", "apps", "Документы", "Apps & more", "apps/Budget", "apps/Budget/Old", ".trash"]);
+      server.files["note.txt"] = bytes("x");
+      server.files["apps/list.txt"] = bytes("x");
+      WebDavStorage storage = open(folder: "");
+      expect(await storage.foldersIn(""), ["apps", "Apps & more", "Photos", "Документы"]);
+      expect(await storage.foldersIn("apps"), ["Budget"]);
+      expect(await storage.foldersIn("apps/Budget"), ["Old"]);
+      expect(await storage.foldersIn("apps/Budget/Old"), isEmpty);
+      server.listsWholeAddresses = true;
+      expect(await storage.foldersIn("apps/Budget"), ["Old"]);
+    });
+
+    test('are none of a path that is missing, and an error where the user may not look', () async {
+      expect(await open(folder: "").foldersIn("Missing"), isNull);
+      server.refuse = (method, path) => 403;
+      await expectLater(open(folder: "").foldersIn(""), throwsProblem(StorageProblem.denied, 403));
+      server.refuse = null;
+      await expectLater(open(folder: "", password: "wrong").foldersIn(""), throwsProblem(StorageProblem.refused, 401));
+    });
+
+    test('are read at the address that the server sent the request on to', () async {
+      server.folders.add("Photos");
+      server.redirect = (uri) => uri.path.startsWith("/files") ? "/dav/files/mira/" : null;
+      WebDavStorage storage = await open(address: server.address.replace(path: "/files"), folder: "").find();
+      expect(storage.address, server.address);
+      expect(await storage.foldersIn(""), ["Photos"]);
+    });
+
+    test('are found behind a proxy that changes the start of the paths', () {
+      String entry(String href, {bool isFolder = true}) => "<d:response><d:href>$href</d:href><d:propstat><d:prop>"
+          "<d:resourcetype>${isFolder ? "<d:collection/>" : ""}</d:resourcetype></d:prop></d:propstat></d:response>";
+      List<String> foldersOf(List<String> entries) =>
+          readFolders(utf8.encode('<d:multistatus xmlns:d="DAV:">${entries.join()}</d:multistatus>'));
+      expect(foldersOf([entry("/inside/dav/"), entry("/inside/dav/One/"), entry("/inside/dav/Two%20%26%20Three")]),
+          ["One", "Two & Three"]);
+      expect(foldersOf([entry("/"), entry("/One/"), entry("/a.txt", isFolder: false)]), ["One"]);
+      expect(foldersOf([entry("/dav/One/"), entry("/dav/One/a.txt", isFolder: false)]), isEmpty);
+      expect(foldersOf([entry("/dav/One/")]), isEmpty);
+      expect(foldersOf([]), isEmpty);
+      // Names that a path can't hold.
+      expect(foldersOf([entry("/dav/"), entry("/dav/A%2FB/"), entry("/dav/%20C/"), entry("/dav/D/")]), ["D"]);
+      // Names that aren't UTF-8 can't be read.
+      expect(foldersOf([entry("/dav/One/"), entry("/dav/One/%E9t%E9/")]), isEmpty);
+      expect(foldersOf([entry("/"), entry("/%E9t%E9/"), entry("/One/")]), ["One"]);
+      expect(foldersOf([entry("::"), entry("::")]), isEmpty);
+    });
+  });
+
   group('the check of a new connection', () {
     test('writes a small file into the folder and deletes it', () async {
       expect(await open().check(), server.address);
