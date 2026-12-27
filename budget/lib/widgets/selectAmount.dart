@@ -79,6 +79,7 @@ class SelectAmount extends StatefulWidget {
     Key? key,
     required this.setSelectedAmount,
     this.amountPassed = "", //the string of calculations
+    this.amountIsSuggested = false,
     this.next,
     this.popWithAmount = false,
     this.nextLabel,
@@ -108,6 +109,9 @@ class SelectAmount extends StatefulWidget {
   }) : super(key: key);
   final Function(double, String) setSelectedAmount;
   final String amountPassed;
+  // Whether amountPassed is a suggestion of the app, which the first digit replaces. A digit goes behind an amount
+  // that the user typed or saved.
+  final bool amountIsSuggested;
   final VoidCallback? next;
   final bool popWithAmount;
   final String? nextLabel;
@@ -149,6 +153,8 @@ class SelectAmount extends StatefulWidget {
 
 class _SelectAmountState extends State<SelectAmount> {
   String amount = "";
+  // Whether the amount is still the suggestion that the pad opened with.
+  late bool suggested = widget.amountIsSuggested;
 
   FocusNode _focusNode = FocusNode();
   late FocusAttachment _focusAttachment;
@@ -363,6 +369,14 @@ class _SelectAmountState extends State<SelectAmount> {
       else
         HapticFeedback.selectionClick();
     }
+    if (suggested && input != "") {
+      suggested = false;
+      bool digit = RegExp(r'^[0-9]+$').hasMatch(input);
+      // An operator goes on with the suggestion: "42 + 3".
+      if (digit || (input == "." && !usesAutoDecimals())) {
+        setState(() => amount = "");
+      }
+    }
     if (usesAutoDecimals()) {
       if (RegExp(r'^[0-9]+$').hasMatch(input)) {
         setAutoDecimalAmount((digits) => digits + input);
@@ -427,6 +441,7 @@ class _SelectAmountState extends State<SelectAmount> {
   }
 
   void removeToAmount() {
+    suggested = false;
     if (appStateSettings["numberPadHapticFeedback"] == true) {
       HapticFeedback.mediumImpact();
     }
@@ -451,6 +466,7 @@ class _SelectAmountState extends State<SelectAmount> {
   }
 
   void removeAll() {
+    suggested = false;
     setState(() {
       amount = "";
     });
@@ -549,7 +565,7 @@ class _SelectAmountState extends State<SelectAmount> {
   }
 
   bool canChange() {
-    if (includesOperations(amount, false)) {
+    if (suggested || includesOperations(amount, false)) {
       return true;
     } else if (appStateSettings["autoDecimals"] == true) {
       return amount.replaceAll(RegExp(r'[^0-9]'), "").length < 15;
@@ -563,6 +579,7 @@ class _SelectAmountState extends State<SelectAmount> {
   pasteFromClipboard() async {
     double? amount = await readAmountFromClipboard();
     if (amount != null) {
+      suggested = false;
       setState(() {
         this.amount = amount.toString();
       });

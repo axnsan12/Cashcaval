@@ -266,6 +266,28 @@ class CompositeItemDraft {
       );
 }
 
+// The fields of an item that a user can change, for telling whether an item was changed.
+List<Object?> itemSignature(CompositeItemDraft item) => [
+      item.transactionPk,
+      item.name.trim(),
+      item.amount,
+      item.kind.index,
+      item.categoryPk,
+      item.subCategoryPk,
+      item.note.trim(),
+      [...item.tagPks]..sort(),
+      [...item.personPks]..sort(),
+      item.objectiveFk,
+      [...?item.budgetFksExclude]..sort(),
+      item.quantity,
+      item.quantityUnit,
+      item.unitPrice,
+      item.transferWalletPk,
+      item.legAmount,
+      item.mainKey,
+      item.linkType?.index,
+    ];
+
 // A composite the editor is working on: the header and the fields its items share.
 class CompositeDraft {
   CompositeDraft({

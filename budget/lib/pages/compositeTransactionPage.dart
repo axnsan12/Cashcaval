@@ -157,29 +157,7 @@ String draftSignature(CompositeDraft d) => jsonEncode({
       // Once there are items, these are the tags and people of the items.
       if (d.items.isEmpty)
         "labels": [_sorted(d.newItemTagPks), _sorted(d.newItemPersonPks)],
-      "items": [
-        for (CompositeItemDraft i in d.items)
-          [
-            i.transactionPk,
-            i.name.trim(),
-            i.amount,
-            i.kind.index,
-            i.categoryPk,
-            i.subCategoryPk,
-            i.note.trim(),
-            _sorted(i.tagPks),
-            _sorted(i.personPks),
-            i.objectiveFk,
-            _sorted(i.budgetFksExclude ?? []),
-            i.quantity,
-            i.quantityUnit,
-            i.unitPrice,
-            i.transferWalletPk,
-            i.legAmount,
-            i.mainKey,
-            i.linkType?.index,
-          ]
-      ],
+      "items": [for (CompositeItemDraft i in d.items) itemSignature(i)],
     });
 
 List<String> _sorted(List<String> pks) => [...pks]..sort();

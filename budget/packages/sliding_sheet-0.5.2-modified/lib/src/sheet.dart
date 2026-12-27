@@ -877,12 +877,18 @@ class _SlidingSheetState extends State<SlidingSheet>
     widget.onDismissPrevented?.call(backButton, backDrop);
   }
 
+  // The extent when the pointer went down on the sheet or on its backdrop.
+  double _extentAtPointerDown = 0.0;
+
   void _handleNonDismissableSnapBack() {
     // didEndScroll doesn't work reliably in ScrollPosition. There
     // should be a better solution to this problem.
     if (isDialog && !widget.isDismissable && currentExtent < minExtent) {
+      // A short drag is no attempt to close the sheet. A sheet whose content just grew is below its min
+      // extent without a drag.
+      final draggedDown = _extentAtPointerDown - currentExtent > minExtent / 10;
       snapToExtent(minExtent);
-      _onDismissPrevented();
+      if (draggedDown) _onDismissPrevented();
     }
   }
 
@@ -1054,6 +1060,7 @@ class _SlidingSheetState extends State<SlidingSheet>
 
   Widget _buildScrollView() {
     Widget scrollView = Listener(
+      onPointerDown: (_) => _extentAtPointerDown = currentExtent,
       onPointerUp: (_) => _handleNonDismissableSnapBack(),
       child: () {
         if (widget.customBuilder != null) {
@@ -1219,6 +1226,7 @@ class _SlidingSheetState extends State<SlidingSheet>
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.translucent,
+      onVerticalDragDown: (_) => _extentAtPointerDown = currentExtent,
       onVerticalDragStart: (details) {
         start = details.localPosition.dy;
         end = start;

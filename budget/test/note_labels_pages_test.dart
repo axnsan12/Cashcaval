@@ -1133,6 +1133,8 @@ void main() {
       await makeTag();
       await tester.binding.handlePopRoute();
       await settle(tester);
+      await tester.tap(find.text("Discard"));
+      await settle(tester);
       expect(sheet, findsNothing);
       expect(draft.unsavedLabels.of(LabelKind.tag), isEmpty);
       expect(inRow(LabelKind.tag, "#kfc"), findsNothing);

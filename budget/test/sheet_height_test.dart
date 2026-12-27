@@ -28,6 +28,7 @@ void main() {
     double height, {
     required bool fullSnap,
     bool settle = true,
+    VoidCallback? onDismissPrevented,
   }) async {
     contentHeight.value = height;
     tester.view.physicalSize = const Size(360, 800);
@@ -52,6 +53,8 @@ void main() {
     openBottomSheet(
       page,
       fullSnap: fullSnap,
+      canDismiss: onDismissPrevented == null ? null : () => false,
+      onDismissPrevented: ({required bool backButton}) => onDismissPrevented?.call(),
       ValueListenableBuilder(
         valueListenable: contentHeight,
         builder: (context, height, child) =>
@@ -74,6 +77,33 @@ void main() {
 
   double bottomOfButton(WidgetTester tester) =>
       tester.getRect(find.byKey(send)).bottom;
+
+  testWidgets('a sheet that may not close asks on a drag, and not on a tap while its content grows', (
+    tester,
+  ) async {
+    int asked = 0;
+    await open(tester, 300, fullSnap: true, onDismissPrevented: () => asked++);
+    contentHeight.value = 500;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.tapAt(const Offset(180, 700));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(asked, 0);
+    expect(topOf(tester), closeTo(300, 0.01));
+
+    // Lets go of the sheet below its place, without speed. Each drag begins with 20 of touch slop.
+    for ((double, int) drag in [(50, 0), (200, 1)]) {
+      await tester.timedDragFrom(const Offset(180, 350), Offset(0, drag.$1), const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(asked, drag.$2);
+      expect(topOf(tester), closeTo(300, 0.01));
+    }
+    await tester.tapAt(const Offset(180, 100));
+    await tester.pumpAndSettle();
+    expect(asked, 2);
+    expect(tester.takeException(), isNull);
+  });
 
   for (double height in [300, 500, 700, 765, 776]) {
     testWidgets('fullSnap opens content of $height at its full height', (

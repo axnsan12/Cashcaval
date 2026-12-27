@@ -249,6 +249,105 @@ void main() {
     expect(header.categoryFk, "food");
   });
 
+  // Opens the sheet of a new item of a split of 84.20.
+  Future<void> openNewItem(WidgetTester tester) async {
+    await seed(tester);
+    Transaction shop = (await tester.runAsync<Transaction?>(() => row("shop")))!;
+    await pumpAndOpen(tester, (context) => openSplitEditor(context, shop));
+    await tester.tap(find.byKey(const ValueKey("add-item")));
+    await settle(tester);
+  }
+
+  Finder amountText(String amount) =>
+      find.descendant(of: find.byKey(const ValueKey("item-amount")), matching: find.text(amount));
+
+  testWidgets('the first digit replaces the amount that a new item starts with, and not a typed one',
+      (tester) async {
+    await openNewItem(tester);
+    expect(amountText("84.20 USD"), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey("item-amount")));
+    await settle(tester);
+    await keypad(tester, "12");
+    await tester.tap(find.text("Set Amount"));
+    await settle(tester);
+    expect(amountText("12 USD"), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey("item-amount")));
+    await settle(tester);
+    await keypad(tester, "5");
+    await tester.tap(find.text("Set Amount"));
+    await settle(tester);
+    expect(amountText("125 USD"), findsOneWidget);
+  });
+
+  // Every way to close the item sheet without a button.
+  final Map<String, Future<void> Function(WidgetTester tester)> waysOut = {
+    "Back": (tester) => tester.binding.handlePopRoute(),
+    "a tap outside": (tester) => tester.tapAt(const Offset(250, 5)),
+    "a swipe": (tester) => tester.fling(
+        find.descendant(of: find.byType(CategoryHeading), matching: find.byType(TextFont)).first,
+        const Offset(0, 900),
+        3000),
+  };
+
+  for (MapEntry<String, Future<void> Function(WidgetTester tester)> way in waysOut.entries) {
+    testWidgets('leaving the item sheet with ${way.key} asks before typed text is lost', (tester) async {
+      await openNewItem(tester);
+      Finder sheet = find.byType(CompositeItemSheet);
+      Finder name = find.descendant(of: sheet, matching: find.byType(TextField)).first;
+
+      // Nothing was typed, or it was taken back.
+      await way.value(tester);
+      await settle(tester);
+      expect(sheet, findsNothing);
+      expect(find.text("Discard Changes?"), findsNothing);
+      await tester.tap(find.byKey(const ValueKey("add-item")));
+      await settle(tester);
+      await tester.enterText(name, "Soap");
+      await settle(tester);
+      await tester.enterText(name, "");
+      await settle(tester);
+      await way.value(tester);
+      await settle(tester);
+      expect(sheet, findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey("add-item")));
+      await settle(tester);
+      await tester.enterText(name, "Soap");
+      await settle(tester);
+      await way.value(tester);
+      await settle(tester);
+      expect(find.text("Discard Changes?"), findsOneWidget);
+      await tester.tap(find.text("Cancel").last);
+      await settle(tester);
+      expect(find.descendant(of: sheet, matching: find.text("Soap")), findsOneWidget);
+      await way.value(tester);
+      await settle(tester);
+      await tester.tap(find.text("Discard"));
+      await settle(tester);
+      expect(sheet, findsNothing);
+      expect(find.byType(CompositeTransactionPage), findsOneWidget);
+      expect(find.text("Soap"), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('leaving the item sheet asks before a typed amount is lost', (tester) async {
+    await openNewItem(tester);
+    // A tap right after typing asks nothing.
+    await tester.enterText(
+        find.descendant(of: find.byType(CompositeItemSheet), matching: find.byType(TextField)).first, "Soap");
+    await tester.tap(find.byKey(const ValueKey("item-amount")));
+    await settle(tester);
+    expect(find.text("Discard Changes?"), findsNothing);
+    await keypad(tester, "12");
+    await tester.tap(find.text("Set Amount"));
+    await settle(tester);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.text("Discard Changes?"), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a new item of a split starts with the transaction\'s goal and budgets', (tester) async {
     await seed(tester);
     await tester.runAsync(() async {

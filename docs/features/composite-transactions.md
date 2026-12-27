@@ -349,8 +349,13 @@ transfer item's heading reads "Transfer" and has no picker.
     (`buildBalanceTransferLegs`, `defaultTransferRate`). Editing it fixes the transfer's own rate.
   - Item note and item tags. A transfer item has no category, quantity, goal, budget exclusions or
     link: it is a Balance Correction row, which Summary and budgets leave out.
-- Buttons: "Delete Item" and "Done". The Rest has "Cancel" in place of "Delete Item" while the total is
-  kept. Done with Keep Total on shows the Rest's new amount in a snackbar line ("Rest: −72.20").
+- Buttons: "Delete Item" and "Done". A new item, and the Rest while the total is kept, have "Cancel" in
+  place of "Delete Item". Done with Keep Total on shows the Rest's new amount in a snackbar line ("Rest:
+  −72.20").
+- A new item starts with the amount that the total still lacks. It is a suggestion, so on the number pad
+  the first digit replaces it, while an operator goes on with it ("42 + 3"). An amount that the user typed
+  or saved before stays, and digits go behind it.
+- Back, a swipe and a tap outside ask "Discard Changes?" once something in the sheet was changed.
 
 ### Splitting an existing transaction (screens 5, 6, 16, 17)
 

@@ -318,6 +318,8 @@ class _SlidingSheetScrollPosition extends ScrollPositionWithSingleContext {
 
     if (shouldMakeSheetNonDismissable) {
       disposeDragCancelCallback();
+      // Ends the hold or the drag, which waits for the next activity.
+      goIdle();
       return;
     }
 

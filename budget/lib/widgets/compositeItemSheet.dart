@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
@@ -17,6 +19,7 @@ import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/categoryHeading.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
+import 'package:budget/widgets/openPopup.dart' show discardChangesPopup;
 import 'package:budget/widgets/selectAmount.dart';
 import 'package:budget/widgets/accountPicker.dart';
 import 'package:budget/widgets/selectChips.dart';
@@ -47,8 +50,9 @@ class CompositeItemSheetResult {
   final bool deleted;
 }
 
-// Opens the sheet for one item of `draft`. Returns null when the user closes it without Done. Without
-// `canDelete`, as for the Not itemized amount, the sheet has Cancel in place of Delete Item.
+// Opens the sheet for one item of `draft`. Returns null when the user closes it without Done, which Back, a swipe
+// and a tap outside ask about once something was changed. Without `canDelete`, as for the Not itemized amount, the
+// sheet has Cancel in place of Delete Item.
 Future<CompositeItemSheetResult?> openCompositeItemSheet(
   BuildContext context, {
   required CompositeItemDraft item,
@@ -60,10 +64,14 @@ Future<CompositeItemSheetResult?> openCompositeItemSheet(
   TransactionCategory? category = await _categoryOrNull(item.categoryPk);
   TransactionCategory? subCategory = await _categoryOrNull(item.subCategoryPk);
   if (!context.mounted) return null;
+  GlobalKey<_CompositeItemSheetState> sheet = GlobalKey();
   dynamic result = await openBottomSheet(
     context,
     fullSnap: true,
+    canDismiss: () => sheet.currentState?.hasChanges != true,
+    onDismissPrevented: ({required bool backButton}) => discardChangesPopup(context, forceShow: true),
     CompositeItemSheet(
+      key: sheet,
       item: item.copy(),
       draft: draft,
       isNew: isNew,
@@ -123,6 +131,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
     onSelectionChanged: () {
       item.tagPks = noteLabels.selectedPks(LabelKind.tag);
       item.personPks = noteLabels.selectedPks(LabelKind.person);
+      checkForChanges();
     },
     unsaved: widget.draft.unsavedLabels,
   );
@@ -133,9 +142,42 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
   // The transaction the item gives money back for.
   Transaction? linkTarget;
 
+  // The item as the sheet opened.
+  late final String openedItem = signature();
+  // Whether closing the sheet now would lose a change.
+  bool hasChanges = false;
+  // Whether the item still has the amount that a new one starts with: what the total lacks.
+  late bool amountIsSuggested = widget.isNew && item.amount != 0;
+
+  // A tap on a chip writes in the note without `onChanged`, so the text comes from the fields.
+  String signature() => jsonEncode(itemSignature(item.copy()
+    ..name = nameController.text
+    ..note = noteController.text));
+
+  // Tells the sheet when it may or may not close anymore.
+  void checkForChanges() {
+    bool changed = signature() != openedItem;
+    if (changed == hasChanges) return;
+    hasChanges = changed;
+    // The sheet can't rebuild while this widget builds.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) SheetController.of(context)?.rebuild();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    checkForChanges();
+  }
+
   @override
   void initState() {
     super.initState();
+    openedItem;
+    nameController.addListener(checkForChanges);
+    noteController.addListener(checkForChanges);
     loadCategories();
     // The row of subcategories opens after the sheet took its height.
     if (widget.category != null) fitSheet(after: const [850]);
@@ -332,6 +374,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
     required String? walletPk,
     required void Function(double amount) onAmount,
     bool allDecimals = false,
+    bool suggested = false,
     String? originalCurrency,
   }) async {
     await openBottomSheet(
@@ -350,6 +393,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
           amountPassed: initial == null || initial == 0
               ? ""
               : removeTrailingZeroes(initial.abs().toString()),
+          amountIsSuggested: suggested,
           setSelectedAmount: (amount, _) => setState(() => onAmount(amount)),
           next: () => popRoute(context),
           nextLabel: "set-amount".tr(),
@@ -633,10 +677,13 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
       onTap: () => enterAmount(
         title: "amount".tr(),
         initial: item.amount,
+        suggested: amountIsSuggested,
         walletPk: widget.draft.walletPk,
         originalCurrency: widget.draft.currency?.originalCurrency,
-        onAmount: (amount) =>
-            applyQuantity(item, amount: amount, decimals: decimals),
+        onAmount: (amount) {
+          amountIsSuggested = false;
+          applyQuantity(item, amount: amount, decimals: decimals);
+        },
       ),
     );
     return [
@@ -671,15 +718,20 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
                 onTap: () => enterAmount(
                   title: "unit-price".tr(),
                   initial: item.unitPrice,
+                  // A quantity divides the suggested amount.
+                  suggested: amountIsSuggested,
                   walletPk: widget.draft.walletPk,
                   originalCurrency: widget.draft.currency?.originalCurrency,
                   allDecimals: true,
-                  onAmount: (price) => applyQuantity(
-                    item,
-                    quantity: item.quantity ?? 1,
-                    unitPrice: price,
-                    decimals: decimals,
-                  ),
+                  onAmount: (price) {
+                    amountIsSuggested = false;
+                    applyQuantity(
+                      item,
+                      quantity: item.quantity ?? 1,
+                      unitPrice: price,
+                      decimals: decimals,
+                    );
+                  },
                 ),
               ),
             ),
@@ -767,10 +819,13 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
                 onTap: () => enterAmount(
                   title: "amount".tr(),
                   initial: item.amount,
+                  suggested: amountIsSuggested,
                   walletPk: widget.draft.walletPk,
                   originalCurrency: widget.draft.currency?.originalCurrency,
-                  onAmount: (amount) =>
-                      item.amount = outgoing ? -amount.abs() : amount.abs(),
+                  onAmount: (amount) {
+                    amountIsSuggested = false;
+                    item.amount = outgoing ? -amount.abs() : amount.abs();
+                  },
                 ),
                 child: Padding(
                   padding: const EdgeInsetsDirectional.symmetric(vertical: 6),
