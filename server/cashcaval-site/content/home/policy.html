@@ -23,7 +23,7 @@
 <main class="wrap">
 <article>
   <h1>Privacy policy and terms of use</h1>
-  <p class="updated">Last updated December 26, 2026</p>
+  <p class="updated">Last updated December 27, 2026</p>
 
   <p>Cashcaval is a budget and expense tracker for Android and the web. This page covers the Cashcaval
     app, the web app at <code>cashcaval.cvjd.me/app</code> and this website: first how Cashcaval
@@ -36,6 +36,8 @@
     <li>Cashcaval shows no ads and contains no analytics, tracking or crash-reporting code.</li>
     <li>Backups and sync use your own Google Drive or your own WebDAV server, and only once you connect
       one of them.</li>
+    <li>If your phone's own backup is on, Android also saves a copy of the app's data
+      (<a href="#on-device">what's in it</a>).</li>
     <li>Optional features that talk to other services (Gemini, OpenRouter, the bank connection) use keys you
       provide and run only when you turn them on or ask for them.</li>
   </ul>
@@ -45,6 +47,13 @@
     on your device. In the web app they are stored in your browser's storage for
     <code>cashcaval.cvjd.me</code>. Uninstalling the app, or clearing the site's data in the browser,
     deletes them.</p>
+  <p><strong>Android's own backup.</strong> If backup is on in your phone's settings, Android also saves a
+    copy of the app's data, usually to your Google account, to restore it on this phone or another one.
+    That copy can include the database, the settings, the backups kept on the phone, the address and
+    username of your WebDAV server, and the recent notifications the app keeps. Your passwords, your API
+    keys and the bank connection's private key can't be read from it: they're protected by a key that
+    never leaves your phone. The diagnostics log and AI suggestions you haven't answered yet aren't in it.
+    Cashcaval doesn't run this backup and can't see it. You can turn it off in Android's settings.</p>
 
   <h2 id="google">Google sign-in, backups and sync</h2>
   <p>Signing in with Google is optional. When you sign in, Cashcaval asks Google for:</p>
@@ -73,8 +82,9 @@
   <p>Instead of Google Drive, you can connect a WebDAV server, such as a Nextcloud account or a NAS at
     home. The data that syncs your devices and your backups then go into a folder there, directly from
     your device and never through a server run by Cashcaval. The files aren't encrypted, so whoever
-    runs the server can read them. The server's address, your username and your password stay on your
-    device. When the server is in your home network, Android 17 and later ask you to let Cashcaval reach
+    runs the server can read them. Cashcaval keeps the server's address, your username and your password on
+    your device. <a href="#on-device">Android's own backup</a>, if it's on, includes the address and the
+    username. When the server is in your home network, Android 17 and later ask you to let Cashcaval reach
     nearby devices; it uses that only to reach your server. Transaction attachments still go to Google
     Drive.</p>
 
@@ -98,7 +108,8 @@
   <p>If you give Cashcaval access to notifications, it reads notifications from the apps you choose,
     such as your bank or wallet app, to record transactions. Reading happens on your device. Cashcaval
     keeps the most recent notifications on the device so you can write rules for them, and a
-    diagnostics log you can share yourself. Neither leaves the device unless you share it.</p>
+    diagnostics log you can share yourself. Cashcaval sends neither anywhere unless you share it, but
+    <a href="#on-device">Android's own backup</a>, if it's on, includes the notifications.</p>
 
   <h2 id="bank">Bank connection (optional, Android)</h2>
   <p>The bank connection fetches your transactions and balances through

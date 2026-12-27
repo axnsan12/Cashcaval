@@ -428,8 +428,9 @@ abstract class FileStorage {
 - **The connection** stays on the device: its kind, address, user name and folder in SharedPreferences
   (`storageConnection`), and its password in the secret store. It never enters the settings, the database, backups or
   sync. After a restore, the device keeps its own connection. Two devices can reach one provider by different addresses,
-  or pick the local folder at different places. A phone that Android sets up from another one gets the connection without
-  the password, and asks for it at the first sync.
+  or pick the local folder at different places.
+- **Android's own backup** of the phone includes the connection without the password, and the privacy policy says so. A
+  phone that Android sets up from another one asks for the password at the first sync.
 - **"Connected"** takes the place of "signed in to Google" for sync, backups, the backup banner, pull to refresh and
   onboarding.
 - **Google Drive** has no stored connection. It is the storage of a device that is signed in to Google and never picked
