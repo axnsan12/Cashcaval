@@ -104,6 +104,8 @@
                 <data android:scheme="https" android:host="cashcaval.cvjd.me" android:pathPrefix="/upcomingOverdueTransactionsPage"/>
                 <data android:scheme="https" android:host="cashcaval.cvjd.me" android:pathPrefix="/walletPage"/>
                 <data android:scheme="https" android:host="cashcaval.cvjd.me" android:pathPrefix="/eb/callback"/>
+                <!-- The link of an attachment in a note (docs/features/storage.md §8) -->
+                <data android:scheme="https" android:host="cashcaval.cvjd.me" android:path="/file"/>
             </intent-filter>
 
             <!-- Files shared from other apps: statements and receipts (docs/features/share-target.md §2).

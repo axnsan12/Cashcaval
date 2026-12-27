@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:budget/struct/commonDateFormats.dart';
+import 'package:budget/struct/files/namedFile.dart';
 import 'package:intl/intl.dart';
 
 /// The host of Cashcaval's links: `https://cashcaval.cvjd.me/<route>?<parameters>`.
@@ -189,6 +190,16 @@ AppLink? parseCashcavalLink(Uri uri, {bool anyHost = false, String basePath = "/
     return null;
   }
   return AppLink(route, params, extraPath: segments.sublist(1));
+}
+
+/// Returns the key of the file that a link from a note names
+/// (docs/features/storage.md §8), such as `https://cashcaval.cvjd.me/file#<key>`,
+/// or null for any other link. [anyHost] and [basePath] are those of
+/// [parseCashcavalLink].
+String? fileKeyOfAppLink(Uri uri, {bool anyHost = false, String basePath = "/"}) {
+  if (!anyHost && !isCashcavalLinkHost(uri)) return null;
+  if (uri.path != "/file" && uri.path != "${basePath}file") return null;
+  return fileKeyOfLink(fileLinkOf(uri.fragment));
 }
 
 /// Parses a link amount. Returns null for a missing, blank, unreadable,

@@ -34,6 +34,7 @@ import 'package:budget/struct/transactionLinks.dart' show lastFeeCategory;
 import 'package:budget/struct/webBasePath.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart';
+import 'package:budget/widgets/openAttachment.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/openSnackbar.dart';
@@ -46,6 +47,11 @@ import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:budget/widgets/tableEntry.dart';
 import 'package:provider/provider.dart';
+
+/// The address with which the web app was opened. Flutter takes the part after
+/// the # out of the address once the app runs, and the link of a file has its
+/// key there.
+Uri webStartAddress = Uri.base;
 
 Throttler appLinksThrottler = Throttler(duration: Duration(milliseconds: 350));
 
@@ -77,7 +83,7 @@ class _AppLinksWebState extends State<AppLinksWeb> {
     super.initState();
     // This delay is required by the web app
     Future.delayed(Duration(milliseconds: 0), () {
-      executeAppLink(navigatorKey.currentContext, Uri.base);
+      executeAppLink(navigatorKey.currentContext, webStartAddress);
     });
   }
 
@@ -171,6 +177,11 @@ Future executeAppLink(
   if (context == null) return;
   if (isCashcavalLinkHost(uri) && uri.path == "/eb/callback") {
     await openBankCallback(context, uri.queryParameters);
+    return;
+  }
+  String? filePk = fileKeyOfAppLink(uri, anyHost: kIsWeb, basePath: kIsWeb ? webBasePath() : "/");
+  if (filePk != null) {
+    await openNamedFile(context, filePk);
     return;
   }
   AppLink? link = parseCashcavalLink(

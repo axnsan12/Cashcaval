@@ -66,6 +66,8 @@ Future<void> cashcavalBackgroundMain() async {
 }
 
 void main() async {
+  // Cashcaval: before Flutter changes the address of the page.
+  if (kIsWeb) webStartAddress = Uri.base;
   captureLogs(() async {
     WidgetsFlutterBinding.ensureInitialized();
     registerFontLicenses();

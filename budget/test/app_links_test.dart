@@ -46,6 +46,19 @@ void main() {
       expect(link(cashcaval("addtransaction?amount=1")), null);
     });
 
+    test('the link of a file gives its key, also in the web app', () {
+      String filePk = "4oymiquy7qobjgx36tejs35zeq";
+      String? key(String url, {bool web = false}) =>
+          fileKeyOfAppLink(Uri.parse(url), anyHost: web, basePath: web ? "/app/" : "/");
+      expect(key("https://cashcaval.cvjd.me/file#$filePk"), filePk);
+      expect(key("https://cashcaval.cvjd.me/app/file#$filePk", web: true), filePk);
+      expect(key("http://localhost:5555/file#$filePk", web: true), filePk);
+      expect(key("https://example.com/file#$filePk"), null);
+      expect(key("https://cashcaval.cvjd.me/file"), null);
+      expect(key("https://cashcaval.cvjd.me/file#/"), null);
+      expect(link("https://cashcaval.cvjd.me/file#$filePk"), null);
+    });
+
     test('accepts any host on the web', () {
       AppLink? parsed = parseCashcavalLink(
         Uri.parse("http://localhost:5555/budgetPage?budgetPk=2"),

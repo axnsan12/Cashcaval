@@ -114,6 +114,7 @@ expect /.well-known/assetlinks.json '200|application/json*|*|'
 
 expect '/addTransaction?amount=-4.50&title=Coffee' '302|*|*|*/app/addTransaction?amount=-4.50&title=Coffee'
 expect /walletPage '302|*|*|*/app/walletPage'
+expect /file '302|*|*|*/app/file'
 expect /app '301|*|*|*/app/'
 
 if [ "$full" = --full ]; then
