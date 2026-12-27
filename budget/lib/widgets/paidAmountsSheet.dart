@@ -97,7 +97,7 @@ class _PaidAmountsSheetState extends State<PaidAmountsSheet> {
     AllWallets wallets = Provider.of<AllWallets>(context);
     TransactionWallet? account = wallets.indexedByPk[widget.draft.walletPk];
     String money(double amount) =>
-        (amount == 0 ? "" : amount < 0 ? "−" : "+") +
+        signOf(amount) +
         convertToMoney(wallets, amount.abs(),
             currencyKey: widget.draft.currencyIn(account), decimals: widget.draft.decimalsIn(account));
     Color colorOf(bool income) => getColor(context, income ? "incomeAmount" : "expenseAmount");

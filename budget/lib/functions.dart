@@ -327,6 +327,9 @@ String spaceCurrencyCode(String text, String code) {
   return before + code + after;
 }
 
+// The sign before an amount that is shown without its own: "−", "+", or nothing for 0.
+String signOf(double amount) => amount == 0 ? "" : amount < 0 ? "−" : "+";
+
 // Formats a signed amount with every decimal: "−€12.00", "+€5.00". `plus` adds the sign to amounts above zero.
 // Without a currency, it formats the number alone.
 String signedMoneyText(
@@ -336,7 +339,7 @@ String signedMoneyText(
   int decimals = 2,
   bool plus = true,
 }) =>
-    (amount < 0 ? "−" : (plus && amount > 0 ? "+" : "")) +
+    (plus || amount < 0 ? signOf(amount) : "") +
     convertToMoney(
       allWallets,
       amount.abs(),

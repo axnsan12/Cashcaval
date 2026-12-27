@@ -1382,7 +1382,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         TextFont(
-                          text: (total < 0 ? "−" : total > 0 ? "+" : "") +
+                          text: signOf(total) +
                               convertToMoney(wallets, total.abs(),
                                   currencyKey: currency, decimals: decimals),
                           fontSize: 32,
@@ -1831,7 +1831,7 @@ class _EditorItemRow extends StatelessWidget {
             ),
             SizedBox(width: 8),
             TextFont(
-              text: (item.amount == 0 ? "" : item.amount < 0 ? "−" : "+") +
+              text: signOf(item.amount) +
                   convertToMoney(wallets, item.amount.abs(),
                       currencyKey: currency, decimals: decimals),
               fontSize: 15,

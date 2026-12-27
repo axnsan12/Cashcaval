@@ -510,6 +510,39 @@ void main() {
     });
   }
 
+  testWidgets('a fee of 0 has no sign and the colour of an expense', (tester) async {
+    await openPage(
+      tester,
+      (db) async {
+        await addRow(db, "game", -480, repeats: false);
+        await addRow(db, "fee", -2.4, category: "fees", to: "game", repeats: false);
+        await addRow(db, "free", 0, category: "fees", to: "game", repeats: false);
+      },
+      (context, db) => openRow(context, db, "game"),
+    );
+    Finder amount(String text) => find.descendant(
+        of: find.byType(LinkedCard), matching: find.byWidgetPredicate((w) => w is TextFont && w.text == text));
+    expect(amount("+0 RON"), findsNothing);
+    expect(tester.widget<TextFont>(amount("0 RON")).textColor,
+        tester.widget<TextFont>(amount("−2.40 RON")).textColor);
+  });
+
+  testWidgets('the question on a deletion has no sign when the linked ones come to nothing', (tester) async {
+    await openPage(
+      tester,
+      (db) async {
+        await addRow(db, "game", -480, repeats: false);
+        await addRow(db, "fee", -2.4, category: "fees", to: "game", repeats: false);
+        await addRow(db, "cashback", 2.4, to: "game", type: TransactionLinkType.cashback, repeats: false);
+      },
+      (context, db) async => deleteTransactionPopup(context,
+          transaction: await db.getTransactionFromPk("game"),
+          category: null,
+          routesToPopAfterDelete: RoutesToPopAfterDelete.None),
+    );
+    expect(find.text("2 linked transactions (net 0 RON)"), findsOneWidget);
+  });
+
   for (double scale in [1.0, 1.5]) {
     testWidgets('the sheet of an item adds a refund, a fee and a link for the item, at text scale $scale',
         (tester) async {

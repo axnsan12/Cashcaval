@@ -3,6 +3,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/compositeTransactionPage.dart' show openStoredTransaction;
+import 'package:budget/struct/balanceTransfer.dart' show roundToDecimals;
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/compositeTransactions.dart'
     show CashcavalEntryRef, balanceCorrectionCategoryPk, entryRefOf, itemsOf;
@@ -386,7 +387,7 @@ class _CardRow extends StatelessWidget {
     AllWallets wallets = Provider.of<AllWallets>(context);
     TransactionWallet? account = wallets.indexedByPk[row.walletFk];
     Color color =
-        getColor(context, row.amount < 0 ? "expenseAmount" : "incomeAmount");
+        getColor(context, row.income ? "incomeAmount" : "expenseAmount");
     return Tappable(
       color: Colors.transparent,
       borderRadius: 10,
@@ -405,7 +406,7 @@ class _CardRow extends StatelessWidget {
                 TextFont(
                   text:
                       (hasEstimatedAmount(row) ? "≈ " : "") +
-                      (row.amount < 0 ? "−" : "+") +
+                      signOf(row.amount) +
                       convertToMoney(
                         wallets,
                         row.amount.abs(),
@@ -418,7 +419,7 @@ class _CardRow extends StatelessWidget {
                 ),
                 if (row.originalAmount != null)
                   TextFont(
-                    text: (row.originalAmount! < 0 ? "−" : "+") +
+                    text: signOf(row.originalAmount!) +
                         convertToMoney(
                           wallets,
                           row.originalAmount!.abs(),
@@ -682,7 +683,8 @@ Future<TargetDeleteChoice?> openTargetDeletePopup(
             ? 1
             : todaysRatio(currency, account!.currency!));
   }
-  String amount = (net < 0 ? "−" : "+") +
+  net = roundToDecimals(net, account?.decimals ?? 2);
+  String amount = signOf(net) +
       convertToMoney(
         wallets,
         net.abs(),

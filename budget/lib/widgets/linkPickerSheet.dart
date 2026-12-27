@@ -605,7 +605,7 @@ class _CandidateRow extends StatelessWidget {
             SizedBox(width: 8),
             TextFont(
               text:
-                  (t.amount < 0 ? "−" : "+") +
+                  signOf(t.amount) +
                   convertToMoney(
                     wallets,
                     t.amount.abs(),
@@ -614,9 +614,9 @@ class _CandidateRow extends StatelessWidget {
                   ),
               fontSize: 15,
               fontWeight: FontWeight.bold,
-              textColor: t.amount < 0
-                  ? getColor(context, "expenseAmount")
-                  : getColor(context, "incomeAmount"),
+              textColor: t.income
+                  ? getColor(context, "incomeAmount")
+                  : getColor(context, "expenseAmount"),
             ),
             SizedBox(width: 8),
             Icon(
@@ -731,7 +731,7 @@ class _CompositeHeaderRow extends StatelessWidget {
             SizedBox(width: 8),
             TextFont(
               text:
-                  (total < 0 ? "−" : "+") +
+                  signOf(total) +
                   convertToMoney(
                     wallets,
                     total.abs(),
