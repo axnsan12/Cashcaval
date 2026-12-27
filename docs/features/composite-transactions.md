@@ -346,7 +346,8 @@ transfer item's heading reads "Transfer" and has no picker.
   - The other side, as a line under the chips: "Pending reimbursements receives +135.00". When the
     accounts use different currencies, the line shows the converted amount and the rate, ending in a
     blue "Edit" link that opens Enter Amount for the leg's amount, as the transfer page does
-    (`buildBalanceTransferLegs`, `defaultTransferRate`). Editing it fixes the transfer's own rate.
+    (`buildBalanceTransferLegs`, `defaultTransferRate`). Editing it fixes the transfer's own rate. An
+    amount that a rate gave is a suggestion, so the first digit replaces it, as in a new item.
   - Item note and item tags. A transfer item has no category, quantity, goal, budget exclusions or
     link: it is a Balance Correction row, which Summary and budgets leave out.
 - Buttons: "Delete Item" and "Done". A new item, and the Rest while the total is kept, have "Cancel" in

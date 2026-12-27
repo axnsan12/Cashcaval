@@ -926,7 +926,9 @@ Future openPayDebtCreditPopup(
           hasPadding: false,
           underTitleSpace: false,
           child: SelectAmount(
+            // The whole amount is a suggestion for the part that was paid.
             amountPassed: selectedAmount.toString(),
+            amountIsSuggested: true,
             padding: EdgeInsetsDirectional.symmetric(horizontal: 18),
             onlyShowCurrencyIcon: true,
             selectedWalletPk: selectedWalletFk,

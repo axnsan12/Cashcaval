@@ -80,6 +80,7 @@ class SelectAmount extends StatefulWidget {
     required this.setSelectedAmount,
     this.amountPassed = "", //the string of calculations
     this.amountIsSuggested = false,
+    this.onSuggestionChanged,
     this.next,
     this.popWithAmount = false,
     this.nextLabel,
@@ -112,6 +113,8 @@ class SelectAmount extends StatefulWidget {
   // Whether amountPassed is a suggestion of the app, which the first digit replaces. A digit goes behind an amount
   // that the user typed or saved.
   final bool amountIsSuggested;
+  // Runs once the user changes the suggestion. Another account or its currency leaves the amount a suggestion.
+  final VoidCallback? onSuggestionChanged;
   final VoidCallback? next;
   final bool popWithAmount;
   final String? nextLabel;
@@ -155,6 +158,12 @@ class _SelectAmountState extends State<SelectAmount> {
   String amount = "";
   // Whether the amount is still the suggestion that the pad opened with.
   late bool suggested = widget.amountIsSuggested;
+
+  void endSuggestion() {
+    if (!suggested) return;
+    suggested = false;
+    widget.onSuggestionChanged?.call();
+  }
 
   FocusNode _focusNode = FocusNode();
   late FocusAttachment _focusAttachment;
@@ -370,7 +379,7 @@ class _SelectAmountState extends State<SelectAmount> {
         HapticFeedback.selectionClick();
     }
     if (suggested && input != "") {
-      suggested = false;
+      endSuggestion();
       bool digit = RegExp(r'^[0-9]+$').hasMatch(input);
       // An operator goes on with the suggestion: "42 + 3".
       if (digit || (input == "." && !usesAutoDecimals())) {
@@ -441,7 +450,7 @@ class _SelectAmountState extends State<SelectAmount> {
   }
 
   void removeToAmount() {
-    suggested = false;
+    endSuggestion();
     if (appStateSettings["numberPadHapticFeedback"] == true) {
       HapticFeedback.mediumImpact();
     }
@@ -466,7 +475,7 @@ class _SelectAmountState extends State<SelectAmount> {
   }
 
   void removeAll() {
-    suggested = false;
+    endSuggestion();
     setState(() {
       amount = "";
     });
@@ -579,7 +588,7 @@ class _SelectAmountState extends State<SelectAmount> {
   pasteFromClipboard() async {
     double? amount = await readAmountFromClipboard();
     if (amount != null) {
-      suggested = false;
+      endSuggestion();
       setState(() {
         this.amount = amount.toString();
       });

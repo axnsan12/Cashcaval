@@ -893,6 +893,10 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
       oldItemAmount: item.savedAmount,
       oldLegAmount: item.savedLegAmount,
     );
+    // Neither typed nor saved, the leg's amount comes from a rate.
+    bool legIsSuggested = item.legAmount == null &&
+        (item.savedLegAmount == null ||
+            leg.abs() != roundAmount(item.savedLegAmount!, to.decimals).abs());
     // A leg in one of the receipt's two currencies has no rate of its own.
     bool crossCurrency = from.currency != to.currency && currency != to.currency;
     String amount =
@@ -939,6 +943,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
                   onTap: () => enterAmount(
                     title: "amount".tr(),
                     initial: leg,
+                    suggested: legIsSuggested,
                     walletPk: to.walletPk,
                     onAmount: (amount) => item.legAmount = amount.abs(),
                   ),

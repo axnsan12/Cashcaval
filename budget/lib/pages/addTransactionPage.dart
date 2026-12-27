@@ -229,6 +229,9 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   TransactionCategory? selectedSubCategory;
   double? selectedAmount;
   String? selectedAmountCalculation;
+  // Cashcaval: whether the amount is still the one that Add Refund fills in, what is open of the purchase.
+  late bool amountIsSuggested =
+      widget.linkTarget != null && (widget.templateTransaction?.amount ?? 0) != 0;
   String? selectedTitle;
   // The tags and people of the transaction and the words of the note that name them. Saving waits
   // until the saved ones are loaded, so it never drops them by mistake.
@@ -1936,6 +1939,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
           //         selectedWalletPk,
           onlyShowCurrencyIcon: true,
           amountPassed: (selectedAmount ?? "0").toString(),
+          amountIsSuggested: amountIsSuggested,
+          onSuggestionChanged: () => amountIsSuggested = false,
           setSelectedAmount: setSelectedAmount,
           originalCurrency: selectedCurrency?.originalCurrency,
           onCurrencySelected: setSelectedOriginalCurrency,
@@ -2734,6 +2739,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                         ContextMenuController.removeAny();
                         double? amount = await readAmountFromClipboard();
                         if (amount != null) {
+                          amountIsSuggested = false;
                           setSelectedAmount(amount, amount.toString());
                         }
                       },
