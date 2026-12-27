@@ -999,7 +999,6 @@ String reviewConflictTitle(ExternalConflict kind, PostingStatus posting) =>
           ? "review-conflict-not-confirmed".tr()
           : "review-conflict-not-on-statements".tr(),
       ExternalConflict.sourcesDisagree => "review-conflict-sources-disagree".tr(),
-      ExternalConflict.entryDeleted => "review-conflict-entry-deleted".tr(),
       ExternalConflict.groupDoesntAddUp => "review-conflict-group".tr(),
       ExternalConflict.duplicateInCashcaval => "review-conflict-duplicate".tr(),
       ExternalConflict.duplicateFromBank => "review-conflict-duplicate-bank".tr(),
@@ -1281,8 +1280,6 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
             .tr(namedArgs: {"day": externalDateText(x.eventDate), "by": externalDateText(by)});
       case ExternalConflict.sourcesDisagree:
         return "review-conflict-sources-disagree-description".tr();
-      case ExternalConflict.entryDeleted:
-        return "review-conflict-entry-deleted-description".tr();
       case ExternalConflict.groupDoesntAddUp:
         double sum = card.groupRows.fold(0.0, (s, r) => s + r.amount);
         return "review-conflict-group-description".tr(
@@ -1324,16 +1321,6 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
       case ExternalConflict.duplicateFromBank:
         return [
           (key("dismiss"), "review-dismiss".tr(), () => act(() => dismiss("review-dismissed".tr()))),
-        ];
-      case ExternalConflict.entryDeleted:
-        return [
-          (key("add-again"), "review-add-again".tr(), () => act(() => reviewAdd(context, x, account))),
-          (
-            key("link-another"),
-            "review-link-to-another".tr(),
-            () => act(() => reviewLinkToExisting(context, x, account)),
-          ),
-          (key("ignore"), "review-ignore".tr(), () => act(() => reviewIgnore(context, x, account))),
         ];
       case ExternalConflict.groupDoesntAddUp:
         return [

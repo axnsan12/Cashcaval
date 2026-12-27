@@ -8,7 +8,8 @@ import 'package:budget/struct/databaseGlobal.dart' show database;
 import 'package:budget/struct/external/cancelledPairs.dart' show namesCounterpart, pairableEntries;
 import 'package:budget/struct/external/cleanSlates.dart';
 import 'package:budget/struct/external/entryCallbacks.dart';
-import 'package:budget/struct/external/linkState.dart' show AccountLinkState, loadLinkState;
+import 'package:budget/struct/external/linkState.dart'
+    show AccountLinkState, existingEntryKeys, loadLinkState, openWithoutEntry;
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart';
 import 'package:budget/struct/external/reconcile.dart';
@@ -345,6 +346,13 @@ Future<MatchInput?> loadMatchInput(
           .get())
         d.externalTransactionFk: d,
     };
+    otherDecisions = openWithoutEntry(
+      otherDecisions,
+      await existingEntryKeys(db, {
+        for (ExternalMatchDecision d in otherDecisions.values)
+          if (d.entryRef != null) entryKey(d.entryRef!),
+      }),
+    );
     // Linked automatically, or half of a payment and its refund.
     Set<String> autoLinked = {
       for (ExternalMatch m in await (db.select(db.externalMatches)

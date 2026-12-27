@@ -33,15 +33,18 @@ import 'package:drift/drift.dart';
 // the next candidate at once. Actions that create Cashcaval transactions write them first and record
 // the decision `created` with the new entry.
 
-// Bits of external_match_decisions.dismissedConflicts, in the order of §7.4.6.
+// The conflicts of §7.4.6, each with its bit in external_match_decisions.dismissedConflicts. Bit 3 stays free,
+// because stored rows can have it set.
 enum ExternalConflict {
-  amountsDiffer,
-  notConfirmed,
-  sourcesDisagree,
-  entryDeleted,
-  groupDoesntAddUp,
-  duplicateInCashcaval,
-  duplicateFromBank,
+  amountsDiffer(0),
+  notConfirmed(1),
+  sourcesDisagree(2),
+  groupDoesntAddUp(4),
+  duplicateInCashcaval(5),
+  duplicateFromBank(6);
+
+  const ExternalConflict(this.bit);
+  final int bit;
 }
 
 ExternalTransaction _required(ExternalTransaction? x, String pk) =>
@@ -85,19 +88,24 @@ Future<void> _rerun(FinanceDatabase db, String accountPk) async {
   await runMatchingForAccount(db, accountPk);
 }
 
+// Whether the user accepted that the amounts of an external transaction and of `ref` differ. That says nothing about
+// another entry.
+bool _stillAccepted(ExternalMatchDecision? current, CashcavalEntryRef ref) =>
+    (current?.acceptedDifference ?? false) && current?.entryRef == ref;
+
 // Links an external transaction to a Cashcaval entry (Link, Link all, Link to existing…). The entry
 // leaves the rejected list if it was there.
 Future<void> linkExternal(FinanceDatabase db, String externalTransactionPk, CashcavalEntryRef ref,
     {String? note}) async {
   ExternalTransaction x = await _externalOf(db, externalTransactionPk);
   ExternalMatchDecision? current = await db.externalAccountsDao.decisionOf(externalTransactionPk);
-  String key = entryKey(ref);
   await _writeDecision(
     db,
     x,
     kind: ExternalDecisionKind.confirmed,
     entryRef: Value(ref),
-    rejected: [...?current?.rejectedEntryRefs]..remove(key),
+    rejected: [...?current?.rejectedEntryRefs]..remove(entryKey(ref)),
+    acceptedDifference: _stillAccepted(current, ref),
     note: note == null ? const Value.absent() : Value(note),
   );
   await _mergeRowsWithoutAmount(db, x, ref);
@@ -139,6 +147,7 @@ Future<void> linkGroup(FinanceDatabase db, List<String> externalTransactionPks, 
         kind: ExternalDecisionKind.confirmed,
         entryRef: Value(ref),
         rejected: [...?current?.rejectedEntryRefs]..remove(entryKey(ref)),
+        acceptedDifference: _stillAccepted(current, ref),
         note: note == null ? const Value.absent() : Value(note));
   }
   if (accountPk != null) await _rerun(db, accountPk);
@@ -408,13 +417,13 @@ Future<void> dismissConflict(
     x,
     kind: kind,
     entryRef: current == null && link != null ? Value(link.ref) : const Value.absent(),
-    dismissedConflicts: (current?.dismissedConflicts ?? 0) | (1 << conflict.index),
+    dismissedConflicts: (current?.dismissedConflicts ?? 0) | (1 << conflict.bit),
   );
 }
 
 // Returns whether the user dismissed a conflict of a decision.
 bool conflictDismissed(ExternalMatchDecision? decision, ExternalConflict conflict) =>
-    ((decision?.dismissedConflicts ?? 0) & (1 << conflict.index)) != 0;
+    ((decision?.dismissedConflicts ?? 0) & (1 << conflict.bit)) != 0;
 
 // Sets the linked transaction's amount to the bank's ("Use bank amount"), and the other leg of a transfer with it.
 // A composite gets it as its total, and its rest takes the difference. One in another currency keeps its items

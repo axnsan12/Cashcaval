@@ -671,7 +671,6 @@ class _InCashcaval {
     this.items = const [],
     this.categories = const {},
     this.implausibleRate = false,
-    this.entryGone = false,
     this.fromPerson = false,
     this.counterpart,
   });
@@ -686,8 +685,6 @@ class _InCashcaval {
   final List<Transaction> items;
   final Map<String, TransactionCategory> categories;
   final bool implausibleRate;
-  // The decision names an entry that no longer exists.
-  final bool entryGone;
   final bool fromPerson;
   // The refund that cancels a payment out, or the payment that a refund cancels out.
   final ExternalTransaction? counterpart;
@@ -712,15 +709,11 @@ Future<_InCashcaval> _loadInCashcaval(FinanceDatabase db, ExternalTransaction x)
     kindHint: primary?.kindHint,
   );
   EffectiveLink? link = await linkOf(db, pk);
-  bool named = decision?.entryRef != null &&
-      (decision!.kind == ExternalDecisionKind.confirmed ||
-          decision.kind == ExternalDecisionKind.created);
   if (link == null) {
     return _InCashcaval(
       counterpart: await counterpartOf(db, pk),
       decision: decision,
       match: match,
-      entryGone: named && await resolveEntry(db, decision.entryRef!) == null,
       fromPerson: fromPerson,
     );
   }
@@ -930,11 +923,7 @@ class _ExternalInCashcavalSectionState extends State<ExternalInCashcavalSection>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ExternalRowSuggestion(account: account, externalTransactionPk: x.externalTransactionPk),
-        text(
-          data.entryGone
-              ? "review-conflict-entry-deleted-description".tr()
-              : "external-transaction-not-in-cashcaval".tr(),
-        ),
+        text("external-transaction-not-in-cashcaval".tr()),
         buttons([
           Button(
             key: const ValueKey("external-in-cashcaval-actions"),

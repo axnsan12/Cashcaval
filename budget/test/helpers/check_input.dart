@@ -66,7 +66,6 @@ BalanceCheckData checkDataOf(BalanceCheckInput input, {required DateTime now}) {
       matches: const {},
       decisions: const {},
       links: const {},
-      existingKeys: const {},
       postingDelay: input.postingDelay,
       posting: const {},
     ),

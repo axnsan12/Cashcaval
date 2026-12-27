@@ -990,9 +990,11 @@ the transfer's title and note.
 | Amounts differ | A linked pair whose amounts no longer agree: FX settlement, a tip, an edit | Use bank amount, which takes along the other leg of a transfer in the same currency, unless a bank row of its own accounts for that leg; Keep mine (stored as an accepted difference); Unlink |
 | Not confirmed by the bank, or Not on the statements | A transaction that only notifications, scans or the user reported, which no complete source confirmed, although complete sources now cover its whole posting window: the payment day plus the account's posting delay (§7.7). The title names the source that covers it | Merge with… a booked row; Delete (§5.11); Keep |
 | Sources disagree | Two source rows of one external transaction differ beyond rounding. Booked data wins | Dismiss; Split sources |
-| Cashcaval transaction deleted | The linked entry is gone: a deleted transaction or composite | Add again; Link to another; Ignore |
 | Group doesn't add up | Several external transactions link to one Cashcaval entry, all have an amount in the account's currency, and their sum differs from its total | Edit the amount; Unlink one |
 | Possible duplicate in Cashcaval | More Cashcaval entries with one name fit exactly on a day than there are bank rows for them. Only the entries left over count, each on the bank row closest in time. As many equal entries as bank rows are no conflict. The card lists the bank row and the entries as a suggestion does | Delete one; Link one and keep both |
+
+**A deleted Cashcaval transaction** is no conflict: the bank row that was linked to it is open again. It shows under
+Unmatched, or under Suggested when the engine finds another candidate.
 
 **Matched** (EA-29): links the engine made in the last 14 days, newest first, each with "Undo". This
 is where the user spot-checks automatic links. A tap says why the two were linked and offers to go to
@@ -1005,7 +1007,8 @@ Settle-up, Transfer…, Split… and the refund actions write `created` with the
 and Unlink add the entry to `rejectedEntryRefs`; when it was the link, the kind becomes
 `rejected` and the row returns to the queue. Ignore writes `ignored` with the optional reason. Keep mine sets `acceptedDifference`; Keep and
 Dismiss set the conflict's bit in `dismissedConflicts`; keeping an automatic link's conflict turns
-the link into a `confirmed` decision, so the dismissal stays with it. Link one and keep both writes
+the link into a `confirmed` decision, so the dismissal stays with it. A decision that names a deleted entry stays as
+it is and counts as `rejected` while it is read, so the link holds again if the entry comes back. Link one and keep both writes
 `confirmed` and sets the bit too, so the kept entry doesn't move on to another equal bank row. "Ignore everything before this
 date" writes the clean slate that the user then saves.
 
@@ -2577,7 +2580,7 @@ into `dismissedConflicts`.
 | 0 | Amounts differ | Linked, the amounts differ by more than half a minor unit, no accepted difference. An estimate of a payment in another currency takes the bank's amount instead, unless the original amounts differ or the rate is more than 10 % off the day's |
 | 1 | Not confirmed by the bank, or Not on the statements | No booked PSD2 row and no statement row, and complete imports cover the whole posting window [event day, event day + D] (§7.7). The title names the covering source |
 | 2 | Sources disagree | `sourcesDisagree` is set |
-| 3 | Cashcaval transaction deleted | The decision names an entry that `resolveEntry` no longer finds |
+| 3 | None | Stays free: stored decisions can have it set |
 | 4 | Group doesn't add up | Several external transactions link to one Cashcaval entry, all have an amount in the account's currency, and their sum differs from its total |
 | 5 | Possible duplicate in Cashcaval | Cashcaval entries with the same name and the exact amount, on the external transaction's day, that no external transaction accounts for: none links them, and the engine proposes them to none whose name partly agrees, or agrees as well. The conflict shows once per entry left over, on the external transaction closest in time that is unlinked or linked automatically |
 | 6 | Possible duplicate from the bank | §7.3, PSD2 booked |
@@ -3481,7 +3484,7 @@ external accounts use from them.
    - The mapping-store callbacks (`entryCallbacks.dart`): `onSplit(transactionPk, compositePk)` rewrites
      every decision and match that names `t:<transactionPk>` to `c:<compositePk>`, rejected refs
      included; `onMerge(compositePk, transactionPk)` does the reverse; `onDeleted(ref)` runs the
-     engine, and a decision that named the ref shows "Cashcaval transaction deleted" (§7.4.6). The
+     engine, and a decision that named the ref counts as `rejected` (§5.6). The
      rewrites are user actions, so they write decision rows in the same database transaction as the
      split or merge (§6.1, principle 2).
    - `combineIntoComposite(List<String> transactionPks)`: turns 2–4 transactions of one account into a

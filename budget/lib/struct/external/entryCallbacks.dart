@@ -50,7 +50,7 @@ Future<int> moveEntryReferences(FinanceDatabase db, String from, String to) asyn
 bool _registered = false;
 
 // Registers the composite hooks once. `onChange` runs after a deleted composite, so the engine can
-// raise "Cashcaval transaction deleted" and look for new candidates; the scheduler's table watch covers
+// look for new candidates for its bank rows; the scheduler's table watch covers
 // splits and merges.
 void registerExternalEntryCallbacks(FinanceDatabase Function() db, {void Function()? onChange}) {
   if (_registered) return;

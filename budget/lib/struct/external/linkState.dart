@@ -50,6 +50,24 @@ Future<Set<String>> existingEntryKeys(FinanceDatabase db, Iterable<String> keys)
   return found;
 }
 
+// Whether a decision links an entry that is gone: a transaction or a composite that was deleted.
+bool _linksGoneEntry(ExternalMatchDecision d, Set<String> existing) =>
+    (d.kind == ExternalDecisionKind.confirmed || d.kind == ExternalDecisionKind.created) &&
+    d.entryRef != null &&
+    !existing.contains(entryKey(d.entryRef!));
+
+// Returns the decisions as they count while `existing` are the entry keys that still resolve. One that links an
+// entry that is gone counts as `rejected`, so its external transaction is open again. The stored decision stays,
+// and links again when the entry comes back, such as with a sync.
+Map<String, ExternalMatchDecision> openWithoutEntry(
+        Map<String, ExternalMatchDecision> decisions, Set<String> existing) =>
+    {
+      for (MapEntry<String, ExternalMatchDecision> d in decisions.entries)
+        d.key: _linksGoneEntry(d.value, existing)
+            ? d.value.copyWith(kind: ExternalDecisionKind.rejected, entryRef: const Value(null))
+            : d.value,
+    };
+
 // Returns the keys of the entries that a bank row of any external account links, by the user's
 // decision or by an automatic match. Without `checkExisting`, an entry that was deleted counts too.
 Future<Set<String>> linkedEntryKeys(FinanceDatabase db, {bool checkExisting = true}) async {
@@ -182,7 +200,6 @@ class AccountLinkState {
     required this.decisions,
     required this.links,
     this.pairs = const {},
-    required this.existingKeys,
     required this.postingDelay,
     required this.posting,
   });
@@ -191,14 +208,12 @@ class AccountLinkState {
   // Every external transaction of the account, by key.
   final Map<String, ExternalTransaction> transactions;
   final Map<String, ExternalMatch> matches;
-  // The user's decisions. One whose pair no longer holds counts as `rejected`.
+  // The user's decisions. One whose pair no longer holds, or whose entry is gone, counts as `rejected`.
   final Map<String, ExternalMatchDecision> decisions;
   // The effective link of each linked external transaction.
   final Map<String, EffectiveLink> links;
   // The other half of each payment and refund that cancel each other out (cancelledPairs.dart).
   final Map<String, String> pairs;
-  // The entry keys named by matches and decisions that still resolve.
-  final Set<String> existingKeys;
   final int postingDelay;
   // The posting state of each external transaction that has one other than none.
   final Map<String, PostingStatus> posting;
@@ -248,7 +263,6 @@ class AccountLinkState {
         decisions: decisions ?? this.decisions,
         links: links,
         pairs: pairs ?? this.pairs,
-        existingKeys: existingKeys,
         postingDelay: postingDelay,
         posting: posting,
       );
@@ -291,6 +305,7 @@ Future<AccountLinkState> loadLinkState(FinanceDatabase db, ExternalAccount accou
   Map<String, String> pairs = !decisions.values.any(namesCounterpart)
       ? const {}
       : pairsThatHold(decisions, transactions, await pairUnitOf(db, account));
+  decisions = openWithoutEntry(decisions, existing);
   decisions.updateAll(
       (pk, d) => namesCounterpart(d) && !pairs.containsKey(pk) ? withoutPair(d) : d);
   int delay = await postingDelayOf(db, account);
@@ -313,7 +328,6 @@ Future<AccountLinkState> loadLinkState(FinanceDatabase db, ExternalAccount accou
     decisions: decisions,
     links: links,
     pairs: pairs,
-    existingKeys: existing,
     postingDelay: delay,
     posting: posting,
   );

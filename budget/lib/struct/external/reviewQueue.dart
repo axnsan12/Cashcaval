@@ -490,13 +490,6 @@ Future<ReviewQueue> _queueOf(
     ReviewRow row = rowOf(x);
     ExternalMatchDecision? d = row.decision;
     bool ignored = d?.kind == ExternalDecisionKind.ignored;
-    // Cashcaval transaction deleted.
-    if (d != null &&
-        (d.kind == ExternalDecisionKind.confirmed || d.kind == ExternalDecisionKind.created) &&
-        d.entryRef != null &&
-        !state.existingKeys.contains(entryKey(d.entryRef!))) {
-      raise(ConflictCard(kind: ExternalConflict.entryDeleted, row: row));
-    }
     if (ignored) {
       String? other = state.pairs[row.pk];
       if (other != null && aloneMissing(row.pk, other)) {

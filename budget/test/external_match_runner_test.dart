@@ -133,15 +133,54 @@ void main() {
   });
 
   group("conflicts", () {
-    test("deleting a linked Cashcaval transaction raises Cashcaval transaction deleted", () async {
+    test("deleting a linked Cashcaval transaction makes its bank row unmatched", () async {
       await f.notify([MatchingFixture.row(nov(20), -15, "CITY PARKING")]);
       await f.cashcaval("park", "Parking", -15, nov(20));
       await f.run();
       ExternalTransaction x = await f.external("PARKING");
       await linkExternal(f.db, x.externalTransactionPk, const CashcavalEntryRef(transactionPk: "park"));
+      Transaction park = (await f.db.tryGetTransactionFromPk("park"))!;
       await f.db.deleteTransaction("park");
       ReviewQueue queue = await loadReviewQueue(f.db, f.account);
-      expect(queue.conflicts.map((c) => c.kind), [ExternalConflict.entryDeleted]);
+      expect(queue.conflicts, isEmpty);
+      expect([for (ReviewRow r in queue.unmatched) r.pk], [x.externalTransactionPk]);
+
+      // The engine looks for another transaction, as for any open row.
+      await f.cashcaval("other", "Garage", -15, nov(21));
+      await f.run();
+      queue = await loadReviewQueue(f.db, f.account);
+      expect([for (SuggestionCard c in queue.suggested) c.entry?.key], ["t:other"]);
+
+      // The link holds again when the transaction comes back.
+      await f.db.createOrUpdateTransaction(park);
+      expect((await linkOf(f.db, x.externalTransactionPk))?.key, "t:park");
+      queue = await loadReviewQueue(f.db, f.account);
+      expect([queue.suggested, queue.unmatched, queue.conflicts], [isEmpty, isEmpty, isEmpty]);
+    });
+
+    test("a difference that the user accepted counts for that transaction alone", () async {
+      await f.notify([MatchingFixture.row(nov(20), -15, "CITY PARKING")]);
+      await f.cashcaval("park", "Parking", -14, nov(20));
+      await f.cashcaval("other", "Garage", -12, nov(21));
+      ExternalTransaction x = await f.external("PARKING");
+      await linkExternal(f.db, x.externalTransactionPk, const CashcavalEntryRef(transactionPk: "park"));
+      await acceptDifference(f.db, x.externalTransactionPk);
+      expect((await loadReviewQueue(f.db, f.account)).conflicts, isEmpty);
+      await f.db.deleteTransaction("park");
+      await linkExternal(f.db, x.externalTransactionPk, const CashcavalEntryRef(transactionPk: "other"));
+      ReviewQueue queue = await loadReviewQueue(f.db, f.account);
+      expect(queue.conflicts.map((c) => c.kind), [ExternalConflict.amountsDiffer]);
+    });
+
+    test("each dismissed conflict keeps the bit that is stored for it", () {
+      expect({for (ExternalConflict c in ExternalConflict.values) c.name: c.bit}, {
+        "amountsDiffer": 0,
+        "notConfirmed": 1,
+        "sourcesDisagree": 2,
+        "groupDoesntAddUp": 4,
+        "duplicateInCashcaval": 5,
+        "duplicateFromBank": 6,
+      });
     });
 
     test("editing a linked amount raises Amounts differ until the user keeps it", () async {
@@ -409,7 +448,7 @@ void main() {
       expect(entryKey(d.entryRef!), "t:" + survivor!);
     });
 
-    test("deleting a linked composite raises Cashcaval transaction deleted", () async {
+    test("deleting a linked composite makes its bank row unmatched", () async {
       await f.cashcaval("p1", "Pizza", -30, dec(6));
       await f.cashcaval("p2", "Share", -60, dec(6));
       CashcavalEntryRef ref = await combineIntoComposite(f.db, ["p1", "p2"], name: "Pizzeria");
@@ -418,7 +457,8 @@ void main() {
       await linkExternal(f.db, x.externalTransactionPk, ref);
       await deleteComposite(f.db, ref.compositePk!);
       ReviewQueue queue = await loadReviewQueue(f.db, f.account);
-      expect(queue.conflicts.map((c) => c.kind), [ExternalConflict.entryDeleted]);
+      expect(queue.conflicts, isEmpty);
+      expect([for (ReviewRow r in queue.unmatched) r.pk], [x.externalTransactionPk]);
     });
 
     test("Combine stores the ref that combineIntoComposite returns", () async {
