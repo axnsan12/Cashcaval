@@ -2,6 +2,7 @@ import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart' show schemaVersionGlobal;
 import 'package:budget/functions.dart';
 import 'package:budget/pages/aboutPage.dart' show AboutInfoBox;
+import 'package:budget/pages/storage/storageFlow.dart' show megabytesText;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/storage/storageConnection.dart';
 import 'package:budget/struct/sync/syncFile.dart';
@@ -216,7 +217,7 @@ class SyncDeviceRow extends StatelessWidget {
             ? "sync-device-unreadable".tr()
             : null;
     String time = syncTimeText(device.writtenAt);
-    String size = "${NumberFormat("0.0", context.locale.toString()).format(device.size / (1024 * 1024))} MB";
+    String size = megabytesText(context, device.size);
     return SettingsContainer(
       enableBorderRadius: true,
       title: syncDeviceLabel(device),

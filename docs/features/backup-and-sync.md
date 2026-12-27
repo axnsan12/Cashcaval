@@ -146,6 +146,7 @@ class PinnedTransactions extends Table {
   there.
 - **On a WebDAV server** the folder is `Backups` in the folder that the user picked, and holds no older backups. The list
   also shows a `.sqlite` file that the user put there. It counts a backup's age by the time in its name.
+- **Changing the storage** offers to copy the backups to the new one ([storage.md](storage.md) §8).
 - **Files Cashcaval didn't write.** In Google Drive, `drive.file` hides a backup that another app or the user put into the
   folder. The user restores such a file through Import (the file picker), or picks it in the Google
   Picker (§4.7), which grants Cashcaval access to it.

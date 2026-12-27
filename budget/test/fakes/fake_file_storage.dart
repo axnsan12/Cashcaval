@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:budget/struct/storage/fileStorage.dart';
@@ -10,6 +11,8 @@ class FakeFileStorage implements FileStorage {
   // The calls so far.
   int calls = 0;
   bool closed = false;
+  // Holds back every write until it completes.
+  Completer<void>? waitBeforeWrite;
 
   void _called() {
     calls++;
@@ -35,6 +38,7 @@ class FakeFileStorage implements FileStorage {
   @override
   Future<void> write(String path, Uint8List bytes, {String? mimeType}) async {
     _called();
+    await waitBeforeWrite?.future;
     files[path] = bytes;
   }
 

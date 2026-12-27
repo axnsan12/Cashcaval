@@ -50,7 +50,7 @@ class AccountsPageState extends State<AccountsPage> {
     super.dispose();
   }
 
-  // The Google account, and Logout.
+  // The Google account, and the buttons for it.
   List<Widget> googleAccount(BuildContext context, Widget profileWidget) => [
         getPlatform() == PlatformOS.isIOS
             ? Container(
@@ -105,15 +105,7 @@ class AccountsPageState extends State<AccountsPage> {
           fontSize: 15,
         ),
         SizedBox(height: 15),
-        IntrinsicWidth(
-          child: Button(
-            label: "logout".tr(),
-            onTap: () => signOutGoogle(),
-            padding: EdgeInsetsDirectional.symmetric(
-                horizontal: 17, vertical: 12),
-            fontSize: 15,
-          ),
-        ),
+        StorageButtons(leaveLabel: "logout".tr(), onLeave: () => signOutGoogle()),
       ];
 
   @override
@@ -246,7 +238,11 @@ class AccountsPageState extends State<AccountsPage> {
                         ),
                       ),
                       const SizedBox(height: 25),
-                      const AttachmentsAccountRow(),
+                      if (!isGoogleDriveStorage &&
+                          appStateSettings["hasSignedIn"] == true)
+                        AttachmentsAccountRow(
+                            email: (appStateSettings["currentUserEmail"] ?? "")
+                                .toString()),
                       // if (kIsWeb)
                       //   Padding(
                       //     padding: const EdgeInsetsDirectional.symmetric(

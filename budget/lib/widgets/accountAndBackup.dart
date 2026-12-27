@@ -47,6 +47,7 @@ import 'package:budget/struct/driveFolders.dart';
 import 'package:budget/struct/storage/driveFileStorage.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
 import 'package:budget/struct/storage/storageConnection.dart';
+import 'package:budget/pages/storage/copyBackups.dart';
 import 'package:budget/pages/storage/storageFlow.dart';
 
 Future<bool> checkConnection() async {
@@ -686,26 +687,30 @@ Future<bool> signOutGoogle({bool forgetAccount = true}) async {
 Future<void> signInForDriveFiles() async {
   if (googleUser != null &&
       googleScopes.contains(drive.DriveApi.driveFileScope)) return;
-  if (!kIsWeb &&
-      googleUser == null &&
-      !isGoogleDriveStorage &&
-      appStateSettings["previewDemo"] != true &&
-      appStateSettings["hasSignedIn"] == true) {
-    GoogleUser? stored = GoogleUser.fromStoredAccount();
-    List<String> scopes = [...googleBaseScopes, drive.DriveApi.driveFileScope];
-    try {
-      await initializeGoogleSignIn();
-      if (await stored?.accessTokenFor(scopes) != null) {
-        googleUser = stored;
-        googleScopes = scopes;
-        refreshUIAfterLoginChange();
-        return;
-      }
-    } catch (e) {
-      print("Silent Google sign-in failed: " + e.toString());
-    }
-  }
+  if (!isGoogleDriveStorage &&
+      await restoreGoogleAccount([...googleBaseScopes, drive.DriveApi.driveFileScope])) return;
   await signInGoogle(drivePermissionsAttachments: true);
+}
+
+// Takes the account of the last sign-in when it still has the access, without any UI. Returns whether it did. The web app
+// has restored its account already, when it could.
+Future<bool> restoreGoogleAccount(List<String> scopes) async {
+  if (kIsWeb ||
+      googleUser != null ||
+      appStateSettings["previewDemo"] == true ||
+      appStateSettings["hasSignedIn"] != true) return false;
+  try {
+    GoogleUser? stored = GoogleUser.fromStoredAccount();
+    await initializeGoogleSignIn();
+    if (await stored?.accessTokenFor(scopes) == null) return false;
+    googleUser = stored;
+    googleScopes = scopes;
+    refreshUIAfterLoginChange();
+    return true;
+  } catch (e) {
+    print("Silent Google sign-in failed: " + e.toString());
+    return false;
+  }
 }
 
 // Signs in again after Google refused the current credentials. Off web, this drops the access token
@@ -768,6 +773,14 @@ Future<bool> signInAndSync(BuildContext context,
       waitForCompletion: false,
       next: next,
     );
+    if (!await offerToCopyBackups(
+      liveContext(context),
+      to: const StorageConnection.googleDrive(),
+      open: () => _openDriveFolder(interactive: true),
+    )) {
+      loadingIndeterminateKey.currentState?.setVisibility(false);
+      return false;
+    }
     await useGoogleDriveStorage();
     if (appStateSettings["username"] == "" && googleUser != null) {
       await updateSettings("username", googleUser?.displayName ?? "",
@@ -979,6 +992,10 @@ Future<FileStorage> openBackupStorage({required bool interactive}) async {
   // The user has just disconnected it.
   if (connection == null) throw const StorageException(StorageProblem.failed);
   if (connection.kind != StorageKind.googleDrive) return openFileStorage(connection, byUser: interactive);
+  return _openDriveFolder(interactive: interactive);
+}
+
+Future<FileStorage> _openDriveFolder({required bool interactive}) async {
   if (!await ensureDriveFileAccess(interactive: interactive)) {
     throw DriveFileAccessMissing();
   }
@@ -1177,13 +1194,12 @@ class GoogleAccountLoginButtonState extends State<GoogleAccountLoginButton> {
   }
 }
 
-// The cloud backups for the restore and manage lists. In Google Drive, the older backups of the app-data folder come
-// after those of the Backups folder. Without the drive.file scope Cashcaval cannot see the Backups folder there; the
-// second field is then false and the list holds the older backups only. Returns null when the list can't be read.
-Future<(List<CloudBackup>, bool)?> getCloudBackupFiles() async {
-  StorageConnection? connection = storageConnection;
+// The cloud backups of the storage in use. In Google Drive, the older backups of the app-data folder come after those of
+// the Backups folder. Without the drive.file scope Cashcaval cannot see the Backups folder there; the second field is
+// then false and the list holds the older backups only.
+Future<(List<CloudBackup>, bool)> listCloudBackups({bool signInAgain = true}) async {
+  StorageConnection connection = storageConnection!;
   try {
-    if (connection == null) return null;
     if (connection.kind != StorageKind.googleDrive) {
       return (await CloudBackups(await openFileStorage(connection, byUser: true)).list(), true);
     }
@@ -1198,11 +1214,19 @@ Future<(List<CloudBackup>, bool)?> getCloudBackupFiles() async {
     );
   } catch (e) {
     print("Error listing cloud backups: " + e.toString());
-    if ((e is DetailedApiRequestError && e.status == 401) ||
-        e is PlatformException) {
-      await refreshGoogleSignIn();
-      return await getCloudBackupFiles();
-    }
+    bool expired = (e is DetailedApiRequestError && e.status == 401) || e is PlatformException;
+    if (!expired || !signInAgain) rethrow;
+    await refreshGoogleSignIn();
+    return await listCloudBackups(signInAgain: false);
+  }
+}
+
+// The cloud backups for the restore and manage lists, or null when they can't be read. The user sees the reason then.
+Future<(List<CloudBackup>, bool)?> getCloudBackupFiles() async {
+  if (storageConnection == null) return null;
+  try {
+    return await listCloudBackups();
+  } catch (e) {
     openSnackbar(
       SnackbarMessage(
           title: e.toString(),

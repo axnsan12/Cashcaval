@@ -39,15 +39,17 @@ Future<void> _forgetLastStorage() async {
   }
 }
 
+// Returns a size such as "0.7 MB".
+String megabytesText(BuildContext context, int bytes) =>
+    "${NumberFormat("0.0", context.locale.toString()).format(bytes / (1024 * 1024))} MB";
+
 // Takes a connection that works into use.
 Future<void> useWebDavStorage(StorageConnection connection, String password) async {
   StorageConnection? before = storageConnection;
   await stopRunningSync();
   await saveWebDavConnection(connection, password);
   storageRefused = false;
-  if (before?.kind != connection.kind || before?.place != connection.place || before?.user != connection.user) {
-    await _forgetLastStorage();
-  }
+  if (before?.isSameStorage(connection) != true) await _forgetLastStorage();
   refreshUIAfterLoginChange();
 }
 
@@ -69,6 +71,16 @@ Future<bool> connectToWebDav(BuildContext context) async {
     WebDavPage(current: current?.kind == StorageKind.webDav ? current : null),
   );
   return connected == true;
+}
+
+// Connects the storage that the user picked, and syncs with it. Another storage stays in use until this one works.
+Future<void> pickStorage(BuildContext context, StorageKind kind) async {
+  switch (kind) {
+    case StorageKind.googleDrive:
+      await signInAndSync(context, next: () {});
+    case StorageKind.webDav:
+      if (await connectToWebDav(context)) await syncNewStorage(liveContext(context));
+  }
 }
 
 // Syncs with the storage that the user has just connected, and backs up to it.

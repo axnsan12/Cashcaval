@@ -1,5 +1,6 @@
 import 'package:budget/colors.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/pages/storage/copyBackups.dart';
 import 'package:budget/pages/storage/storageFlow.dart';
 import 'package:budget/struct/driveFolders.dart' show cashcavalDriveFolderName;
 import 'package:budget/struct/storage/fileStorage.dart';
@@ -129,10 +130,14 @@ class _WebDavPageState extends State<WebDavPage> {
       }
       String? serverMark;
       (address, serverMark) = await widget.check(address, user, password, folder);
-      await useWebDavStorage(
-        StorageConnection.webDav(address: address.toString(), user: user, folder: folder, serverMark: serverMark),
-        password,
-      );
+      StorageConnection connection =
+          StorageConnection.webDav(address: address.toString(), user: user, folder: folder, serverMark: serverMark);
+      if (!await offerToCopyBackups(
+        liveContext(context),
+        to: connection,
+        open: () => openFileStorage(connection, password: password, byUser: true),
+      )) return;
+      await useWebDavStorage(connection, password);
       if (mounted) popRoute(context, true);
     } catch (e) {
       print("Error connecting to WebDAV: " + e.toString());

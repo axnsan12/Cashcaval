@@ -39,7 +39,7 @@ void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   late Directory folder;
   late FakeFileStorage storage;
-  late Future<FileStorage> Function(StorageConnection connection, {bool byUser}) openStorage;
+  late Future<FileStorage> Function(StorageConnection connection, {String? password, bool byUser}) openStorage;
   late List<MethodCall> scheduled;
 
   setUpAll(() {
@@ -63,7 +63,7 @@ void main() {
     global.sharedPreferences = await SharedPreferences.getInstance();
     secretStore = MemorySecretStore();
     storage = FakeFileStorage();
-    openFileStorage = (_, {byUser = false}) async {
+    openFileStorage = (_, {password, byUser = false}) async {
       expect(byUser, isFalse, reason: "nobody has asked for these syncs and backups");
       return storage;
     };

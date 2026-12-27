@@ -34,7 +34,7 @@ The feature:
    change data while they are apart. After Syncthing has run, both hold all the changes.
 3. A user with a bucket at any S3 provider uses it from the phone and from the web app.
 4. A user on Google Drive updates the app. Nothing asks them anything, and sync goes on.
-5. A user moves from Drive to WebDAV. The Drive links in old notes still open.
+5. A user moves from Drive to WebDAV and takes the backups along. The Drive links in old notes still open.
 6. A user attaches a receipt without a connection. The upload follows when the storage can be reached.
 7. A user loses a phone and removes it from the list of devices.
 
@@ -82,7 +82,8 @@ A whole copy of the data is small enough to send after each change.
    separately (§8), so the files keep readable names, and a move to another provider keeps the paths. Backups
    have no row: a restore on a new phone starts without a database.
 6. **One storage at a time** holds sync, backups and new files.
-7. **Google stays one of the choices.** Drive users keep their links and folders, and nothing moves.
+7. **Google stays one of the choices.** Drive users keep their links and folders, and nothing moves
+   unless the user asks for it.
 8. **The files are not encrypted**, as in Drive today. A forgotten passphrase would lose the backups, so
    encryption needs a design of its own.
 9. **The order is WebDAV, local folder, S3.**
@@ -441,9 +442,12 @@ abstract class FileStorage {
   that sends the request on to another address of the same host, such as from HTTP to HTTPS, is stored with that address.
   The password never goes to another host, or from HTTPS to HTTP. A failure shows its reason under the field that it is
   about.
-- **Changing the storage** connects the new one and publishes to it. The device takes the settings of the newest device
-  there, as in its first sync (§5.4), and its first backup is due at once. The old storage keeps its files, and no longer
-  gets new ones. The user disconnects the old storage, or logs out of it, before picking the new one.
+- **Changing the storage** (ST-10) starts on Data Backup. The old storage stays in use until the new one works. The device
+  then syncs with the old one for the last time, which brings what the other devices wrote there, and offers to copy the
+  backups (§8). After that it publishes to the new storage. The device takes the settings of the newest device there, as in
+  its first sync (§5.4), and its first backup is due at once. The old storage keeps its files, and no longer gets new ones.
+  Each device changes by itself. A user can also disconnect the old storage first, but then nothing is copied, because its
+  password is gone.
 - **A storage that can't be reached**, such as a server at home while the user is out, is no error for a sync or a backup
   that the app starts. When backups fail for three days, Home says so ([backup-and-sync.md](backup-and-sync.md) §4.6). A
   sync that the user starts tells the reason.
@@ -457,6 +461,13 @@ abstract class FileStorage {
 §4.3, §4.4). `CloudBackups` works on `FileStorage`. The age of a backup comes from its name, because the time of a file on
 a server can be the one at which the user copied it there. Rotation leaves files with other names alone. Two devices can
 delete the same old backup, which is harmless.
+
+**Copying the backups** to a new storage (ST-11, ST-12) happens before the storage changes. When the user cancels, or the
+app ends in the middle of it, the old storage stays in use, and the next try copies only what is missing. A file with the
+same name and another size counts as missing, because its upload was cut off. The newest backups go first, and the
+originals stay. When a copy fails, the user sees which of the two storages failed and why, and can try again or change
+without the rest. The older backups of Drive's app-data folder have no time in their names, so their copies get names with
+the time, marked as manual to keep rotation away from them.
 
 **Files with a row.** Attachments and statement files get a row in a synced table:
 
@@ -501,6 +512,8 @@ class NamedFiles extends Table {
 - **Statement files**: `external_imports` gets a column for the `filePk` next to `drive_file_id`.
 - **Removing a link** never deletes the file, as today.
 - **Export to Cashew** leaves the other links in the notes. The export popup says that Cashew can't open them.
+- **Copying files** to a new storage is part of the offer to copy the backups. The files keep their paths. A user who
+  changed the storage before ST6 gets the offer for the files that are still in Google Drive.
 
 ## 9. Screens
 
@@ -515,6 +528,9 @@ class NamedFiles extends Table {
 | ST-07 | Sync sheet: the devices, and the menu of one |
 | ST-08 | Sync sheet with a device on a newer version |
 | ST-09 | Last page of onboarding |
+| ST-10 | Change Storage: the storages to change to |
+| ST-11 | The offer to copy the backups, and its progress |
+| ST-12 | A copy that failed |
 
 ST-07 and ST-08 differ from their mockups in one way: the link to the web app stays, below the devices. The sheet shows what the last sync saw, so it opens without a connection. The
 devices are hidden while sync is off.
@@ -523,7 +539,7 @@ ST-01 lists the storages that are built: Google Drive and WebDAV, then Local Fol
 reason ST-09 has a WebDAV button in the place of Other Storage until there is a second one. In ST-02, a user who is signed
 in to Google for the attachments has a row with that account below the buttons. On the web, ST-01 leaves out Local Folder.
 The texts that name Google Drive ("Attachments are added to your Google Drive") get the name of the storage in use with
-ST6.
+ST6. ST-10 to ST-12 have no mockup.
 
 ## 10. Risks
 
@@ -550,8 +566,8 @@ ST6.
 3. **Attachments without a provider**: they need one, as they need Google today. On the device alone they
    would be lost with the phone, and no backup holds them. A local folder needs no account.
 4. **Order**: WebDAV, local folder, S3.
-5. **Moving attachments** to another provider: the user copies the folder (§8). The app doesn't do it, for
-   now.
+5. **Moving to another storage**: the app offers to copy the backups, and with ST6 the files (§8). A folder that the
+   user copies by hand works too.
 
 **Out of scope:** encryption, more than one storage at a time, other providers (Dropbox, OneDrive), sharing
 data between users, background syncs with Google Drive, merging by column, and a build without
@@ -565,10 +581,10 @@ Each part is one pull request and leaves `main` ready to release.
 |---|---|---|
 | ST1 (built) | Row versions, triggers and the order of §5.2, in schema 1010 | — |
 | ST2 (built) | One file per device on Google Drive, no lock, the change-over of §5.5, the correction of a wrong clock (§5.6, schema 1012), the list of devices (ST-07, ST-08) | ST1 |
-| ST3 (built) | `FileStorage`, the connection, Google sign-in only for Drive, WebDAV for sync and backups (ST-01 to ST-04, ST-09) | ST2 |
+| ST3 (built) | `FileStorage`, the connection, Google sign-in only for Drive, WebDAV for sync and backups (ST-01 to ST-04, ST-09), copying the backups to a new storage (ST-10 to ST-12) | ST2 |
 | ST4 | Local folder on Android (ST-06) | ST3 |
 | ST5 | S3 (ST-05) | ST3 |
-| ST6 | Named files: attachments and statement files on every provider, with the upload queue (§8) | ST3 |
+| ST6 | Named files: attachments and statement files on every provider, with the upload queue, and copying them to a new storage (§8) | ST3 |
 
 ST1 and ST2 help Drive users on their own: smaller transfers, no "Another device is syncing", and no lockout
 by a newer version. ST4 to ST6 don't depend on each other.
@@ -590,6 +606,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/test/`.
 | Syncs by themselves (§5.7) | `struct/sync/syncTriggers.dart`, `struct/sync/syncLock.dart`, `StorageSync.kt`, `SyncLock.kt`, `CashcavalBackgroundWorker.kt` | `sync_triggers_test.dart`, `sync_lock_test.dart` |
 | Storage screens (ST-01 to ST-04) | `pages/accountsPage.dart`, `pages/storage/` | `storage_pages_test.dart` |
 | Cloud backups (§8) | `struct/cloudBackups.dart`, `widgets/accountAndBackup.dart` | `cloud_backups_test.dart` |
+| Copying the backups (§8, ST-10 to ST-12) | `struct/storage/backupCopy.dart`, `pages/storage/copyBackups.dart` | `backup_copy_test.dart`, `storage_pages_test.dart` |
 | Change-over (§5.5) | `struct/sync/sharedDatabaseFolder.dart` | `shared_database_folder_test.dart` |
 | Wrong clock (§5.6) | `database/rowVersions.dart`, `struct/sync/serverClock.dart` | `clock_correction_test.dart` |
 | Sync sheet (ST-07, ST-08) | `widgets/syncSheet.dart`, `struct/syncClient.dart` | `sync_sheet_test.dart` |

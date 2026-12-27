@@ -18,7 +18,7 @@ code comments also call them plans, as in "rename plan §6.1".
 | Tags and people (tag picker for hundreds of tags, `#` and `@` read from the notes, People, searchable lists behind long chip rows) | [tags-and-people.md](tags-and-people.md) | 42 screens |
 | Budgets that keep past periods (a change counts from the current period on) | [budget-history.md](budget-history.md) | 10 screens |
 | Backup and sync (data settings in synced tables, visible cloud backups, tiered retention, safety snapshots) | [backup-and-sync.md](backup-and-sync.md) | — |
-| Storage (sync and backups on Google Drive or WebDAV; a local folder and S3 are designed, not built) | [storage.md](storage.md) | 9 screens |
+| Storage (sync and backups on Google Drive or WebDAV; a local folder and S3 are designed, not built) | [storage.md](storage.md) | 12 screens |
 | Attachment compression (a Compress box on each upload; AVIF or JPEG at 1080p) | [attachment-compression.md](attachment-compression.md) | — |
 | Gemini prompts (one page to edit the system prompt of each kind of Gemini request) | [gemini-prompts.md](gemini-prompts.md) | — |
 | AI providers (OpenRouter beside Gemini; Ollama and vLLM are designed, not built) | [ai-providers.md](ai-providers.md) | 15 screens |

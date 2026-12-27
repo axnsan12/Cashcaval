@@ -3,8 +3,11 @@ import 'dart:convert';
 
 import 'package:budget/colors.dart';
 import 'package:budget/pages/homePage/homePageBackupBanner.dart';
+import 'package:budget/pages/storage/copyBackups.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/storage/fileStorage.dart';
+import 'package:budget/struct/storage/storageConnection.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart';
@@ -317,6 +320,46 @@ void main() {
       expect(find.text("Sign-in Error"), findsNothing);
       await tester.pump(const Duration(seconds: 10));
     });
+
+    // With sync and automatic backups off, no launch signs in.
+    for (bool granted in [true, false]) {
+      testWidgets(
+          "changing the storage ${granted ? "finds" : "goes on without"} the account of the last sign-in, with no Google UI",
+          (tester) async {
+        await pumpSnackbarHost(tester);
+        await storedAccountWithoutGrant(tester);
+        loadStorageConnection();
+        if (granted) google.granted = {...baseScopes};
+        bool opened = false;
+        bool? goOn;
+        await runReal(tester, () async {
+          unawaited(offerToCopyBackups(
+            navigatorKey.currentContext!,
+            to: const StorageConnection.webDav(address: "https://cloud.example.org/dav", user: "mira", folder: "Cashcaval"),
+            open: () async {
+              opened = true;
+              throw const StorageException(StorageProblem.full, status: 507);
+            },
+          ).then((value) => goOn = value));
+          await waitUntil(() => opened || goOn != null);
+          await pumpEventQueue();
+        });
+        await settle(tester);
+        expect(opened, granted);
+        expect(googleUser?.email, granted ? "tester@example.com" : null);
+        expect(google.prompts, 0);
+        expect(google.authentications, 0);
+        expect(appStateSettings["googleSignInNeeded"], isNot(isTrue));
+        if (granted) {
+          expect(find.text("Storage full · 507"), findsOneWidget);
+          await tester.tap(find.text("Cancel"));
+          await settle(tester);
+          expect(goOn, isFalse);
+        } else {
+          expect(goOn, isTrue);
+        }
+      });
+    }
 
     testWidgets("the next launch makes no request until the user signs in",
         (tester) async {

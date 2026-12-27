@@ -1,10 +1,11 @@
 import 'package:budget/pages/storage/storageFlow.dart';
-import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/storage/storageConnection.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/moreIcons.dart';
 import 'package:budget/widgets/navigationFramework.dart';
+import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -40,6 +41,63 @@ class StorageChoice extends StatelessWidget {
   }
 }
 
+// The storages that a user can change to: another server of the kind in use, or another kind.
+List<StorageKind> get storagesToChangeTo => [
+      if (!isGoogleDriveStorage) StorageKind.googleDrive,
+      StorageKind.webDav,
+    ];
+
+// Opens the storages to change to (ST-10). The storage in use stays until the new one is connected.
+Future<void> openChangeStorageSheet(BuildContext context) async {
+  dynamic kind = await openBottomSheet(
+    context,
+    Builder(
+      builder: (context) => PopupFramework(
+        title: "change-storage".tr(),
+        subtitle: storageConnection?.kind == StorageKind.googleDrive ? storageConnection?.label : storageConnection?.place,
+        child: Column(
+          children: [
+            for (StorageKind kind in storagesToChangeTo)
+              StorageChoice(kind: kind, onTap: () => popRoute(context, kind)),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (kind is StorageKind) await pickStorage(liveContext(context), kind);
+}
+
+// The buttons below the storage in use: one to change it, and one to leave it.
+class StorageButtons extends StatelessWidget {
+  const StorageButtons({required this.leaveLabel, required this.onLeave, super.key});
+
+  final String leaveLabel;
+  final VoidCallback onLeave;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 10,
+      runSpacing: 10,
+      children: [
+        for (var (String label, VoidCallback onTap) in [
+          ("change-storage".tr(), () => openChangeStorageSheet(context)),
+          (leaveLabel, onLeave),
+        ])
+          IntrinsicWidth(
+            child: Button(
+              label: label,
+              onTap: onTap,
+              padding: const EdgeInsetsDirectional.symmetric(horizontal: 17, vertical: 12),
+              fontSize: 15,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 // Data Backup without a storage (ST-01): the storages to pick from.
 class StorageChoices extends StatelessWidget {
   const StorageChoices({super.key});
@@ -63,16 +121,8 @@ class StorageChoices extends StatelessWidget {
                 textColor: Theme.of(context).colorScheme.primary,
               ),
             ),
-            StorageChoice(
-              kind: StorageKind.googleDrive,
-              onTap: () => signInAndSync(context, next: () {}),
-            ),
-            StorageChoice(
-              kind: StorageKind.webDav,
-              onTap: () async {
-                if (await connectToWebDav(context)) await syncNewStorage(liveContext(context));
-              },
-            ),
+            for (StorageKind kind in StorageKind.values)
+              StorageChoice(kind: kind, onTap: () => pickStorage(context, kind)),
           ],
         ),
       ),
@@ -80,7 +130,7 @@ class StorageChoices extends StatelessWidget {
   }
 }
 
-// The top of Data Backup with a storage other than Google Drive (ST-02): where it is, and Disconnect.
+// The top of Data Backup with a storage other than Google Drive (ST-02): where it is, and the buttons for it.
 class ConnectedStorageHeader extends StatelessWidget {
   const ConnectedStorageHeader({required this.connection, super.key});
 
@@ -116,14 +166,7 @@ class ConnectedStorageHeader extends StatelessWidget {
             textColor: storageSecondaryText(context),
           ),
           const SizedBox(height: 15),
-          IntrinsicWidth(
-            child: Button(
-              label: "disconnect".tr(),
-              onTap: () => askToDisconnectStorage(context),
-              padding: const EdgeInsetsDirectional.symmetric(horizontal: 17, vertical: 12),
-              fontSize: 15,
-            ),
-          ),
+          StorageButtons(leaveLabel: "disconnect".tr(), onLeave: () => askToDisconnectStorage(context)),
         ],
       ),
     );
@@ -133,7 +176,9 @@ class ConnectedStorageHeader extends StatelessWidget {
 // The Google account that holds the attachments while another storage is in use. Shown for a user who is signed in to
 // one, because Data Backup is where they log out.
 class AttachmentsAccountRow extends StatelessWidget {
-  const AttachmentsAccountRow({super.key});
+  const AttachmentsAccountRow({required this.email, super.key});
+
+  final String email;
 
   Future<void> askToLogOut(BuildContext context) async {
     dynamic confirmed = await openPopup(
@@ -141,7 +186,7 @@ class AttachmentsAccountRow extends StatelessWidget {
       icon: MoreIcons.google_drive,
       iconScale: 0.9,
       title: "google-drive".tr(),
-      subtitle: appStateSettings["currentUserEmail"],
+      subtitle: email,
       description: "logout-attachments-description".tr(),
       onCancel: () => popRoute(context),
       onCancelLabel: "cancel".tr(),
@@ -153,8 +198,6 @@ class AttachmentsAccountRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    String email = (appStateSettings["currentUserEmail"] ?? "").toString();
-    if (isGoogleDriveStorage || appStateSettings["hasSignedIn"] != true) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
       child: SettingsContainerOutlined(

@@ -43,6 +43,9 @@ class StorageConnection {
   // The host of the server, with its port when that isn't the usual one.
   String get server => Uri.tryParse(address)?.authority ?? address;
 
+  // Whether both reach the same folder as the same user, at the same address.
+  bool isSameStorage(StorageConnection other) => kind == other.kind && place == other.place && user == other.user;
+
   Map<String, dynamic> toJson() =>
       {"kind": kind.name, "address": address, "user": user, "folder": folder, "serverMark": serverMark};
 
@@ -125,14 +128,14 @@ Future<void> deleteStorageConnection() async {
   _followsGoogleSignIn = false;
 }
 
-// Opens the storage of a connection. `byUser` says that the user has just asked for it, and is not set for a sync or a
-// backup that the app starts. Tests replace it.
-Future<FileStorage> Function(StorageConnection connection, {bool byUser}) openFileStorage = _openFileStorage;
+// Opens the storage of a connection. A connection that isn't in use yet comes with its password. `byUser` says that the
+// user has just asked for it, and is not set for a sync or a backup that the app starts. Tests replace it.
+Future<FileStorage> Function(StorageConnection connection, {String? password, bool byUser}) openFileStorage =
+    _openFileStorage;
 
-Future<FileStorage> _openFileStorage(StorageConnection connection, {bool byUser = false}) async {
-  String? password;
+Future<FileStorage> _openFileStorage(StorageConnection connection, {String? password, bool byUser = false}) async {
   try {
-    password = await secretStore.read(webDavPasswordSecret);
+    password ??= await secretStore.read(webDavPasswordSecret);
   } catch (e) {
     print("Error reading the password of the storage: " + e.toString());
   }

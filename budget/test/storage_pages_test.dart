@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart' show FinanceDatabase;
 import 'package:budget/functions.dart';
 import 'package:budget/pages/accountsPage.dart';
+import 'package:budget/pages/storage/storageFlow.dart';
 import 'package:budget/pages/storage/webDavPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/secureSecrets.dart';
@@ -40,7 +42,7 @@ const StorageConnection nextcloud = StorageConnection.webDav(
 void main() {
   late MemorySecretStore secrets;
   late FakeFileStorage storage;
-  late Future<FileStorage> Function(StorageConnection connection, {bool byUser}) openStorage;
+  late Future<FileStorage> Function(StorageConnection connection, {String? password, bool byUser}) openStorage;
   // For each time that the storage was opened, whether the user had asked for it.
   late List<bool> openedByUser;
 
@@ -56,7 +58,7 @@ void main() {
     secretStore = secrets = MemorySecretStore();
     storage = FakeFileStorage();
     openedByUser = [];
-    openFileStorage = (_, {byUser = false}) async {
+    openFileStorage = (_, {password, byUser = false}) async {
       openedByUser.add(byUser);
       return storage;
     };
@@ -276,6 +278,188 @@ void main() {
     await dismissSnackbars(tester);
   });
 
+  group('a change of the storage', () {
+    late _LoggedStorage old;
+    late FakeFileStorage next;
+    String? passwordOfNext;
+    const List<String> names = [
+      "Backups/cashcaval-2026-12-24-090000-Pixel-v1016.sqlite",
+      "Backups/cashcaval-2026-12-20-090000-Pixel-v1016.sqlite",
+    ];
+
+    setUp(() async {
+      old = _LoggedStorage();
+      next = FakeFileStorage();
+      for (String name in names) {
+        old.files[name] = content;
+      }
+      openFileStorage = (connection, {password, byUser = false}) async {
+        openedByUser.add(byUser);
+        if (connection.place == nextcloud.place) return old;
+        passwordOfNext = password;
+        return next;
+      };
+      await saveWebDavConnection(nextcloud, "x");
+      global.database = FinanceDatabase(NativeDatabase.memory());
+    });
+
+    tearDown(() => global.database.close());
+
+    // Connects a second server in the form, up to the first question.
+    Future<void> connectNext(WidgetTester tester, {double textScale = 1}) async {
+      await open(tester, const Scaffold(), textScale: textScale);
+      pushRoute(
+        navigatorKey.currentContext!,
+        WebDavPage(current: nextcloud, check: (address, _, _, _) async => (address, null)),
+      );
+      await settle(tester);
+      await fill(tester, address: "https://nas.example.org/dav");
+      await tester.tap(find.text("Connect"));
+      await settle(tester);
+    }
+
+    Future<void> tap(WidgetTester tester, String label) async {
+      await tester.tap(find.text(label));
+      await settle(tester);
+    }
+
+    bool isChanged() => storageConnection!.place == "nas.example.org / Cashcaval";
+
+    for (double textScale in [1.0, 1.5]) {
+      testWidgets('starts on Data Backup at text scale $textScale', (tester) async {
+        await open(tester, const AccountsPage(), textScale: textScale);
+        expect(find.text("Disconnect"), findsOneWidget);
+        await tap(tester, "Change Storage");
+        expect(find.text("Google Drive"), findsOneWidget);
+        expect(find.text("Nextcloud, ownCloud, NAS"), findsOneWidget);
+        expectWholeTexts(tester);
+        await tap(tester, "Nextcloud, ownCloud, NAS");
+        expect(find.byType(WebDavPage), findsOneWidget);
+        expect(storageConnection!.place, nextcloud.place);
+      });
+
+      testWidgets('copies the backups before the new storage is used at text scale $textScale', (tester) async {
+        await connectNext(tester, textScale: textScale);
+        // What the other devices wrote to the old storage comes first.
+        expect(old.listed, ["Backups", "Sync"]);
+        expect(find.text("Copy Backups to WebDAV?"), findsOneWidget);
+        expect(find.text("2 backups · 4.0 MB"), findsOneWidget);
+        expect(find.text("The originals stay in cloud.example.org / Cashcaval."), findsOneWidget);
+        expectWholeTexts(tester);
+        expect(isChanged(), isFalse);
+        expect(next.files, isEmpty);
+
+        next.waitBeforeWrite = Completer();
+        await tester.tap(find.text("Copy"));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.text("Copying Backups"), findsOneWidget);
+        expect(find.text("0 of 2 · 4.0 MB"), findsOneWidget);
+        expectWholeTexts(tester);
+        expect(isChanged(), isFalse);
+
+        next.waitBeforeWrite!.complete();
+        await settle(tester);
+        expect(next.files.keys, names);
+        expect(old.files.keys, unorderedEquals(names));
+        expect(isChanged(), isTrue);
+        expect(passwordOfNext, "invented-password");
+        expect(secrets.values.values, ["invented-password"]);
+        expect(openedByUser, everyElement(isTrue), reason: "the last sync with the old storage is part of the change");
+        expect(find.byType(WebDavPage), findsNothing);
+      });
+
+      testWidgets('tells which storage failed, and tries again at text scale $textScale', (tester) async {
+        await connectNext(tester, textScale: textScale);
+        next.failure = const StorageException(StorageProblem.full, status: 507);
+        await tap(tester, "Copy");
+        expect(find.text("Backups Not Copied"), findsOneWidget);
+        expect(find.text("nas.example.org / Cashcaval"), findsOneWidget);
+        expect(find.text("Storage full · 507"), findsOneWidget);
+        expectWholeTexts(tester);
+        expect(isChanged(), isFalse);
+        next.failure = null;
+        await tap(tester, "Try Again");
+        expect(next.files.keys, names);
+        expect(isChanged(), isTrue);
+      });
+    }
+
+    testWidgets('shows the Google account of the attachments once another storage is used', (tester) async {
+      await saveGoogleDriveConnection();
+      appStateSettings["hasSignedIn"] = true;
+      appStateSettings["currentUserEmail"] = "mira@example.org";
+      googleUser = GoogleUser.fromStoredAccount();
+      await open(tester, const AccountsPage());
+      expect(find.text("Logout"), findsOneWidget);
+      expect(find.textContaining("Attachments"), findsNothing);
+      await useWebDavStorage(nextcloud, "x");
+      await settle(tester);
+      expect(find.text("Disconnect"), findsOneWidget);
+      expect(find.text("Attachments · mira@example.org"), findsOneWidget);
+      await useGoogleDriveStorage();
+      await settle(tester);
+      expect(find.textContaining("Attachments"), findsNothing);
+    });
+
+    testWidgets('leaves the backups where they are when the user says so', (tester) async {
+      await connectNext(tester);
+      await tap(tester, "Don't Copy");
+      expect(isChanged(), isTrue);
+      expect(next.files, isEmpty);
+      expect(old.files, hasLength(2));
+    });
+
+    testWidgets('does not happen when the question is closed or the copy is cancelled', (tester) async {
+      await connectNext(tester);
+      await tester.tapAt(const Offset(5, 5));
+      await settle(tester);
+      expect(find.text("Copy Backups to WebDAV?"), findsNothing);
+      expect(find.byType(WebDavPage), findsOneWidget);
+      expect(isChanged(), isFalse);
+
+      await tap(tester, "Connect");
+      next.waitBeforeWrite = Completer();
+      await tester.tap(find.text("Copy"));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.text("Cancel"));
+      next.waitBeforeWrite!.complete();
+      await settle(tester);
+      expect(find.text("Copying Backups"), findsNothing);
+      expect(find.byType(WebDavPage), findsOneWidget);
+      expect(isChanged(), isFalse);
+      expect(secrets.values.values, ["x"]);
+      expect(connectButton(tester).disabled, isFalse);
+    });
+
+    testWidgets('goes on without the backups when the old server is gone', (tester) async {
+      old.failure = const StorageException(StorageProblem.unreachable);
+      await connectNext(tester);
+      expect(find.text("Backups Not Copied"), findsOneWidget);
+      expect(find.text("cloud.example.org / Cashcaval"), findsOneWidget);
+      expect(find.text("Server not reachable"), findsOneWidget);
+      expect(isChanged(), isFalse);
+      await tap(tester, "Change Without Copying");
+      expect(isChanged(), isTrue);
+    });
+
+    testWidgets('asks nothing when the new storage has the backups', (tester) async {
+      next.files.addAll(old.files);
+      await connectNext(tester);
+      expect(isChanged(), isTrue);
+      expect(find.byType(WebDavPage), findsNothing);
+    });
+
+    testWidgets('is none with a new password for the same server', (tester) async {
+      await open(tester, WebDavPage(current: nextcloud, check: (address, _, _, _) async => (address, null)));
+      await fill(tester, address: nextcloud.address);
+      await tap(tester, "Connect");
+      expect(old.listed, isEmpty);
+      expect(secrets.values.values, ["invented-password"]);
+    });
+  });
+
   group('a sync', () {
     // The storage fails before the sync reads the database.
     setUp(() => global.database = FinanceDatabase(NativeDatabase.memory()));
@@ -332,3 +516,15 @@ void main() {
 }
 
 final Uint8List content = Uint8List(2 * 1024 * 1024);
+
+// Notes the folders that are listed. A sync ends at its first request.
+class _LoggedStorage extends FakeFileStorage {
+  final List<String> listed = [];
+
+  @override
+  Future<StorageListing> list(String folder) {
+    listed.add(folder);
+    if (folder == "Sync") throw const StorageException(StorageProblem.unreachable);
+    return super.list(folder);
+  }
+}
