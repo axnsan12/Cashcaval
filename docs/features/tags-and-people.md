@@ -160,8 +160,9 @@ labels the rows: the icon in the box says which is which, and the chips of a per
   a composite. Saving does not link it again. The note keeps its text, and the words that named the tag
   count as dismissed (§6.3). The deletion is no change to discard.
 
-In the build, the suggestion bar of §4.3 sits directly under the notes box instead of above the keyboard, and
-the people row has no switch yet (§12, question 8). The composite editor shows the same two rows for the
+In the build, the suggestion bar of §4.3 sits directly under the notes box instead of above the keyboard. While
+it shows, the page scrolls so that the bar and the line that is being typed stay above the keyboard; when both
+don't fit, the line does. The people row has no switch yet (§12, question 8). The composite editor shows the same two rows for the
 tags and people that every item shares, with the composite's note parsed like a transaction's note. The
 item sheet has a note of its own and its own rows: the words select for that item only. A tag or person
 that one item drops stops being shared, and the composite's note that names it counts as dismissed, so the

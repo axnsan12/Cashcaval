@@ -11,6 +11,7 @@ import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderEditable;
 
 // Returns the labels A–Z by name, ignoring case, the order the sheet lists them in under its letter
 // headers.
@@ -541,42 +542,133 @@ class HashtagSuggestionBar extends StatelessWidget {
         }
         String sigil = labelSpecOf(query.kind).sigil;
         Color color = Theme.of(context).colorScheme.primary;
-        return Container(
-          key: const ValueKey("hashtag-suggestion-bar"),
-          height: 44,
-          alignment: AlignmentDirectional.centerStart,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 12,
-              vertical: 4,
-            ),
-            children: [
-              for (Label label in suggestions)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(end: 6),
-                  child: Tappable(
-                    key: ValueKey("suggestion-${label.pk}"),
-                    color: color.withOpacity(0.12),
-                    borderRadius: 10,
-                    onTap: () => onReplaced(labels.applySuggestion(query, label)),
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      child: TextFont(
-                        text: sigil + label.name,
-                        fontSize: 14,
-                        textColor: color,
+        return _ShownWithCaret(
+          caret: query.end,
+          child: Container(
+            key: const ValueKey("hashtag-suggestion-bar"),
+            height: 44,
+            alignment: AlignmentDirectional.centerStart,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: 12,
+                vertical: 4,
+              ),
+              children: [
+                for (Label label in suggestions)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 6),
+                    child: Tappable(
+                      key: ValueKey("suggestion-${label.pk}"),
+                      color: color.withOpacity(0.12),
+                      borderRadius: 10,
+                      onTap: () =>
+                          onReplaced(labels.applySuggestion(query, label)),
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        child: TextFont(
+                          text: sigil + label.name,
+                          fontSize: 14,
+                          textColor: color,
+                        ),
                       ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         );
       },
     );
   }
+}
+
+// Scrolls the page around `child`, which stands under the text field that is being typed in, until `child`
+// and the line of the caret are above the keyboard. It does so when `child` appears, when the caret moves
+// and while the keyboard opens. Flutter itself only keeps the caret in sight, with little room below it, so on a
+// short screen the keyboard would cover what stands under a field of several lines. When the page has no
+// room for both, the line of the caret stays in sight.
+class _ShownWithCaret extends StatefulWidget {
+  const _ShownWithCaret({required this.caret, required this.child});
+
+  // The index of the caret in the text.
+  final int caret;
+  final Widget child;
+
+  @override
+  State<_ShownWithCaret> createState() => _ShownWithCaretState();
+}
+
+class _ShownWithCaretState extends State<_ShownWithCaret>
+    with WidgetsBindingObserver {
+  // Keeps clear of the button that closes the keyboard, which stands over the end of the page.
+  static const double _roomBelow = 64;
+
+  bool scheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    scheduleReveal(const Duration(milliseconds: 100));
+  }
+
+  @override
+  void didUpdateWidget(_ShownWithCaret oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.caret != widget.caret) {
+      scheduleReveal(const Duration(milliseconds: 100));
+    }
+  }
+
+  // Runs on every frame of the keyboard's animation, so each step needs no animation of its own.
+  @override
+  void didChangeMetrics() => scheduleReveal(Duration.zero);
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  void scheduleReveal(Duration duration) {
+    if (scheduled) return;
+    scheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      scheduled = false;
+      if (mounted) reveal(duration);
+    });
+  }
+
+  void reveal(Duration duration) {
+    RenderObject? child = context.findRenderObject();
+    if (child is! RenderBox || !child.hasSize) return;
+    RenderEditable? field = FocusManager.instance.primaryFocus?.context
+        ?.findAncestorStateOfType<EditableTextState>()
+        ?.renderEditable;
+    TextPosition? caret = field?.selection?.extent;
+    double top = field == null || caret == null
+        ? 0
+        : child
+            .globalToLocal(
+              field.localToGlobal(field.getLocalRectForCaret(caret).topLeft),
+            )
+            .dy;
+    child.showOnScreen(
+      rect: Rect.fromLTRB(
+        0,
+        top < 0 ? top : 0,
+        child.size.width,
+        child.size.height + _roomBelow,
+      ),
+      duration: duration,
+      curve: Curves.fastOutSlowIn,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
