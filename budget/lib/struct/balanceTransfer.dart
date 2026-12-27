@@ -223,7 +223,8 @@ class TransferFee {
 /// that follows the other across two currencies has its two amounts in
 /// [sourceCurrency] or [destinationCurrency]. Each fee becomes an expense linked
 /// to the leg of its account. All of them get [schedule], and wait for their
-/// payment when it has a type.
+/// payment when it has a type. One database transaction holds everything, so
+/// that closing the app in the middle never leaves one side without the other.
 Future<void> saveBalanceTransfer({
   required BalanceTransferLegs legs,
   required TransactionWallet source,
@@ -238,43 +239,44 @@ Future<void> saveBalanceTransfer({
   CompositeSchedule schedule = const CompositeSchedule(),
   List<TransferFee> sourceFees = const [],
   List<TransferFee> destinationFees = const [],
-}) async {
-  Future<void> addFees(String? legPk, List<TransferFee> fees) async {
-    Transaction? leg =
-        legPk == null || fees.isEmpty ? null : await database.tryGetTransactionFromPk(legPk);
-    if (leg == null) return;
-    for (TransferFee fee in fees) {
-      Transaction row = await feeDraft(database, leg, amount: fee.amount);
-      await database.createOrUpdateTransaction(
-        row.copyWith(
-          categoryFk: fee.categoryPk,
-          subCategoryFk: Value(fee.subCategoryPk),
-        ),
-        insert: true,
-      );
-    }
-  }
+}) =>
+    database.transaction(() async {
+      Future<void> addFees(String? legPk, List<TransferFee> fees) async {
+        Transaction? leg =
+            legPk == null || fees.isEmpty ? null : await database.tryGetTransactionFromPk(legPk);
+        if (leg == null) return;
+        for (TransferFee fee in fees) {
+          Transaction row = await feeDraft(database, leg, amount: fee.amount);
+          await database.createOrUpdateTransaction(
+            row.copyWith(
+              categoryFk: fee.categoryPk,
+              subCategoryFk: Value(fee.subCategoryPk),
+            ),
+            insert: true,
+          );
+        }
+      }
 
-  String? destinationPk = await createCorrectionTransaction(
-    legs.destinationAmount,
-    destination,
-    note: note,
-    dateTime: dateTime.add(Duration(seconds: 1)),
-    title: destinationTitle,
-    currency: destinationCurrency,
-    schedule: schedule,
-  );
-  await addFees(destinationPk, destinationFees);
-  String? sourcePk = await createCorrectionTransaction(
-    legs.sourceAmount,
-    source,
-    note: note,
-    dateTime: dateTime,
-    title: sourceTitle,
-    pairedTransactionFk: destinationPk,
-    objectiveLoanPk: objectiveLoanPk,
-    currency: sourceCurrency,
-    schedule: schedule,
-  );
-  await addFees(sourcePk, sourceFees);
-}
+      String? destinationPk = await createCorrectionTransaction(
+        legs.destinationAmount,
+        destination,
+        note: note,
+        dateTime: dateTime.add(Duration(seconds: 1)),
+        title: destinationTitle,
+        currency: destinationCurrency,
+        schedule: schedule,
+      );
+      await addFees(destinationPk, destinationFees);
+      String? sourcePk = await createCorrectionTransaction(
+        legs.sourceAmount,
+        source,
+        note: note,
+        dateTime: dateTime,
+        title: sourceTitle,
+        pairedTransactionFk: destinationPk,
+        objectiveLoanPk: objectiveLoanPk,
+        currency: sourceCurrency,
+        schedule: schedule,
+      );
+      await addFees(sourcePk, sourceFees);
+    });

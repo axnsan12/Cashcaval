@@ -728,18 +728,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     }
     try {
       print("Added transaction");
-      if (selectedTitle != null &&
-          selectedCategory != null &&
-          selectedTitle != "") {
-        // if (selectedSubCategory != null) {
-        //   await addAssociatedTitles(selectedTitle!, selectedSubCategory!);
-        // } else {
-        //   await addAssociatedTitles(selectedTitle!, selectedCategory!);
-        // }
-        await addAssociatedTitles(selectedTitle!, selectedCategory!);
-      }
-
       Transaction createdTransaction = await createTransaction();
+      Transaction? otherSideToUpdate;
 
       if (widget.transaction != null) {
         // Only ask if changes were made that will affect other balance correction
@@ -806,21 +796,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                 popRoute(context);
               },
               onCancelLabel: "only-current".tr(),
-              onSubmit: () async {
-                AllWallets allWallets =
-                    Provider.of<AllWallets>(context, listen: false);
-                await database.updateCloselyRelatedBalanceTransfer(
-                  allWallets,
-                  createdTransaction,
-                  closelyRelatedTransferCorrectionTransaction,
-                  editedLegBefore: widget.transaction,
-                );
-                Transaction? updated = await database.tryGetTransactionFromPk(
-                    closelyRelatedTransferCorrectionTransaction.transactionPk);
-                if (updated != null) {
-                  otherSideChange =
-                      (closelyRelatedTransferCorrectionTransaction, updated);
-                }
+              onSubmit: () {
+                otherSideToUpdate = closelyRelatedTransferCorrectionTransaction;
                 popRoute(context);
               },
               onSubmitLabel: "update-both".tr(),
@@ -829,18 +806,12 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         }
       }
 
-      final int? rowId = await database.createOrUpdateTransaction(
-        insert: widget.transaction == null,
-        createdTransaction,
-        originalTransaction: widget.transaction,
-      );
+      final Transaction? transactionJustAdded =
+          await writeInOneStep(createdTransaction, otherSide: otherSideToUpdate);
 
-      if (rowId != null) {
-        final Transaction transactionJustAdded =
-            await database.getTransactionFromRowId(rowId);
+      if (transactionJustAdded != null) {
         print("Transaction just added:");
         print(transactionJustAdded);
-        await noteLabels.save(transactionJustAdded.transactionPk);
         await afterTargetSaved(transactionJustAdded);
         if (widget.transaction == null) {
           offerLinkSuggestion(transactionJustAdded);
@@ -931,6 +902,41 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       }
       return false;
     }
+  }
+
+  // Cashcaval: writes the title, the other side of a transfer, the transaction and its labels in one database
+  // transaction. The pages behind this one then read the database once, and closing the app in the middle leaves
+  // nothing half saved. Returns the saved transaction, or null when its amount can't be saved.
+  Future<Transaction?> writeInOneStep(Transaction created,
+      {Transaction? otherSide}) {
+    AllWallets allWallets = Provider.of<AllWallets>(context, listen: false);
+    return withLoadingBarWhenSlow(() => database.transaction(() async {
+      if (selectedTitle != null &&
+          selectedCategory != null &&
+          selectedTitle != "") {
+        await addAssociatedTitles(selectedTitle!, selectedCategory!);
+      }
+      if (otherSide != null) {
+        await database.updateCloselyRelatedBalanceTransfer(
+          allWallets,
+          created,
+          otherSide,
+          editedLegBefore: widget.transaction,
+        );
+        Transaction? updated =
+            await database.tryGetTransactionFromPk(otherSide.transactionPk);
+        if (updated != null) otherSideChange = (otherSide, updated);
+      }
+      int? rowId = await database.createOrUpdateTransaction(
+        insert: widget.transaction == null,
+        created,
+        originalTransaction: widget.transaction,
+      );
+      if (rowId == null) return null;
+      Transaction saved = await database.getTransactionFromRowId(rowId);
+      await noteLabels.save(saved.transactionPk);
+      return saved;
+    }));
   }
 
   // Saves the page, then opens the saved transaction in the composite editor to split it. With
@@ -1415,6 +1421,9 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       _noteInputController =
           new LinkHighlighter(initialText: widget.transaction!.note);
       selectedTitle = widget.transaction!.name;
+      selectedCategory = knownCategory(context, widget.transaction!.categoryFk);
+      selectedSubCategory =
+          knownCategory(context, widget.transaction!.subCategoryFk);
       selectedDate = widget.transaction!.dateCreated;
       selectedEndDate = widget.transaction!.endDate;
       selectedWalletPk = widget.transaction!.walletFk;

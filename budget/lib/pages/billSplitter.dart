@@ -1494,7 +1494,8 @@ Future<bool> generateLoanTransactionsFromBillSummary(
   );
   if (mainAndSubcategory.main?.categoryPk == null) return false;
   int i = 0;
-  await openLoadingPopupTryCatch(() async {
+  // Cashcaval: one database transaction, so that closing the app in the middle never saves the loans of some people only.
+  await openLoadingPopupTryCatch(() => database.transaction(() async {
     for (SplitPersonSummary summary in billSummary) {
       String note = "";
       double amountSpentTotal = 0;
@@ -1565,7 +1566,7 @@ Future<bool> generateLoanTransactionsFromBillSummary(
       );
       i++;
     }
-  });
+  }));
 
   openSnackbar(
     SnackbarMessage(

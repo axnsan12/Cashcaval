@@ -462,7 +462,7 @@ class _TransferBalancePageState extends State<TransferBalancePage>
     String trimmedTitle = title.trim();
     String defaultTitle(TransactionWallet wallet, bool sends) =>
         wallet.name + " " + (sends ? "transfer-out" : "transfer-in").tr();
-    await saveBalanceTransfer(
+    await withLoadingBarWhenSlow(() => saveBalanceTransfer(
       legs: legs,
       source: source,
       destination: destination,
@@ -480,7 +480,7 @@ class _TransferBalancePageState extends State<TransferBalancePage>
       schedule: repeat.scheduleFor(selectedType, selectedDate),
       sourceFees: sourceFees,
       destinationFees: destinationFees,
-    );
+    ));
     openSnackbar(
       SnackbarMessage(
         title: selectedType == null

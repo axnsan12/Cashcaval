@@ -1,4 +1,24 @@
+import 'dart:async';
+
+import 'package:budget/widgets/globalLoadingProgress.dart';
+import 'package:budget/widgets/navigationFramework.dart'
+    show loadingIndeterminateKey;
 import 'package:flutter/material.dart';
+
+// Runs `write`, and shows the app's loading bar when it takes longer than a moment.
+Future<R> withLoadingBarWhenSlow<R>(Future<R> Function() write) async {
+  GlobalLoadingIndeterminateState? loadingBar;
+  Timer slow = Timer(const Duration(milliseconds: 300), () {
+    loadingBar = loadingIndeterminateKey.currentState;
+    loadingBar?.setVisibility(true);
+  });
+  try {
+    return await write();
+  } finally {
+    slow.cancel();
+    loadingBar?.setVisibility(false);
+  }
+}
 
 // A page that runs one save at a time and takes no taps meanwhile. A tap could otherwise open a sheet over the page
 // that is about to close, or save a second time.

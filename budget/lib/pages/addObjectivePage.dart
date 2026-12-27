@@ -234,36 +234,39 @@ class _AddObjectivePageState extends State<AddObjectivePage>
     }
 
     print("Added objective");
-    int rowId = await database.createOrUpdateObjective(
-        insert: widget.objective == null, await createObjective());
+    // Cashcaval: a loan and its first record are saved together or not at all.
+    await database.transaction(() async {
+      int rowId = await database.createOrUpdateObjective(
+          insert: widget.objective == null, await createObjective());
 
-    // Create the initial transaction if it is a loan
-    if (widget.objective == null &&
-        widget.objectiveType == ObjectiveType.loan &&
-        isDifferenceOnlyLoan == false) {
-      final Objective objectiveJustAdded =
-          await database.getObjectiveFromRowId(rowId);
-      if (mainAndSubcategory?.main != null) {
-        await database.createOrUpdateTransaction(
-          insert: true,
-          Transaction(
-            transactionPk: "-1",
-            name: "initial-record".tr(),
-            note: "",
-            amount: selectedAmount.abs() * (!selectedIncome ? 1 : -1),
-            categoryFk: mainAndSubcategory!.main!.categoryPk,
-            subCategoryFk: mainAndSubcategory.sub?.categoryPk,
-            walletFk: selectedWalletPk,
-            dateCreated: DateTime.now(),
-            income: !selectedIncome,
-            paid: true,
-            skipPaid: false,
-            type: null,
-            objectiveLoanFk: objectiveJustAdded.objectivePk,
-          ),
-        );
+      // Create the initial transaction if it is a loan
+      if (widget.objective == null &&
+          widget.objectiveType == ObjectiveType.loan &&
+          isDifferenceOnlyLoan == false) {
+        final Objective objectiveJustAdded =
+            await database.getObjectiveFromRowId(rowId);
+        if (mainAndSubcategory?.main != null) {
+          await database.createOrUpdateTransaction(
+            insert: true,
+            Transaction(
+              transactionPk: "-1",
+              name: "initial-record".tr(),
+              note: "",
+              amount: selectedAmount.abs() * (!selectedIncome ? 1 : -1),
+              categoryFk: mainAndSubcategory!.main!.categoryPk,
+              subCategoryFk: mainAndSubcategory.sub?.categoryPk,
+              walletFk: selectedWalletPk,
+              dateCreated: DateTime.now(),
+              income: !selectedIncome,
+              paid: true,
+              skipPaid: false,
+              type: null,
+              objectiveLoanFk: objectiveJustAdded.objectivePk,
+            ),
+          );
+        }
       }
-    }
+    });
     savingHapticFeedback();
     popRoute(context);
   }

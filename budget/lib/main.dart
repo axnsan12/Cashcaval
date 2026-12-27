@@ -209,7 +209,7 @@ class App extends StatelessWidget {
                 child: WatchForDayChange(
                   child: WatchSelectedWalletPk(
                     child: WatchAllWallets(
-                      child: WatchAllTags(
+                      child: WatchAllCategories(child: WatchAllTags(
                         child: WatchAllPeople(
                           child: WatchDatedRates(
                             child: WatchBudgetHistories(
@@ -223,7 +223,7 @@ class App extends StatelessWidget {
                             ),
                           ),
                         ),
-                      ),
+                      )),
                     ),
                   ),
                 ),

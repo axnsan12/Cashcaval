@@ -964,48 +964,51 @@ Future openPayDebtCreditPopup(
       // Invert the amount, because the objective is of opposite polarity of the current transaction
       // Borrowed is considered positive
       // Lent is considered negative
-      int? rowId = await database.createOrUpdateObjective(
-        Objective(
-          amount: 0,
-          income: !transaction.income,
-          objectivePk: "-1",
-          name: transactionLabel,
-          order: numberOfObjectives,
-          dateCreated: transaction.dateCreated,
-          pinned: false,
-          walletFk: transaction.walletFk,
-          iconName: category.iconName,
-          emojiIconName: category.emojiIconName,
-          colour: category.colour,
-          type: ObjectiveType.loan,
-          archived: false,
-        ),
-        insert: true,
-      );
-      final Objective objectiveJustAdded =
-          await database.getObjectiveFromRowId(rowId);
-      // Set up the initial amount
-      await database.createOrUpdateTransaction(
-        transaction.copyWith(
-          type: Value(null),
-          objectiveLoanFk: Value(objectiveJustAdded.objectivePk),
-          amount: transaction.amount,
-          name: "initial-record".tr(),
-        ),
-      );
-      // Add the first payment/record
-      // Inverse polarity!
-      await database.createOrUpdateTransaction(
-        withoutTransactionCurrency(transaction).copyWith(
-          type: Value(null),
-          objectiveLoanFk: Value(objectiveJustAdded.objectivePk),
-          income: !transaction.income,
-          amount: selectedAmount * (!transaction.income ? 1 : -1),
-          dateCreated: DateTime.now(),
-          walletFk: selectedWalletFk,
-        ),
-        insert: true,
-      );
+      // Cashcaval: the loan, its initial record and the payment are saved together or not at all.
+      await database.transaction(() async {
+        int? rowId = await database.createOrUpdateObjective(
+          Objective(
+            amount: 0,
+            income: !transaction.income,
+            objectivePk: "-1",
+            name: transactionLabel,
+            order: numberOfObjectives,
+            dateCreated: transaction.dateCreated,
+            pinned: false,
+            walletFk: transaction.walletFk,
+            iconName: category.iconName,
+            emojiIconName: category.emojiIconName,
+            colour: category.colour,
+            type: ObjectiveType.loan,
+            archived: false,
+          ),
+          insert: true,
+        );
+        final Objective objectiveJustAdded =
+            await database.getObjectiveFromRowId(rowId);
+        // Set up the initial amount
+        await database.createOrUpdateTransaction(
+          transaction.copyWith(
+            type: Value(null),
+            objectiveLoanFk: Value(objectiveJustAdded.objectivePk),
+            amount: transaction.amount,
+            name: "initial-record".tr(),
+          ),
+        );
+        // Add the first payment/record
+        // Inverse polarity!
+        await database.createOrUpdateTransaction(
+          withoutTransactionCurrency(transaction).copyWith(
+            type: Value(null),
+            objectiveLoanFk: Value(objectiveJustAdded.objectivePk),
+            income: !transaction.income,
+            amount: selectedAmount * (!transaction.income ? 1 : -1),
+            dateCreated: DateTime.now(),
+            walletFk: selectedWalletFk,
+          ),
+          insert: true,
+        );
+      });
     },
   );
 }

@@ -196,6 +196,37 @@ AllComposites allCompositesOf(BuildContext context, {bool listen = true}) {
   }
 }
 
+/// The categories by their key, as the database last gave them. A page shows a category in its first frame with it,
+/// instead of asking the database for it.
+class AllCategories {
+  const AllCategories(this.indexedByPk);
+  final Map<String, TransactionCategory> indexedByPk;
+}
+
+class WatchAllCategories extends StatelessWidget {
+  const WatchAllCategories({required this.child, super.key});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamProvider<AllCategories>.value(
+      initialData: const AllCategories({}),
+      value: database.watchAllCategoriesIndexed().map(AllCategories.new),
+      child: child,
+    );
+  }
+}
+
+/// Returns the category with the key `pk` when it is in memory, without rebuilding the calling widget later on.
+TransactionCategory? knownCategory(BuildContext context, String? pk) {
+  if (pk == null) return null;
+  try {
+    return Provider.of<AllCategories>(context, listen: false).indexedByPk[pk];
+  } on ProviderNotFoundException {
+    return null;
+  }
+}
+
 final selectedWalletPkController = StreamController<SelectedWalletPk>();
 
 class WatchSelectedWalletPk extends StatelessWidget {
