@@ -104,6 +104,11 @@ Work after the first frame happens in `PageNavigationFrameworkState.initState`
   `navigatorKey`, `appStateKey`, `pageNavigationFrameworkKey`, snackbar and loading keys are top-level.
 - Provider is used minimally: `AllWallets` and `SelectedWalletPk` stream providers
   (`lib/widgets/watchAllWallets.dart`). Most screens subscribe to drift `watch…()` streams directly.
+- A navigation tab that was opened once stays built. Widgets that can sit in one use `TabStreamBuilder`
+  (`lib/widgets/util/tabStreamBuilder.dart`) instead of `StreamBuilder`: it pauses its stream while the tab is hidden, so
+  a write doesn't refresh pages that nobody sees.
+- A save that writes several rows does it in one `database.transaction`. Closing the app then leaves all of it or nothing,
+  and the streams run once.
 - Cashcaval keeps secrets (the Gemini API key) out of `appStateSettings`, in secure storage
   (`lib/struct/secureSecrets.dart`). Custom currencies, custom rates and pinned transactions live in
   synced tables, with a copy in the settings map for code that reads them synchronously
