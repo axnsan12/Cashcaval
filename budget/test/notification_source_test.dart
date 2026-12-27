@@ -8,6 +8,7 @@ import 'package:budget/struct/external/decisions.dart'
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/notificationDiagnostics.dart';
 import 'package:budget/struct/external/newRowAsks.dart';
+import 'package:budget/struct/external/notificationFailures.dart';
 import 'package:budget/struct/external/notificationSource.dart';
 import 'package:budget/struct/external/notificationTemplate.dart';
 import 'package:budget/struct/external/parsedRow.dart';
@@ -19,6 +20,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'fakes/memory_notification_failures.dart';
 import 'helpers/fake_notification_bridge.dart';
 import 'helpers/matching_fixture.dart';
 
@@ -130,12 +132,12 @@ void main() {
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
-    failures = NotificationFailures(await SharedPreferences.getInstance());
+    failures = NotificationFailures(file: MemoryNotificationFailuresFile(), clock: () => DateTime(2026, 12, 5));
     f = MatchingFixture();
     await f.setUp();
     bridge = FakeBridge();
     notifier = RecordingNotifier();
-    asks = NewRowAsks(failures.prefs, notifier);
+    asks = NewRowAsks(await SharedPreferences.getInstance(), notifier);
     List<NotificationToken> tokens = notificationTokens("Northbank\n$sample");
     int at(String t) => tokens.indexWhere((x) => x.text == t);
     MarkedNotificationTemplate template = buildMarkedTemplate(
@@ -257,9 +259,9 @@ void main() {
 
     expect((await externalsOf(f.accountPk)).map((x) => x.counterparty), ["ZIPRIDE*TRIP"]);
     expect((await externalsOf(savings.externalAccountPk)).map((x) => x.counterparty), ["BOOKNOOK"]);
-    List<CapturedNotification> kept = failures.of(f.notifications.externalSourcePk);
+    List<CapturedNotification> kept = await failures.of(f.notifications.externalSourcePk);
     expect(kept.map((n) => n.text), ["Card ••4821 paid at PETRO PLUS 112"]);
-    expect(failures.of(second.externalSourcePk).map((n) => n.text), kept.map((n) => n.text));
+    expect((await failures.of(second.externalSourcePk)).map((n) => n.text), kept.map((n) => n.text));
   });
 
   test('with Review later, a new row stays in the external account and nothing is posted', () async {

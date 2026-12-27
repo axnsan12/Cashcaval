@@ -25,6 +25,7 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/datedRates.dart';
 import 'package:budget/struct/exchangeRateHistory.dart' show fetchMissingRatesOn, loadDatedRates;
 import 'package:budget/struct/external/notificationDiagnostics.dart';
+import 'package:budget/struct/external/notificationFailures.dart';
 import 'package:budget/struct/external/notificationSource.dart';
 import 'package:budget/struct/homeScreenWidgets.dart';
 import 'package:budget/struct/settings.dart';
@@ -1106,7 +1107,7 @@ Future<void> processMessageToParse(
     database,
     message,
     deviceId: clientID,
-    failures: NotificationFailures(sharedPreferences),
+    failures: notificationFailures,
     diagnostics: FileNotificationDiagnostics(),
     package: params["package"],
     title: params["title"] ?? "",

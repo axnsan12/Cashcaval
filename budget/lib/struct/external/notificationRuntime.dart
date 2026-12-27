@@ -14,6 +14,7 @@ import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/matchRunner.dart' show runMatchingForAccount;
 import 'package:budget/struct/external/newRowAsks.dart';
 import 'package:budget/struct/external/notificationDiagnostics.dart';
+import 'package:budget/struct/external/notificationFailures.dart';
 import 'package:budget/struct/external/notificationSource.dart';
 import 'package:budget/struct/notificationsGlobal.dart';
 import 'package:budget/struct/settings.dart';
@@ -90,7 +91,7 @@ class _NotificationRuntime with WidgetsBindingObserver {
           db,
           deviceId: clientID,
           bridge: notificationBridge,
-          failures: NotificationFailures(sharedPreferences),
+          failures: notificationFailures,
           diagnostics: FileNotificationDiagnostics(),
           asks: newRowAsks,
         );
@@ -110,6 +111,7 @@ _NotificationRuntime? _runtime;
 // become Cashcaval templates first, once per database.
 Future<void> startNotificationSource(FinanceDatabase db) async {
   if (!notificationBridge.available || _runtime != null) return;
+  await notificationFailures.moveOutOfPreferences(sharedPreferences);
   try {
     await db.externalAccountsDao.convertCashewScannerTemplates();
   } catch (e) {
@@ -318,7 +320,7 @@ Future<void> drainNotificationsInBackground() async {
       database,
       deviceId: device,
       bridge: notificationBridge,
-      failures: NotificationFailures(sharedPreferences),
+      failures: notificationFailures,
       diagnostics: FileNotificationDiagnostics(),
       asks: newRowAsks,
       shouldStop: backgroundUiActive,

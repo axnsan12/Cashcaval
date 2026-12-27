@@ -6,6 +6,7 @@ import 'package:budget/struct/external/scan/scanBridge.dart';
 import 'package:budget/pages/external/notificationSourcePage.dart';
 import 'package:budget/pages/external/notificationTemplatePage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/external/notificationFailures.dart';
 import 'package:budget/struct/external/notificationSource.dart';
 import 'package:budget/struct/external/notificationTemplate.dart';
 import 'package:budget/widgets/guidePictures/restrictedSettingsPicture.dart';
@@ -16,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'fakes/memory_notification_failures.dart';
 import 'helpers/external_pages_harness.dart';
 import 'helpers/fake_notification_bridge.dart';
 import 'helpers/fake_scan_bridge.dart';
@@ -51,6 +53,8 @@ void main() {
     await loadTestSettings({"selectedWalletPk": "card"});
     bridge = FakeBridge();
     notificationBridge = bridge;
+    notificationFailures =
+        NotificationFailures(file: MemoryNotificationFailuresFile(), clock: () => DateTime(2026, 12, 4));
   });
 
   testWidgets('marked words read the other samples live, and Save adds the source', (tester) async {
@@ -237,9 +241,8 @@ void main() {
         deviceId: const Value("test-device"),
         config: jsonEncode({"package": app, "templatePk": "t1", "number": "4821", "appLabel": "Northbank"}),
       ));
-      NotificationFailures failures = NotificationFailures(global.sharedPreferences);
-      await failures.add(source.externalSourcePk, note("Card ••4821 paid at PETRO PLUS 112", 10));
-      await failures.add(source.externalSourcePk, note("Card ••4821 paid at BOOKNOOK", 20));
+      await notificationFailures.add(source.externalSourcePk, note("Card ••4821 paid at PETRO PLUS 112", 10));
+      await notificationFailures.add(source.externalSourcePk, note("Card ••4821 paid at BOOKNOOK", 20));
     });
     await pumpExternalApp(
       tester,

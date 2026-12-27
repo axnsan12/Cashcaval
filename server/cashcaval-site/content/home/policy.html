@@ -50,12 +50,12 @@
     deletes it.</p>
   <p><strong>Android's own backup.</strong> If backup is on in your phone's settings, Android also saves a
     copy of the app's data, usually to your Google account, to restore it on this phone or another one.
-    That copy can include the database, the settings, the backups kept on the phone, the address and
-    username of your WebDAV server, and the recent notifications the app keeps. Your passwords, your API
-    keys and the bank connection's private key can't be read from it: they're protected by a key that
-    never leaves your phone. The diagnostics log, AI suggestions you haven't answered yet and files that
-    still wait for their upload aren't in it. Cashcaval doesn't run this backup and can't see it. You can
-    turn it off in Android's settings.</p>
+    That copy can include the database, the settings, the backups kept on the phone, and the address and
+    username of your WebDAV server. Your passwords, your API keys and the bank connection's private key
+    can't be read from it: they're protected by a key that never leaves your phone. The notifications the
+    app keeps, the diagnostics log, AI suggestions you haven't answered yet and files that still wait for
+    their upload aren't in it. Cashcaval doesn't run this backup and can't see it. You can turn it off in
+    Android's settings.</p>
 
   <h2 id="google">Google sign-in, backups and sync</h2>
   <p>Signing in with Google is optional. When you sign in, Cashcaval asks Google for:</p>
@@ -117,8 +117,7 @@
   <p>If you give Cashcaval access to notifications, it reads notifications from the apps you choose,
     such as your bank or wallet app, to record transactions. Reading happens on your device. Cashcaval
     keeps the most recent notifications on the device so you can write rules for them, and a
-    diagnostics log you can share yourself. Cashcaval sends neither anywhere unless you share it, but
-    <a href="#on-device">Android's own backup</a>, if it's on, includes the notifications.</p>
+    diagnostics log you can share yourself. Neither leaves the device unless you share it.</p>
 
   <h2 id="bank">Bank connection (optional, Android)</h2>
   <p>The bank connection fetches your transactions and balances through

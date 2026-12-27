@@ -7,6 +7,7 @@ import 'package:budget/struct/exchangeRateUpdates.dart';
 import 'package:budget/struct/files/fileUploads.dart';
 import 'package:budget/struct/files/localFiles.dart';
 import 'package:budget/struct/external/matchRunner.dart' show matchScheduler;
+import 'package:budget/struct/external/notificationFailures.dart';
 import 'package:budget/struct/localBackups.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart';
@@ -116,8 +117,9 @@ Future<void> _deleteStoragePassword() async {
   }
 }
 
-// Deletes the files on this device, also those that no storage has yet.
+// Deletes the files on this device, also those that no storage has yet, and the notifications that couldn't be read.
 Future<void> _deleteLocalFiles() async {
+  await notificationFailures.deleteAll();
   try {
     await localFiles.deleteAll();
   } catch (e) {

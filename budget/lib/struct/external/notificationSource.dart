@@ -10,12 +10,12 @@ import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/matchRunner.dart';
 import 'package:budget/struct/external/newRowAsks.dart';
 import 'package:budget/struct/external/notificationDiagnostics.dart';
+import 'package:budget/struct/external/notificationFailures.dart';
 import 'package:budget/struct/external/notificationTemplate.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 // The notification source (docs/features/external-accounts.md §5.4, §8.3, EA7): the notifications of
 // bank and wallet apps, such as a bank's card alerts or a wallet app's payments. Cashcaval's own
@@ -204,58 +204,6 @@ List<ExternalSource> routeNotification(
   ];
   if (open.isNotEmpty) return open;
   return sources.length == 1 && printedNumber == null ? [sources.single.$1] : const [];
-}
-
-// Notifications that passed a template's filter but couldn't be read, per source, on this device
-// only (EA-35). They are kept for 30 days, at most 50 per source.
-class NotificationFailures {
-  NotificationFailures(this.prefs);
-
-  final SharedPreferences prefs;
-  static const String _key = "externalNotificationFailures";
-  static const Duration keepFor = Duration(days: 30);
-  static const int maxPerSource = 50;
-
-  Map<String, List<CapturedNotification>> _read() {
-    try {
-      Object? decoded = jsonDecode(prefs.getString(_key) ?? "{}");
-      if (decoded is! Map) return {};
-      DateTime cutoff = DateTime.now().subtract(keepFor);
-      return {
-        for (MapEntry<dynamic, dynamic> e in decoded.entries)
-          e.key.toString(): [
-            for (Object? m in (e.value as List? ?? const []))
-              if (m is Map) CapturedNotification.fromMap(m),
-          ].where((n) => n.postTime.isAfter(cutoff)).toList(),
-      };
-    } catch (_) {
-      return {};
-    }
-  }
-
-  Future<void> _write(Map<String, List<CapturedNotification>> all) => prefs.setString(
-    _key,
-    jsonEncode({
-      for (MapEntry<String, List<CapturedNotification>> e in all.entries)
-        if (e.value.isNotEmpty) e.key: [for (CapturedNotification n in e.value) n.toMap()],
-    }),
-  );
-
-  List<CapturedNotification> of(String sourcePk) => _read()[sourcePk] ?? const [];
-
-  Future<void> add(String sourcePk, CapturedNotification n) async {
-    Map<String, List<CapturedNotification>> all = _read();
-    List<CapturedNotification> list = all.putIfAbsent(sourcePk, () => []);
-    if (list.any((m) => m.id == n.id)) return;
-    list.insert(0, n);
-    if (list.length > maxPerSource) list.removeRange(maxPerSource, list.length);
-    await _write(all);
-  }
-
-  Future<void> clear(String sourcePk) async {
-    Map<String, List<CapturedNotification>> all = _read()..remove(sourcePk);
-    await _write(all);
-  }
 }
 
 class NotificationDrainResult {

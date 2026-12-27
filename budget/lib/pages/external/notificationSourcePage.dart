@@ -13,6 +13,7 @@ import 'package:budget/pages/external/notificationTemplatePage.dart';
 import 'package:budget/pages/external/unlinkSheets.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/notificationDiagnostics.dart';
+import 'package:budget/struct/external/notificationFailures.dart';
 import 'package:budget/struct/external/notificationRuntime.dart';
 import 'package:budget/struct/external/notificationSource.dart';
 import 'package:budget/struct/external/notificationTemplate.dart';
@@ -207,7 +208,9 @@ class _NotificationSourceDetails extends StatelessWidget {
       template: template,
       initialNumber: config.number,
     );
-    if (saved) await NotificationFailures(sharedPreferences).clear(source.externalSourcePk);
+    if (!saved) return;
+    await notificationFailures.clear(source.externalSourcePk);
+    onChanged();
   }
 
   Future<void> editNumber(BuildContext context) async {
@@ -262,6 +265,44 @@ class _NotificationSourceDetails extends StatelessWidget {
     if (context.mounted) popRoute(context);
   }
 
+  // The notifications that the template couldn't read, or nothing when it reads them all.
+  Widget failuresCard(BuildContext context, ExternalAccount account, List<CapturedNotification> failed) {
+    if (failed.isEmpty) return const SizedBox.shrink();
+    return ExternalCard(
+      key: const ValueKey("notification-source-failures"),
+      borderColor: Theme.of(context).colorScheme.error,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextFont(
+            text: failed.length == 1
+                ? "notification-failures-one".tr()
+                : "notification-failures".tr(args: [failed.length.toString()]),
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+            maxLines: 3,
+          ),
+          TextFont(
+            text: "notification-failures-description".tr(),
+            fontSize: 13,
+            maxLines: 4,
+            textColor: externalSecondaryText(context),
+          ),
+          SizedBox(height: 6),
+          for (CapturedNotification n in failed.take(3))
+            TextFont(text: "“${n.text}”", fontSize: 13, maxLines: 3),
+          SizedBox(height: 10),
+          Button(
+            key: const ValueKey("notification-source-edit-template"),
+            label: "notification-edit-template".tr(),
+            expandedLayout: true,
+            onTap: () => editTemplate(context, account, failed),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<ExternalAccount?>(
@@ -269,8 +310,6 @@ class _NotificationSourceDetails extends StatelessWidget {
       builder: (context, snapshot) {
         ExternalAccount? account = snapshot.data;
         if (account == null) return SizedBox.shrink();
-        List<CapturedNotification> failed =
-            NotificationFailures(sharedPreferences).of(source.externalSourcePk);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -283,39 +322,10 @@ class _NotificationSourceDetails extends StatelessWidget {
                 textColor: externalSecondaryText(context),
               ),
             ),
-            if (failed.isNotEmpty && here)
-              ExternalCard(
-                key: const ValueKey("notification-source-failures"),
-                borderColor: Theme.of(context).colorScheme.error,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    TextFont(
-                      text: failed.length == 1
-                          ? "notification-failures-one".tr()
-                          : "notification-failures".tr(args: [failed.length.toString()]),
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      maxLines: 3,
-                    ),
-                    TextFont(
-                      text: "notification-failures-description".tr(),
-                      fontSize: 13,
-                      maxLines: 4,
-                      textColor: externalSecondaryText(context),
-                    ),
-                    SizedBox(height: 6),
-                    for (CapturedNotification n in failed.take(3))
-                      TextFont(text: "“${n.text}”", fontSize: 13, maxLines: 3),
-                    SizedBox(height: 10),
-                    Button(
-                      key: const ValueKey("notification-source-edit-template"),
-                      label: "notification-edit-template".tr(),
-                      expandedLayout: true,
-                      onTap: () => editTemplate(context, account, failed),
-                    ),
-                  ],
-                ),
+            if (here)
+              FutureBuilder<List<CapturedNotification>>(
+                future: notificationFailures.of(source.externalSourcePk),
+                builder: (context, snapshot) => failuresCard(context, account, snapshot.data ?? const []),
               ),
             if (here && !source.paused) EarlierNotificationsSection(source: source),
             if (access == false && here)
@@ -473,7 +483,7 @@ class _EarlierNotificationsSectionState extends State<EarlierNotificationsSectio
         widget.source,
         notifications,
         deviceId: clientID,
-        failures: NotificationFailures(sharedPreferences),
+        failures: notificationFailures,
         diagnostics: FileNotificationDiagnostics(),
       );
 

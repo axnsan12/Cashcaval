@@ -1,17 +1,20 @@
 import 'dart:io';
 
 import 'package:budget/struct/external/aiSuggestionStore.dart';
+import 'package:budget/struct/external/notificationFailures.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-// The recordings of bank screens and notifications and Gemini's suggestions stay on the phone, so
-// Android's own backup and its phone-to-phone transfer leave them out
+// The recordings of bank screens, the notifications that the app keeps and Gemini's suggestions stay on the
+// phone, so Android's own backup and its phone-to-phone transfer leave them out
 // (docs/features/external-accounts.md §5.4, §6.6).
 
 const String _main = "android/app/src/main";
-const List<String> _private = [
-  "scan_diagnostics/",
-  "diagnostics/",
-  FileSuggestionStorage.fileName,
+const List<(String, String)> _private = [
+  ("file", "scan_diagnostics/"),
+  ("file", "diagnostics/"),
+  ("file", FileSuggestionStorage.fileName),
+  ("file", NotificationFailuresFile.fileName),
+  ("sharedpref", "CashcavalNotificationQueue.xml"),
 ];
 
 String _section(String xml, String tag) => RegExp("<$tag>(.*?)</$tag>", dotAll: true).firstMatch(xml)![1]!;
@@ -23,7 +26,7 @@ void main() {
     expect(manifest, contains('android:fullBackupContent="@xml/backup_rules"'));
   });
 
-  test("the diagnostics and Gemini's suggestions are excluded everywhere, and nothing is limited to a list", () {
+  test("the diagnostics, the notifications and Gemini's suggestions are excluded everywhere, and nothing is limited to a list", () {
     String rules = File("$_main/res/xml/data_extraction_rules.xml").readAsStringSync();
     String older = File("$_main/res/xml/backup_rules.xml").readAsStringSync();
     for (String section in [
@@ -31,8 +34,8 @@ void main() {
       _section(rules, "device-transfer"),
       _section(older, "full-backup-content"),
     ]) {
-      for (String path in _private) {
-        expect(section, contains('<exclude domain="file" path="$path" />'));
+      for (var (String domain, String path) in _private) {
+        expect(section, contains('<exclude domain="$domain" path="$path" />'));
       }
       expect(section, isNot(contains("<include")));
     }
@@ -43,7 +46,11 @@ void main() {
         contains(r'"${support.path}/scan_diagnostics"'));
     expect(File("lib/struct/external/notificationDiagnostics.dart").readAsStringSync(),
         contains(r'getApplicationSupportDirectory()).path}/diagnostics"'));
-    expect(File("lib/struct/external/aiSuggestionStore.dart").readAsStringSync(),
-        contains(r'getApplicationSupportDirectory()).path}/$fileName"'));
+    for (String store in ["aiSuggestionStore", "notificationFailures"]) {
+      expect(File("lib/struct/external/$store.dart").readAsStringSync(),
+          contains(r'getApplicationSupportDirectory()).path}/$fileName"'));
+    }
+    expect(File("$_main/kotlin/me/cvjd/cashcaval/CashcavalNotificationListener.kt").readAsStringSync(),
+        contains('const val PREFS = "CashcavalNotificationQueue"'));
   });
 }

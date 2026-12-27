@@ -13,6 +13,7 @@ import 'package:budget/struct/appRestart.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/exchangeRateUpdates.dart';
 import 'package:budget/struct/external/matchRunner.dart';
+import 'package:budget/struct/external/notificationFailures.dart';
 import 'package:budget/struct/files/fileUploads.dart';
 import 'package:budget/struct/localBackups.dart';
 import 'package:budget/struct/secureSecrets.dart';
@@ -128,6 +129,7 @@ void main() {
   });
 
   File databaseFile() => File(p.join(folder.path, "db.sqlite"));
+  File failedNotifications() => File(p.join(folder.path, NotificationFailuresFile.fileName));
 
   Future<void> addWallet(FinanceDatabase db, String name) => db
       .into(db.wallets)
@@ -360,9 +362,11 @@ void main() {
     test('empties the database and the settings, and later writes bring nothing back', () async {
       await openApp("Before");
       await updateSettings("username", "Ana", updateGlobalState: false);
+      failedNotifications().writeAsStringSync("{}");
       await deleteAppData();
       await updateSettings("username", "Ana", updateGlobalState: false);
       expect(global.sharedPreferences.getKeys(), isEmpty);
+      expect(failedNotifications().existsSync(), isFalse);
       await expectLater(addWallet(global.database, "Late"), throwsA(anything));
       expect(walletsIn(databaseFile()), isEmpty);
     });
@@ -435,7 +439,9 @@ void main() {
         // The app ended after the database was emptied, and before.
         for (bool emptied in [true, false]) {
           if (!emptied) File(p.join(folder.path, "before.sqlite")).copySync(databaseFile().path);
+          failedNotifications().writeAsStringSync("{}");
           await startAgain(stored);
+          expect(failedNotifications().existsSync(), isFalse);
           expect(walletsIn(databaseFile()), isEmpty);
           expect(appStateSettings["hasSignedIn"], isFalse);
           expect(appStateSettings["hasOnboarded"], isFalse);
