@@ -3867,5 +3867,5 @@
   "storage-failed": "Server error",
   "backup-incomplete": "The file is incomplete.",
   "changelog-webdav": "Sync and Backup Without Google",
-  "changelog-webdav-description": "Cashcaval can also sync and back up to your own WebDAV server, such as Nextcloud or a NAS. Attachments still need Google Drive."
+  "changelog-webdav-description": "Cashcaval can also sync and back up to your own WebDAV server, such as Nextcloud or a NAS. It catches up when your phone is back on Wi-Fi. Attachments still need Google Drive."
 }

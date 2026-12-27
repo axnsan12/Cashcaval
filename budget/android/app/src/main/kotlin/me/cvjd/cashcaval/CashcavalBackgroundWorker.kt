@@ -29,6 +29,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -58,6 +60,10 @@ object CashcavalBackground {
      */
     @Volatile
     var uiActive = false
+
+    /** Runs a task in the UI's Dart, while the UI's engine exists. Returns once the task has ended. */
+    @Volatile
+    internal var runInUi: (suspend (task: String) -> Unit)? = null
 
     @Volatile
     private var drainRunning = false
@@ -158,8 +164,10 @@ class CashcavalBackgroundSchedule(context: Context, messenger: BinaryMessenger) 
     private val appContext = context.applicationContext
     private val channel = MethodChannel(messenger, CHANNEL)
     private val scope = MainScope()
+    private val runInUi: suspend (String) -> Unit = ::runInDart
 
     init {
+        CashcavalBackground.runInUi = runInUi
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "schedulePeriodic", "cancel", "scheduled" -> scope.launch { handle(call, result) }
@@ -170,8 +178,29 @@ class CashcavalBackgroundSchedule(context: Context, messenger: BinaryMessenger) 
 
     /** Disconnects the channel when the engine stops. Calls still running get no reply. */
     fun detach() {
+        if (CashcavalBackground.runInUi === runInUi) CashcavalBackground.runInUi = null
         channel.setMethodCallHandler(null)
         scope.cancel()
+    }
+
+    /** Lets the UI's Dart run [task]. */
+    private suspend fun runInDart(task: String) = withContext(Dispatchers.Main) {
+        val done = CompletableDeferred<Unit>()
+        channel.invokeMethod("run", task, object : MethodChannel.Result {
+            override fun success(result: Any?) {
+                done.complete(Unit)
+            }
+
+            override fun error(code: String, message: String?, details: Any?) {
+                Log.w(TAG, "$task failed in the UI: $message")
+                done.complete(Unit)
+            }
+
+            override fun notImplemented() {
+                done.complete(Unit)
+            }
+        })
+        done.await()
     }
 
     private suspend fun handle(call: MethodCall, result: MethodChannel.Result) {
@@ -204,6 +233,7 @@ class CashcavalBackgroundSchedule(context: Context, messenger: BinaryMessenger) 
                     result.success(null)
                 }
                 "cancel" -> {
+                    if (name == StorageSync.TASK) StorageSync.cancelOnWifi(appContext)
                     CashcavalBackground.cancel(appContext, name).await()
                     result.success(null)
                 }
@@ -231,23 +261,39 @@ class CashcavalBackgroundSchedule(context: Context, messenger: BinaryMessenger) 
  * The engine starts at `cashcavalBackgroundMain` in main.dart, which asks for the task over
  * [CashcavalBackground.CHANNEL], runs it, and calls `done`. The worker then destroys the engine. The
  * engine also gets the notification queue and the Keystore signer. When the UI runs, the worker
- * finishes at once, because the UI drains the queue and fetches from banks itself.
+ * finishes at once, because the UI drains the queue and fetches from banks itself. A sync with the
+ * storage then runs in the UI.
  */
 class CashcavalBackgroundWorker(context: Context, params: WorkerParameters) :
     CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
         val task = inputData.getString(CashcavalBackground.KEY_TASK) ?: return Result.success()
+        if (task == StorageSync.TASK && !StorageSync.shouldRun(applicationContext)) return Result.success()
+        return oneAtATime.withLock { run(task) }
+    }
+
+    private suspend fun run(task: String): Result {
         if (CashcavalBackground.uiActive) {
+            if (task == StorageSync.TASK) {
+                // The UI often stays in memory for days, and Android stops its timers there. The job keeps it awake.
+                Log.i(TAG, "Running $task in the UI")
+                withTimeoutOrNull(TimeUnit.MINUTES.toMillis(TIMEOUT_MINUTES)) {
+                    CashcavalBackground.runInUi?.invoke(task)
+                }
+                return Result.success()
+            }
             Log.i(TAG, "Skipped $task: the UI is running")
             return Result.success()
         }
         val drain = task == CashcavalBackground.TASK_NOTIFICATIONS
         if (drain) CashcavalBackground.drainStarted()
         val done = CompletableDeferred<Boolean>()
+        var isStopping = false
         var engine: FlutterEngine? = null
         var notifications: CashcavalNotifications? = null
         var keystore: KeystoreSigner? = null
+        var syncLock: SyncLock? = null
         try {
             withContext(Dispatchers.Main) {
                 val loader = FlutterInjector.instance().flutterLoader()
@@ -259,7 +305,7 @@ class CashcavalBackgroundWorker(context: Context, params: WorkerParameters) :
                 MethodChannel(messenger, CashcavalBackground.CHANNEL).setMethodCallHandler { call, result ->
                     when (call.method) {
                         "task" -> result.success(task)
-                        "uiActive" -> result.success(CashcavalBackground.uiActive)
+                        "uiActive" -> result.success(CashcavalBackground.uiActive || isStopping)
                         "done" -> {
                             done.complete(call.argument<Boolean>("ok") == true)
                             result.success(null)
@@ -269,6 +315,7 @@ class CashcavalBackgroundWorker(context: Context, params: WorkerParameters) :
                 }
                 notifications = CashcavalNotifications(applicationContext, messenger, withEvents = false)
                 keystore = KeystoreSigner(applicationContext, messenger)
+                syncLock = SyncLock(messenger)
                 started.dartExecutor.executeDartEntrypoint(
                     DartExecutor.DartEntrypoint(loader.findAppBundlePath(), ENTRY_POINT)
                 )
@@ -288,18 +335,29 @@ class CashcavalBackgroundWorker(context: Context, params: WorkerParameters) :
             return if (runAttemptCount + 1 < MAX_ATTEMPTS) Result.retry() else Result.failure()
         } finally {
             withContext(NonCancellable + Dispatchers.Main) {
+                // Android stops a job when the network goes, for example. The task ends as it does for the UI, and closes
+                // the database. An engine that ends in the middle of a transaction could leave the database locked.
+                if (engine != null && !done.isCompleted) {
+                    isStopping = true
+                    withTimeoutOrNull(STOP_TIMEOUT_MS) { done.await() }
+                }
                 notifications?.detach()
                 keystore?.detach()
                 engine?.destroy()
+                // After the engine, whose Dart code may still have been at work.
+                syncLock?.detach()
             }
             if (drain) CashcavalBackground.drainFinished(applicationContext)
         }
     }
 
     private companion object {
+        /** The jobs work on one database, so they run one after another. */
+        val oneAtATime = Mutex()
         const val TAG = "CashcavalBackground"
         const val ENTRY_POINT = "cashcavalBackgroundMain"
         const val TIMEOUT_MINUTES = 5L
+        const val STOP_TIMEOUT_MS = 10_000L
         const val MAX_ATTEMPTS = 3
     }
 }

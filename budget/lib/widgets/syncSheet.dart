@@ -6,6 +6,7 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/storage/storageConnection.dart';
 import 'package:budget/struct/sync/syncFile.dart';
 import 'package:budget/struct/sync/syncState.dart';
+import 'package:budget/struct/sync/syncTriggers.dart';
 import 'package:budget/struct/syncClient.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/button.dart';
@@ -122,6 +123,7 @@ class _SyncSheetState extends State<SyncSheet> {
                 onSwitched: (value) async {
                   await updateSettings("backupSync", value, pagesNeedingRefresh: [], updateGlobalState: false);
                   sidebarStateKey.currentState?.refreshState();
+                  scheduleBackgroundSync();
                   if (mounted) setState(() {});
                 },
                 initialValue: syncOn,

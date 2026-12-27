@@ -14,6 +14,10 @@ const MethodChannel backgroundChannel = MethodChannel("me.cvjd.cashcaval/backgro
 // The task names the native side passes to `cashcavalBackgroundMain`.
 const String backgroundTaskNotifications = "notifications";
 const String backgroundTaskBank = "bank";
+const String backgroundTaskSync = "storageSync";
+
+// Schedules periodic tasks. The job of a sync runs its task over it in the UI, when the UI is in memory.
+const MethodChannel backgroundScheduleChannel = MethodChannel("me.cvjd.cashcaval/backgroundSchedule");
 
 typedef BackgroundTask = Future<void> Function();
 

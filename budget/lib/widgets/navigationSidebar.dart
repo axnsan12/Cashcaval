@@ -2,10 +2,12 @@ import 'package:budget/functions.dart';
 import 'package:budget/main.dart';
 import 'package:budget/pages/editCategoriesPage.dart';
 import 'package:budget/pages/exchangeRatesPage.dart';
+import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/struct/navBarIconsData.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/storage/storageConnection.dart';
+import 'package:budget/struct/syncClient.dart' show storageSyncedAtPreference;
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/bottomNavBar.dart';
@@ -564,6 +566,10 @@ class _SyncButtonState extends State<SyncButton> {
 DateTime? getTimeLastSynced() {
   DateTime? timeLastSynced = null;
   try {
+    // Cashcaval: a background sync leaves the settings alone.
+    int? inBackground = sharedPreferences.getInt(storageSyncedAtPreference);
+    if (inBackground != null)
+      return DateTime.fromMillisecondsSinceEpoch(inBackground);
     if (appStateSettings["lastSynced"] == null) throw ("lastSynced is null!");
     timeLastSynced = DateTime.tryParse(
       appStateSettings["lastSynced"],

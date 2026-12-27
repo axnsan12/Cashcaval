@@ -153,7 +153,8 @@ class PinnedTransactions extends Table {
 ### 4.4 Tiered retention
 
 - **Schedule.** One automatic cloud backup a day: on start, and on resume when the last successful
-  cloud backup is a day old or more.
+  cloud backup is a day old or more. On a WebDAV server also while the app is closed, with the sync of a background job
+  ([storage.md](storage.md) §5.7).
 - **Rotation.** After each upload, `backupsToDelete(files, now)` keeps the newest automatic backup in
   each bucket:
   - each of the last 7 days;

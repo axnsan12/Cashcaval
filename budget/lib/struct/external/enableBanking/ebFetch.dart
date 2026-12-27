@@ -306,10 +306,9 @@ Future<void> scheduleBankFetches(FinanceDatabase db, {required String deviceId})
   if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
   bool any = (await db.externalAccountsDao.sourcesOfKind(ExternalSourceKind.psd2))
       .any((s) => !s.paused && s.deviceId == deviceId);
-  const MethodChannel channel = MethodChannel("me.cvjd.cashcaval/backgroundSchedule");
   try {
     if (any) {
-      await channel.invokeMethod("schedulePeriodic", {
+      await backgroundScheduleChannel.invokeMethod("schedulePeriodic", {
         "name": "bankFetch",
         "task": backgroundTaskBank,
         "hours": 8,
@@ -318,7 +317,7 @@ Future<void> scheduleBankFetches(FinanceDatabase db, {required String deviceId})
         "batteryNotLow": true,
       });
     } else {
-      await channel.invokeMethod("cancel", {"name": "bankFetch"});
+      await backgroundScheduleChannel.invokeMethod("cancel", {"name": "bankFetch"});
     }
   } on MissingPluginException {
     // The UI engine of a test, or a platform without WorkManager.

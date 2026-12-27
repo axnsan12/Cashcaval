@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:async/async.dart';
+import 'package:budget/database/rowVersions.dart' show hasUnsentVersions;
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
@@ -14,6 +15,7 @@ import 'package:budget/struct/sync/folderSyncStorage.dart';
 import 'package:budget/struct/sync/sharedDatabaseFolder.dart';
 import 'package:budget/struct/sync/syncDeviceName.dart';
 import 'package:budget/struct/sync/syncFile.dart';
+import 'package:budget/struct/sync/syncLock.dart';
 import 'package:budget/struct/sync/syncState.dart';
 import 'package:budget/struct/sync/syncStorage.dart';
 import 'package:budget/pages/storage/storageFlow.dart' show allowLocalNetwork, reconnectStorage;
@@ -141,6 +143,25 @@ Future<bool> runForceSignIn(BuildContext context) async {
 // SharedPreferences key of the SyncState, outside the settings, which a restore replaces.
 const String syncStatePreference = "syncState";
 
+// SharedPreferences key of the time of the last sync, in milliseconds. StorageSync.kt reads it.
+const String storageSyncedAtPreference = "storageSyncedAt";
+// SharedPreferences key of whether this device has changes to send. StorageSync.kt reads it, because nothing but the app's
+// own SQLite may open the database file.
+const String storageUnsentPreference = "storageUnsentChanges";
+
+// Notes whether there are changes to send, after anything that may have made or sent some.
+Future<void> noteUnsentChanges(FinanceDatabase db) async {
+  if (kIsWeb) return;
+  bool unsent = await hasUnsentVersions(db);
+  if (sharedPreferences.getBool(storageUnsentPreference) != unsent) {
+    await sharedPreferences.setBool(storageUnsentPreference, unsent);
+  }
+}
+
+// SharedPreferences key of the time of the last backup that a background job made, in milliseconds. The job doesn't write
+// the settings, because the app may have started meanwhile and changed them.
+const String storageBackedUpAtPreference = "storageBackedUpAt";
+
 // What this device knows about the sync files. The sync sheet listens to it.
 final ValueNotifier<SyncState?> syncStateNotifier = ValueNotifier(null);
 
@@ -187,6 +208,8 @@ Future<void> forgetSyncedDevices() async {
         ..merged.clear(),
     );
   }
+  await sharedPreferences.remove(storageSyncedAtPreference);
+  await sharedPreferences.remove(storageBackedUpAtPreference);
   await updateSettings("lastSynced", null, pagesNeedingRefresh: [], updateGlobalState: false);
 }
 
@@ -303,7 +326,8 @@ Future<Uint8List> snapshotForSync(void Function(CommonDatabase snapshot) prepare
 }
 
 // Merges the files of the other devices into the database, and writes one with this device's changes. See
-// sync/deviceSync.dart. Uses nothing of the UI.
+// sync/deviceSync.dart. The caller holds the syncLock. Uses nothing of the UI, so that a sync also runs while the app is
+// closed.
 Future<SyncResult> syncWithStorage(
   SyncStorage storage, {
   SyncRemote? sharedFolder,
@@ -312,7 +336,7 @@ Future<SyncResult> syncWithStorage(
   bool removeUnreadable = false,
 }) async {
   var (String deviceName, SyncDeviceKind deviceKind) = await describeDevice();
-  return DeviceSync(
+  SyncResult result = await DeviceSync(
     storage,
     sharedFolder: sharedFolder,
     state: loadSyncState(),
@@ -335,6 +359,24 @@ Future<SyncResult> syncWithStorage(
     removeDevice: removeDevice,
     removeUnreadable: removeUnreadable,
   );
+  await sharedPreferences.setInt(
+      storageSyncedAtPreference, DateTime.now().millisecondsSinceEpoch);
+  await noteUnsentChanges(database);
+  return result;
+}
+
+// Takes over what a background sync has done since this isolate last read the SharedPreferences, which each isolate keeps
+// a copy of. The caller holds the syncLock.
+Future<void> _readBackgroundSync() async {
+  if (kIsWeb) return;
+  // A job that the start of the app stopped may have merged a file without ending its sync.
+  Object? stored() =>
+      (sharedPreferences.getInt(storageSyncedAtPreference), sharedPreferences.getString(syncStatePreference));
+  Object? before = stored();
+  await sharedPreferences.reload();
+  if (stored() == before) return;
+  // drift doesn't see the writes of another isolate, so the open pages would show the data from before.
+  database.markTablesUpdated(database.allTables);
 }
 
 // Whether the storage can't be reached, rather than having refused something.
@@ -391,13 +433,21 @@ Future<bool> _syncData(
     loadingIndeterminateKey.currentState?.setVisibility(true);
     loadingProgressKey.currentState?.setProgressPercentage(0);
 
-    SyncResult result = await syncWithStorage(
-      storage,
-      sharedFolder: sharedFolder,
-      shouldCancel: () => requestSyncDataCancel,
-      removeDevice: removeDevice,
-      removeUnreadable: removeUnreadable,
-    );
+    SyncResult result;
+    await syncLock.acquire();
+    try {
+      if (appDataClosed) return false;
+      await _readBackgroundSync();
+      result = await syncWithStorage(
+        storage,
+        sharedFolder: sharedFolder,
+        shouldCancel: () => requestSyncDataCancel,
+        removeDevice: removeDevice,
+        removeUnreadable: removeUnreadable,
+      );
+    } finally {
+      await syncLock.release();
+    }
     print("Sync applied " +
         result.appliedChanges.toString() +
         " changes, uploaded: " +

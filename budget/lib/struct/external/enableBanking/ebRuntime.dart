@@ -10,6 +10,7 @@ import 'package:budget/struct/external/enableBanking/ebApp.dart';
 import 'package:budget/struct/external/enableBanking/ebFetch.dart';
 import 'package:budget/struct/external/enableBanking/ebReminders.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/syncClient.dart' show noteUnsentChanges;
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -125,6 +126,7 @@ Future<void> fetchBanksInBackground() async {
       acceptLanguage: ebAcceptLanguage(),
       shouldStop: backgroundUiActive,
     );
+    await noteUnsentChanges(database);
   } finally {
     await database.close();
   }

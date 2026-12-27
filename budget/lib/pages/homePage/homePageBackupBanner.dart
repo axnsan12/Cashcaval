@@ -12,7 +12,7 @@ BackupWarning currentBackupWarning({DateTime? now}) {
   if (storageConnection == null) return BackupWarning.none;
   return backupWarning(
     autoBackups: appStateSettings["autoBackups"] == true,
-    lastSuccess: DateTime.tryParse(appStateSettings["lastBackup"] ?? ""),
+    lastSuccess: lastCloudBackup(),
     now: now ?? DateTime.now(),
     grantExpired: appStateSettings["cloudBackupNeedsSignIn"] == true,
   );
@@ -43,7 +43,7 @@ class HomePageBackupBanner extends StatelessWidget {
     }
     BackupWarning warning = currentBackupWarning();
     if (warning == BackupWarning.none) return SizedBox.shrink();
-    DateTime last = DateTime.parse(appStateSettings["lastBackup"]);
+    DateTime last = lastCloudBackup()!;
     int days = DateTime.now().difference(last).inDays;
     return HomePageBannerBar(
       text: backupBannerText(warning, days),

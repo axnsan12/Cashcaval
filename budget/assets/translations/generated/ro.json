@@ -3867,5 +3867,5 @@
   "storage-failed": "Eroare de server",
   "backup-incomplete": "Fișierul este incomplet.",
   "changelog-webdav": "Sincronizare și copii de rezervă fără Google",
-  "changelog-webdav-description": "Cashcaval poate sincroniza și salva copii de rezervă și pe serverul tău WebDAV, precum Nextcloud sau un NAS. Atașamentele au în continuare nevoie de Google Drive."
+  "changelog-webdav-description": "Cashcaval poate sincroniza și salva copii de rezervă și pe serverul tău WebDAV, precum Nextcloud sau un NAS. Recuperează când telefonul revine pe Wi-Fi. Atașamentele au în continuare nevoie de Google Drive."
 }

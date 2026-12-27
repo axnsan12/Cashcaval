@@ -309,6 +309,42 @@ without it. The devices agreed in all of them, also when a clock was set in the 
 changes at least four seconds apart, the last change to a row always won with the correction. Without it, it lost
 in 2,617 of 7,500 rows.
 
+### 5.7 When a sync runs
+
+A sync runs at each start of the app, when the user asks for one, and after a change with "Sync on Every Change". That
+isn't enough for a server at home, which can be out of reach for days, or for a phone without a connection. So syncs also
+start by themselves (`struct/sync/syncTriggers.dart`):
+
+- **The user comes back to the app**, or the phone joins a Wi-Fi network while the app is in memory. A sync runs when
+  there are unsent changes, or when the last one is an hour old. After a failure it waits 15 minutes, unless the network
+  changes.
+- **While the app is closed**, on Android and for every storage but Google Drive. WorkManager starts an hourly job when
+  there is a connection. `StorageSync.kt` first looks whether it has something to do, without starting Flutter: there are
+  unsent changes or the last sync is 12 hours old, and the server accepts a connection. The app notes in SharedPreferences
+  whether there are unsent changes. Nothing outside its own SQLite may open the database file: Android's SQLite deletes a
+  file that it finds damaged, and closing a handle on the file ends the locks that the app's SQLite holds on it. When it doesn't and the phone
+  isn't on Wi-Fi, a second job waits for Wi-Fi and runs as soon as it is there. The sync also makes the daily backup when
+  that is due.
+- **None of them says anything** when the storage can't be reached. A refused password shows up at the next start.
+- **The job leaves to the app** what needs the user or belongs to a start: the upgrade of the database after an update, the
+  settings of a first sync, and the question after a restored backup.
+
+**No two syncs at once.** The app and a job are isolates of one process with a database connection each.
+
+| What could collide | What prevents it |
+|---|---|
+| Two syncs, which share the file for another device's database and the state of the sync | One lock for both (`SyncLock.kt`, `struct/sync/syncLock.dart`). A job that doesn't get it ends. The app waits for it, and a job stops within a moment when the app starts |
+| Two background jobs, also those for notifications and banks | They run one after another. Each ends after five minutes at the latest |
+| A job that Android stops, such as when the network goes | It gets ten seconds to end as it does for the app, so that no transaction stays open |
+| A restore or Delete All Data during a job | Both take the lock until the restart, so that no job stores what it knows about the old data |
+| Settings that the app changes while a job ends | The job writes no settings. It keeps the times of its sync and its backup under keys of their own |
+| A change that the user makes while a merge runs | The merge compares the row again inside its transaction (§5.2) |
+| The app's copy of the state of the sync, and its open pages | The app reads the state again once it has the lock, and refreshes the pages when a job has synced since |
+| Two backups of the day | One at a time in the app. The job and the app both go by the later of their times |
+
+The job needs a connection that Android has checked for internet access. A Wi-Fi network without internet starts it only
+through the app.
+
 ## 6. Providers
 
 A provider is a place and a folder in it, such as "drive.google.com / Cashcaval" or "cloud.example.org /
@@ -518,7 +554,7 @@ ST6.
    now.
 
 **Out of scope:** encryption, more than one storage at a time, other providers (Dropbox, OneDrive), sharing
-data between users, sync in the background while the app is closed, merging by column, and a build without
+data between users, background syncs with Google Drive, merging by column, and a build without
 Google's libraries.
 
 ## 12. Parts
@@ -551,6 +587,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/test/`.
 | Storages (§6) | `struct/storage/fileStorage.dart`, `struct/storage/webDavStorage.dart`, `struct/storage/driveFileStorage.dart` | `webdav_storage_test.dart`, `cloud_backups_test.dart` |
 | Sync on a storage | `struct/sync/driveSyncStorage.dart` and `struct/sync/folderSyncStorage.dart` behind `struct/sync/syncStorage.dart` | `sync_file_test.dart`, `webdav_sync_test.dart` |
 | Connection (§7) | `struct/storage/storageConnection.dart`, `pages/storage/storageFlow.dart` | `storage_connection_test.dart` |
+| Syncs by themselves (§5.7) | `struct/sync/syncTriggers.dart`, `struct/sync/syncLock.dart`, `StorageSync.kt`, `SyncLock.kt`, `CashcavalBackgroundWorker.kt` | `sync_triggers_test.dart`, `sync_lock_test.dart` |
 | Storage screens (ST-01 to ST-04) | `pages/accountsPage.dart`, `pages/storage/` | `storage_pages_test.dart` |
 | Cloud backups (§8) | `struct/cloudBackups.dart`, `widgets/accountAndBackup.dart` | `cloud_backups_test.dart` |
 | Change-over (§5.5) | `struct/sync/sharedDatabaseFolder.dart` | `shared_database_folder_test.dart` |

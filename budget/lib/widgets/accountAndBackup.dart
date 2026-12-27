@@ -40,7 +40,9 @@ import 'package:http/http.dart' as http;
 import 'package:shimmer/shimmer.dart';
 import 'dart:io';
 import 'package:budget/struct/randomConstants.dart';
+import 'package:budget/struct/backupRetention.dart';
 import 'package:budget/struct/cloudBackups.dart';
+import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/driveFolders.dart';
 import 'package:budget/struct/storage/driveFileStorage.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
@@ -791,7 +793,30 @@ Future<bool> signInAndSync(BuildContext context,
   }
 }
 
+// When the last cloud backup succeeded, one of a background job included.
+DateTime? lastCloudBackup() {
+  DateTime? last = DateTime.tryParse(appStateSettings["lastBackup"] ?? "");
+  int? inBackground = sharedPreferences.getInt(storageBackedUpAtPreference);
+  if (inBackground == null) return last;
+  DateTime time = DateTime.fromMillisecondsSinceEpoch(inBackground);
+  return last == null || time.isAfter(last) ? time : last;
+}
+
+// Whether the automatic backup of the day is on its way. Several things can ask for it at once, such as a return to the
+// app in a new network.
+bool _backingUp = false;
+
 Future<void> createBackupInBackground(context) async {
+  if (_backingUp) return;
+  _backingUp = true;
+  try {
+    await _createBackupInBackground(context);
+  } finally {
+    _backingUp = false;
+  }
+}
+
+Future<void> _createBackupInBackground(context) async {
   if (storageConnection == null) return;
   if (storageSignInFailed) return;
   // On the web, a sign-in to Google at the start would need the user.
@@ -804,11 +829,7 @@ Future<void> createBackupInBackground(context) async {
   // if (entireAppLoaded == false || entireAppLoaded) {
   // One automatic cloud backup a day; rotation keeps them in tiers (backupRetention.dart).
   if (appStateSettings["autoBackups"] == true) {
-    DateTime lastUpdate = DateTime.parse(appStateSettings["lastBackup"]);
-    DateTime nextPlannedBackup = lastUpdate.add(Duration(days: 1));
-    print("next backup planned on " + nextPlannedBackup.toString());
-    if (DateTime.now().millisecondsSinceEpoch >=
-        nextPlannedBackup.millisecondsSinceEpoch) {
+    if (automaticBackupIsDue(lastCloudBackup(), DateTime.now())) {
       print("auto backing up");
 
       bool hasSignedIn = false;
@@ -826,6 +847,10 @@ Future<void> createBackupInBackground(context) async {
       await createBackup(context, silentBackup: true, deleteOldBackups: true);
     } else {
       print("backup already made today");
+      // The settings learn about the backup of a background job.
+      if (lastCloudBackup() != DateTime.tryParse(appStateSettings["lastBackup"] ?? "")) {
+        await recordCloudBackupResult(succeededAt: lastCloudBackup());
+      }
     }
   }
   // }
@@ -1193,7 +1218,7 @@ Future<(List<CloudBackup>, bool)?> getCloudBackupFiles() async {
 String cloudBackupStatusText() {
   String error = appStateSettings["lastCloudBackupError"] ?? "";
   if (error != "") return "last-cloud-backup-failed".tr() + "\n" + error;
-  DateTime? last = DateTime.tryParse(appStateSettings["lastBackup"] ?? "");
+  DateTime? last = lastCloudBackup();
   if (last == null || storageConnection == null) return "";
   return "last-cloud-backup".tr() + " " + getTimeAgo(last);
 }

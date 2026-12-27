@@ -13,6 +13,10 @@ class BackupEntry {
   final bool manual;
 }
 
+// Whether the automatic backup of the day is due: the last one is a day old or missing.
+bool automaticBackupIsDue(DateTime? last, DateTime now) =>
+    last == null || now.difference(last) >= const Duration(days: 1);
+
 const int keptDailyBackups = 7;
 const int keptWeeklyBackups = 8;
 const int keptMonthlyBackups = 12;

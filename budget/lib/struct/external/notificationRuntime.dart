@@ -17,6 +17,7 @@ import 'package:budget/struct/external/notificationDiagnostics.dart';
 import 'package:budget/struct/external/notificationSource.dart';
 import 'package:budget/struct/notificationsGlobal.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/syncClient.dart' show noteUnsentChanges;
 import 'package:drift/drift.dart' show TableUpdateQuery;
 import 'package:easy_localization/easy_localization.dart';
 // Loads translations without the EasyLocalization widget, for notifications posted in the
@@ -322,6 +323,7 @@ Future<void> drainNotificationsInBackground() async {
       asks: newRowAsks,
       shouldStop: backgroundUiActive,
     );
+    await noteUnsentChanges(database);
   } finally {
     await database.close();
   }

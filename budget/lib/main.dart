@@ -20,6 +20,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/tagsFromNotes.dart' show runPeopleFromNotesIfPending;
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/sync/syncTriggers.dart';
 import 'package:budget/struct/styleSettings.dart';
 import 'package:budget/struct/notificationsGlobal.dart';
 import 'package:budget/widgets/navigationSidebar.dart';
@@ -59,6 +60,7 @@ Future<void> cashcavalBackgroundMain() async {
   await runBackgroundJob({
     backgroundTaskNotifications: drainNotificationsInBackground,
     backgroundTaskBank: fetchBanksInBackground,
+    backgroundTaskSync: syncInBackground,
   });
 }
 
@@ -92,6 +94,8 @@ void main() async {
     startNotificationSource(database);
     // Cashcaval: fetches the bank connections of this phone on start and resume, when due.
     startBankSources(database);
+    // Cashcaval: syncs when the user comes back, when the phone joins a Wi-Fi network, and while the app is closed.
+    startSyncTriggers();
     // Cashcaval: lets Android's scrolling screenshot scroll the frontmost list.
     startScrollCapture();
     restoreWebGoogleSignIn();

@@ -9,6 +9,7 @@ import 'package:budget/struct/localBackups.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/storage/storageConnection.dart' show webDavPasswordSecret;
+import 'package:budget/struct/sync/syncLock.dart';
 import 'package:budget/struct/syncClient.dart';
 import 'package:budget/struct/webReload.dart';
 import 'package:flutter/foundation.dart';
@@ -52,6 +53,8 @@ Future<void> closeAppData() async {
 // current ones.
 Future<bool> replaceAppData(Uint8List bytes) async {
   await cancelAndPreventSyncOperation();
+  // No background sync may write to the new data what it knows about the old. The app restarts with the lock.
+  void Function() giveBackLock = await syncLock.hold();
   LocalBackup? snapshot = await createSafetySnapshot(SafetySnapshotReason.restore);
   try {
     await overwriteDefaultDB(bytes, closeDatabase: () async {
@@ -61,7 +64,10 @@ Future<bool> replaceAppData(Uint8List bytes) async {
       await resetSyncStateForNewData();
     });
   } catch (e) {
-    if (!appDataClosed) rethrow;
+    if (!appDataClosed) {
+      giveBackLock();
+      rethrow;
+    }
     await updateSettings("databaseJustImported", false, updateGlobalState: false);
     await saveRestartNotice(RestartNotice(error: e.toString()));
     return false;
@@ -79,6 +85,7 @@ const String deletingAppDataPreference = "deletingAppData";
 // database file itself, for a database that doesn't open. Once this returns, the app must restart.
 Future<void> deleteAppData({bool deleteFile = false}) async {
   await cancelAndPreventSyncOperation();
+  void Function() giveBackLock = await syncLock.hold();
   await sharedPreferences.setBool(deletingAppDataPreference, true);
   try {
     if (!deleteFile) await database.deleteEverything();
@@ -86,6 +93,7 @@ Future<void> deleteAppData({bool deleteFile = false}) async {
     if (deleteFile) await deleteDefaultDB();
   } catch (e) {
     await sharedPreferences.remove(deletingAppDataPreference);
+    giveBackLock();
     rethrow;
   }
   settingsDeleted = true;
