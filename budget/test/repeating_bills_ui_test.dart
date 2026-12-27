@@ -312,10 +312,10 @@ void main() {
   }
 
   for ((String, String, Set<String>) c in [
-    ("Keep Linked", "Delete Both", {"fee", "arrival"}),
-    ("Keep Linked", "Only Current", {"in", "fee", "arrival"}),
-    ("Delete Linked Too", "Delete Both", {}),
-    ("Delete Linked Too", "Only Current", {"in", "arrival"}),
+    ("Delete Only This", "Delete Both", {"fee", "arrival"}),
+    ("Delete Only This", "Only Current", {"in", "fee", "arrival"}),
+    ("Delete All", "Delete Both", {}),
+    ("Delete All", "Only Current", {"in", "arrival"}),
   ]) {
     testWidgets('deleting a side with "${c.$1}" and "${c.$2}"', (tester) async {
       FinanceDatabase db = await openPage(

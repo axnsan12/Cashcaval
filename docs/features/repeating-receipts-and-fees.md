@@ -214,9 +214,10 @@ day as its main transaction.
 - **The question about a change** (RT-14) lists the linked ones that go along, of all kinds, with their amounts.
   Those of another day aren't listed. One answer holds for all of them.
 - **The question on deletion** (RT-12) has one text for all kinds: "3 linked transactions (net +62.40)", or "1 linked
-  transaction (−0.51)" for a single one. The net is in the currency of the main transaction. The buttons are "Keep
-  Linked", "Delete All" and "Cancel". On a transfer, "Delete Linked Too" takes the place of "Delete All", because the
-  question about the other side comes after it.
+  transaction (−0.51)" for a single one. The net is in the currency of the main transaction. The buttons are "Delete
+  Only This", "Delete All" and "Cancel". The first two both delete the main transaction, so both have the colour of
+  Delete. The mockups have other labels. A selection of several has "Delete Only These". On a transfer, the question
+  about the other side comes after this one, whatever the answer is.
 - **A change of a transfer asks about its other side first,** as today. The question about linked transactions comes
   after it, once, for the linked ones of every side that changed.
 - **A deletion asks about the linked ones first,** because that question is the confirmation, as it is for a purchase

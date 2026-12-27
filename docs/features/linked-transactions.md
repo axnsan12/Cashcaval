@@ -320,8 +320,8 @@ More → Transactions, a new group "Refunds":
 - Changing a target's category or subcategory asks "Also move 2 linked refunds to Household?" with Yes
   and No.
 - Changing a target's sign is blocked while it has linked rows: "Unlink the refunds first."
-- Deleting a target with linked rows: "1 linked transaction (+40.00)". Buttons "Keep Linked" (they
-  become plain transactions, with their links cleared) and "Delete All".
+- Deleting a target with linked rows: "1 linked transaction (+40.00)". Buttons "Delete Only This" (the
+  linked rows become plain transactions, with their links cleared), "Delete All" and "Cancel".
 - A new day, type, repetition or account asks "Update Linked Transactions?" about the linked rows of the
   same day.
 - Deleting a linked row needs no extra question.

@@ -631,8 +631,8 @@ Future<void> changeWithLinked(
 }
 
 // Asks about what stays linked to the transactions of a deletion: the ones linked to `plainPks` and to the composites
-// that go as a whole. `deleted` are the keys of all rows that go. Returns the linked ones to delete too, or null when
-// the user cancels. Asks nothing when there are none.
+// that go as a whole. `deleted` are the keys of all rows that go, and `several` says that the user selected more than
+// one. Returns the linked ones to delete too, or null when the user cancels. Asks nothing when there are none.
 Future<List<Transaction>?> askAboutLinkedOfDeletion(
   BuildContext context, {
   required Set<String> deleted,
@@ -640,6 +640,7 @@ Future<List<Transaction>?> askAboutLinkedOfDeletion(
   required Iterable<String> compositePks,
   required String title,
   String? subtitle,
+  bool several = false,
 }) async {
   Map<String, Transaction> linked = {
     for (String key in [...plainPks, for (String pk in compositePks) wholeCompositeKey(pk)])
@@ -654,24 +655,24 @@ Future<List<Transaction>?> askAboutLinkedOfDeletion(
     title: title,
     subtitle: subtitle,
     walletPk: linked.values.first.walletFk,
-    transfer: true,
+    several: several,
   );
   if (choice == null) return null;
-  return choice == TargetDeleteChoice.deleteAll ? linked.values.toList() : [];
+  return choice == TargetDeleteChoice.all ? linked.values.toList() : [];
 }
 
-enum TargetDeleteChoice { keepLinked, deleteAll }
+enum TargetDeleteChoice { onlyThis, all }
 
 // Asks how to delete transactions that others outside the deletion are linked to: keep those without their link, or
 // delete them too. `linked` are the linked ones, and `walletPk` is the account whose currency their net is in.
-// `transfer` says that the question about the other side of a transfer comes next. Returns null on cancel.
+// `several` says that more than one transaction goes without them. Returns null on cancel.
 Future<TargetDeleteChoice?> openTargetDeletePopup(
   BuildContext context, {
   required List<Transaction> linked,
   required String title,
   required String walletPk,
   String? subtitle,
-  bool transfer = false,
+  bool several = false,
 }) async {
   AllWallets wallets = Provider.of<AllWallets>(context, listen: false);
   TransactionWallet? account = wallets.indexedByPk[walletPk];
@@ -702,10 +703,11 @@ Future<TargetDeleteChoice?> openTargetDeletePopup(
     description: count == 1
         ? "linked-count-one".tr(args: [amount])
         : "linked-count".tr(args: [count.toString(), amount]),
-    onCancelLabel: "keep-linked".tr(),
-    onCancel: () => popRoute(context, TargetDeleteChoice.keepLinked),
-    onSubmitLabel: (transfer ? "delete-linked-too" : "delete-all").tr(),
-    onSubmit: () => popRoute(context, TargetDeleteChoice.deleteAll),
+    // Both answers delete, so both have the colour of Delete.
+    onExtraLabel: (several ? "delete-only-these" : "delete-only-this").tr(),
+    onExtra: () => popRoute(context, TargetDeleteChoice.onlyThis),
+    onSubmitLabel: "delete-all".tr(),
+    onSubmit: () => popRoute(context, TargetDeleteChoice.all),
     onExtraLabel2: "cancel".tr(),
     onExtra2: () => popRoute(context),
   );

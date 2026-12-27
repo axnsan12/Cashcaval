@@ -1009,7 +1009,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
       if (choice == null) return;
       List<Transaction> linked = linkedRows;
       await deleteComposite(database, draft.compositePk!);
-      if (choice == TargetDeleteChoice.deleteAll) await deleteLinked(database, linked);
+      if (choice == TargetDeleteChoice.all) await deleteLinked(database, linked);
       if (mounted) popPage(context);
       return;
     }

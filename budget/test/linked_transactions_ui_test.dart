@@ -12,6 +12,7 @@ import 'package:budget/struct/sharedFiles/sharedFile.dart';
 import 'package:budget/struct/external/decisions.dart' show SettledRow;
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/functions.dart' show pushRoute;
+import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/balanceCheckCard.dart' show openCashcavalEntry;
 import 'package:budget/widgets/compositeItemSheet.dart';
 import 'package:budget/widgets/incomeExpenseTabSelector.dart';
@@ -837,7 +838,7 @@ void main() {
     Future<Transaction?> load(WidgetTester tester, String pk) =>
         tester.runAsync<Transaction?>(() => db.tryGetTransactionFromPk(pk));
 
-    testWidgets('deleting a purchase with Keep Linked keeps the refund as plain income',
+    testWidgets('deleting a purchase with Delete Only This keeps the refund as plain income',
         (tester) async {
       Transaction shoes = await refunded(tester);
       await pumpAndOpen(
@@ -847,8 +848,12 @@ void main() {
               category: null,
               routesToPopAfterDelete: RoutesToPopAfterDelete.None));
       expect(find.text("1 linked transaction (+15 USD)"), findsOneWidget);
-      expect(find.text("Delete All"), findsOneWidget);
-      await tester.tap(find.text("Keep Linked"));
+      // Both answers delete the purchase, so they have one colour, and Cancel has another.
+      Color? colorOf(String label) =>
+          tester.widget<Button>(find.widgetWithText(Button, label)).color;
+      expect(colorOf("Delete Only This"), colorOf("Delete All"));
+      expect(colorOf("Delete Only This"), isNot(colorOf("Cancel")));
+      await tester.tap(find.text("Delete Only This"));
       await settle(tester);
       expect(await load(tester, "shoes"), isNull);
       Transaction back = (await load(tester, "back"))!;
@@ -882,6 +887,7 @@ void main() {
               routesToPopAfterDelete: RoutesToPopAfterDelete.None));
       expect(find.text("1 linked transaction (+15 USD)"),
           findsOneWidget);
+      expect(find.text("Delete Only These"), findsOneWidget);
       await tester.tap(find.text("Delete All"));
       await settle(tester);
       for (String pk in ["shoes", "socks", "back"]) {

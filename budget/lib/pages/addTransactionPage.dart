@@ -29,7 +29,6 @@ import 'package:budget/struct/compositeTransactions.dart'
     show
         CompositeDraft,
         CashcavalEntryRef,
-        balanceCorrectionCategoryPk,
         canSplit,
         goalAndBudgetsOf,
         isScheduledType;
@@ -4377,8 +4376,8 @@ Future<void> deleteTransactionPopup(
     if (action != DeletePopupAction.Delete && action != DeletePopupAction.Extra) {
       return;
     }
-    List<Transaction>? alsoDelete =
-        await _linkedOfSelection(context, selection, transactionName);
+    List<Transaction>? alsoDelete = await _linkedOfSelection(context, selection,
+        title: "delete-transaction-question".tr(), subtitle: transactionName);
     if (alsoDelete == null || !context.mounted) return;
     if (routesToPopAfterDelete == RoutesToPopAfterDelete.All) {
       popAllRoutes(context);
@@ -4405,13 +4404,10 @@ Future<void> deleteTransactionPopup(
       title: "delete-transaction-question".tr(),
       subtitle: transactionName,
       walletPk: transaction.walletFk,
-      transfer: transaction.categoryFk == balanceCorrectionCategoryPk &&
-          await database.getCloselyRelatedBalanceCorrectionTransaction(transaction) !=
-              null,
     );
     if (choice == null) return;
     action = DeletePopupAction.Delete;
-    withLinked = choice == TargetDeleteChoice.deleteAll;
+    withLinked = choice == TargetDeleteChoice.all;
   } else {
     action = await openDeletePopup(
       context,
@@ -4566,10 +4562,9 @@ Future checkToDeleteCloselyRelatedBalanceCorrectionTransaction(
               title: "delete-transaction-question".tr(),
               subtitle: await getTransactionLabel(other),
               walletPk: other.walletFk,
-              transfer: true,
             );
             if (choice == null) return;
-            withLinked = choice == TargetDeleteChoice.deleteAll;
+            withLinked = choice == TargetDeleteChoice.all;
           }
           openLoadingPopupTryCatch(() async {
             await database.deleteTransaction(other.transactionPk);
@@ -4585,7 +4580,12 @@ Future checkToDeleteCloselyRelatedBalanceCorrectionTransaction(
 
 // Asks about what is linked to the plain transactions and the whole composites of a deletion.
 Future<List<Transaction>?> _linkedOfSelection(
-    BuildContext context, CompositeSelection selection, String? name) {
+  BuildContext context,
+  CompositeSelection selection, {
+  required String title,
+  String? subtitle,
+  bool several = false,
+}) {
   List<String> wholes = [
     for (MapEntry<String, List<Transaction>> e in selection.itemsByComposite.entries)
       if (e.value.length == selection.itemCounts[e.key]) e.key
@@ -4599,8 +4599,9 @@ Future<List<Transaction>?> _linkedOfSelection(
     },
     plainPks: [for (Transaction t in selection.plain) t.transactionPk],
     compositePks: wholes,
-    title: "delete-linked-question".tr(),
-    subtitle: name,
+    title: title,
+    subtitle: subtitle,
+    several: several,
   );
 }
 
@@ -4612,23 +4613,27 @@ Future deleteTransactionsPopup(
   // Items and legs of composites go through their composites' delete.
   CompositeSelection selection = await readSelection(
       database, await database.getTransactionsFromPk(transactionPks));
+  String subtitle = transactionPks.length.toString() +
+      " " +
+      (transactionPks.length == 1
+          ? "transaction".tr().toLowerCase()
+          : "transactions".tr().toLowerCase());
   if (selection.touchesComposites) {
     if (!context.mounted) return null;
     DeletePopupAction? action = await openCompositeDeletePopup(
       context,
       selection,
       title: "delete-selected-transactions".tr(),
-      subtitle: transactionPks.length.toString() +
-          " " +
-          (transactionPks.length == 1
-              ? "transaction".tr().toLowerCase()
-              : "transactions".tr().toLowerCase()),
+      subtitle: subtitle,
     );
     if (action != DeletePopupAction.Delete && action != DeletePopupAction.Extra) {
       return action;
     }
     if (!context.mounted) return null;
-    List<Transaction>? alsoDelete = await _linkedOfSelection(context, selection, null);
+    List<Transaction>? alsoDelete = await _linkedOfSelection(context, selection,
+        title: "delete-selected-transactions".tr(),
+        subtitle: subtitle,
+        several: transactionPks.length > 1);
     if (alsoDelete == null) return DeletePopupAction.Cancel;
     if (routesToPopAfterDelete == RoutesToPopAfterDelete.All) {
       popAllRoutes(context);
@@ -4659,11 +4664,6 @@ Future deleteTransactionsPopup(
   };
   List<Transaction> linkedOutside = outside.values.toList();
   if (!context.mounted) return null;
-  String subtitle = transactionPks.length.toString() +
-      " " +
-      (transactionPks.length == 1
-          ? "transaction".tr().toLowerCase()
-          : "transactions".tr().toLowerCase());
   DeletePopupAction? action;
   bool withLinked = false;
   if (linkedOutside.isNotEmpty) {
@@ -4673,10 +4673,11 @@ Future deleteTransactionsPopup(
       title: "delete-selected-transactions".tr(),
       subtitle: subtitle,
       walletPk: linkedOutside.first.walletFk,
+      several: transactionPks.length > 1,
     );
     if (choice == null) return DeletePopupAction.Cancel;
     action = DeletePopupAction.Delete;
-    withLinked = choice == TargetDeleteChoice.deleteAll;
+    withLinked = choice == TargetDeleteChoice.all;
   } else {
     action = await openDeletePopup(
       context,
