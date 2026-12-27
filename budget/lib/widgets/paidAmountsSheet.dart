@@ -1,6 +1,7 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/struct/compositePayments.dart' show applyPaidAmounts;
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/transactionCurrency.dart';
@@ -60,15 +61,35 @@ class _PaidAmountsSheetState extends State<PaidAmountsSheet> {
   Map<String, double> typed = {};
   double? typedTotal;
 
-  double amountOf(CompositeItemDraft item) => typed[item.transactionPk] ?? item.amount;
+  // Returns the draft as the payment will save it: a typed total changes the rest, or the largest items.
+  CompositeDraft paidDraft() {
+    CompositeDraft draft = widget.draft;
+    CompositeDraft paid = CompositeDraft(
+      walletPk: draft.walletPk,
+      date: draft.date,
+      total: draft.total,
+      items: [for (CompositeItemDraft item in draft.items) item.copy()],
+      categoryPk: draft.categoryPk,
+      subCategoryPk: draft.subCategoryPk,
+      restCategoryPk: draft.restCategoryPk,
+      restSubCategoryPk: draft.restSubCategoryPk,
+    );
+    applyPaidAmounts(paid, itemAmounts: typed, total: typedTotal);
+    return paid;
+  }
 
-  double get itemsTotal => sumOf(widget.draft.items.map(amountOf));
-
-  double get total => typedTotal ?? itemsTotal;
-
-  // Opens the number pad on `amount`, and hands over what was typed with the sign of its direction.
+  // Opens the number pad on `amount`, and hands over what is typed, with the sign of its direction, after every key.
+  // Closing the pad without its button takes the amounts from before.
   Future<void> enter(double amount, String label,
       {required bool income, required ValueChanged<double> onAmount}) async {
+    Map<String, double> typedBefore = {...typed};
+    double? totalBefore = typedTotal;
+    void take(num value) {
+      if (!mounted) return;
+      double unsigned = value.abs().toDouble();
+      setState(() => onAmount(income ? unsigned : -unsigned));
+    }
+
     dynamic entered = await openBottomSheet(
       context,
       fullSnap: true,
@@ -77,7 +98,7 @@ class _PaidAmountsSheetState extends State<PaidAmountsSheet> {
         subtitle: label,
         underTitleSpace: false,
         child: SelectAmount(
-          setSelectedAmount: (_, __) {},
+          setSelectedAmount: (typedAmount, _) => take(typedAmount),
           amountPassed: amount == 0 ? "" : amount.abs().toString(),
           nextLabel: "set-amount".tr(),
           popWithAmount: true,
@@ -87,9 +108,12 @@ class _PaidAmountsSheetState extends State<PaidAmountsSheet> {
         ),
       ),
     );
-    if (entered is! num || !mounted) return;
-    double value = entered.abs().toDouble();
-    setState(() => onAmount(income ? value : -value));
+    if (entered is num) return take(entered);
+    if (!mounted) return;
+    setState(() {
+      typed = typedBefore;
+      typedTotal = totalBefore;
+    });
   }
 
   @override
@@ -101,6 +125,10 @@ class _PaidAmountsSheetState extends State<PaidAmountsSheet> {
         convertToMoney(wallets, amount.abs(),
             currencyKey: widget.draft.currencyIn(account), decimals: widget.draft.decimalsIn(account));
     Color colorOf(bool income) => getColor(context, income ? "incomeAmount" : "expenseAmount");
+    CompositeDraft paid = paidDraft();
+    double total = typedTotal ?? paid.itemsSum;
+    // What was paid on top of the items of a draft without a rest. The payment adds it as an item.
+    double added = paid.notItemized;
     bool income = total == 0 ? widget.draft.income : total > 0;
     // What the account pays for a receipt in another currency.
     TransactionCurrency? payment = widget.draft.currency?.withOriginalAmount(total);
@@ -109,13 +137,13 @@ class _PaidAmountsSheetState extends State<PaidAmountsSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (CompositeItemDraft item in widget.draft.items)
+        for (var (int i, CompositeItemDraft item) in widget.draft.items.indexed)
           Tappable(
             key: ValueKey("paid-item-" + (item.transactionPk ?? "")),
             color: Colors.transparent,
             borderRadius: 12,
             onTap: () => enter(
-              amountOf(item),
+              paid.items[i].amount,
               labelOf(item, wallets),
               income: item.income,
               onAmount: (amount) {
@@ -123,44 +151,21 @@ class _PaidAmountsSheetState extends State<PaidAmountsSheet> {
                 typedTotal = null;
               },
             ),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(vertical: 6, horizontal: 4),
-              child: Row(
-                children: [
-                  CategoryIcon(
-                    categoryPk: item.categoryPk ?? balanceCorrectionCategoryPk,
-                    category: widget.categories[item.categoryPk ?? balanceCorrectionCategoryPk],
-                    size: 22,
-                    sizePadding: 14,
-                    margin: EdgeInsetsDirectional.zero,
-                    borderRadius: 100,
-                    canEditByLongPress: false,
-                  ),
-                  SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        TextFont(text: labelOf(item, wallets), fontSize: 15, maxLines: 2),
-                        if (amountOf(item) != item.amount)
-                          TextFont(
-                            text: "scheduled-amount".tr(args: [money(item.amount)]),
-                            fontSize: 12,
-                            textColor: getColor(context, "textLight"),
-                          ),
-                      ],
-                    ),
-                  ),
-                  SizedBox(width: 8),
-                  TextFont(
-                    text: money(amountOf(item)),
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    textColor: colorOf(item.income),
-                  ),
-                ],
-              ),
+            child: itemRow(
+              categoryPk: item.categoryPk ?? balanceCorrectionCategoryPk,
+              label: labelOf(item, wallets),
+              scheduled: paid.items[i].amount == item.amount ? null : money(item.amount),
+              amount: money(paid.items[i].amount),
+              color: colorOf(item.income),
             ),
+          ),
+        if (added != 0)
+          itemRow(
+            key: const ValueKey("paid-added"),
+            categoryPk: paid.restCategory?.categoryPk,
+            label: "not-itemized".tr(),
+            amount: money(added),
+            color: colorOf(added > 0),
           ),
         Divider(height: 12),
         Tappable(
@@ -205,6 +210,56 @@ class _PaidAmountsSheetState extends State<PaidAmountsSheet> {
           onTap: () => popRoute(context, PaidAmounts(items: typed, total: typedTotal)),
         ),
       ],
+    );
+  }
+
+  // Builds the row of an item. `scheduled` is its scheduled amount when another one was paid.
+  Widget itemRow({
+    Key? key,
+    required String? categoryPk,
+    required String label,
+    String? scheduled,
+    required String amount,
+    required Color color,
+  }) {
+    return Padding(
+      key: key,
+      padding: const EdgeInsetsDirectional.symmetric(vertical: 6, horizontal: 4),
+      child: Row(
+        children: [
+          CategoryIcon(
+            categoryPk: categoryPk,
+            category: widget.categories[categoryPk],
+            size: 22,
+            sizePadding: 14,
+            margin: EdgeInsetsDirectional.zero,
+            borderRadius: 100,
+            canEditByLongPress: false,
+          ),
+          SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextFont(text: label, fontSize: 15, maxLines: 2),
+                if (scheduled != null)
+                  TextFont(
+                    text: "scheduled-amount".tr(args: [scheduled]),
+                    fontSize: 12,
+                    textColor: getColor(context, "textLight"),
+                  ),
+              ],
+            ),
+          ),
+          SizedBox(width: 8),
+          TextFont(
+            text: amount,
+            fontSize: 15,
+            fontWeight: FontWeight.bold,
+            textColor: color,
+          ),
+        ],
+      ),
     );
   }
 

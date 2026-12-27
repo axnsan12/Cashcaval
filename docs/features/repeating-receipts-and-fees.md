@@ -331,7 +331,9 @@ When it is due:
 - On an edit page, Pay and Skip save the page first. When saving fails, or the user turns down an unusual date, nothing
   is paid or skipped and the page stays open.
 - RT-05 lists the items with their amounts and the total. A tap on an item opens the number pad. A tap on the total
-  sets it, and the Rest takes the difference (§3.4).
+  sets it, and the Rest takes the difference (§3.4). The rows always show what the payment will save, and follow each
+  key of the number pad: the Rest, the items that a lower total takes from, and a row "Not itemized" for more than the
+  items when there is no Rest. Closing the number pad without "Set Amount" brings back the amounts from before.
 
 ### 4.4 The composite editor (RT-07) and splitting
 

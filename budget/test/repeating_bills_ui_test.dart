@@ -172,6 +172,89 @@ void main() {
     await dismissSnackbars(tester);
   });
 
+  // Opens the sheet for what was paid for a bill of `items`, and returns the database and the bill's key.
+  Future<(FinanceDatabase, String)> openPaidSheet(WidgetTester tester, List<CompositeItemDraft> items,
+      {double? total, double scale = 1}) async {
+    appStateSettings["confirmUpcomingAmount"] = 2;
+    late String bill;
+    FinanceDatabase db = await openPage(
+      tester,
+      scale: scale,
+      (db) async => bill = await addBill(db, items: items, total: total),
+      (context, db) => openCompositeEditor(context, bill),
+    );
+    await tester.tap(find.byKey(const ValueKey("composite-action")));
+    await settle(tester);
+    await tester.tap(find.text("Pay").last);
+    await settle(tester);
+    return (db, bill);
+  }
+
+  // The texts of a row of that sheet.
+  List<String> rowTexts(Finder row) => [
+        for (Element e in find.descendant(of: row, matching: find.byType(TextFont)).evaluate())
+          (e.widget as TextFont).text,
+      ];
+
+  for (double scale in [1.0, 1.5]) {
+    testWidgets('the rest follows the total that was paid, key by key, at text scale $scale', (tester) async {
+      var (FinanceDatabase db, String bill) = await openPaidSheet(
+          tester, [billItem("TV package", -12, "tv"), billItem("", -30, "phone")],
+          total: -42, scale: scale);
+      List<Transaction> items = await dbRun(tester, () => itemsOf(db, bill));
+      Finder tv = find.byKey(ValueKey("paid-item-" + items.first.transactionPk));
+      Finder rest = find.byKey(ValueKey("paid-item-" + items.last.transactionPk));
+      Finder total = find.byKey(const ValueKey("paid-total"));
+      expect(rowTexts(rest), ["phone", contains("30")]);
+
+      // The rows change while the number pad is open.
+      await tester.tap(total);
+      await settle(tester);
+      await tester.tap(find.byIcon(Icons.backspace_rounded).last);
+      await tester.pump();
+      await tester.tap(find.text("4").last);
+      await tester.pump();
+      expect(rowTexts(tv), ["TV package", contains("12")]);
+      expect(rowTexts(rest), ["phone", contains("Scheduled"), contains("32")]);
+      expect(rowTexts(total), ["Total", contains("44")]);
+
+      // Closing the pad without its button brings back what was there.
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(rowTexts(rest), ["phone", contains("30")]);
+      expect(rowTexts(total), ["Total", contains("42")]);
+
+      await enter(tester, total, "44");
+      expect(rowTexts(rest), ["phone", contains("Scheduled"), contains("32")]);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const ValueKey("paid-confirm")));
+      await settle(tester);
+      expect([for (var i in await dbRun(tester, () => billOf(db, bill))) i.$2], [-12, -32]);
+      expect([for (var i in await dbRun(tester, () => billOf(db, updatePredictableKey(bill)))) i.$2], [-12, -30]);
+      await dismissSnackbars(tester);
+    });
+  }
+
+  testWidgets('without a rest, the sheet shows what is added or taken as it is saved', (tester) async {
+    var (FinanceDatabase db, String bill) =
+        await openPaidSheet(tester, [billItem("Plan", -45, "phone"), billItem("TV", -20, "tv")]);
+    List<Transaction> items = await dbRun(tester, () => itemsOf(db, bill));
+    Finder plan = find.byKey(ValueKey("paid-item-" + items.first.transactionPk));
+    Finder total = find.byKey(const ValueKey("paid-total"));
+    Finder added = find.byKey(const ValueKey("paid-added"));
+    await enter(tester, total, "63");
+    expect(rowTexts(plan), ["Plan", contains("Scheduled"), contains("43")]);
+    expect(added, findsNothing);
+    await enter(tester, total, "66.2");
+    expect(rowTexts(plan), ["Plan", contains("45")]);
+    expect(rowTexts(added), ["Not itemized", contains("1.20")]);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byKey(const ValueKey("paid-confirm")));
+    await settle(tester);
+    expect(await dbRun(tester, () => billOf(db, bill)), [("Plan", -45, "phone"), ("TV", -20, "tv"), ("", -1.2, "phone")]);
+    await dismissSnackbars(tester);
+  });
+
   for (double scale in [1.0, 1.5]) {
     testWidgets('what was paid for a bill in euros is asked in euros, at text scale $scale', (tester) async {
       appStateSettings["confirmUpcomingAmount"] = 2;

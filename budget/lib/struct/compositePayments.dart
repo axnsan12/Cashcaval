@@ -51,6 +51,22 @@ void applyPaidTotal(CompositeDraft draft, double total) {
   }
 }
 
+// Puts what was paid in a draft: `itemAmounts`, the amounts typed for items by their key, and `total`, the typed total,
+// or null when it follows the items. The sheet for what was paid shows the result, and the payment saves it.
+void applyPaidAmounts(CompositeDraft draft, {Map<String, double>? itemAmounts, double? total}) {
+  for (CompositeItemDraft item in draft.items) {
+    double? amount = itemAmounts?[item.transactionPk];
+    if (amount == null || amount == item.amount) continue;
+    if (item.quantity != null && item.quantity! > 0) item.unitPrice = amount.abs() / item.quantity!;
+    item.amount = amount;
+  }
+  if (total != null) {
+    applyPaidTotal(draft, total);
+  } else if (itemAmounts != null && draft.keepTotal) {
+    draft.total = draft.itemsSum;
+  }
+}
+
 double roundToNine(double value) => double.parse(value.toStringAsFixed(9));
 
 // Whether paying or skipping a composite has to add its next occurrence: it repeats, and that one doesn't exist yet.

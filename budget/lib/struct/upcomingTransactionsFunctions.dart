@@ -585,17 +585,7 @@ Future<OccurrencePayment> _finishComposite(
     ..date = date ?? draft.date
     ..schedule = finishedSchedule(draft.schedule, before.date);
   if (!skip) toRateOfItsDay(draft, account, copied: false);
-  for (CompositeItemDraft item in draft.items) {
-    double? amount = itemAmounts?[item.transactionPk];
-    if (amount == null || amount == item.amount) continue;
-    if (item.quantity != null && item.quantity! > 0) item.unitPrice = amount.abs() / item.quantity!;
-    item.amount = amount;
-  }
-  if (total != null) {
-    applyPaidTotal(draft, total);
-  } else if (itemAmounts != null && draft.keepTotal) {
-    draft.total = draft.itemsSum;
-  }
+  applyPaidAmounts(draft, itemAmounts: itemAmounts, total: total);
   String? nextPk;
   SnackbarMessage? message = await database.transaction(() async {
     await saveComposite(database, draft, keepEmptyRest: true);
