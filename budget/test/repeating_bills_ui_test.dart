@@ -389,6 +389,23 @@ void main() {
     expect(await dbRun(tester, () => linkedRowsOf(db, "in")), isEmpty, reason: "nothing is saved yet");
   });
 
+  testWidgets('Split into Items shows on the edit page of a bill that repeats, and keeps its schedule',
+      (tester) async {
+    FinanceDatabase db = await openPage(
+      tester,
+      (db) => addRow(db, "plan", -45, category: "phone"),
+      (context, db) => openRow(context, db, "plan"),
+    );
+    await tapText(tester, "More Options");
+    await tapText(tester, "Split into Items");
+    expect(find.byType(AddTransactionPage), findsNothing);
+    CompositeTransactionPage page = tester.widget(find.byType(CompositeTransactionPage));
+    expect((page.splitting, page.draft.schedule.type, page.draft.schedule.reoccurrence, page.draft.date, page.draft.paid),
+        (true, TransactionSpecialType.repetitive, BudgetReoccurence.monthly, dueDay, false));
+    expect((await dbRun(tester, () => db.getTransactionFromPk("plan"))).type, TransactionSpecialType.repetitive);
+    expect(tester.takeException(), isNull);
+  });
+
   for (double scale in [1.0, 1.5]) {
     testWidgets('the sheet of an item adds a refund, a fee and a link for the item, at text scale $scale',
         (tester) async {

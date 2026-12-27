@@ -2433,7 +2433,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                                   ),
                                 if (widget.transaction != null &&
                                     canSplit(widget.transaction!) &&
-                                    selectedType == null)
+                                    (selectedType == null ||
+                                        isScheduledType(selectedType)))
                                   Padding(
                                     padding: const EdgeInsetsDirectional.only(
                                       start: 22,
