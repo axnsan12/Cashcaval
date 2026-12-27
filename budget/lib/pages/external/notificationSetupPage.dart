@@ -224,7 +224,7 @@ class _NotificationSetupPageState extends State<NotificationSetupPage> with Widg
           ),
         ),
         if (usable.isNotEmpty) ...[
-          SettingsHeader(title: "notification-setup-existing".tr()),
+          ExternalSectionHeader(title: "notification-setup-existing".tr()),
           for (ExternalParseTemplate t in usable)
             SettingsContainer(
               key: ValueKey("notification-setup-template-" + t.externalParseTemplatePk),

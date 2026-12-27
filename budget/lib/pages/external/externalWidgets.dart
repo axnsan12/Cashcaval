@@ -4,6 +4,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/struct/compositeTransactions.dart' show ResolvedEntry;
 import 'package:budget/struct/currencyFunctions.dart' show amountRatioToPrimaryCurrency;
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
@@ -232,6 +233,26 @@ class ExternalSectionHeader extends StatelessWidget {
           fontWeight: FontWeight.bold,
           maxLines: 2,
           textColor: Theme.of(context).colorScheme.primary,
+        ),
+      );
+}
+
+// The last row of a source's page. It asks before it removes the source.
+class RemoveSourceRow extends StatelessWidget {
+  const RemoveSourceRow({required this.onTap, this.description, super.key});
+
+  final String? description;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsetsDirectional.symmetric(horizontal: 20, vertical: 6),
+        child: SettingsContainer(
+          title: "statement-source-remove".tr(),
+          description: description,
+          icon: externalIcon(Icons.delete_outline_rounded, Icons.delete_rounded),
+          isOutlined: true,
+          onTap: onTap,
         ),
       );
 }

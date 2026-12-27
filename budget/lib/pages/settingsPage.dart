@@ -36,6 +36,7 @@ import 'package:material_symbols_icons/material_symbols_icons.dart';
 import 'package:provider/provider.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/androidAppOnly.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:app_settings/app_settings.dart';
 import 'package:budget/widgets/outlinedButtonStacked.dart';
@@ -694,6 +695,12 @@ class _BiometricLockSettingState extends State<BiometricLockSetting> {
   @override
   Widget build(BuildContext context) {
     BiometricLockMode mode = biometricLockMode(appStateSettings);
+    if (isWebApp) {
+      return AndroidAppOnlySetting(
+        title: "biometric-lock".tr(),
+        icon: appStateSettings["outlinedIcons"] ? Icons.lock_open_outlined : Icons.lock_open_rounded,
+      );
+    }
     if (!BiometricLockSetting.isShown()) return SizedBox.shrink();
     return SettingsContainer(
       title: "biometric-lock".tr(),

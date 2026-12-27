@@ -11,6 +11,7 @@ import 'package:budget/pages/transactionsListPage.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/transactionLinksSection.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
+import 'package:budget/widgets/androidAppOnly.dart';
 import 'package:budget/widgets/bottomNavBar.dart';
 import 'package:budget/widgets/exportCSV.dart';
 import 'package:budget/widgets/exportDB.dart';
@@ -28,7 +29,6 @@ import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/themeStyleSettings.dart';
 import 'package:budget/widgets/transactionsListLayoutSheet.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 /// Returns the background of a settings card.
@@ -215,6 +215,11 @@ class GeneralSettings extends StatelessWidget {
           SettingsHeader(title: "widgets".tr()),
           WidgetSettings(),
         ],
+        if (isWebApp)
+          AndroidAppOnlySetting(
+            title: "widgets".tr(),
+            icon: _icon(Icons.widgets_outlined, Icons.widgets_rounded),
+          ),
         SettingsHeader(title: "edit-data".tr()),
         Padding(
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 9),
@@ -374,7 +379,13 @@ class ImportExportSettings extends StatelessWidget {
         ExportToCashew(),
         ImportDB(),
         CashewAttachmentsAccess(),
-        if (!kIsWeb) LocalBackupsSettings(),
+        if (isWebApp)
+          AndroidAppOnlySetting(
+            title: "data-recovery".tr(),
+            icon: _icon(Icons.restore_page_outlined, Icons.restore_page_rounded),
+          )
+        else
+          LocalBackupsSettings(),
         GoogleAccountLoginButton(
           isOutlinedButton: false,
           namesStorage: true,

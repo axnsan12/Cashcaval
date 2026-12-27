@@ -194,7 +194,7 @@ class _BankSourceDetailsState extends State<_BankSourceDetails> {
           ),
         ),
         ..._banners(context, account, state, budget, now),
-        SettingsHeader(title: "eb-source-status".tr()),
+        ExternalSectionHeader(title: "eb-source-status".tr()),
         SettingsContainer(
           key: const ValueKey("eb-source-valid-until"),
           title: "eb-source-access".tr(),
@@ -277,7 +277,7 @@ class _BankSourceDetailsState extends State<_BankSourceDetails> {
               ),
             ),
         ],
-        SettingsHeader(title: "notification-source-manage".tr()),
+        ExternalSectionHeader(title: "notification-source-manage".tr()),
         SettingsContainer(
           key: const ValueKey("eb-source-renew"),
           title: here ? "eb-source-renew".tr() : "eb-source-move-here".tr(),
@@ -303,13 +303,7 @@ class _BankSourceDetailsState extends State<_BankSourceDetails> {
           initialValue: source.paused,
           onSwitched: (value) => setPaused(value),
         ),
-        SettingsContainer(
-          key: const ValueKey("eb-source-remove"),
-          title: "statement-source-remove".tr(),
-          icon: Icons.delete_outline,
-          isOutlined: true,
-          onTap: remove,
-        ),
+        RemoveSourceRow(key: const ValueKey("eb-source-remove"), onTap: remove),
         SizedBox(height: 30),
       ],
     );

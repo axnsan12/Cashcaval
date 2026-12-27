@@ -19,8 +19,8 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
 // The sources a user can add to an external account (EA-06), and the source rows that the link
-// sheet (EA-03) shares. Statement uploads work everywhere and notifications on Android; the
-// other kinds read "Coming later".
+// sheet (EA-03) shares. Statement uploads work everywhere. The bank connection, notifications and app scans need
+// the Android app, and say so elsewhere. The other kinds read "Coming later".
 
 // The kinds in the order the sheets list them.
 const List<ExternalSourceKind> externalSourceKindsToOffer = [
@@ -45,8 +45,15 @@ String externalSourceOptionTitle(ExternalSourceKind kind) =>
     ? "external-add-source-statement".tr()
     : externalSourceKindName(kind);
 
-// Returns what a source of `kind` reads from and where it works, with "Coming later" for the kinds
-// that aren't available yet.
+// The kinds that only the Android app can set up.
+const Set<ExternalSourceKind> androidSourceKinds = {
+  ExternalSourceKind.psd2,
+  ExternalSourceKind.notification,
+  ExternalSourceKind.scan,
+};
+
+// Returns what a source of `kind` reads from and where it works. A kind that isn't available here says that it needs
+// the Android app, or "Coming later" when no version of Cashcaval has it.
 String externalSourceOptionDescription(ExternalSourceKind kind) {
   String description = switch (kind) {
     ExternalSourceKind.statement =>
@@ -60,6 +67,7 @@ String externalSourceOptionDescription(ExternalSourceKind kind) {
     ExternalSourceKind.manual => "",
   };
   if (externalSourceAvailable(kind)) return description;
+  if (androidSourceKinds.contains(kind)) return "android-app-only".tr();
   return description + " · " + "external-add-source-coming-later".tr();
 }
 

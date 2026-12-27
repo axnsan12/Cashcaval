@@ -239,11 +239,10 @@ Edit account → Link external account opens a sheet (EA-03):
   a broker's cash account, a wallet). A card starts with "Balance in the bank app" set to available
   credit (§5.7). **Institution**: free text ("Northbank"). The currency is the Cashcaval account's and
   cannot change.
-- **Last day the balance was right** (EA-56): the first clean slate. "I'll set it later" is the default, and
-  "as in Cashcaval" or "Another amount" sets it for a day (§5.11).
 - **First source**: Statement upload (PDF, CSV or XLSX; works everywhere, no setup), Bank
   connection (Enable Banking, Android), Notifications (Android), Scan the bank's app
-  (Android), Other API (EA-43, where each service reads "Coming later" until its adapter ships).
+  (Android), Other API (EA-43, where each service reads "Coming later" until its adapter ships). Elsewhere, those that
+  need Android are greyed and read "Android app only".
 
 Saving creates the external account and opens the first source's setup. The Enable Banking flow can
 also create several external accounts at once, one per bank account it returns (EA-14).
@@ -1437,8 +1436,9 @@ the clean slate: Dec 13 – Dec 15". The scan has to show an older day as well, 
 only in part. The hint goes once a statement, the bank connection or a scan reaches back that far.
 When the app shows no balance next to the list, the preview offers Record balance.
 
-**A start without a balance** comes from "I'll set it later". An account from before clean slates has one on the
-day that its matching started. Cashcaval works its balance back from the first balance after it (§7.9.5), the line reads
+**A start without a balance** comes from "Ignore everything before this date". An account that was linked with Cashcaval
+7.2.0 or older can have one 30 days before that, and one from before clean slates has it on the
+day that its matching started. The Clean slate row in the settings opens it, to give it a balance or to delete it. Cashcaval works its balance back from the first balance after it (§7.9.5), the line reads
 "Worked back • from Nov 30", and there is no correction. It starts with its day. The first line after such a start is grey, because nothing independent confirms it, and the
 account page offers "Set a clean slate" until the user sets one.
 

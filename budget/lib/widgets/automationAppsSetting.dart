@@ -1,6 +1,7 @@
 import 'package:budget/functions.dart';
 import 'package:budget/struct/automationReceiver.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/androidAppOnly.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -15,6 +16,9 @@ class AutomationAppsSetting extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (isWebApp) {
+      return AndroidAppOnlySetting(title: "automation-apps".tr(), icon: automationAppsIcon());
+    }
     if (!automationReceiverSupported) return SizedBox.shrink();
     return SettingsContainerSwitch(
       title: "automation-apps".tr(),

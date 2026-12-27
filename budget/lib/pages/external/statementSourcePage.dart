@@ -146,14 +146,9 @@ class StatementSourceDetails extends StatelessWidget {
         ExternalSectionHeader(title: "statement-files".tr()),
         KeepStatementFilesSetting(source: source, account: account),
         SizedBox(height: 10),
-        SettingsContainer(
+        RemoveSourceRow(
           key: const ValueKey("statement-source-remove"),
-          title: "statement-source-remove".tr(),
           description: "statement-source-remove-description".tr(),
-          icon: externalIcon(
-            Icons.delete_outline_rounded,
-            Icons.delete_rounded,
-          ),
           onTap: () => removeSource(context),
         ),
         SizedBox(height: 20),

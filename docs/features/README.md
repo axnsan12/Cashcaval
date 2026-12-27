@@ -86,6 +86,8 @@ finished to the standard of the rest of the app:
 - The last row of a page can scroll clear of the navigation bar, the system's and the floating one, and of the
   "+". `PageFramework` sees to it. A page that builds its own scroll view ends each list with a
   `PageBottomPadding`.
+- A feature that only the Android app can have shows in the web app too, greyed and with the label "Android app only"
+  (`AndroidAppOnlySetting`).
 - Every Gemini request goes through an "Ask AI" sheet that lists what is sent, with a "See prompt"
   link to the exact request (Prompt Preview), built from the same object that is sent.
 - Each screen is checked on a phone at 360 dp width and at text scale 1.3 before its pull request is

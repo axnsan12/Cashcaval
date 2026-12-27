@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/addSourceSheet.dart';
@@ -295,10 +296,29 @@ class ExternalSourceRow extends StatelessWidget {
         source.kind == ExternalSourceKind.notification ||
         source.kind == ExternalSourceKind.scan ||
         source.kind == ExternalSourceKind.psd2;
+    if (source.kind != ExternalSourceKind.notification || source.deviceId != clientID) {
+      return _row(context, opens, statements, externalSourceStatusLine(source, lastImport));
+    }
+    // Android or the user can take the access back while the app is closed.
+    return NotificationAccessWatch(
+      builder: (context, access) => _row(
+        context,
+        opens,
+        statements,
+        access == false && !source.paused
+            ? "notification-access-off".tr()
+            : externalSourceStatusLine(source, lastImport),
+        warns: access == false && !source.paused,
+      ),
+    );
+  }
+
+  Widget _row(BuildContext context, bool opens, bool statements, String status, {bool warns = false}) {
     return SettingsContainer(
       key: ValueKey("external-source-row-" + source.kind.name),
       title: externalSourceKindName(source.kind),
-      description: externalSourceStatusLine(source, lastImport),
+      description: status,
+      descriptionColor: warns ? getColor(context, "warningOrange") : null,
       icon: externalSourceKindIcon(source.kind),
       afterWidget: opens
           ? Icon(
@@ -402,7 +422,7 @@ class _AccountSettings extends StatelessWidget {
 }
 
 // The clean slate that applies: its day and balance. A tap opens it to change or delete it, or sets one while
-// the account only has a start without a balance.
+// the account has none.
 class CleanSlateSetting extends StatelessWidget {
   const CleanSlateSetting({required this.account, super.key});
 
@@ -431,7 +451,7 @@ class CleanSlateSetting extends StatelessWidget {
           onTap: () => openCleanSlateSheet(
             context,
             account,
-            editing: slate == null || slate.row.startOnly ? null : slate.row.key,
+            editing: slate?.row.key,
           ),
         );
       },

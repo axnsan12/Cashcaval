@@ -25,6 +25,7 @@ import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/util/onAppResume.dart';
 import 'package:budget/widgets/util/saveFile.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:easy_localization/easy_localization.dart';
@@ -95,6 +96,37 @@ String notificationSourceStatusLine(ExternalSource source, ExternalImport? lastI
   if (source.deviceId != clientID) return "notification-source-other-device".tr();
   if (lastImport == null) return "notification-source-waiting".tr();
   return "notification-source-last".tr(args: [getWordedDateShort(lastImport.dateTimeModified ?? lastImport.periodEnd, includeYear: false)]);
+}
+
+// Builds with whether Android lets Cashcaval read notifications: null until that is known. It asks again when the
+// user comes back to the app.
+class NotificationAccessWatch extends StatefulWidget {
+  const NotificationAccessWatch({required this.builder, super.key});
+
+  final Widget Function(BuildContext context, bool? access) builder;
+
+  @override
+  State<NotificationAccessWatch> createState() => _NotificationAccessWatchState();
+}
+
+class _NotificationAccessWatchState extends State<NotificationAccessWatch> {
+  bool? access;
+
+  @override
+  void initState() {
+    super.initState();
+    refresh();
+  }
+
+  Future<void> refresh() async {
+    if (!notificationBridge.available) return;
+    bool now = await notificationBridge.hasAccess();
+    if (mounted && now != access) setState(() => access = now);
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      OnAppResume(onAppResume: refresh, child: widget.builder(context, access));
 }
 
 class NotificationSourcePage extends StatefulWidget {
@@ -357,7 +389,7 @@ class _NotificationSourceDetails extends StatelessWidget {
                   ],
                 ),
               ),
-            SettingsHeader(title: "notification-source-reading".tr()),
+            ExternalSectionHeader(title: "notification-source-reading".tr()),
             SettingsContainer(
               key: const ValueKey("notification-source-template"),
               title: "notification-source-template".tr(),
@@ -391,7 +423,7 @@ class _NotificationSourceDetails extends StatelessWidget {
               ),
             ),
             if (battery == false && here) ...[
-              SettingsHeader(title: "notification-battery".tr()),
+              ExternalSectionHeader(title: "notification-battery".tr()),
               SettingsContainer(
                 key: const ValueKey("notification-source-battery"),
                 title: "notification-battery-title".tr(),
@@ -403,7 +435,7 @@ class _NotificationSourceDetails extends StatelessWidget {
                 },
               ),
             ],
-            SettingsHeader(title: "notification-source-manage".tr()),
+            ExternalSectionHeader(title: "notification-source-manage".tr()),
             SettingsContainerSwitch(
               key: const ValueKey("notification-source-pause"),
               title: "notification-source-pause".tr(),
@@ -422,15 +454,9 @@ class _NotificationSourceDetails extends StatelessWidget {
                   onTap: () => shareDiagnostics(boxContext),
                 ),
               ),
-            Padding(
-              padding: const EdgeInsetsDirectional.symmetric(horizontal: 20, vertical: 6),
-              child: SettingsContainer(
-                key: const ValueKey("notification-source-remove"),
-                title: "statement-source-remove".tr(),
-                icon: Icons.delete_outline,
-                isOutlined: true,
-                onTap: () => remove(context),
-              ),
+            RemoveSourceRow(
+              key: const ValueKey("notification-source-remove"),
+              onTap: () => remove(context),
             ),
             SizedBox(height: 30),
           ],

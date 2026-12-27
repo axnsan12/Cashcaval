@@ -429,7 +429,7 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
       body = [
         if (run != null) scanning(context),
         if (!ready) serviceOff(context),
-        SettingsHeader(title: "scan-app".tr()),
+        ExternalSectionHeader(title: "scan-app".tr()),
         SettingsContainer(
           key: const ValueKey("scan-choose-app"),
           title: config.hasApp ? (config.appLabel ?? config.package!) : "scan-choose-app".tr(),
@@ -478,7 +478,7 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
               text: "scan-back-to".tr(args: [externalDateText(scanBackTo!)]),
             ),
           ),
-        SettingsHeader(title: "notification-source-manage".tr()),
+        ExternalSectionHeader(title: "notification-source-manage".tr()),
         SettingsContainer(
           key: const ValueKey("scan-disclosure-again"),
           title: "scan-disclosure-title".tr(),
@@ -502,16 +502,7 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
             initialValue: source!.paused,
             onSwitched: setPaused,
           ),
-          Padding(
-            padding: const EdgeInsetsDirectional.symmetric(horizontal: 20, vertical: 6),
-            child: SettingsContainer(
-              key: const ValueKey("scan-remove"),
-              title: "statement-source-remove".tr(),
-              icon: Icons.delete_outline,
-              isOutlined: true,
-              onTap: remove,
-            ),
-          ),
+          RemoveSourceRow(key: const ValueKey("scan-remove"), onTap: remove),
         ],
         SizedBox(height: 30),
       ];

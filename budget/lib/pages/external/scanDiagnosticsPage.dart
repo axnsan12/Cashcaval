@@ -383,7 +383,7 @@ class _ScanSessionPageState extends State<ScanSessionPage> {
         ],
         // A recording that can't be read can only be deleted.
         if (!loaded || data != null) ...[
-          SettingsHeader(title: "scan-diagnostics-share".tr()),
+          ExternalSectionHeader(title: "scan-diagnostics-share".tr()),
           SettingsContainerSwitch(
             key: const ValueKey("scan-session-flag"),
             title: "scan-diagnostics-flag".tr(),
