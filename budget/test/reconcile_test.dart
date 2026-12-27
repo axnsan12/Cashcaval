@@ -109,6 +109,92 @@ void main() {
         CompletePeriod(DateTime(2026, 6, 1), DateTime(2026, 12, 14), ExternalSourceKind.psd2),
       ];
 
+  // An account without a clean slate, with a statement for December and Cashcaval's own transactions from before it.
+  group('what is older than the first statement', () {
+    DateTime dec(int day) => DateTime(2026, 12, day);
+    final DateTime now = DateTime(2026, 12, 20, 12);
+    BalanceCheck check({
+      double before = -100,
+      List<CashcavalRowInput> cashcaval = const [],
+      bool statement = true,
+      BalanceRowInput? slate,
+    }) =>
+        BalanceReconciler(
+          BalanceCheckInput(
+            shown: plain(),
+            decimals: 2,
+            card: false,
+            balances: [
+              ?slate,
+              // The bank had -100.00 before the statement, and has -130.00 after it.
+              BalanceRowInput(
+                key: "import:1",
+                type: statement ? ExternalBalanceType.statementClosing : ExternalBalanceType.closingBooked,
+                amount: -130,
+                referenceDate: dec(18),
+                periodStart: statement ? dec(1) : null,
+              ),
+            ],
+            externals: [
+              x("a", -20, dec(3), link: "t:a", booked: dec(3), confirmed: true),
+              x("b", -10, dec(9), link: "t:b", booked: dec(9), confirmed: true),
+            ],
+            cashcaval: [
+              k("old", before, DateTime(2026, 5, 4)),
+              k("a", -20, dec(3)),
+              k("b", -10, dec(9)),
+              ...cashcaval,
+            ],
+            periods: [if (statement) CompletePeriod(dec(1), dec(18), ExternalSourceKind.statement)],
+            postingDelay: 5,
+          ),
+          now: now,
+        ).check();
+
+    test('is named, and no transaction from then is suspected', () {
+      // The November payment is exactly the difference, but no bank row can say whether it is wrong.
+      BalanceCheck c = check(cashcaval: [k("nov", -40, DateTime(2026, 11, 28))]);
+      expect(c.kind, BalanceCheckKind.difference);
+      expect(c.differenceToExplain, closeTo(40, 1e-9));
+      expect([c.earlier?.from, c.earlier?.amount, c.earlier?.bank], [dec(1), 40, -100]);
+      expect(c.differenceSinceEarlier, closeTo(0, 1e-9));
+      expect(c.explanations, isEmpty);
+      expect(c.unmatchedCashcaval, 0);
+    });
+
+    test('is taken out of what the later transactions have to explain', () {
+      BalanceCheck c = check(before: -150, cashcaval: [k("extra", -7.5, dec(5))]);
+      expect(c.differenceToExplain, closeTo(57.5, 1e-9));
+      expect(c.earlier?.amount, 50);
+      expect([for (BalanceCandidate b in c.explanations.single) b.transactionKey ?? b.entryKey], ["t:extra"]);
+    });
+
+    test('is nothing when both sides agreed before it, or with a clean slate that has a balance', () {
+      BalanceCheck agreed = check(cashcaval: [k("extra", -7.5, dec(5))]);
+      expect([agreed.earlier, agreed.anchor == null], [null, false]);
+      expect([for (BalanceCandidate b in agreed.explanations.single) b.entryKey], ["t:extra"]);
+      BalanceRowInput slate = BalanceRowInput(
+        key: "slate",
+        type: ExternalBalanceType.closingBooked,
+        amount: -100,
+        referenceDate: DateTime(2026, 11, 30),
+        enteredByUser: true,
+        cleanSlate: true,
+      );
+      expect(check(before: -150, slate: slate).earlier, null);
+      // One without a balance hides the older transactions, and what they are off by stays.
+      BalanceCheck c = check(before: -150, slate: startOn(dec(1)));
+      expect([c.earlier?.amount, c.earlier?.bank], [50, -100]);
+      expect(c.explanations, isEmpty);
+    });
+
+    test('stays unknown without a statement, and is suspected no more', () {
+      BalanceCheck c = check(statement: false, cashcaval: [k("nov", -40, DateTime(2026, 11, 28))]);
+      expect([c.kind, c.earlier], [BalanceCheckKind.difference, null]);
+      expect(c.explanations, isEmpty);
+    });
+  });
+
   group('shown values and offsets', () {
     test('a card converts what the app shows with the limit of each value\'s day', () {
       ShownBalance shown = northbank();

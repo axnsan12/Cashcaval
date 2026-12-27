@@ -3907,5 +3907,7 @@
   "android-app-only": "Android app only",
   "balance-without": "without {}",
   "changelog-import-choices": "Choose What to Import",
-  "changelog-import-choices-description": "Uncheck rows of a statement or an app scan before you import them, and keep transactions that the import would delete."
+  "changelog-import-choices-description": "Uncheck rows of a statement or an app scan before you import them, and keep transactions that the import would delete.",
+  "balance-earlier": "Before {}",
+  "balance-earlier-description": "No statement for that time"
 }

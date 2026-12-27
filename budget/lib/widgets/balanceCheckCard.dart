@@ -801,7 +801,72 @@ class _BalanceCheckDetail extends StatelessWidget {
         ),
       ),
     ];
-    String amount = balanceDifferenceMoney(context, account, check.differenceToExplain);
+    if (check.earlier case EarlierDifference earlier) {
+      return [
+        _earlierTile(context, earlier),
+        if (data.reconciler.minorOf(check.differenceSinceEarlier) != 0) ..._changes(context, notes) else ...notes,
+      ];
+    }
+    return _changes(context, notes);
+  }
+
+  // The part of the difference from before the first statement, with the way out of it: a clean slate with what the
+  // bank had on the day before.
+  Widget _earlierTile(BuildContext context, EarlierDifference earlier) => ExternalCard(
+        key: const ValueKey("balance-earlier"),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ExternalAmountRow(
+              leading: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextFont(
+                    text: "balance-earlier".tr(args: [balanceDayText(earlier.from)]),
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    maxLines: 3,
+                  ),
+                  TextFont(
+                    text: "balance-earlier-description".tr(),
+                    fontSize: 13,
+                    maxLines: 4,
+                    textColor: externalSecondaryText(context),
+                  ),
+                ],
+              ),
+              trailing: TextFont(
+                text: balanceDifferenceMoney(context, account, earlier.amount),
+                fontSize: 15,
+                fontWeight: FontWeight.bold,
+                maxLines: 2,
+                textAlign: TextAlign.end,
+                textColor: getColor(context, "warningOrange"),
+              ),
+            ),
+            SizedBox(height: 8),
+            Button(
+              key: const ValueKey("balance-earlier-slate"),
+              label: "slate-set".tr(),
+              expandedLayout: true,
+              onTap: () => openCleanSlateSheet(
+                context,
+                account,
+                from: BalanceRowInput(
+                  key: "earlier",
+                  type: ExternalBalanceType.closingBooked,
+                  amount: earlier.bank,
+                  referenceDate: addDays(earlier.from, -1),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+
+  // What may explain the difference, or what came after `earlier`.
+  List<Widget> _changes(BuildContext context, List<Widget> notes) {
+    String amount = balanceDifferenceMoney(context, account, check.differenceSinceEarlier);
     if (check.explanations.length == 1) {
       return [
         SettingsHeader(title: "balance-most-likely".tr()),

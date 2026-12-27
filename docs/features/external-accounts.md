@@ -1077,6 +1077,9 @@ Both pages open with the balance card, which §5.11 describes. Below it:
   the 31.80 difference. 9 scanned rows and 3 Cashcaval transactions since Nov 5 are unmatched." with
   "Review them" and "Ask AI" (EA-46). As a last resort, "Clean slate…" corrects the account, which can be
   undone by deleting the clean slate (§5.11). Correct Balance stays in the Cashcaval account's own menu.
+- **A difference from before the first statement**: a card "Before Dec 1 • 535.04" with "Set a Clean Slate", which
+  opens the sheet with the bank's balance at the end of the day before. What the card doesn't account for is
+  explained below it, as above.
 - **An old balance**: what the user entered since then doesn't count, because no balance could confirm it yet. The
   card names it, and the explanation and the amounts on the home page use the rest.
 - **No balance** (EA-32): nothing more than "Record balance" and "Upload a statement", because the card says
@@ -2630,10 +2633,15 @@ Steps:
    date). The anchor is the latest `d` on which `Bank(d)` and `K(d)` agree. Every balance row is also
    a direct checkpoint at its own time: a statement's closing balance (with §7.5.3), a booked
    balance, and a reading that agreed with Cashcaval when it was taken.
+   - **Older than the first statement.** Without an anchor, and unless a clean slate has a balance, the first
+     statement says what the bank had on the day before it: its closing balance without its rows. When that differs from `K`, this
+     part of `d0` has no bank row that could explain it. It gets a line of its own, and the steps below explain
+     the rest.
 5. **Candidates** after the anchor, each with its effect on `K`:
    - an unlinked external transaction `x` that no refund cancels out: `+x.amount` (adding it);
    - a Cashcaval entry of W that no external transaction links: minus its total (deleting it; a
-     composite counts once, as one entry);
+     composite counts once, as one entry). Without a clean slate, an entry from before the first bank row or
+     statement is none, because nothing says what the bank had then;
    - a linked pair whose amounts differ: `x.amount − total(k)`;
    - a pending entry of W (§7.4.1) that is due by 7 days after the end of the check, as far ahead as the
      matching looks (§7.4.2): `+amount` (marking it paid). An unlinked `x` that the engine proposes to pay

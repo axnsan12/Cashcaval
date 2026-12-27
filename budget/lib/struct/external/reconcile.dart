@@ -440,6 +440,17 @@ class BalanceCandidate {
 
 enum BalanceCheckKind { ok, timing, difference, cantCheck }
 
+// The part of a difference that was there before the first statement: what the bank had on the day before it, less what
+// Cashcaval had. No bank row is known for that time, so nothing on the page can explain it.
+class EarlierDifference {
+  const EarlierDifference({required this.from, required this.amount, required this.bank});
+  // The statement's first day.
+  final DateTime from;
+  final double amount;
+  // What the bank had at the end of the day before.
+  final double bank;
+}
+
 class BalanceCheck {
   const BalanceCheck({
     required this.kind,
@@ -451,6 +462,7 @@ class BalanceCheck {
     this.bank,
     this.cashcaval,
     this.anchor,
+    this.earlier,
     this.explanations = const [],
     this.timingRows = const [],
     this.mayMissRows = false,
@@ -475,7 +487,9 @@ class BalanceCheck {
   final double? cashcaval;
   // The last moment both sides agreed. Null when they haven't since Match from.
   final DateTime? anchor;
-  // The smallest sets of candidates that explain the difference: one, several of the same size,
+  // Null when both sides agreed at some time, with a clean slate that has a balance, or without a statement.
+  final EarlierDifference? earlier;
+  // The smallest sets of candidates that explain what came after `earlier`: one, several of the same size,
   // or none.
   final List<List<BalanceCandidate>> explanations;
   // Timing: the recent unlinked rows that make up the difference.
@@ -497,6 +511,9 @@ class BalanceCheck {
   // The part of the difference that isn't only waiting for a newer balance.
   double get differenceToExplain =>
       kind == BalanceCheckKind.difference ? difference + newerSum : 0;
+
+  // The part of it that something after `earlier` has to explain.
+  double get differenceSinceEarlier => differenceToExplain - (earlier?.amount ?? 0);
 
   // Whether the external transactions add up to the balances, so that the lines that don't match, if
   // any, cancel out.
@@ -815,6 +832,7 @@ class BalanceReconciler {
     double newerSum = newer.values.fold(0, (sum, amount) => sum + amount);
     BalanceCheck result(BalanceCheckKind kind, {
       DateTime? anchor,
+      EarlierDifference? earlier,
       List<List<BalanceCandidate>> explanations = const [],
       List<String> timingRows = const [],
       bool mayMissRows = false,
@@ -832,6 +850,7 @@ class BalanceReconciler {
           bank: bank,
           cashcaval: cashcaval,
           anchor: anchor,
+          earlier: earlier,
           explanations: explanations,
           timingRows: timingRows,
           mayMissRows: mayMissRows,
@@ -871,12 +890,15 @@ class BalanceReconciler {
     }
 
     DateTime? anchor = _anchor(b, at, comparedAt);
+    EarlierDifference? earlier = anchor == null ? _earlierDifference() : null;
+    if (earlier != null) target -= minorOf(earlier.amount);
     bool inWindow(DateTime d) => !d.isAfter(comparedAt) && (anchor == null || d.isAfter(anchor));
     Set<String> leftOutEntries = carried ? const {} : _leftOutOf(b).$1;
     List<BalanceCandidate> candidates = _candidates(
       counted: counted,
       within: within,
       inWindow: inWindow,
+      knownFrom: earlier?.from ?? (input.slate == null ? _firstKnownDay : null),
       until: comparedAt,
       leftOutEntries: leftOutEntries,
       newerEntries: newer.keys.toSet(),
@@ -896,11 +918,13 @@ class BalanceReconciler {
     if (candidates.length > balanceCandidateLimit) {
       candidates = candidates.sublist(0, balanceCandidateLimit);
     }
-    List<List<int>> sets = smallestExplanations(
-      [for (BalanceCandidate c in candidates) c.minor],
-      target,
-      limit: balanceListedExplanations + 1,
-    );
+    List<List<int>> sets = none(target)
+        ? []
+        : smallestExplanations(
+            [for (BalanceCandidate c in candidates) c.minor],
+            target,
+            limit: balanceListedExplanations + 1,
+          );
     if (sets.length > balanceListedExplanations) sets = [];
     DateTime coveredFrom = anchor == null
         ? firstDay
@@ -908,6 +932,7 @@ class BalanceReconciler {
     return result(
       BalanceCheckKind.difference,
       anchor: anchor,
+      earlier: earlier,
       explanations: [
         for (List<int> set in sets) [for (int i in set) candidates[i]],
       ],
@@ -935,10 +960,48 @@ class BalanceReconciler {
     return found;
   }
 
-  // Walks back day by day from the day before `b`'s, taking out of `b` the payments it holds that
-  // were posted after each day, and returns the end of the latest day on which both sides agree. It goes no
-  // further back than a payment whose worth isn't known.
+  // Returns the end of the latest day before `b`'s on which both sides agree.
   DateTime? _walkBack(BalanceRowInput b, BalancePoint at) {
+    for (var (DateTime end, int difference, int tolerance, _) in _backFrom(b, at, firstDay)) {
+      if (difference.abs() <= tolerance) return end;
+    }
+    return null;
+  }
+
+  // Returns what the two sides differed by before the first statement. A statement lists every row of its days, so
+  // its closing balance without them is what the bank had before.
+  EarlierDifference? _earlierDifference() {
+    // A clean slate with a balance corrects what is older. One without a balance only hides it.
+    if (input.slate != null && !input.slate!.startOnly) return null;
+    BalanceRowInput? first;
+    for (BalanceRowInput b in input.balances) {
+      if (b.type != ExternalBalanceType.statementClosing || b.enteredByUser || b.periodStart == null) continue;
+      if (!afterSlate(b.periodStart!)) continue;
+      if (first == null || b.periodStart!.isBefore(first.periodStart!)) first = b;
+    }
+    if (first == null) return null;
+    DateTime from = _day(first.periodStart!);
+    DateTime before = _addDays(from, -1);
+    for (var (DateTime end, int difference, int tolerance, double bank) in _backFrom(first, pointAt(first), before)) {
+      if (_day(end) != before) continue;
+      return difference.abs() <= tolerance
+          ? null
+          : EarlierDifference(from: from, amount: ofMinor(difference), bank: ofMinor(minorOf(bank)));
+    }
+    return null;
+  }
+
+  // The first day with a bank row, or of a statement. No row says what the bank had before it.
+  late final DateTime _firstKnownDay = [
+    _addDays(firstDay, 1),
+    for (BalanceRowInput b in input.balances)
+      if (b.periodStart != null && !b.enteredByUser) _day(b.periodStart!),
+  ].reduce((a, b) => b.isBefore(a) ? b : a);
+
+  // Walks back day by day from the day before `b`'s to `stop`, taking out of `b` the payments it holds that
+  // were posted after each day. Returns the end of each day with the difference and its tolerance, in minor units, and
+  // the bank's balance. It goes no further back than a payment whose worth isn't known.
+  Iterable<(DateTime, int, int, double)> _backFrom(BalanceRowInput b, BalancePoint at, DateTime stop) sync* {
     bool byEvent = shown.includesPending(b);
     DateTime posted(ExternalRowInput x) => byEvent ? x.eventDate : (x.bookingDate ?? x.eventDate);
     List<ExternalRowInput> held = [
@@ -952,7 +1015,6 @@ class BalanceReconciler {
         for (CashcavalRowInput k in _entries[entry] ?? const <CashcavalRowInput>[])
           if (k.paid) k,
     ]..sort((x, y) => x.date.compareTo(y.date));
-    DateTime stop = firstDay;
     DateTime day = _addDays(_day(b.time), -1);
     double removed = 0;
     int tolerance = 0;
@@ -960,7 +1022,7 @@ class BalanceReconciler {
     while (!day.isBefore(stop)) {
       DateTime end = endOfDay(day);
       while (next < held.length && posted(held[next]).isAfter(end)) {
-        if (held[next].sumAmount == null) return null;
+        if (held[next].sumAmount == null) return;
         removed += held[next].sumAmount!;
         tolerance += toleranceOf(held[next]);
         next++;
@@ -972,10 +1034,9 @@ class BalanceReconciler {
       }
       double halfPairs = _halfPairs((x) => heldKeys.contains(x.key) && !posted(x).isAfter(end));
       int difference = minorOf((at.bank - removed) - (cashcavalAt(end) - leftOut + halfPairs));
-      if (difference.abs() <= tolerance) return end;
+      yield (end, difference, tolerance, at.bank - removed);
       day = _addDays(day, -1);
     }
-    return null;
   }
 
   // Whether nothing links a bank row, not even the refund that cancels it out, and no clean slate holds it.
@@ -986,11 +1047,14 @@ class BalanceReconciler {
     required bool Function(ExternalRowInput x) counted,
     required bool Function(ExternalRowInput x) within,
     required bool Function(DateTime d) inWindow,
+    // Bank rows are known from this day on. A Cashcaval entry from before it can't be missing at the bank.
+    required DateTime? knownFrom,
     required DateTime until,
     required Set<String> leftOutEntries,
     required Set<String> newerEntries,
   }) {
     List<BalanceCandidate> found = [];
+    bool known(DateTime d) => knownFrom == null || !d.isBefore(knownFrom);
     // The pending entries by their stored ref, each with its first transaction and its amount. The items of a
     // composite wait together.
     Map<String, (CashcavalRowInput, double)> pending = {};
@@ -1026,7 +1090,7 @@ class BalanceReconciler {
         for (CashcavalRowInput k in rows)
           if (k.paid && !k.date.isAfter(until)) k,
       ];
-      if (paid.isNotEmpty && paid.any((k) => afterSlate(k.date) && inWindow(k.date))) {
+      if (paid.isNotEmpty && paid.any((k) => afterSlate(k.date) && known(k.date) && inWindow(k.date))) {
         double total = paid.fold(0, (sum, k) => sum + k.amount);
         if (minorOf(total) != 0) {
           found.add(BalanceCandidate(
@@ -1042,7 +1106,7 @@ class BalanceReconciler {
       (CashcavalRowInput, double)? due = pending[entryKey];
       if (due == null || paidByRow.contains(entryKey)) return;
       DateTime date = due.$1.date;
-      if (!afterSlate(date) || !date.isBefore(dueUntil)) return;
+      if (!afterSlate(date) || !known(date) || !date.isBefore(dueUntil)) return;
       if (!date.isAfter(until) && !inWindow(date)) return;
       found.add(BalanceCandidate(
         kind: BalanceCandidateKind.unpaid,

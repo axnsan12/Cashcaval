@@ -456,7 +456,9 @@ class BalanceComparison extends StatelessWidget {
     String? cause;
     if (!agrees) {
       BalanceCheck check = reconciler.checkAt(row);
-      if (check.explanations.length == 1 && check.explanations.single.length == 1) {
+      if (check.earlier == null &&
+          check.explanations.length == 1 &&
+          check.explanations.single.length == 1) {
         BalanceCandidate c = check.explanations.single.single;
         ExternalTransaction? x =
             c.externalKeys.isEmpty ? null : data.external(c.externalKeys.first);

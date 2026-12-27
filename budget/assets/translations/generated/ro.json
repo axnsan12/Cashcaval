@@ -3907,5 +3907,7 @@
   "android-app-only": "Doar în aplicația Android",
   "balance-without": "fără {}",
   "changelog-import-choices": "Alegi ce imporți",
-  "changelog-import-choices-description": "Debifează rânduri dintr-un extras sau dintr-o scanare a aplicației înainte de import și păstrează tranzacțiile pe care importul le-ar șterge."
+  "changelog-import-choices-description": "Debifează rânduri dintr-un extras sau dintr-o scanare a aplicației înainte de import și păstrează tranzacțiile pe care importul le-ar șterge.",
+  "balance-earlier": "Înainte de {}",
+  "balance-earlier-description": "Niciun extras pentru acea perioadă"
 }
