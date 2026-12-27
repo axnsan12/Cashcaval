@@ -214,6 +214,20 @@ void main() {
     });
   }
 
+  testWidgets('the Next key of the keyboard goes from box to box on Android', (tester) async {
+    debugPlatform = PlatformOS.isAndroid;
+    addTearDown(() => debugPlatform = null);
+    await open(tester, const WebDavPage());
+    await tester.tap(field("address"));
+    await settle(tester);
+    for (String next in ["user", "password", "folder"]) {
+      await tester.testTextInput.receiveAction(TextInputAction.next);
+      await settle(tester);
+      EditableText box = tester.widget(find.descendant(of: field(next), matching: find.byType(EditableText)));
+      expect(box.focusNode.hasPrimaryFocus, isTrue, reason: next);
+    }
+  });
+
   testWidgets('a problem with the address or the folder stands under its field', (tester) async {
     StorageProblem problem = StorageProblem.wrongAddress;
     await open(tester, WebDavPage(check: (_, _, _, _) async => throw StorageException(problem)));

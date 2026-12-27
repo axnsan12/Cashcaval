@@ -28,6 +28,8 @@ class ResumeTextFieldFocus extends StatelessWidget {
   Widget build(BuildContext context) {
     if (getPlatform(ignoreEmulation: true) == PlatformOS.isAndroid) {
       return Focus(
+        // The Next key of the keyboard goes to the next text field, not to this node around it.
+        skipTraversal: true,
         onFocusChange: (value) {
           if (value == false &&
               appLifecycleState == AppLifecycleState.resumed) {
