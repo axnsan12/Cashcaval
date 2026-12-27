@@ -1937,8 +1937,12 @@ class _WalletDetailsCategorySelectionState
                             ? SearchFilters()
                             : widget.searchFilters)
                         ?.copyWith(
-                      dateTimeRange:
-                          widget.getDateTimeRangeForPassedSearchFilters(),
+                      // An account's page shows all of its transactions, and
+                      // Summary those of its period.
+                      dateTimeRange: widget.wallet == null
+                          ? widget.getDateTimeRangeForPassedSearchFilters()
+                          : widget.selectedDateTimeRange,
+                      forceSetDateTimeRange: true,
                       walletPks: widget.wallet == null
                           ? null
                           : [widget.wallet?.walletPk ?? ""],
