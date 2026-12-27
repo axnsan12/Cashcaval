@@ -6654,6 +6654,18 @@ class FinanceDatabase extends _$FinanceDatabase {
     return named.isEmpty ? allWallets.list : named;
   }
 
+  // Groups the accounts of a total by their currency. The accounts of one currency are converted the same way, so
+  // one query covers them all. Building a query takes longer than running it, and a card on Home needs several.
+  Map<String?, List<String>> accountsByCurrency(
+      Iterable<TransactionWallet> accounts, List<String>? walletPks) {
+    Map<String?, List<String>> byCurrency = {};
+    for (TransactionWallet wallet in accounts) {
+      if (walletPks != null && !walletPks.contains(wallet.walletPk)) continue;
+      byCurrency.putIfAbsent(wallet.currency, () => []).add(wallet.walletPk);
+    }
+    return byCurrency;
+  }
+
   Stream<double?> totalDoubleStream(List<Stream<double?>> mergedStreams) {
     return StreamZip(mergedStreams)
         .map((list) => list.where((x) => x != null))
@@ -7908,14 +7920,15 @@ class FinanceDatabase extends _$FinanceDatabase {
     DateTime endDate = end.justDay();
     // we have to convert currencies to account for all wallets
     List<Stream<double?>> mergedStreams = [];
-    for (TransactionWallet wallet in accountsToTotal(
-        allWallets, walletPks == null ? searchFilters?.walletPks : null)) {
+    for (MapEntry<String?, List<String>> accounts in accountsByCurrency(
+            accountsToTotal(
+                allWallets, walletPks == null ? searchFilters?.walletPks : null),
+            walletPks)
+        .entries) {
       final flow = flowAmount(this, transactions,
-          accountCurrency: wallet.currency,
+          accountCurrency: accounts.key,
           to: toCurrency ?? primaryCurrency(allWallets),
           attributeLinked: attribute);
-      if (walletPks != null && walletPks.contains(wallet.walletPk) == false)
-        continue;
       final totalAmt = flow.amount.sum(
           filter: paidOnly == true
               ? transactions.paid.equals(true)
@@ -7949,7 +7962,7 @@ class FinanceDatabase extends _$FinanceDatabase {
               attributeLinked: attribute,
             ) &
             // evaluateIfNull(tbl.income.equals(income ?? false), income, true) &
-            transactions.walletFk.equals(wallet.walletPk) &
+            transactions.walletFk.isIn(accounts.value) &
             onlyShowIfFollowsFilters(transactions,
                 budget: budget,
                 budgetTransactionFilters: budgetTransactionFilters,
@@ -8015,14 +8028,15 @@ class FinanceDatabase extends _$FinanceDatabase {
     DateTime endDate = end.justDay();
     List<Stream<List<CategoryWithTotal>>> mergedStreams = [];
 
-    for (TransactionWallet wallet in accountsToTotal(
-        allWallets, walletPks == null ? searchFilters?.walletPks : null)) {
+    for (MapEntry<String?, List<String>> accounts in accountsByCurrency(
+            accountsToTotal(
+                allWallets, walletPks == null ? searchFilters?.walletPks : null),
+            walletPks)
+        .entries) {
       final flow = flowAmount(this, transactions,
-          accountCurrency: wallet.currency,
+          accountCurrency: accounts.key,
           to: toCurrency ?? primaryCurrency(allWallets),
           attributeLinked: attribute);
-      if (walletPks != null && walletPks.contains(wallet.walletPk) == false)
-        continue;
       final totalAmt = flow.amount.sum(
           filter: (paidOnly == true
               ? transactions.paid.equals(true)
@@ -8058,7 +8072,7 @@ class FinanceDatabase extends _$FinanceDatabase {
                 attributeLinked: attribute,
               ) &
               // evaluateIfNull(tbl.income.equals(income ?? false), income, true) &
-              transactions.walletFk.equals(wallet.walletPk) &
+              transactions.walletFk.isIn(accounts.value) &
               onlyShowIfFollowsFilters(tbl,
                   budget: budget,
                   budgetTransactionFilters: budgetTransactionFilters,

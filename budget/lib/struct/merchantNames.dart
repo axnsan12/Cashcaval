@@ -379,13 +379,22 @@ const Set<String> _similarityStopWords = {
 
 final RegExp _similarityWord = RegExp('[a-z]{3,}');
 
+// The words of the texts that were asked for so far. The matching compares every bank row with every payment near it,
+// so it asks for the same few hundred names thousands of times.
+final Map<String, Set<String>> _wordsOfTexts = {};
+const int _maxWordsOfTexts = 5000;
+
 // Returns the words that text similarity compares: the text folded to ASCII lower case, cut into
 // runs of 3 or more letters, without stop words.
-Set<String> similarityWords(String text) => _similarityWord
-    .allMatches(foldDiacritics(text).toLowerCase())
-    .map((match) => match[0]!)
-    .where((word) => !_similarityStopWords.contains(word))
-    .toSet();
+Set<String> similarityWords(String text) {
+  Set<String>? known = _wordsOfTexts[text];
+  if (known != null) return known;
+  if (_wordsOfTexts.length >= _maxWordsOfTexts) _wordsOfTexts.clear();
+  return _wordsOfTexts[text] = Set.unmodifiable(_similarityWord
+      .allMatches(foldDiacritics(text).toLowerCase())
+      .map((match) => match[0]!)
+      .where((word) => !_similarityStopWords.contains(word)));
+}
 
 // Returns how much two texts agree, from 0 to 1. The score is the share of the smaller word set
 // that the other set matches. A word matches another when either is a prefix of the other. With
