@@ -729,6 +729,27 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
               : primaryCurrency(Provider.of<AllWallets>(context)),
           // Summary shows the currency as every other amount does.
           addCurrencyName: widget.wallet != null,
+          corner: widget.wallet != null
+              ? null
+              : TotalConversionInfoButton(
+                  to: primaryCurrency(Provider.of<AllWallets>(context)) ?? "",
+                  // The period's rows, with the filters of the net total.
+                  rows: database.getTransactionsInTimeRangeFromCategories(
+                    DateTime(1900),
+                    DateTime(3000),
+                    null,
+                    null,
+                    true,
+                    null,
+                    null,
+                    null,
+                    walletPks: walletPks,
+                    followCustomPeriodCycle: true,
+                    cycleSettingsExtension: "",
+                    searchFilters: searchFilters ?? SearchFilters(),
+                    forcedDateTimeRange: selectedDateTimeRange,
+                  ),
+                ),
           totalWithCountStream: database.watchTotalWithCountOfWallet(
             isIncome: null,
             toCurrency: toCurrency,
@@ -775,33 +796,7 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
             if (widget.wallet == null)
               Padding(
                 padding: const EdgeInsetsDirectional.only(bottom: 13),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Expanded(child: totalNetContainer),
-                    TotalConversionInfoButton(
-                      to: primaryCurrency(Provider.of<AllWallets>(context)) ??
-                          "",
-                      // The period's rows, with the filters of the net total above.
-                      rows: database.getTransactionsInTimeRangeFromCategories(
-                        DateTime(1900),
-                        DateTime(3000),
-                        null,
-                        null,
-                        true,
-                        null,
-                        null,
-                        null,
-                        walletPks: walletPks,
-                        followCustomPeriodCycle: true,
-                        cycleSettingsExtension: "",
-                        searchFilters: searchFilters ?? SearchFilters(),
-                        forcedDateTimeRange: selectedDateTimeRange,
-                      ),
-                    ),
-                  ],
-                ),
+                child: Row(children: [Expanded(child: totalNetContainer)]),
               ),
             if (widget.wallet != null)
               Padding(

@@ -4,6 +4,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/editWalletsPage.dart';
 import 'package:budget/pages/subscriptionsPage.dart';
 import 'package:budget/pages/transactionsListPage.dart' show AddingTransactionsSettings;
+import 'package:budget/pages/transactionsSearchPage.dart';
 import 'package:budget/pages/transferBalancePage.dart';
 import 'package:budget/pages/upcomingOverdueTransactionsPage.dart';
 import 'package:budget/pages/walletDetailsPage.dart';
@@ -231,6 +232,82 @@ void main() {
     await open(testWallets.first);
     expect(total("lei0 RON"), findsOneWidget);
   });
+
+  for (double textScale in [1, 1.5]) {
+    testWidgets(
+        "the info button of Summary's total is in the corner of its box at text size $textScale",
+        (tester) async {
+      await loadTestSettings({
+        "selectedWalletPk": "card",
+        "cachedCurrencyExchange": {"eur": 0.9, "ron": 4.5},
+      });
+      phoneScreen(tester, width: 360, height: 1200);
+      FinanceDatabase db = await openTestDatabase(tester);
+      TransactionWallet euros = testWallet("cash", "Cash", 1).copyWith(currency: const Value("eur"));
+      AllWallets wallets = AllWallets(
+        list: [testWallets.first, euros],
+        indexedByPk: {"card": testWallets.first, "cash": euros},
+      );
+      Future<void> addPayment(String wallet, double amount) => db.into(db.transactions).insert(
+            TransactionsCompanion.insert(
+              name: "Dinner",
+              amount: amount,
+              note: "",
+              categoryFk: "food",
+              walletFk: Value(wallet),
+              dateCreated: Value(DateTime.now()),
+              paid: const Value(true),
+            ),
+          );
+      await dbRun(tester, () async {
+        await db.update(db.wallets).replace(euros);
+        await db.update(db.categories).write(const CategoriesCompanion(iconName: Value("cutlery.png")));
+        await addPayment("card", -1234567.89);
+      });
+      Future<void> open() async {
+        await pumpAndOpen(
+          tester,
+          (context) async => pushRoute(context, WalletDetailsPage(wallet: null)),
+          textScale: textScale,
+          allWallets: wallets,
+        );
+        await settle(tester);
+      }
+
+      Finder box = find.byType(TransactionsAmountBox);
+      Finder button = find.descendant(of: box, matching: find.byIcon(Icons.info_outline_rounded));
+      // Every amount is in the currency of the total.
+      await open();
+      expect(button, findsNothing);
+      Rect alone = tester.getRect(box);
+      await tester.pumpWidget(Container());
+
+      await dbRun(tester, () => addPayment("cash", -20));
+      await open();
+      expect(tester.takeException(), isNull);
+      Rect icon = tester.getRect(button);
+      // The box keeps its place in the middle of the screen, and its size.
+      expect(tester.getRect(box), alone);
+      expect(alone.left, closeTo(360 - alone.right, 0.01));
+      expect(alone.right - icon.right, inInclusiveRange(8, 24));
+      expect(icon.top - alone.top, inInclusiveRange(8, 24));
+      // Neither text of the box touches it.
+      for (Element element in find.descendant(of: box, matching: find.byType(RichText)).evaluate()) {
+        RenderParagraph text = element.renderObject! as RenderParagraph;
+        if (text.text.toPlainText() == String.fromCharCode(Icons.info_outline_rounded.codePoint)) continue;
+        for (TextBox line in text.getBoxesForSelection(
+            TextSelection(baseOffset: 0, extentOffset: text.text.toPlainText().length))) {
+          Rect painted = MatrixUtils.transformRect(text.getTransformTo(null), line.toRect());
+          expect(painted.overlaps(icon), isFalse, reason: text.text.toPlainText());
+        }
+      }
+      // A tap on it opens its sheet, not the list of the box.
+      await tester.tap(button);
+      await settle(tester);
+      expect(find.text("How This Total Is Converted"), findsOneWidget);
+      expect(find.byType(TransactionsSearchPage), findsNothing);
+    });
+  }
 
   testWidgets("what came back in a budget stands in the middle of its page",
       (tester) async {

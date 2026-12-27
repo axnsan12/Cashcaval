@@ -30,6 +30,7 @@ class TransactionsAmountBox extends StatelessWidget {
     this.decimals,
     this.convertTo,
     this.addCurrencyName,
+    this.corner,
     super.key,
   });
   final Widget? openPage;
@@ -50,6 +51,8 @@ class TransactionsAmountBox extends StatelessWidget {
   // Whether the amount shows both the symbol and the code of its currency. By default it does so when it
   // has a currencyKey.
   final bool? addCurrencyName;
+  // A small button in the top end corner of the box. The label and the amount stay centered in the box.
+  final Widget? corner;
   final Function(double)? getTextColor;
 
   @override
@@ -74,7 +77,8 @@ class TransactionsAmountBox extends StatelessWidget {
             onLongPress: () {
               if (onLongPress != null) onLongPress!();
             },
-            child: Container(
+            child: _WithCorner(
+              corner: corner,
               child: Padding(
                 padding: const EdgeInsetsDirectional.symmetric(
                     horizontal: 15, vertical: 17),
@@ -176,6 +180,25 @@ class TransactionsAmountBox extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+// Draws `corner` over the top end corner of `child`, which keeps its size and place.
+class _WithCorner extends StatelessWidget {
+  const _WithCorner({required this.corner, required this.child});
+  final Widget? corner;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (corner == null) return child;
+    return Stack(
+      alignment: Alignment.topCenter,
+      children: [
+        child,
+        PositionedDirectional(top: 4, end: 4, child: corner!),
+      ],
     );
   }
 }

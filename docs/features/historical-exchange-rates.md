@@ -308,7 +308,7 @@ income and expenses all convert at the rate of their day (rule 1).
 ### How a total was converted (screens 5, 6)
 
 When a budget or a Summary period contains amounts in a currency other than the total's, an ⓘ sits
-next to the total. It opens the sheet "How This Total Is Converted":
+next to the total of the budget, or in the top right corner of Summary's Net Total box. It opens the sheet "How This Total Is Converted":
 
 - One card per currency. For the Holiday 2025 budget in EUR: "150.00 EUR", "2 transactions in the
   budget's currency"; then "250.30 RON → 50.00 EUR", "1 at the rate of its day (4.9500) · 1 at a
