@@ -8,6 +8,7 @@ import 'package:budget/struct/compositeExport.dart';
 import 'package:budget/struct/defaultPreferences.dart' show labelLineLayoutType;
 import 'package:budget/struct/exchangeRateHistory.dart';
 import 'package:budget/struct/external/externalExport.dart';
+import 'package:budget/struct/files/namedFile.dart';
 import 'package:budget/struct/fonts.dart';
 import 'package:budget/struct/settingsTables.dart';
 import 'package:budget/struct/transactionLinks.dart';
@@ -50,7 +51,8 @@ final List<CashewExportStep> cashewExportSteps = [
   labelsExportStep,
   repeatDayExportStep,
   budgetHistoryExportStep,
-  // Comes after the steps that add lines to notes.
+  // Come after the steps that add lines to notes.
+  fileLinksExportStep,
   noteLinksExportStep,
 ];
 
@@ -124,6 +126,37 @@ const CashewExportStep budgetHistoryExportStep = CashewExportStep(
 );
 
 void _keepRowsAsTheyAre(CommonDatabase snapshot) {}
+
+// Returns the ids of the files in Google Drive by the key of their row.
+Map<String, String> driveFileIdsIn(CommonDatabase snapshot) => {
+  for (Row row in snapshot.select(
+    "SELECT file_pk, drive_file_id FROM named_files WHERE drive_file_id IS NOT NULL",
+  ))
+    row['file_pk'] as String: row['drive_file_id'] as String,
+};
+
+// Writes the link to Google Drive in the place of the link of a file that is there. Cashew opens no other files. A Drive
+// link is longer, so the note can go over Cashew's limit, which Cashew checks only when the user edits the note.
+void writeFileLinksForCashew(CommonDatabase snapshot) {
+  Map<String, String> driveFileIds = driveFileIdsIn(snapshot);
+  if (driveFileIds.isEmpty) return;
+  for (Row row in snapshot.select(
+    "SELECT transaction_pk, note FROM transactions WHERE note LIKE '%/file#%'",
+  )) {
+    String note = row['note'] as String;
+    String changed = withDriveLinks(note, driveFileIds);
+    if (changed == note) continue;
+    snapshot.execute(
+      'UPDATE transactions SET note = ? WHERE transaction_pk = ?',
+      [changed, row['transaction_pk']],
+    );
+  }
+}
+
+const CashewExportStep fileLinksExportStep = CashewExportStep(
+  apply: writeFileLinksForCashew,
+  lostKey: "export-to-cashew-lost-files",
+);
 
 // Puts a space after the link that a note ends in. Cashew lists a link of a note, such as an attachment, only when
 // whitespace follows it, and Cashcaval stores notes without whitespace at their end. A note of Cashew's full

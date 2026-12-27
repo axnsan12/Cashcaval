@@ -5,6 +5,7 @@ import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/exchangeRateHistory.dart';
+import 'package:budget/struct/files/namedFile.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -108,6 +109,11 @@ class ExportCSV extends StatelessWidget {
         return;
       }
       AllComposites composites = await loadAllComposites(database);
+      // Cashcaval: other apps can open the files in Google Drive, and none that only Cashcaval's links name.
+      Map<String, String> driveFileIds = {
+        for (NamedFile file in await database.select(database.namedFiles).get())
+          if (file.driveFileId != null) file.filePk: file.driveFileId!,
+      };
       Map<String, String> categoryNames = {
         for (TransactionCategory category
             in await database.select(database.categories).get())
@@ -127,7 +133,7 @@ class ExportCSV extends StatelessWidget {
           "title": (transactionWithCategory) =>
               transactionWithCategory.transaction.name,
           "note": (transactionWithCategory) =>
-              transactionWithCategory.transaction.note,
+              withDriveLinks(transactionWithCategory.transaction.note, driveFileIds),
           "date": (transactionWithCategory) =>
               transactionWithCategory.transaction.dateCreated.toString(),
           "income": (transactionWithCategory) =>
@@ -163,7 +169,7 @@ class ExportCSV extends StatelessWidget {
                   transactionWithCategory.transaction, composites,
                   categoryNames: categoryNames)
               .entries)
-            compositeColumn.key: (_) => compositeColumn.value,
+            compositeColumn.key: (_) => withDriveLinks(compositeColumn.value, driveFileIds),
           // Cashcaval's link columns: the row's id, and the id of the row it gives money back for.
           for (MapEntry<String, String> linkColumn
               in linkCsvValues(transactionWithCategory.transaction).entries)

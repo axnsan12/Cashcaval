@@ -3904,5 +3904,6 @@
   "statement-preview-file-kept": "Statement file saved to {}",
   "statement-preview-file-no-storage": "No storage to keep the file in",
   "statement-preview-file-not-kept": "The file wasn't kept",
+  "export-to-cashew-lost-files": "Attachments outside Google Drive. Their links stay in the notes.",
   "download-file": "Download"
 }

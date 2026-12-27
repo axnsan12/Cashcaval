@@ -6,6 +6,7 @@ import 'package:budget/struct/cashewExport.dart';
 import 'package:budget/struct/external/externalExport.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/parsedRow.dart';
+import 'package:budget/struct/files/namedFile.dart';
 import 'package:budget/widgets/exportToCashew.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
@@ -381,6 +382,40 @@ void main() {
     expect(exported.select('SELECT amount FROM category_budget_limits').single['amount'], 500);
     expect(exported.select('SELECT type FROM delete_logs'), isEmpty);
     exported.dispose();
+  });
+
+  test('attachments in Google Drive export with their link there, and others keep theirs', () async {
+    File file = File('${folder.path}/files.sqlite');
+    FinanceDatabase db = FinanceDatabase(throwawayDatabase(file));
+    String inDrive = fileKeyOf(utf8.encode("one")), elsewhere = fileKeyOf(utf8.encode("two"));
+    for ((String, String?) f in [(inDrive, "invented-drive-id"), (elsewhere, null)]) {
+      await db.into(db.namedFiles).insert(NamedFilesCompanion.insert(
+          filePk: f.$1, provider: "cloud.example.org / Cashcaval", path: "${f.$1}.pdf", size: 3, driveFileId: Value(f.$2)));
+    }
+    await db.into(db.transactions).insert(TransactionsCompanion.insert(
+        name: "Shop", amount: -1, note: "Lunch ${fileLinkOf(elsewhere)}\n${fileLinkOf(inDrive)}", categoryFk: "c1"));
+    await db.customStatement(
+      "INSERT INTO delete_logs (delete_log_pk, entry_pk, type, date_time_modified) "
+      "VALUES ('l1', 'x', ${DeleteLogType.NamedFile.index}, 0)",
+    );
+    File snapshot = File('${folder.path}/files-snapshot.sqlite');
+    await db.customStatement('VACUUM INTO ?', [snapshot.path]);
+    await db.close();
+
+    prepareExportSnapshot(sqlite3.open(snapshot.path), [], transform: prepareCashewExport);
+    Database exported = sqlite3.open(snapshot.path);
+    expect(exported.select("SELECT name FROM sqlite_master WHERE name = 'named_files'"), isEmpty);
+    expect(exported.select('SELECT type FROM delete_logs'), isEmpty);
+    expect(
+      exported.select('SELECT note FROM transactions').single['note'],
+      // Cashew lists a link once a space follows it.
+      "Lunch ${fileLinkOf(elsewhere)}\nhttps://drive.google.com/file/d/invented-drive-id/view?usp=drivesdk ",
+    );
+    exported.close();
+  });
+
+  test('the popup says that attachments outside Google Drive stay out', () {
+    expect(exportToCashewDescription(cashewExportSteps), contains("export-to-cashew-lost-files"));
   });
 
   test('the popup says that past values of budgets stay out', () {

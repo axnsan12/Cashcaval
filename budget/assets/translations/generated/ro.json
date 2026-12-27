@@ -3904,5 +3904,6 @@
   "statement-preview-file-kept": "Fișierul extrasului se salvează în {}",
   "statement-preview-file-no-storage": "Nicio stocare în care să fie păstrat fișierul",
   "statement-preview-file-not-kept": "Fișierul nu a fost păstrat",
+  "export-to-cashew-lost-files": "Atașamentele din afara Google Drive. Linkurile lor rămân în note.",
   "download-file": "Descarcă"
 }
