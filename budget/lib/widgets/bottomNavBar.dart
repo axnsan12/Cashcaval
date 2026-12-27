@@ -83,8 +83,8 @@ double floatingNavigationBarInset({
 /// Gives the pages under the navigation bar the height that the floating bar
 /// covers. The Scaffold extends its body behind a floating bar, so
 /// PageFramework lists and list views already get this height as MediaQuery
-/// bottom padding. Scroll views that end in a fixed spacer, and action
-/// buttons, read it with [floatingNavigationBarInsetOf].
+/// bottom padding, and other scroll views end in a PageBottomPadding. Action
+/// buttons read it with [floatingNavigationBarInsetOf].
 class FloatingNavigationBarInset extends InheritedWidget {
   const FloatingNavigationBarInset({
     required this.height,

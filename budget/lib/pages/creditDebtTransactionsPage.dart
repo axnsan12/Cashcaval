@@ -16,8 +16,6 @@ import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/incomeExpenseTabSelector.dart';
 import 'package:budget/widgets/listItem.dart';
 import 'package:budget/widgets/navigationSidebar.dart';
-import 'package:budget/widgets/bottomNavBar.dart'
-    show floatingNavigationBarInsetOf;
 import 'package:budget/widgets/noResults.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
@@ -195,7 +193,8 @@ class CreditDebtTransactionsState extends State<CreditDebtTransactions>
         },
       ),
       SliverToBoxAdapter(
-        child: SizedBox(height: 75 + floatingNavigationBarInsetOf(context)),
+        // Ends above the action button.
+        child: PageBottomPadding(space: 90),
       ),
     ];
   }
@@ -219,7 +218,8 @@ class CreditDebtTransactionsState extends State<CreditDebtTransactions>
         ),
       ),
       SliverToBoxAdapter(
-        child: SizedBox(height: 75 + floatingNavigationBarInsetOf(context)),
+        // Ends above the action button.
+        child: PageBottomPadding(space: 90),
       ),
     ];
   }

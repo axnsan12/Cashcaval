@@ -33,8 +33,6 @@ import 'package:budget/widgets/iconButtonScaled.dart';
 import 'package:budget/widgets/incomeExpenseTabSelector.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/navigationSidebar.dart';
-import 'package:budget/widgets/bottomNavBar.dart'
-    show floatingNavigationBarInsetOf;
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openContainerNavigation.dart';
 import 'package:budget/widgets/openPopup.dart';
@@ -400,7 +398,8 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
         selectedDateTimeRange: selectedDateTimeRange,
       ),
       SliverToBoxAdapter(
-        child: SizedBox(height: floatingNavigationBarInsetOf(context)),
+        // Ends above the action button.
+        child: PageBottomPadding(space: 90),
       ),
     ];
 
@@ -1323,7 +1322,7 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
         ),
       ),
       SliverToBoxAdapter(
-        child: SizedBox(height: 40 + floatingNavigationBarInsetOf(context)),
+        child: PageBottomPadding(space: 40),
       ),
     ];
 

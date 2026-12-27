@@ -57,17 +57,13 @@ double getHeightNavigationSidebar(context) {
   }
 }
 
-/// Returns the distance from the bottom of a page to its action button. A
-/// page under the floating navigation bar keeps the button 15 pixels above
-/// the bar.
+/// Returns the distance from the bottom of a page to its action button. The
+/// button keeps 15 pixels, as much as from the side, above the floating
+/// navigation bar, or else above the system's.
 double getBottomInsetOfFAB(context) {
   double floatingBar = floatingNavigationBarInsetOf(context);
-  if (floatingBar > 0) return floatingBar + 15;
-  if (MediaQuery.viewPaddingOf(context).bottom <= 15) {
-    return 15;
-  } else {
-    return MediaQuery.viewPaddingOf(context).bottom;
-  }
+  return 15 +
+      (floatingBar > 0 ? floatingBar : MediaQuery.viewPaddingOf(context).bottom);
 }
 
 bool enableDoubleColumn(context) {

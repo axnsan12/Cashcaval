@@ -15,8 +15,6 @@ import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/navigationSidebar.dart';
-import 'package:budget/widgets/bottomNavBar.dart'
-    show floatingNavigationBarInsetOf;
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/radioItems.dart';
 import 'package:budget/widgets/scrollbarWrap.dart';
@@ -394,11 +392,7 @@ class TransactionsListPageState extends State<TransactionsListPage>
                                 },
                               ),
                               SliverToBoxAdapter(
-                                child: SizedBox(
-                                  height:
-                                      40 +
-                                      floatingNavigationBarInsetOf(context),
-                                ),
+                                child: PageBottomPadding(space: 40),
                               ),
                             ],
                           ),

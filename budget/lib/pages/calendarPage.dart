@@ -361,7 +361,8 @@ class CalendarPageState extends State<CalendarPage> {
                                     enableFutureTransactionsCollapse: false,
                                   ),
                                 SliverToBoxAdapter(
-                                  child: SizedBox(height: 90),
+                                  // Ends above the action button.
+                                  child: PageBottomPadding(space: 90),
                                 ),
                               ],
                             ),

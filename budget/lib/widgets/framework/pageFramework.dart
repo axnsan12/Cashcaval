@@ -491,24 +491,30 @@ class PageFrameworkState extends State<PageFramework>
               sliver: SliverList(
                 delegate: SliverChildListDelegate([
                   ...widget.listWidgets!,
-                  widget.bottomPadding
-                      ? const _PageBottomPadding()
-                      : SizedBox.shrink(),
+                  if (widget.sliversBefore) pageBottomPadding,
                 ]),
               ),
             )
           : SliverToBoxAdapter(
-              child: widget.bottomPadding
-                  ? const _PageBottomPadding()
-                  : SizedBox.shrink(),
+              child: widget.sliversBefore ? pageBottomPadding : null,
             ),
     ];
 
     List<Widget> allSliversContent = widget.sliversBefore
         ? [...slivers, ...listWidgets]
-        : [...listWidgets, ...slivers];
+        : [
+            ...listWidgets,
+            ...slivers,
+            SliverToBoxAdapter(child: pageBottomPadding),
+          ];
 
     Widget scaffold = Scaffold(
+    // The action button stands above the space of the system bar and 15 pixels
+    // of its own, so a page with one ends higher.
+    Widget pageBottomPadding = widget.bottomPadding
+        ? PageBottomPadding(space: widget.floatingActionButton == null ? 15 : 30)
+        : SizedBox.shrink();
+
       resizeToAvoidBottomInset: widget.resizeToAvoidBottomInset,
       backgroundColor: widget.backgroundColor,
       body: widget.bodyBuilder != null
@@ -851,15 +857,22 @@ class PageFrameworkState extends State<PageFramework>
   }
 }
 
-// The space under the last widget of a page. It reads the bottom padding
-// itself, because the padding shrinks to nothing over the first frames in which
-// the keyboard opens, and reading it in the page would rebuild the page.
-class _PageBottomPadding extends StatelessWidget {
-  const _PageBottomPadding();
+// The space under the last widget of a page: what the navigation bar of the
+// system, or the floating one of the app, covers, and `space` above it.
+// PageFramework adds it to its own list. A page with a `bodyBuilder` or a
+// `customScrollViewBuilder` ends its lists with one itself.
+//
+// It reads the bottom padding itself, because the padding shrinks to nothing
+// over the first frames in which the keyboard opens, and reading it in the page
+// would rebuild the page.
+class PageBottomPadding extends StatelessWidget {
+  const PageBottomPadding({this.space = 15, super.key});
+
+  final double space;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(height: MediaQuery.paddingOf(context).bottom + 15);
+    return SizedBox(height: MediaQuery.paddingOf(context).bottom + space);
   }
 }
 
