@@ -905,6 +905,28 @@ void main() {
         });
       }
 
+      testWidgets('the buttons stay in sight while a list higher than the screen scrolls above them',
+          (tester) async {
+        tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 48);
+        tester.view.padding = const FakeViewPadding(top: 24, bottom: 48);
+        await open(tester, size: const Size(360, 420));
+        Rect button() => tester.getRect(find.widgetWithText(Button, "Agree and Send"));
+        Rect opened = button();
+        expect(opened.bottom, lessThanOrEqualTo(420 - 48));
+        // The end of the list, which the buttons don't cover once the sheet is scrolled.
+        Finder end = find.byType(Checkbox);
+        expect(tester.getRect(end).bottom, greaterThan(opened.top));
+        for (int i = 0; i < 3; i++) {
+          await tester.dragFrom(const Offset(180, 250), const Offset(0, -200));
+          await tester.pumpAndSettle();
+        }
+        expect(button(), opened);
+        expect(tester.getRect(end).bottom, lessThanOrEqualTo(opened.top));
+        await tester.tap(find.text("Cancel"));
+        await tester.pumpAndSettle();
+        expect(closed, isTrue);
+      });
+
       testWidgets('a sheet that ends at the wrong height after an error corrects itself',
           (tester) async {
         answer = (_, __) async =>

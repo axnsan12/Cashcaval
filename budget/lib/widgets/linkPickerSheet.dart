@@ -129,7 +129,6 @@ Future<List<Transaction>?> openRefundItemsSheet(
                 several: true,
                 onTap: () => controller.toggleItem(c.transaction),
               ),
-            SizedBox(height: 80 + MediaQuery.paddingOf(context).bottom),
           ],
         ),
       ),
@@ -362,8 +361,6 @@ class _LinkPickerSheetState extends State<LinkPickerSheet> {
                   ),
                 ),
               ..._sections(context, list),
-              // Room for the pinned buttons, which the sheet draws over the end of its content.
-              SizedBox(height: 80 + MediaQuery.paddingOf(context).bottom),
             ],
           );
         },

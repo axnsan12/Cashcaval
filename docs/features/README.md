@@ -79,7 +79,8 @@ finished to the standard of the rest of the app:
   one beside it) or a `BottomButtonPair` (two of the same width). Both continue under the system
   navigation bar in a darker shade and keep the system's icons readable on it. Buttons in a sheet stay
   above the bar: a sheet that ends in buttons opens with `fullSnap: true`, so it shows all of its content
-  when that fits the screen.
+  when that fits the screen. When the content can be higher than the screen, the buttons go in the sheet's
+  `footer`.
 - A button that takes its width from the screen, such as the ones above, keeps its label at full size when the
   text size is below 100 %. A button that is as wide as its label, a chip and a row follow the text size.
 - The last row of a page can scroll clear of the navigation bar, the system's and the floating one, and of the

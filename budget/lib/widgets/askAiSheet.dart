@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show max;
 
 import 'package:budget/colors.dart';
 import 'package:budget/functions.dart';
@@ -137,6 +138,7 @@ Future<AiAnswer<T>?> askAi<T>(
       hasKey;
   if (!context.mounted) return null;
   GlobalKey<_AskAiSheetState> sheet = GlobalKey();
+  AskAiFooter footer = AskAiFooter();
   dynamic result = await openBottomSheet(
     context,
     fullSnap: true,
@@ -159,7 +161,9 @@ Future<AiAnswer<T>?> askAi<T>(
       initialModel: initialModel,
       modelKind: modelKind,
       detailsBuilder: detailsBuilder,
+      footer: footer,
     ),
+    footer: footer.build,
     canDismiss: () => !(sheet.currentState?.asking ?? sendNow),
     onDismissPrevented: ({required bool backButton}) {
       if (backButton) sheet.currentState?.cancelRequest();
@@ -168,6 +172,39 @@ Future<AiAnswer<T>?> askAi<T>(
   return result is AiAnswer
       ? AiAnswer<T>(request: result.request, value: result.value as T)
       : null;
+}
+
+// The footer of the Ask AI sheet: Cancel and Send, which stay in sight while a list that is higher than the
+// screen scrolls above them. While a request runs, the sheet shows a Cancel of its own and the footer only
+// keeps clear of the system navigation bar.
+class AskAiFooter extends ChangeNotifier {
+  _AskAiSheetState? _sheet;
+
+  // Called by the sheet when what its buttons show may have changed.
+  void _update() => notifyListeners();
+
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: this,
+        builder: (context, _) {
+          double systemBar = MediaQuery.paddingOf(context).bottom;
+          _AskAiSheetState? sheet = _sheet;
+          if (sheet == null || sheet.asking) {
+            return SizedBox(width: double.infinity, height: systemBar);
+          }
+          // The column keeps the buttons at their own height; the sheet gives its footer the full height.
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                // The same space under the buttons as in a sheet that ends in them.
+                padding: EdgeInsetsDirectional.fromSTEB(
+                    18, 8, 18, max(systemBar, 10) + 8),
+                child: sheet.buttons(context),
+              ),
+            ],
+          );
+        },
+      );
 }
 
 // Lists what a request sends, with the terms, a "See prompt" link to the Prompt Preview and
@@ -191,6 +228,7 @@ class AskAiSheet extends StatefulWidget {
     this.initialModel,
     this.modelKind = AiModelKind.text,
     this.detailsBuilder,
+    this.footer,
     super.key,
   });
 
@@ -223,6 +261,8 @@ class AskAiSheet extends StatefulWidget {
   // Shows what the request carries in more detail than its one-line rows, such as the sample rows.
   // Called again when an option changes the request.
   final Widget Function(BuildContext context, AiRequest request)? detailsBuilder;
+  // Shows the buttons of the sheet. Without it, they stand at the end of the content.
+  final AskAiFooter? footer;
 
   @override
   State<AskAiSheet> createState() => _AskAiSheetState();
@@ -280,8 +320,15 @@ class _AskAiSheetState extends State<AskAiSheet> {
   @override
   void initState() {
     super.initState();
+    widget.footer?._sheet = this;
     if (hasKey == null) readKey();
     if (widget.sendNow) startAsking(request);
+  }
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    widget.footer?._update();
   }
 
   @override
@@ -665,40 +712,44 @@ class _AskAiSheetState extends State<AskAiSheet> {
                 ),
               ),
             ),
-          SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: Button(
-                  label: "cancel".tr(),
-                  expandedLayout: true,
-                  color: Theme.of(context).colorScheme.tertiaryContainer,
-                  textColor:
-                      Theme.of(context).colorScheme.onTertiaryContainer,
-                  onTap: () => popRoute(context),
-                ),
-              ),
-              SizedBox(width: 10),
-              Expanded(
-                child: hasKey != false
-                    ? Button(
-                        label: sendLabel,
-                        expandedLayout: true,
-                        disabled: hasKey == null || blocked,
-                        onTap: () => send(current),
-                      )
-                    : Button(
-                        label: "gemini-add-key".tr(),
-                        expandedLayout: true,
-                        onTap: openSettings,
-                      ),
-              ),
-            ],
-          ),
+          if (widget.footer == null) ...[
+            SizedBox(height: 14),
+            buttons(context),
+          ],
         ],
       ),
     );
   }
+
+  // Cancel, and Send or Add Key.
+  Widget buttons(BuildContext context) => Row(
+        children: [
+          Expanded(
+            child: Button(
+              label: "cancel".tr(),
+              expandedLayout: true,
+              color: Theme.of(context).colorScheme.tertiaryContainer,
+              textColor: Theme.of(context).colorScheme.onTertiaryContainer,
+              onTap: () => popRoute(this.context),
+            ),
+          ),
+          SizedBox(width: 10),
+          Expanded(
+            child: hasKey != false
+                ? Button(
+                    label: sendLabel,
+                    expandedLayout: true,
+                    disabled: hasKey == null || blocked,
+                    onTap: () => send(request),
+                  )
+                : Button(
+                    label: "gemini-add-key".tr(),
+                    expandedLayout: true,
+                    onTap: openSettings,
+                  ),
+          ),
+        ],
+      );
 }
 
 // The sheet while a request runs: a progress bar, a text and Cancel. The text says what happens next, that

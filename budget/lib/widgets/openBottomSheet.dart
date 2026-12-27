@@ -90,8 +90,9 @@ Future openBottomSheet(
           SheetState sheetState)?
       customBuilder,
   bool useParentContextForTheme = true,
-  // Builds a footer that stays at the bottom of the sheet while its content scrolls, such as the
-  // sheet's buttons under a long list.
+  // Builds a footer that stays at the bottom of the sheet while its content scrolls above it, such as the
+  // sheet's buttons under a long list. The footer clears the system navigation bar itself, and the content
+  // doesn't have to.
   Widget Function(BuildContext context)? footer,
   // Tells whether Back, a swipe or a tap outside may close the sheet now. While it returns false, they
   // call onDismissPrevented instead. Call updateBottomSheet when its answer changes.
@@ -154,7 +155,8 @@ Future openBottomSheet(
         dismissOnBackdropTap: true,
         cornerRadiusOnFullscreen: 0,
         avoidStatusBar: true,
-        extendBody: true,
+        // Without a footer, the content reaches under the shade of the navigation buttons.
+        extendBody: footer == null,
         // Add a header builder so that we get proper extension when full screen sliding sheets
         // extend properly past that notification bar
         headerBuilder: (context, state) {
@@ -254,7 +256,17 @@ Future openBottomSheet(
                   child: Theme(
                     data: Theme.of(themeContext ?? context),
                     child: SingleChildScrollView(
-                      child: child,
+                      child: footer == null
+                          ? child
+                          // The Builder reads the MediaQuery in place of the sheet, so the frames of
+                          // the keyboard's animation don't rebuild the sheet.
+                          : Builder(
+                              builder: (context) => MediaQuery.removePadding(
+                                context: context,
+                                removeBottom: true,
+                                child: child,
+                              ),
+                            ),
                     ),
                   ),
                 );
