@@ -18,6 +18,7 @@ import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/incomeAmountArrow.dart';
+import 'package:budget/widgets/util/savesOnce.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -49,7 +50,8 @@ class CorrectBalancePage extends StatefulWidget {
   State<CorrectBalancePage> createState() => _CorrectBalancePageState();
 }
 
-class _CorrectBalancePageState extends State<CorrectBalancePage> {
+class _CorrectBalancePageState extends State<CorrectBalancePage>
+    with SavesOnce {
   // The new total; null until the user enters one.
   late double? newTotal = widget.initialNewTotal;
   late bool isNegative = (widget.initialNewTotal ?? 0) < 0;
@@ -144,20 +146,25 @@ class _CorrectBalancePageState extends State<CorrectBalancePage> {
       await selectNewTotal();
       return;
     }
-    await correctWalletBalance(
-      context,
-      newTotal! - total,
-      newTotal!,
-      widget.wallet,
-      selectedDate,
-      title.trim(),
-    );
-    savingHapticFeedback();
-    popRoute(context);
+    await saveOnce(() async {
+      await correctWalletBalance(
+        context,
+        newTotal! - total,
+        newTotal!,
+        widget.wallet,
+        selectedDate,
+        title.trim(),
+      );
+      savingHapticFeedback();
+      if (mounted) popPage(context);
+    });
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      withoutTapsWhileSaving(buildPage(context));
+
+  Widget buildPage(BuildContext context) {
     AllWallets allWallets = Provider.of<AllWallets>(context);
     String money(double value) => convertToMoney(
           allWallets,

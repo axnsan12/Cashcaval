@@ -30,6 +30,7 @@ import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/viewAllTransactionsButton.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
+import 'package:budget/widgets/util/savesOnce.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -101,7 +102,8 @@ class TransferBalancePage extends StatefulWidget {
   State<TransferBalancePage> createState() => _TransferBalancePageState();
 }
 
-class _TransferBalancePageState extends State<TransferBalancePage> {
+class _TransferBalancePageState extends State<TransferBalancePage>
+    with SavesOnce {
   late TransactionWallet? source = widget.walletFrom ??
       Provider.of<AllWallets>(context, listen: false)
           .indexedByPk[appStateSettings["selectedWalletPk"]];
@@ -446,6 +448,11 @@ class _TransferBalancePageState extends State<TransferBalancePage> {
       }
     }
 
+    await saveOnce(() => saveTransfer(source, destination));
+  }
+
+  Future<void> saveTransfer(
+      TransactionWallet source, TransactionWallet destination) async {
     BalanceTransferLegs legs = BalanceTransferLegs(
       sourceAmount: sourceReceives ? sourceAmountAbs : -sourceAmountAbs,
       destinationAmount: sourceReceives ? -destinationAmountAbs : destinationAmountAbs,
@@ -486,11 +493,14 @@ class _TransferBalancePageState extends State<TransferBalancePage> {
       ),
     );
     savingHapticFeedback();
-    popRoute(context, true);
+    if (mounted) popPage(context, true);
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      withoutTapsWhileSaving(buildPage(context));
+
+  Widget buildPage(BuildContext context) {
     double? currentRate = rate;
     bool readyToTransfer = destination != null;
     return PageFramework(

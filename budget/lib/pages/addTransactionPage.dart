@@ -91,6 +91,7 @@ import 'package:budget/widgets/saveBottomButton.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTypeButton.dart';
 import 'package:budget/widgets/transactionEntry/transactionLabel.dart';
+import 'package:budget/widgets/util/savesOnce.dart';
 import 'package:budget/widgets/util/contextMenu.dart';
 import 'package:budget/widgets/util/showDatePicker.dart';
 import 'package:budget/widgets/viewAllTransactionsButton.dart';
@@ -216,7 +217,7 @@ class AddTransactionPage extends StatefulWidget {
 }
 
 class _AddTransactionPageState extends State<AddTransactionPage>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, SavesOnce {
   TransactionCategory? selectedCategory;
   TransactionCategory? selectedSubCategory;
   double? selectedAmount;
@@ -606,16 +607,14 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     return transaction.copyWith(repeatDay: Value(repeatDayOf(transaction)));
   }
 
-  bool lockAddTransaction = false;
   Future<bool> addTransaction() async {
-    if (lockAddTransaction) return false;
-    lockAddTransaction = true;
-
-    bool result = await addTransactionLocked();
-    //Wait for the UI frame to finish updating to allow smooth animation afterwards
-    await SchedulerBinding.instance.endOfFrame;
-
-    lockAddTransaction = false;
+    bool? result = await saveOnce(() async {
+      bool added = await addTransactionLocked();
+      //Wait for the UI frame to finish updating to allow smooth animation afterwards
+      await SchedulerBinding.instance.endOfFrame;
+      return added;
+    });
+    if (result == null) return false;
     savingHapticFeedback();
     return result;
   }
@@ -932,7 +931,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     if (result == false) return;
     Transaction? saved =
         await database.tryGetTransactionFromPk(widget.transaction!.transactionPk);
-    if (mounted) popRoute(context);
+    if (mounted) popPage(context);
     if (saved == null) return;
     await openSplitEditor(null, saved, scan: scan, scanPhotos: scanPhotos);
   }
@@ -1025,7 +1024,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       showDuplicatedMessage: false,
       useCurrentDate: useCurrentDate,
     );
-    if (mounted) popRoute(context);
+    if (mounted) popPage(context);
     if (copy == null) return;
     pushRoute(
       null,
@@ -1699,7 +1698,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     if (!mounted || steps.isEmpty) return;
     if (saveAtEnd && selectedCategory != null && selectedAmount != null) {
       bool result = await addTransaction();
-      if (result && mounted) popRoute(context);
+      if (result && mounted) popPage(context);
     }
   }
 
@@ -2014,7 +2013,10 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      withoutTapsWhileSaving(buildPage(context));
+
+  Widget buildPage(BuildContext context) {
     followDateWithCurrency();
     Color categoryColor = categoryHeaderColor(context, selectedCategory);
 
@@ -2352,7 +2354,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                       transactionPk: widget.transaction!.transactionPk),
                   beforePaying: () async {
                     if (!await addTransaction()) return false;
-                    if (context.mounted) popRoute(context);
+                    if (context.mounted) popPage(context);
                     return true;
                   },
                 ),
@@ -2970,7 +2972,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                             : textAddTransaction ?? "",
                         onTap: () async {
                           bool result = await addTransaction();
-                          if (result) popRoute(context);
+                          if (result && context.mounted) popPage(context);
                         },
                       ),
             side: widget.transaction != null && selectedType != null
@@ -2990,7 +2992,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                           createTransaction(),
                           runBefore: () async {
                             if (!await addTransaction()) return false;
-                            if (context.mounted) popRoute(context);
+                            if (context.mounted) popPage(context);
                             return true;
                           },
                         );

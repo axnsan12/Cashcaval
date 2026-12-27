@@ -136,6 +136,9 @@ Work after the first frame happens in `PageNavigationFrameworkState.initState`
   bar when the window is at least 700 px wide.
 - `pushRoute` / `popRoute` (`lib/functions.dart`) wrap a custom `PageRouteBuilder`.
   `pageFramework.dart` and `popupFramework.dart` are the base page scaffold and bottom-sheet scaffold.
+- A page that saves and then closes calls `popPage`, which closes that page and whatever opened above it, where `popRoute`
+  closes the top route. The pages that save transactions take no taps while they save
+  (`lib/widgets/util/savesOnce.dart`).
 - In Cashcaval the More page can be reordered and its entries hidden (`morePageOrder`,
   `lib/struct/morePageEntries.dart`), a left-handed mode moves the add button and the bars
   (`leftHandedFAB`, `leftHandedNavbar`, `leftHandedTabBar`), and Android can show a floating tab bar.

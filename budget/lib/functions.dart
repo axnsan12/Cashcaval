@@ -953,6 +953,16 @@ popRoute<T extends Object?>(BuildContext? context, [T? result]) {
   // });
 }
 
+// Closes the page of `context` and whatever opened above it, such as a sheet, while popRoute closes only the route at the
+// top. Does nothing when the page is closing already.
+void popPage<T extends Object?>(BuildContext context, [T? result]) {
+  ModalRoute<Object?>? page = ModalRoute.of(context);
+  if (page == null || !page.isActive) return;
+  NavigatorState navigator = Navigator.of(context);
+  navigator.popUntil((route) => route == page);
+  navigator.pop(result);
+}
+
 Future<bool> maybePopRoute<T extends Object?>(BuildContext? context,
     [T? result]) async {
   BuildContext? contextToPop = context;

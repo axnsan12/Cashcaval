@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/external/addFromExternal.dart';
 import 'package:budget/struct/datedRates.dart';
 import 'package:budget/struct/exchangeRateHistory.dart' show loadDatedRates;
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/selectCategory.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -100,6 +103,37 @@ void main() {
     expect(tester.takeException(), isNull);
     await dismissSnackbars(tester);
   });
+
+  for (bool again in [false, true]) {
+    testWidgets('${again ? "a second tap on the button" : "a tap on the category"} while the row is added adds it once',
+        (tester) async {
+      MatchingFixture f = await openReviewFixture(tester);
+      ExternalTransaction fee = await seedFee(tester, f);
+      int before = (await dbWork(tester, () => f.db.select(f.db.transactions).get())).length;
+      await pumpAndRun(tester, (context) => openAddFromExternal(context, fee.externalTransactionPk));
+      Finder add = find.text("Add Transaction").last;
+      Offset then = tester.getCenter(again ? add : find.text("Fees").first);
+      // Another write to the database holds the save up.
+      Completer<void> written = Completer();
+      Future<void> writing = f.db.transaction(() async {
+        await f.db.customStatement("UPDATE categories SET name = name");
+        await written.future;
+      });
+      await tester.pump();
+      await tester.tap(add);
+      await tester.pump();
+      await tester.tapAt(then);
+      await tester.pump();
+      written.complete();
+      await settleLong(tester, rounds: 20);
+      await writing;
+      expect(find.byType(AddTransactionPage), findsNothing);
+      expect(find.byType(SelectCategory), findsNothing);
+      expect(await dbWork(tester, () => f.db.select(f.db.transactions).get()), hasLength(before + 1));
+      expect((await dbWork(tester, () => f.decisionOf("MONTHLY CARD FEE")))?.kind, ExternalDecisionKind.created);
+      await dismissSnackbars(tester);
+    });
+  }
 
   testWidgets('a booked row in another currency keeps the amount of the bank', (tester) async {
     MatchingFixture f = await openReviewFixture(tester);

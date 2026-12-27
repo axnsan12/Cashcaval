@@ -794,7 +794,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
       if (saved != null && mounted) {
         await widget.filesToAttach?.uploadTo(context, saved);
       }
-      if (mounted) popRoute(context, saved);
+      if (mounted) popPage(context, saved);
       if (adding && widget.showAdded) {
         showAddedSnackbar(draft.date,
             description: attached ? null : "receipt-photo-not-attached".tr());
@@ -963,8 +963,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
                   await mergeComposite(
                       database, draft.compositePk!, main!.categoryPk,
                       subCategoryPk: Value(sub?.categoryPk));
-                  popRoute(context);
-                  if (mounted) popRoute(this.context);
+                  if (mounted) popPage(this.context);
                 },
               ),
             ],
@@ -1013,7 +1012,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
       List<Transaction> linked = linkedRows;
       await deleteComposite(database, draft.compositePk!);
       if (choice == TargetDeleteChoice.deleteAll) await deleteLinked(database, linked);
-      if (mounted) popRoute(context);
+      if (mounted) popPage(context);
       return;
     }
     await openPopup(
@@ -1027,8 +1026,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
       onSubmitLabel: "delete".tr(),
       onSubmit: () async {
         await deleteComposite(database, draft.compositePk!);
-        popRoute(context);
-        if (mounted) popRoute(context);
+        if (mounted) popPage(context);
       },
       onCancelLabel: "cancel".tr(),
       onCancel: () => popRoute(context),
@@ -1052,7 +1050,10 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      AbsorbPointer(absorbing: saving, child: buildPage(context));
+
+  Widget buildPage(BuildContext context) {
     AllWallets wallets = Provider.of<AllWallets>(context);
     followDate();
     String? blocker = saveBlocker(draft);
