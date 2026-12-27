@@ -6,6 +6,8 @@ import 'package:budget/struct/external/statementFiles.dart';
 import 'package:budget/struct/files/knownFiles.dart';
 import 'package:budget/struct/files/namedFile.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:intl/intl.dart' show Intl;
 
 // The keys, links and names of files (docs/features/storage.md §8). Data is invented.
 
@@ -78,6 +80,21 @@ void main() {
       expect(attachedDayOf(path), DateTime(2026, 12, 26));
       expect(pickedNameOf("2026-12-26-093000"), "2026-12-26-093000");
       expect(attachedDayOf("receipt.jpg"), isNull);
+      // The hours count to 24, so the names sort by time.
+      expect(attachmentPath("a.pdf", DateTime(2026, 12, 26, 20, 27, 5)), "2026-12-26-202705a.pdf");
+      expect(attachmentPath("a.pdf", DateTime(2026, 12, 26)), "2026-12-26-000000a.pdf");
+    });
+
+    test('of attachments have the same digits in every language', () async {
+      await initializeDateFormatting();
+      String? before = Intl.defaultLocale;
+      addTearDown(() => Intl.defaultLocale = before);
+      for (String locale in ["fa", "bn", "mr", "ar", "ro"]) {
+        Intl.defaultLocale = locale;
+        String path = attachmentPath("a.pdf", DateTime(2026, 12, 26, 20, 27, 5));
+        expect(path, "2026-12-26-202705a.pdf", reason: locale);
+        expect(pickedNameOf(path), "a.pdf", reason: locale);
+      }
     });
 
     test('of statements lead to a folder of the account', () {

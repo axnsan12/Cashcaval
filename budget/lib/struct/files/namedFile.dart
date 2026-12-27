@@ -109,7 +109,7 @@ final RegExp _attachedTime = RegExp(r'^(\d{4})-(\d{2})-(\d{2})-\d{6}');
 
 // The path of a new attachment. Attachments lie directly in the folder of the provider.
 String attachmentPath(String name, DateTime attached) =>
-    safeFileName(DateFormat("yyyy-MM-dd-hhmmss").format(attached) + name);
+    safeFileName(DateFormat("yyyy-MM-dd-HHmmss", "en_US").format(attached) + name);
 
 // The name of an attachment as it was picked, without the time.
 String pickedNameOf(String fileName) {
