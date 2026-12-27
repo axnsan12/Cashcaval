@@ -381,8 +381,10 @@ repository.
    major × 10000 + minor × 100 + patch, so 7.0.1 is `7.0.1+70001`. In the same commit, move the cards of
    `nextVersionChanges` to a new `CashcavalRelease` with that version, first in `cashcavalReleases`, and
    leave `nextVersionChanges` as `[]`. A release without cards gets no section.
-3. Merge to `main`.
-4. Push the tag `v<version>` on that commit.
+3. Add `fastlane/metadata/android/en-US/changelogs/<build number>.txt` for the stores, with up to 500 characters. When a
+   screen that the site or the stores show has changed, record it again ([showcase/README.md](showcase/README.md)).
+4. Merge to `main`.
+5. Push the tag `v<version>` on that commit.
 
 The in-app changelog lists the features of each version for users. The release page lists every pull
 request: GitHub generates its notes from the titles of the pull requests merged since the previous tag,

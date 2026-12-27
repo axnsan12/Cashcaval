@@ -3946,10 +3946,16 @@ sync like other Cashcaval data. The user grants notification access in Android's
   is blocked by Play Protect, on sideloaded installs too.
 - The APK comes from outside an app store, so on Android 13 and later the user first allows
   restricted settings for Cashcaval (EA-18 explains where).
+- Google Play Protect blocks an APK from a browser, a messaging app or a file manager when its manifest declares
+  a notification listener or an accessibility service, whether or not the user turned one on. It does so in the
+  countries where Google has switched this on
+  ([Google's guidance](https://developers.google.com/android/play-protect/warning-dev-guidance)). Cashcaval declares
+  both. The site's FAQ explains the message.
 - **For a possible Play release later.** Play asks apps that use the Accessibility API for other
   purposes for a declaration in Play Console, a prominent in-app disclosure before the service is
-  turned on (EA-18 is written as one), and affirmative consent, and it may still judge reading
-  another app's screen to be outside its policy. The Data safety form would list financial
+  turned on (EA-18 is written as one), affirmative consent, and a video of all of it, and it may still judge reading
+  another app's screen to be outside its policy. The store description in `fastlane/` says what the scan reads,
+  which Play asks for too. The Data safety form would list financial
   information, collected on the device and stored in the user's Drive, and notification access.
   Check the policy text at that time; until then none of this constrains a build.
 

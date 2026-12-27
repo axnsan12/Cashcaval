@@ -22,9 +22,11 @@ through exporting Cashew's data and imports it. Cashcaval has no Pro tier and no
 |---|---|
 | `budget/` | The Flutter app (Dart package name `budget`, kept from upstream) |
 | `docs/` | Architecture, storage format, Cashcaval's own features and setup notes |
-| `server/cashcaval-site/` | The cashcaval.cvjd.me site image: home page, privacy policy, FAQ, the web app at `/app/` and the APK |
+| `server/cashcaval-site/` | The cashcaval.cvjd.me site image: home page, guides, privacy policy, FAQ, the web app at `/app/` and the APK |
 | `server/cashcaval-server/` | Cashcaval's server behind `cashcaval.cvjd.me/api` (Dart): renews the web app's Google sign-in |
 | `scripts/` | Helper scripts |
+| `showcase/` | The invented data, the mock bank app and the scripts that make the pictures and animations of the site and the stores ([showcase/README.md](showcase/README.md)) |
+| `fastlane/` | The store listing: texts, screenshots and graphics |
 
 ## Docs
 

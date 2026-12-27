@@ -213,7 +213,7 @@ which runs nginx as an unprivileged user on port 8080, and adds `conf.d/default.
 `content/`:
 
 ```
-content/home/        the home page, policy.html, faq.html, style.css, home.js and the icons
+content/home/        the home page, policy.html, faq.html (with the guides), the styles, scripts, icons and media
 content/eb/          the Enable Banking callback page
 content/well-known/  assetlinks.json (§5)
 content/app/         the Flutter web build, which the deploy workflow adds
