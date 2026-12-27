@@ -51,6 +51,7 @@ class CategoryEntry extends StatelessWidget {
     this.percentageOffset = 0,
     this.isIncomeBudget = false,
     this.currencyKey,
+    this.decimals,
     this.limitRateDate,
   }) : super(key: key);
 
@@ -85,6 +86,8 @@ class CategoryEntry extends StatelessWidget {
   final bool isIncomeBudget;
   // The currency of the amounts, such as a budget's own currency. Null is the primary currency.
   final String? currencyKey;
+  // The decimals of the amounts. Null follows the selected account.
+  final int? decimals;
   // The day whose rate converts a category limit in another currency: the period's last day, or
   // today for the current period. Null is today.
   final DateTime? limitRateDate;
@@ -165,13 +168,18 @@ class CategoryEntry extends StatelessWidget {
                 " " +
                 convertToMoney(
                     currencyKey: currencyKey,
+                    decimals: decimals,
                     Provider.of<AllWallets>(context), spendingLimit)
             : " / " +
                 convertToMoney(
                     currencyKey: currencyKey,
+                    decimals: decimals,
                     Provider.of<AllWallets>(context), spendingLimit);
     String amountText = convertToMoney(
-        currencyKey: currencyKey, Provider.of<AllWallets>(context), shownAmount);
+        currencyKey: currencyKey,
+        decimals: decimals,
+        Provider.of<AllWallets>(context),
+        shownAmount);
     bool showArrow = showIncomeExpenseIcons && categorySpent != 0;
     double arrowSize = MediaQuery.textScalerOf(context).scale(24);
     component = Padding(
@@ -416,6 +424,7 @@ class CategoryEntry extends StatelessWidget {
                     categoryEntries.add(
                       CategoryEntry(
                         currencyKey: currencyKey,
+                        decimals: decimals,
                         limitRateDate: limitRateDate,
                         percentageOffset: totalSpentPercent,
                         onTap: onTap,

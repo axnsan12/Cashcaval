@@ -161,6 +161,7 @@ class CompositeListEntry extends StatelessWidget {
     this.onHeaderTap,
     this.aboveHeader,
     this.containerColor,
+    this.showMainCurrency = true,
     super.key,
   });
 
@@ -180,6 +181,8 @@ class CompositeListEntry extends StatelessWidget {
   final Widget? aboveHeader;
   // The background of the rows; the list's row colour by default.
   final Color? containerColor;
+  // Whether an amount in another currency has a small line below it in the main currency.
+  final bool showMainCurrency;
 
   String get compositePk => entry.compositePk!;
   String get selectionID => listID ?? "0";
@@ -228,6 +231,7 @@ class CompositeListEntry extends StatelessWidget {
                     ?.name,
                 selected: selected,
                 background: containerColor,
+                showMainCurrency: showMainCurrency,
                 onTap: () => selectionActive()
                     ? toggleItem(item.transaction)
                     : openItem(item),
@@ -258,6 +262,7 @@ class CompositeListEntry extends StatelessWidget {
                 aboveWidget: aboveHeader,
                 selected: selected,
                 background: containerColor,
+                showMainCurrency: showMainCurrency,
                 onTap: () {
                   if (selectionActive()) {
                     toggleCompositeSelection(
@@ -406,6 +411,7 @@ class CompositeHeaderRow extends StatelessWidget {
     this.onLongPress,
     this.selected = false,
     this.background,
+    this.showMainCurrency = true,
     super.key,
   });
 
@@ -426,6 +432,8 @@ class CompositeHeaderRow extends StatelessWidget {
   final VoidCallback? onLongPress;
   final bool selected;
   final Color? background;
+  // Whether an amount in another currency has a small line below it in the main currency.
+  final bool showMainCurrency;
 
   @override
   Widget build(BuildContext context) {
@@ -684,7 +692,7 @@ class CompositeHeaderRow extends StatelessWidget {
                   ),
                 TransactionEntryAmount(
                   transaction: totalRow,
-                  showOtherCurrency: showsOtherCurrency(context, first),
+                  showOtherCurrency: showMainCurrency && showsOtherCurrency(context, first),
                   unsetCustomCurrency: false,
                 ),
               ],
@@ -742,6 +750,7 @@ class CompositeItemRow extends StatelessWidget {
     this.onLongPress,
     this.selected = false,
     this.background,
+    this.showMainCurrency = true,
     super.key,
   });
 
@@ -759,6 +768,8 @@ class CompositeItemRow extends StatelessWidget {
   final VoidCallback? onLongPress;
   final bool selected;
   final Color? background;
+  // Whether an amount in another currency has a small line below it in the main currency.
+  final bool showMainCurrency;
 
   @override
   Widget build(BuildContext context) {
@@ -905,7 +916,7 @@ class CompositeItemRow extends StatelessWidget {
             Center(
               child: TransactionEntryAmount(
                 transaction: item,
-                showOtherCurrency: showsOtherCurrency(context, item),
+                showOtherCurrency: showMainCurrency && showsOtherCurrency(context, item),
                 unsetCustomCurrency: false,
               ),
             ),

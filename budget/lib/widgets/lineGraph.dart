@@ -25,6 +25,7 @@ class _LineChart extends StatefulWidget {
     this.colors = const [],
     this.amountBefore = 0,
     this.currencyKey,
+    this.decimals,
     Key? key,
   }) : super(key: key);
 
@@ -42,6 +43,8 @@ class _LineChart extends StatefulWidget {
   final double amountBefore;
   // The currency of the values. Null is the primary currency.
   final String? currencyKey;
+  // The decimals of the values. Null follows the selected account.
+  final int? decimals;
 
   @override
   State<_LineChart> createState() => _LineChartState();
@@ -241,7 +244,8 @@ class _LineChartState extends State<_LineChart> with WidgetsBindingObserver {
                     textAlign: TextAlign.end,
                     text: getWordedNumber(context,
                         Provider.of<AllWallets>(context, listen: false), value,
-                        currencyKey: widget.currencyKey),
+                        currencyKey: widget.currencyKey,
+                        decimals: widget.decimals),
                     textColor: dynamicPastel(context, widget.color,
                             amount: 0.5, inverse: true)
                         .withOpacity(0.3),
@@ -271,7 +275,8 @@ class _LineChartState extends State<_LineChart> with WidgetsBindingObserver {
                                 extraHorizontalPadding) +
                 10 +
                 measureCurrencyStringExtraWidth(
-                    Provider.of<AllWallets>(context)),
+                    Provider.of<AllWallets>(context),
+                    currencyKey: widget.currencyKey),
             // This interval needs more work
             // interval: ((((widget.maxPair.y).abs() + (widget.minPair.y).abs()) /
             //                 (getIsFullScreen(context) ? 7 : 3.6)) /
@@ -383,7 +388,8 @@ class _LineChartState extends State<_LineChart> with WidgetsBindingObserver {
                     convertToMoney(
                         Provider.of<AllWallets>(context, listen: false),
                         lineBarSpot.y,
-                        currencyKey: widget.currencyKey),
+                        currencyKey: widget.currencyKey,
+                        decimals: widget.decimals),
                 const TextStyle(
                   color: Colors.white,
                   fontWeight: FontWeight.bold,
@@ -555,6 +561,7 @@ class LineChartWrapper extends StatelessWidget {
     this.extraLeftPaddingIfSmall = 0,
     this.amountBefore = 0,
     this.currencyKey,
+    this.decimals,
     Key? key,
   }) : super(key: key);
 
@@ -571,6 +578,8 @@ class LineChartWrapper extends StatelessWidget {
   final double amountBefore;
   // The currency of the values. Null is the primary currency.
   final String? currencyKey;
+  // The decimals of the values. Null follows the selected account.
+  final int? decimals;
 
   List<List<Pair>> filterPointsList(List<List<Pair>> pointsList) {
     List<List<Pair>> pointsOut = [];
@@ -710,16 +719,18 @@ class LineChartWrapper extends StatelessWidget {
           extraLeftPaddingIfSmall: extraLeftPaddingIfSmall,
           amountBefore: amountBefore,
           currencyKey: currencyKey,
+          decimals: decimals,
         ),
       ),
     );
   }
 }
 
-double measureCurrencyStringExtraWidth(AllWallets allWallets) {
+double measureCurrencyStringExtraWidth(AllWallets allWallets,
+    {String? currencyKey}) {
   String currencyString = showsCurrencyCodes()
-      ? getCurrencyCode(allWallets)
-      : getCurrencyString(allWallets);
+      ? getCurrencyCode(allWallets, currencyKey: currencyKey)
+      : getCurrencyString(allWallets, currencyKey: currencyKey);
   if (currencyString.length == "1") {
     return 0;
   } else {

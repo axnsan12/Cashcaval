@@ -110,9 +110,10 @@ The main decisions behind these features. Each document records its own in full.
 - **Deposits:** ordinary expenses in a Deposits category, refunds and vouchers ordinary income in it;
   no deposits page.
 - **Exchange rates:** dated rates on for everyone; dates before March 2024 use the earliest rate, marked
-  approximate; custom rates apply from the day they are set; budgets show in their own currency; the net
-  worth graph converts balances at each point's date; statement rates are written as fixed rates (also
-  on main-currency transactions paid abroad) unless they are more than 10 % off the day's rate.
+  approximate; custom rates apply from the day they are set; budgets and the pages of accounts show in
+  their own currency; the net worth graph converts balances at each point's date; statement rates are
+  written as fixed rates (also on main-currency transactions paid abroad) unless they are more than 10 %
+  off the day's rate.
 - **External accounts:** one per Cashcaval account; consent dates and source status may live in the synced
   database; raw payloads are kept; automatic links use the conservative rule; new notification
   payments are added directly, and asked about when their category isn't known; posting delay starts at

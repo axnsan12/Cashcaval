@@ -358,6 +358,10 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
     List<String>? walletPks =
         widget.wallet == null ? null : [widget.wallet?.walletPk ?? ""];
 
+    // An account's page counts in the account's own currency, whatever account is selected. The Summary counts
+    // in the primary currency.
+    String? toCurrency = widget.wallet?.currency;
+
     // if (widget.wallet == null &&
     //     appStateSettings["allSpendingAllWallets"] == false) {
     //   walletPks = [];
@@ -718,11 +722,15 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
                       : getColor(context, "black");
                 },
           absolute: false,
-          currencyKey: Provider.of<AllWallets>(context)
-              .indexedByPk[appStateSettings["selectedWalletPk"]]
-              ?.currency,
+          currencyKey:
+              toCurrency ?? primaryCurrency(Provider.of<AllWallets>(context)),
+          decimals: widget.wallet?.decimals,
+          convertTo: toCurrency == null
+              ? null
+              : primaryCurrency(Provider.of<AllWallets>(context)),
           totalWithCountStream: database.watchTotalWithCountOfWallet(
             isIncome: null,
+            toCurrency: toCurrency,
             // An account's own page shows its balance.
             asBalance: widget.wallet != null,
             allWallets: Provider.of<AllWallets>(context),
@@ -845,6 +853,7 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
                         SizedBox(height: 10),
                         if (widget.wallet != null)
                           AmountSpentEntryRow(
+                            account: widget.wallet,
                             hide: getDateTimeRangeForPassedSearchFilters(
                                     cycleSettingsExtension: "",
                                     selectedDateTimeRange:
@@ -872,6 +881,7 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
                               // An account's own page shows its balance.
                               asBalance: widget.wallet != null,
                               allWallets: Provider.of<AllWallets>(context),
+                              toCurrency: toCurrency,
                               attributeLinked: widget.wallet == null && linkedCountsWithOriginal(),
                               itemsOnCategorySide: widget.wallet == null,
                               cycleSettingsExtension: "",
@@ -885,6 +895,7 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
                             ),
                           ),
                         AmountSpentEntryRow(
+                          account: widget.wallet,
                           forceShow: true,
                           openPage: TransactionsSearchPage(
                             initialFilters: (searchFilters == null
@@ -906,6 +917,7 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
                               database.watchTotalWithCountOfWallet(
                             isIncome: false,
                             allWallets: Provider.of<AllWallets>(context),
+                            toCurrency: toCurrency,
                             attributeLinked: widget.wallet == null && linkedCountsWithOriginal(),
                             itemsOnCategorySide: widget.wallet == null,
                             followCustomPeriodCycle: widget.wallet == null,
@@ -917,6 +929,7 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
                           ),
                         ),
                         AmountSpentEntryRow(
+                          account: widget.wallet,
                           forceShow: true,
                           openPage: TransactionsSearchPage(
                             initialFilters: (searchFilters == null
@@ -938,6 +951,7 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
                               database.watchTotalWithCountOfWallet(
                             isIncome: true,
                             allWallets: Provider.of<AllWallets>(context),
+                            toCurrency: toCurrency,
                             attributeLinked: widget.wallet == null && linkedCountsWithOriginal(),
                             itemsOnCategorySide: widget.wallet == null,
                             followCustomPeriodCycle: widget.wallet == null,
@@ -964,6 +978,7 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
                                 objectiveLoanPks: [null],
                               );
                               return AmountSpentEntryRow(
+                                account: widget.wallet,
                                 hide: category == null,
                                 openPage: TransactionsSearchPage(
                                   initialFilters: rowFilters,
@@ -974,6 +989,7 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
                                 totalWithCountStream: database
                                     .watchTotalCountOfTransactionsWithSearchFilters(
                                   allWallets: Provider.of<AllWallets>(context),
+                                  toCurrency: toCurrency,
                                   followCustomPeriodCycle:
                                       widget.wallet == null,
                                   cycleSettingsExtension: "",
@@ -983,6 +999,7 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
                               );
                             }),
                         AmountSpentEntryRow(
+                          account: widget.wallet,
                           openPage: widget.wallet == null &&
                                   searchFilters?.isClear() == true &&
                                   selectedDateTimeRange == null
@@ -1011,6 +1028,7 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
                               database.watchTotalWithCountOfCreditDebt(
                             isCredit: true,
                             allWallets: Provider.of<AllWallets>(context),
+                            toCurrency: toCurrency,
                             followCustomPeriodCycle: widget.wallet == null,
                             cycleSettingsExtension: "",
                             searchFilters: (searchFilters ?? SearchFilters())
@@ -1022,6 +1040,7 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
                               .watchTotalWithCountOfCreditDebtLongTermLoansOffset(
                             isCredit: true,
                             allWallets: Provider.of<AllWallets>(context),
+                            toCurrency: toCurrency,
                             followCustomPeriodCycle: widget.wallet == null,
                             cycleSettingsExtension: "",
                             searchFilters: (searchFilters ?? SearchFilters())
@@ -1031,6 +1050,7 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
                           ),
                         ),
                         AmountSpentEntryRow(
+                          account: widget.wallet,
                           openPage: widget.wallet == null &&
                                   searchFilters?.isClear() == true &&
                                   selectedDateTimeRange == null
@@ -1059,6 +1079,7 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
                               database.watchTotalWithCountOfCreditDebt(
                             isCredit: false,
                             allWallets: Provider.of<AllWallets>(context),
+                            toCurrency: toCurrency,
                             followCustomPeriodCycle: widget.wallet == null,
                             cycleSettingsExtension: "",
                             searchFilters: (searchFilters ?? SearchFilters())
@@ -1070,6 +1091,7 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
                               .watchTotalWithCountOfCreditDebtLongTermLoansOffset(
                             isCredit: false,
                             allWallets: Provider.of<AllWallets>(context),
+                            toCurrency: toCurrency,
                             followCustomPeriodCycle: widget.wallet == null,
                             cycleSettingsExtension: "",
                             searchFilters: (searchFilters ?? SearchFilters())
@@ -1079,6 +1101,7 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
                           ),
                         ),
                         AmountSpentEntryRow(
+                          account: widget.wallet,
                           openPage: widget.wallet == null &&
                                   searchFilters?.isClear() == true &&
                                   selectedDateTimeRange == null
@@ -1122,6 +1145,7 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
                               database.watchTotalWithCountOfUpcomingOverdue(
                             isOverdueTransactions: false,
                             allWallets: Provider.of<AllWallets>(context),
+                            toCurrency: toCurrency,
                             followCustomPeriodCycle: widget.wallet == null,
                             cycleSettingsExtension: "",
                             searchFilters: searchFilters?.copyWith(
@@ -1131,6 +1155,7 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
                           ),
                         ),
                         AmountSpentEntryRow(
+                          account: widget.wallet,
                           openPage: widget.wallet == null &&
                                   searchFilters?.isClear() == true &&
                                   selectedDateTimeRange == null
@@ -1174,6 +1199,7 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
                               database.watchTotalWithCountOfUpcomingOverdue(
                             isOverdueTransactions: true,
                             allWallets: Provider.of<AllWallets>(context),
+                            toCurrency: toCurrency,
                             followCustomPeriodCycle: widget.wallet == null,
                             cycleSettingsExtension: "",
                             searchFilters: searchFilters?.copyWith(
@@ -1279,6 +1305,7 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
               searchFilters: (searchFilters ?? SearchFilters())
                   .copyWith(walletPks: walletPks),
               selectedDateTimeRange: selectedDateTimeRange,
+              account: widget.wallet,
             ),
           ],
         ),
@@ -1646,6 +1673,7 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
         },
         selectedTransactionsAppBar: SelectedTransactionsAppBar(
           pageID: listID,
+          account: widget.wallet,
         ),
       ),
     );
@@ -1855,6 +1883,7 @@ class _WalletDetailsCategorySelectionState
           searchFilters: widget.searchFilters,
           isAllSpending: widget.wallet == null,
           walletPks: widget.walletPks,
+          account: widget.wallet,
           onSelectedCategory: (TransactionCategory? category) {
             // pageState.currentState?.scrollTo(500);
             setState(() {
@@ -1883,6 +1912,7 @@ class _WalletDetailsCategorySelectionState
           categoryFks:
               selectedCategory != null ? [selectedCategory!.categoryPk] : [],
           walletFks: widget.walletPks ?? [],
+          account: widget.wallet,
           limit: selectedCategory == null ? 0 : 10,
           listID: widget.listID,
           showNoResults: false,
@@ -1943,6 +1973,7 @@ class WalletCategoryPieChart extends StatefulWidget {
     required this.onSelectedIncome,
     required this.cycleSettingsExtension,
     required this.isAllSpending,
+    this.account,
     this.searchFilters,
     this.selectedDateTimeRange,
     super.key,
@@ -1953,6 +1984,8 @@ class WalletCategoryPieChart extends StatefulWidget {
   final Function(bool) onSelectedIncome;
   final String cycleSettingsExtension;
   final bool isAllSpending;
+  // The account whose page shows the categories, in the account's own currency. Null is the primary currency.
+  final TransactionWallet? account;
   final SearchFilters? searchFilters;
   final DateTimeRange? selectedDateTimeRange;
 
@@ -1983,6 +2016,7 @@ class _WalletCategoryPieChartState extends State<WalletCategoryPieChart> {
       BuildContext context, bool isIncome) {
     return database.watchTotalSpentInEachCategoryInTimeRangeFromCategories(
       allWallets: Provider.of<AllWallets>(context),
+      toCurrency: widget.account?.currency,
       start: DateTime.now(),
       end: DateTime.now(),
       categoryFks: null,
@@ -2193,6 +2227,8 @@ class _WalletCategoryPieChartState extends State<WalletCategoryPieChart> {
               snapshot.data!.asMap().forEach((index, category) {
                 categoryEntries.add(
                   CategoryEntry(
+                    currencyKey: widget.account?.currency,
+                    decimals: widget.account?.decimals,
                     percentageOffset: totalSpentPercent,
                     useHorizontalPaddingConstrained:
                         enableDoubleColumn(context) == false ||
@@ -2311,7 +2347,10 @@ class WalletDetailsLineGraph extends StatelessWidget {
     required this.cycleSettingsExtension,
     this.searchFilters,
     this.selectedDateTimeRange,
+    this.account,
   });
+  // The account whose page shows the graph, in the account's own currency. Null is the primary currency.
+  final TransactionWallet? account;
   final List<String>? walletPks;
   final bool followCustomPeriodCycle;
   final String cycleSettingsExtension;
@@ -2325,6 +2364,7 @@ class WalletDetailsLineGraph extends StatelessWidget {
     DateTime? customPeriodEndDate = getEndDateOfSelectedCustomPeriod("",
         forcedDateTimeRange: selectedDateTimeRange);
     return PastSpendingGraph(
+      account: account,
       allTimeUpToFirstTransaction: selectedDateTimeRange == null,
       isIncome: null,
       walletPks: walletPks,
@@ -3024,7 +3064,10 @@ class AmountSpentEntryRow extends StatelessWidget {
     this.extraText,
     this.absolute = true,
     this.invertSign = false,
+    this.account,
   });
+  // The account whose page shows the row, in the account's own currency. Null is the primary currency.
+  final TransactionWallet? account;
   final Color textColor;
   final String label;
   final Widget openPage;
@@ -3058,6 +3101,8 @@ class AmountSpentEntryRow extends StatelessWidget {
                     convertToMoney(
                       Provider.of<AllWallets>(context, listen: false),
                       totalSpent,
+                      currencyKey: account?.currency,
+                      decimals: account?.decimals,
                       finalNumber: totalSpent.abs(),
                     ));
               },
@@ -3160,6 +3205,8 @@ class AmountSpentEntryRow extends StatelessWidget {
                                 text: convertToMoney(
                                   Provider.of<AllWallets>(context),
                                   number,
+                                  currencyKey: account?.currency,
+                                  decimals: account?.decimals,
                                   finalNumber: totalSpent.abs(),
                                 ),
                                 fontSize: 18,

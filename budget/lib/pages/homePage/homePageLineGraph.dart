@@ -130,6 +130,7 @@ class PastSpendingGraph extends StatelessWidget {
     this.hideIfOnlyOneEntry = false,
     this.builder,
     this.allTimeUpToFirstTransaction = false,
+    this.account,
   });
   final bool? isIncome;
   final int monthsToLoad;
@@ -144,6 +145,8 @@ class PastSpendingGraph extends StatelessWidget {
   final bool hideIfOnlyOneEntry;
   final Widget Function(Widget)? builder;
   final bool allTimeUpToFirstTransaction;
+  // The account whose page shows the graph, in the account's own currency. Null is the primary currency.
+  final TransactionWallet? account;
 
   Widget buildLineChart(BuildContext context,
       {DateTime? earliestTransactionDate, DateTime? latestTransactionDate}) {
@@ -209,6 +212,7 @@ class PastSpendingGraph extends StatelessWidget {
         cycleSettingsExtension: cycleSettingsExtension,
         searchFilters: searchFilters,
         forcedDateTimeRange: forcedDateTimeRange,
+        toCurrency: account?.currency,
       ),
       builder: (context, snapshotTotalSpentBefore) {
         if (snapshotTotalSpentBefore.hasData) {
@@ -254,6 +258,7 @@ class PastSpendingGraph extends StatelessWidget {
                           appStateSettings["showCumulativeSpending"],
                       appStateSettingsPassed: appStateSettings,
                       rates: rates,
+                      toCurrency: account?.currency,
                       balancesBeforeStart:
                           netWorthMode ? snapshotBalances.data : null,
                     ),
@@ -273,6 +278,8 @@ class PastSpendingGraph extends StatelessWidget {
                         extraLeftPaddingIfSmall: extraLeftPaddingIfSmall,
                         amountBefore: totalSpentBefore,
                         endDate: customEndDateChecked,
+                        currencyKey: account?.currency,
+                        decimals: account?.decimals,
                       );
                     }
                     if (builder != null) {
@@ -329,7 +336,8 @@ class CalculatePointsParams {
   final bool isPaidOnly;
   // The rates that convert each row at its day's rate.
   final DatedRates? rates;
-  // The currency of the points: a budget's own currency, else the primary currency.
+  // The currency of the points: the own currency of a budget or of an account's page, else the primary
+  // currency.
   final String? toCurrency;
   // The balance of each currency before the start. When given, the graph is the net worth graph:
   // each point values every currency's running balance at that point's date.

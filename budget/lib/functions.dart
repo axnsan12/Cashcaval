@@ -635,12 +635,13 @@ DateTimeRange getBudgetDate(Budget budget, DateTime currentDate) {
 
 String getWordedNumber(
     BuildContext context, AllWallets allWallets, double value,
-    {String? currencyKey}) {
+    {String? currencyKey, int? decimals}) {
   if (removeTrailingZeroes(value.toStringAsFixed(10)) == "0") {
     return convertToMoney(
       allWallets,
       0,
       currencyKey: currencyKey,
+      decimals: decimals,
       forceHideCurrencyName: true,
       forceDefaultNumberFormatter: true,
     );
@@ -649,6 +650,7 @@ String getWordedNumber(
     allWallets,
     value,
     currencyKey: currencyKey,
+    decimals: decimals,
     forceHideCurrencyName: true,
     addCurrencyName: false,
     getCustomNumberFormat: (decimalDigits, locale, currencySymbol) {

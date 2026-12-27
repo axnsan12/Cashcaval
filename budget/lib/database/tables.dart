@@ -6956,11 +6956,16 @@ class FinanceDatabase extends _$FinanceDatabase {
   }
 
   Stream<double?> watchTotalSpentGivenList(
-      AllWallets allWallets, List<String> transactionPks) {
+    AllWallets allWallets,
+    List<String> transactionPks, {
+    // The currency of the total: an account's own currency on its page, else the primary currency.
+    String? toCurrency,
+  }) {
     List<Stream<double?>> mergedStreams = [];
     for (TransactionWallet wallet in allWallets.list) {
       final flow = flowAmount(this, transactions,
-          accountCurrency: wallet.currency, to: primaryCurrency(allWallets));
+          accountCurrency: wallet.currency,
+          to: toCurrency ?? primaryCurrency(allWallets));
       final totalAmt = flow.amount.sum();
       JoinedSelectStatement<$TransactionsTable, Transaction> query;
 
@@ -8171,6 +8176,8 @@ class FinanceDatabase extends _$FinanceDatabase {
     bool attributeLinked = false,
     // Counts unlinked composite items on their category's side, as the Summary does.
     bool itemsOnCategorySide = false,
+    // The currency of the total: an account's own currency on its page, else the primary currency.
+    String? toCurrency,
   }) {
     // we have to convert currencies to account for all wallets
     List<Stream<TotalWithCount?>> mergedStreams = [];
@@ -8178,11 +8185,12 @@ class FinanceDatabase extends _$FinanceDatabase {
       final flow = asBalance
           ? (
               amount: transactions.amount,
-              factor: amountRatioToPrimaryCurrency(allWallets, wallet.currency)
+              factor: amountRatioToPrimaryCurrency(allWallets, wallet.currency,
+                  to: toCurrency)
             )
           : flowAmount(this, transactions,
               accountCurrency: wallet.currency,
-              to: primaryCurrency(allWallets),
+              to: toCurrency ?? primaryCurrency(allWallets),
               attributeLinked: attributeLinked);
       final totalAmt = useAbsoluteSum
           ? flow.amount
@@ -8259,6 +8267,8 @@ class FinanceDatabase extends _$FinanceDatabase {
     String cycleSettingsExtension = "",
     SearchFilters? searchFilters,
     DateTimeRange? forcedDateTimeRange,
+    // The currency of the total: an account's own currency on its page, else the primary currency.
+    String? toCurrency,
   }) {
     List<Stream<TotalWithCount?>> mergedStreams = [];
     List<TransactionWallet> accounts =
@@ -8282,7 +8292,8 @@ class FinanceDatabase extends _$FinanceDatabase {
     );
     for (TransactionWallet wallet in accounts) {
       final flow = flowAmount(this, transactions,
-          accountCurrency: wallet.currency, to: primaryCurrency(allWallets));
+          accountCurrency: wallet.currency,
+          to: toCurrency ?? primaryCurrency(allWallets));
       final totalAmt = flow.amount.sum();
       final totalCount = entry.count(distinct: true);
       final $CategoriesTable subCategories = alias(categories, 'subCategories');
@@ -8365,6 +8376,8 @@ class FinanceDatabase extends _$FinanceDatabase {
     // selectedTab == 1 : long-term
     // Only apply selectedTab when searching
     required int? selectedTab,
+    // The currency of the total: an account's own currency on its page, else the primary currency.
+    String? toCurrency,
   }) {
     List<Stream<TotalWithCount?>> mergedStreams = [];
     for (TransactionWallet wallet in accountsToTotal(allWallets, searchFilters?.walletPks)) {
@@ -8441,7 +8454,8 @@ class FinanceDatabase extends _$FinanceDatabase {
         // print(row.rawData.data);
         return TotalWithCount(
             total: (row.read(totalAmt) ?? 0) *
-                (amountRatioToPrimaryCurrency(allWallets, wallet.currency)),
+                (amountRatioToPrimaryCurrency(allWallets, wallet.currency,
+                    to: toCurrency)),
             count: row.read(totalCount) ?? 0);
       }).watchSingle());
     }
@@ -8461,6 +8475,8 @@ class FinanceDatabase extends _$FinanceDatabase {
     // selectedTab == 1 : long-term
     // Only apply selectedTab when searching
     required int? selectedTab,
+    // The currency of the total: an account's own currency on its page, else the primary currency.
+    String? toCurrency,
   }) {
     List<Stream<TotalWithCount?>> mergedStreams = [];
     for (TransactionWallet wallet in allWallets.list) {
@@ -8493,7 +8509,8 @@ class FinanceDatabase extends _$FinanceDatabase {
         return TotalWithCount(
             total: (row.read(totalAmtObjective) ?? 0).abs() *
                 ((row.read(objectiveIncome) ?? true) ? -1 : 1) *
-                (amountRatioToPrimaryCurrency(allWallets, wallet.currency)),
+                (amountRatioToPrimaryCurrency(allWallets, wallet.currency,
+                    to: toCurrency)),
             count: 0);
       }).watchSingle());
     }
@@ -8537,11 +8554,14 @@ class FinanceDatabase extends _$FinanceDatabase {
     DateTimeRange? forcedDateTimeRange,
     bool followCustomPeriodCycle = false,
     String? cycleSettingsExtension = "",
+    // The currency of the total: an account's own currency on its page, else the primary currency.
+    String? toCurrency,
   }) {
     List<Stream<TotalWithCount?>> mergedStreams = [];
     for (TransactionWallet wallet in accountsToTotal(allWallets, searchFilters?.walletPks)) {
       final flow = flowAmount(this, transactions,
-          accountCurrency: wallet.currency, to: primaryCurrency(allWallets));
+          accountCurrency: wallet.currency,
+          to: toCurrency ?? primaryCurrency(allWallets));
       final totalAmt = flow.amount.sum();
       final totalCount = transactions.transactionPk.count();
       final $CategoriesTable subCategories = alias(categories, 'subCategories');
@@ -8787,6 +8807,8 @@ class FinanceDatabase extends _$FinanceDatabase {
     String cycleSettingsExtension = "",
     SearchFilters? searchFilters,
     DateTimeRange? forcedDateTimeRange,
+    // The currency of the total: an account's own currency on its page, else the primary currency.
+    String? toCurrency,
   }) {
     return totalDoubleStream(_sumsBeforeStartDate(
       accountsToTotal(
@@ -8808,7 +8830,7 @@ class FinanceDatabase extends _$FinanceDatabase {
       cycleSettingsExtension: cycleSettingsExtension,
       searchFilters: searchFilters,
       forcedDateTimeRange: forcedDateTimeRange,
-      flowTo: primaryCurrency(allWallets),
+      flowTo: toCurrency ?? primaryCurrency(allWallets),
     ));
   }
 

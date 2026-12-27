@@ -3667,6 +3667,8 @@
   "changelog-currency-label-description": "Alege la Format de număr dacă sumele arată simbolul sau codul monedei.",
   "changelog-payment-currency": "Plăți în alte monede",
   "changelog-payment-currency-description": "Alege moneda pe tastatura numerică. Suma contului este o estimare până când banca sau tu spui cât s-a debitat.",
+  "changelog-account-currency": "Conturi în propria monedă",
+  "changelog-account-currency-description": "Pagina unui cont arată toate sumele în moneda contului, iar totalul și în moneda ta principală.",
   "ai-error-minute-limit": "Limita {} pe minut s-a epuizat. Așteaptă un minut, apoi trimite din nou.",
   "shared-photo": "Fotografie partajată",
   "shared-photos": "Fotografii partajate",

@@ -3667,6 +3667,8 @@
   "changelog-currency-label-description": "Pick in Number Format whether amounts show the symbol or the code of their currency.",
   "changelog-payment-currency": "Payments in Other Currencies",
   "changelog-payment-currency-description": "Pick the currency on the number pad. The account's amount is an estimate until the bank or you say what was charged.",
+  "changelog-account-currency": "Accounts in Their Own Currency",
+  "changelog-account-currency-description": "An account's page shows every amount in the account's currency, and its total also in your main currency.",
   "ai-error-minute-limit": "{}'s limit per minute is used up. Wait a minute, then send again.",
   "shared-photo": "Shared Photo",
   "shared-photos": "Shared Photos",

@@ -64,6 +64,7 @@ class TransactionEntries extends StatefulWidget {
     this.member,
     this.onlyShowTransactionsBelongingToBudgetPk,
     this.budget,
+    this.account,
     this.dateDividerColor,
     this.transactionBackgroundColor,
     this.categoryTintColor,
@@ -107,6 +108,9 @@ class TransactionEntries extends StatefulWidget {
   final String? member;
   final String? onlyShowTransactionsBelongingToBudgetPk;
   final Budget? budget;
+  // The account whose page holds the list. Its totals are in the account's currency, and its rows have no
+  // line in the main currency.
+  final TransactionWallet? account;
   final Color? dateDividerColor;
   final Color? transactionBackgroundColor;
   final Color? categoryTintColor;
@@ -178,6 +182,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
         useHorizontalPaddingConstrained: widget.useHorizontalPaddingConstrained,
         enableFutureTransactionsDivider: enableFutureTransactionsDivider,
         containerColor: widget.transactionBackgroundColor,
+        showMainCurrency: widget.account == null,
         onHeaderTap: () => openCompositeEditor(context, grouped.compositePk!),
         openItem: (TransactionWithCategory entry) => openCompositeEditor(
             context, grouped.compositePk!,
@@ -195,6 +200,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
       nestedUnderTarget: linkedChild,
       namesItem: grouped?.namesItem ?? false,
       transferFeeRow: grouped?.role == ListEntryRole.transferFee,
+      showMainCurrency: widget.account == null,
       customPadding: linkedChild
           ? const EdgeInsetsDirectional.only(
               start: 13 + compositeLeadingWidth, end: 13)
@@ -320,10 +326,11 @@ class _TransactionEntriesState extends State<TransactionEntries> {
           Widget viewAllTransactionsWidget = SizedBox.shrink();
           double netSpent = initialNetValue ?? 0;
           // Day totals convert each row at its day's rate, in the budget's currency on a budget
-          // page. Reading the rates here rebuilds the list when they change.
+          // page and in the account's on an account's page. Reading the rates here rebuilds the
+          // list when they change.
           DatedRates rates = watchDatedRatesOf(context);
           String? totalsCurrency = widget.budget == null
-              ? null
+              ? widget.account?.currency
               : budgetCurrency(Provider.of<AllWallets>(context), widget.budget!);
           // Oldest-first date order walks the days forwards, so the running
           // net starts before the first day and each banner adds its day.
@@ -540,12 +547,14 @@ class _TransactionEntriesState extends State<TransactionEntries> {
                                 appStateSettings["netSpendingDayTotal"] == true
                                     ? convertToMoney(
                                         currencyKey: totalsCurrency,
+                                        decimals: widget.account?.decimals,
                                         Provider.of<AllWallets>(context),
                                         netSpent,
                                       )
                                     : transactionListForDay.length > 1
                                         ? convertToMoney(
                                             currencyKey: totalsCurrency,
+                                            decimals: widget.account?.decimals,
                                             Provider.of<AllWallets>(context),
                                             totalSpentForDay)
                                         : ""),
@@ -688,6 +697,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
                             ": " +
                             convertToMoney(
                                 currencyKey: totalsCurrency,
+                                decimals: widget.account?.decimals,
                                 Provider.of<AllWallets>(context), totalSpent) +
                             "\n" +
                             totalNumberTransactions.toString() +

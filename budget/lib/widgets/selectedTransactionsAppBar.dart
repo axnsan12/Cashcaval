@@ -45,7 +45,10 @@ import 'package:budget/widgets/transactionLinksSection.dart'
 
 class SelectedTransactionsAppBar extends StatelessWidget {
   const SelectedTransactionsAppBar(
-      {Key? key, required this.pageID, this.enableSettleAllButton = false})
+      {Key? key,
+      required this.pageID,
+      this.enableSettleAllButton = false,
+      this.account})
       : super(key: key);
 
   Future shareSelectedTransactions(
@@ -61,15 +64,20 @@ class SelectedTransactionsAppBar extends StatelessWidget {
       String name = await getTransactionLabel(transaction);
       String amount = convertToMoney(
           allWallets,
-          transactionAmountInTotal(allWallets, transaction).abs() *
-              (transaction.income ? 1 : -1));
+          transactionAmountInTotal(allWallets, transaction,
+                      to: account?.currency)
+                  .abs() *
+              (transaction.income ? 1 : -1),
+          currencyKey: account?.currency,
+          decimals: account?.decimals);
       transactionOutput.add(name + "  •  " + amount);
     }
     String outString = "";
     outString += "**" +
         "total".tr() +
         "**  •  " +
-        convertToMoney(allWallets, totalAmount);
+        convertToMoney(allWallets, totalAmount,
+            currencyKey: account?.currency, decimals: account?.decimals);
     outString += "\n" + transactionOutput.join("\n");
 
     if (shareInsteadOfCopy == false || kIsWeb) {
@@ -84,6 +92,8 @@ class SelectedTransactionsAppBar extends StatelessWidget {
 
   final String pageID;
   final bool enableSettleAllButton;
+  // The account whose page shows the bar, in the account's currency. Null is the primary currency.
+  final TransactionWallet? account;
 
   @override
   Widget build(BuildContext context) {
@@ -142,6 +152,7 @@ class SelectedTransactionsAppBar extends StatelessWidget {
                           stream: database.watchTotalSpentGivenList(
                             Provider.of<AllWallets>(context),
                             listOfIDs,
+                            toCurrency: account?.currency,
                           ),
                           builder: (context, snapshot) {
                             return Row(
@@ -208,6 +219,8 @@ class SelectedTransactionsAppBar extends StatelessWidget {
                                               Provider.of<AllWallets>(context,
                                                   listen: false),
                                               number,
+                                              currencyKey: account?.currency,
+                                              decimals: account?.decimals,
                                               finalNumber: snapshot.hasData
                                                   ? snapshot.data!
                                                   : 0,
@@ -223,6 +236,8 @@ class SelectedTransactionsAppBar extends StatelessWidget {
                                                 Provider.of<AllWallets>(
                                                     context),
                                                 number,
+                                                currencyKey: account?.currency,
+                                                decimals: account?.decimals,
                                                 finalNumber: snapshot.hasData
                                                     ? snapshot.data!
                                                     : 0),

@@ -165,6 +165,7 @@ class TransactionEntry extends StatelessWidget {
     this.nestedUnderTarget = false,
     this.namesItem = false,
     this.transferFeeRow = false,
+    this.showMainCurrency = true,
   }) : super(key: key);
   // Whether the row hangs under the transaction it is linked to, which then needs no chip. The row has the
   // layout of an item of a composite.
@@ -173,6 +174,8 @@ class TransactionEntry extends StatelessWidget {
   final bool namesItem;
   // Draws the row as a fee of a grouped transfer: a leg's row with the chip of the fee's category.
   final bool transferFeeRow;
+  // Whether an amount in another currency has a small line below it in the main currency.
+  final bool showMainCurrency;
 
   final Widget openPage;
   final Transaction transaction;
@@ -376,7 +379,8 @@ class TransactionEntry extends StatelessWidget {
     // and a custom exchange rate has not been set
     // A transfer leg shows only its own amount. The other leg shows the other
     // side of the conversion.
-    bool showOtherCurrency = transferLegRow == false &&
+    bool showOtherCurrency = showMainCurrency &&
+        transferLegRow == false &&
         transaction.walletFk != appStateSettings["selectedWalletPk"] &&
         ((walletCurrency) != transactionCurrency);
     bool unsetCustomCurrency = (currenciesJSON[transactionCurrency] == null ||

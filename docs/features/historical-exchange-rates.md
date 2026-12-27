@@ -93,7 +93,8 @@ enters, or one a bank statement gives.
    ([linked-transactions.md](linked-transactions.md#calculations)).
 2. **Balances** convert at today's rate: account totals, net worth, the account list, goal and loan
    progress. A balance is worth what it can buy today. The net worth graph values each point the same
-   way at that point's date (rule 8).
+   way at that point's date (rule 8). An account's own page shows its balance in the account's currency,
+   with the converted one in a line below it ([An account's page](#an-accounts-page)).
 3. **Budgets** count in their own currency, the currency of the budget's account (`budgets.wallet_fk`).
    The limit is in that currency and never converts. Spending in other currencies converts into it at
    the rate of the day it counts on. A category limit in another currency converts at the rate of the
@@ -288,6 +289,22 @@ reads "200.00 of 300.00 EUR" with "100.00 EUR left".
 - A budget in the primary currency looks as in Cashew; its rows in other currencies convert at their
   days' rates.
 
+### An account's page
+
+The page of an account (`pages/walletDetailsPage.dart`) counts in the account's own currency, whatever
+account is the primary one: the total, the net total of the period, income and expenses, the other rows of
+that card, the graph, the categories, the day totals of a category's transactions and the total of selected
+ones. The account's transactions don't convert, so they add up to the net total to the cent.
+
+- The total shows symbol and code, "€140 EUR". A smaller line under it gives it in the primary currency at
+  today's rate, "lei714", in the user's number format. The line is missing when the account is in the primary
+  currency, and when Cashcaval knows no rate for one of the two currencies.
+- The rows of a category's transactions have no small line in the primary currency.
+- Amounts have the decimals of the account.
+
+Summary and All Spending cover several accounts. They stay in the primary currency, and their net total,
+income and expenses all convert at the rate of their day (rule 1).
+
 ### How a total was converted (screens 5, 6)
 
 When a budget or a Summary period contains amounts in a currency other than the total's, an ⓘ sits
@@ -327,7 +344,8 @@ The amber card on the transaction offers a blue "Set a fixed rate" link at the e
 ### Lists, search, selection
 
 - Row amounts stay in the account's currency. Where a row shows a converted amount, it uses the day's
-  rate or the fixed rate: in the primary currency, or in the budget's currency on a budget page.
+  rate or the fixed rate: in the primary currency, or in the budget's currency on a budget page. The rows on an
+  account's page show none.
 - Day totals in lists use each row's day; month headers sum them.
 - The selection bar's total uses each selected row's day.
 
@@ -458,8 +476,8 @@ day `d` after rules 5 and 6:
 
 Totals stay streams, so the conversion happens in the query. The per-account loop of Cashew's queries
 stays; each flow query takes the currency of its total, `to`, which is the primary currency except in
-budget queries. For an account in currency `C`, the sum is `SUM(amount)` when `C` is `to`, and
-otherwise:
+budget queries and on an account's page. For an account in currency `C`, the sum is `SUM(amount)` when `C`
+is `to`, and otherwise:
 
 - `unitsPerUsdSql(currency, day)`: units of a currency per US dollar on a day. A custom value in force on
   that day wins. Otherwise it takes that day's snapshot, else the nearest earlier one, else the nearest
@@ -696,6 +714,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | FX6 "Rates by Date", the rate line and sheet, "How This Total Is Converted", the home card | `widgets/ratesByDateCard.dart`, `pages/exchangeRatesPage.dart`, `widgets/transactionExchangeRate.dart`, `widgets/totalConversionSheet.dart`, `pages/homePage/homePageRatesByDateCard.dart` | `test/rates_by_date_ui_test.dart` |
 | FX7 Sync of the cache | `struct/sharedSync.dart` | `test/shared_sync_test.dart` |
 | FX8 CSV | `widgets/exportCSV.dart`, `widgets/importCSV.dart` | None of its own |
+| FX9 An account's page in its currency | `pages/walletDetailsPage.dart`, `widgets/transactionsAmountBox.dart` | `test/account_page_currency_test.dart` |
 
 ## Risks
 
@@ -751,6 +770,10 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 10. **Fetching.** **Decided:** rates and their history arrive by themselves while the app runs, with no cap
     on the days, and no job runs while Cashcaval is closed ([When rates are
     fetched](#when-rates-are-fetched)).
+11. **An account's page.** **Decided:** every amount is in the account's currency, and only the total has a
+    smaller line in the primary currency, at today's rate. Totals over several accounts stay in the primary
+    currency. A balance there has today's value and income and expenses have the value of their day, and the
+    difference between them is what the rate has gained or lost since.
 
 ## Out of scope
 

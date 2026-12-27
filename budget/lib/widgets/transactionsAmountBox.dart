@@ -2,6 +2,7 @@ import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/upcomingOverdueTransactionsPage.dart';
+import 'package:budget/struct/balanceTransfer.dart' show defaultTransferRate;
 import 'package:budget/widgets/openContainerNavigation.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -26,6 +27,8 @@ class TransactionsAmountBox extends StatelessWidget {
     this.invertSign = false,
     this.getTextColor,
     this.currencyKey,
+    this.decimals,
+    this.convertTo,
     super.key,
   });
   final Widget? openPage;
@@ -36,11 +39,21 @@ class TransactionsAmountBox extends StatelessWidget {
   final Color textColor;
   final bool absolute;
   final bool invertSign;
+  // The currency of the total, shown as symbol and code. Null is the primary currency, by its label.
   final String? currencyKey;
+  // The decimals of the total. Null follows the selected account.
+  final int? decimals;
+  // Adds a smaller line below the total with its value in this currency at today's rate. The line is missing
+  // when the total is in that currency already, or when no rate is known.
+  final String? convertTo;
   final Function(double)? getTextColor;
 
   @override
   Widget build(BuildContext context) {
+    double? conversionRate =
+        currencyKey == null || convertTo == null || convertTo == currencyKey
+            ? null
+            : defaultTransferRate(currencyKey, convertTo);
     return Container(
       decoration:
           BoxDecoration(boxShadow: boxShadowCheck(boxShadowGeneral(context))),
@@ -92,15 +105,17 @@ class TransactionsAmountBox extends StatelessWidget {
                               duration: Duration(milliseconds: 1000),
                               initialCount: (0),
                               textBuilder: (number) {
-                                return TextFont(
+                                Color amountColor = getTextColor != null
+                                    ? getTextColor!(totalSpent)
+                                    : textColor;
+                                Widget total = TextFont(
                                   text: convertToMoney(
                                       Provider.of<AllWallets>(context), number,
                                       currencyKey: currencyKey,
+                                      decimals: decimals,
                                       addCurrencyName: currencyKey != null,
                                       finalNumber: finalAmount),
-                                  textColor: getTextColor != null
-                                      ? getTextColor!(totalSpent)
-                                      : textColor,
+                                  textColor: amountColor,
                                   fontWeight: FontWeight.bold,
                                   textAlign: TextAlign.center,
                                   autoSizeText: true,
@@ -108,6 +123,28 @@ class TransactionsAmountBox extends StatelessWidget {
                                   maxFontSize: 21,
                                   minFontSize: 10,
                                   maxLines: 1,
+                                );
+                                if (conversionRate == null) return total;
+                                return Column(
+                                  children: [
+                                    total,
+                                    SizedBox(height: 2),
+                                    TextFont(
+                                      text: convertToMoney(
+                                          Provider.of<AllWallets>(context),
+                                          number * conversionRate,
+                                          currencyKey: convertTo,
+                                          finalNumber:
+                                              finalAmount * conversionRate),
+                                      textColor: amountColor,
+                                      textAlign: TextAlign.center,
+                                      autoSizeText: true,
+                                      fontSize: 15,
+                                      maxFontSize: 15,
+                                      minFontSize: 10,
+                                      maxLines: 1,
+                                    ),
+                                  ],
                                 );
                               },
                             ),
