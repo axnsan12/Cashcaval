@@ -16,22 +16,22 @@ import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'fakes/fake_drive_files.dart';
 import 'fakes/fake_pdf_reader.dart';
 import 'fakes/memory_secret_store.dart';
 import 'helpers/pdf_statement_fixtures.dart';
+import 'helpers/file_storage.dart';
 import 'helpers/statement_harness.dart';
 import 'helpers/widget_harness.dart';
 
 // The password prompt of a protected PDF statement (EA-07), a protected PDF through the upload to
-// the import and the copy kept in Drive, and the Password section of the statement source page
+// the import and the copy that it keeps, and the Password section of the statement source page
 // (EA-41). Passwords and statements are invented.
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   late FinanceDatabase db;
   late ExternalAccount account;
   late MemorySecretStore store;
-  late FakeDriveFiles drive;
+  late TestFiles files;
   const String password = "nov-2026";
 
   setUpAll(() async {
@@ -39,11 +39,10 @@ void main() {
     await loadAppFonts();
   });
 
-  setUp(() {
+  setUp(() async {
     store = MemorySecretStore();
     statementPasswords = StatementPasswords(store: store, web: false);
-    drive = FakeDriveFiles();
-    statementDriveFiles = () async => drive;
+    files = await connectTestFiles();
   });
 
   tearDown(() {
@@ -95,7 +94,7 @@ void main() {
         findsOneWidget,
       );
       // The copy to keep defaults to the original.
-      expect(find.text("Keep the Statement in Drive"), findsOneWidget);
+      expect(find.text("Keep the Statement File"), findsOneWidget);
       expect(
         tester.widget<SegmentedButton<ExternalKeptCopy>>(
           find.byType(SegmentedButton<ExternalKeptCopy>),
@@ -113,7 +112,7 @@ void main() {
       await tester.tap(find.text("Decrypted Copy"));
       await settle(tester);
       expect(
-        find.text("No password: anyone who can open your Drive can read it."),
+        find.text("No password: anyone who can open your storage can read it."),
         findsOneWidget,
       );
 
@@ -194,13 +193,11 @@ void main() {
       await tester.tap(find.byKey(const ValueKey("statement-preview-import")));
       await settle(tester);
       expect(find.byKey(const ValueKey("statement-preview-result")), findsOneWidget);
-      expect(find.text("Saved in Drive as 2026-11-05 Meridian Card statement.pdf"), findsOneWidget);
+      expect(find.text("Statement file saved to $testServerPlace"), findsOneWidget);
       expect(reader.decryptedCopies, 1);
-      List<int> uploaded = [
-        for (List<int> chunk in await run(tester, () => drive.media.values.single.stream.toList()))
-          ...chunk,
-      ];
-      expect(uploaded, FakePdfReader.decryptedBytes);
+      expect(files.storage.files, {
+        "Statements/Meridian Card/2026-11-05 Meridian Card statement.pdf": FakePdfReader.decryptedBytes,
+      });
       ExternalImport stored = (await run(tester, () => db.select(db.externalImports).get())).single;
       expect(stored.parserId, "btDirect@1");
       expect(stored.keptCopy, ExternalKeptCopy.decrypted);
@@ -293,7 +290,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.text("Decrypted copy"), findsOneWidget);
-    expect(find.textContaining("No password: anyone who can open your Drive"), findsOneWidget);
+    expect(find.textContaining("No password: anyone who can open your storage"), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey("statement-password-change")));
     await settle(tester);

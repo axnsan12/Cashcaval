@@ -28,8 +28,8 @@ import org.json.JSONObject
 
 /**
  * Decides whether the hourly sync job has something to do (docs/features/storage.md §5.7), before a Flutter
- * engine starts for it. It has when the device has changes to send, or when its last sync is long ago, and
- * the storage answers.
+ * engine starts for it. It has when the device has changes or files to send, or when its last sync is long ago,
+ * and the storage answers. It has nothing to do for a while after the storage has refused something.
  */
 object StorageSync {
     /** The task that syncs with the storage. */
@@ -41,6 +41,8 @@ object StorageSync {
     private const val CONNECTION = "flutter.storageConnection"
     private const val SYNCED_AT = "flutter.storageSyncedAt"
     private const val UNSENT_CHANGES = "flutter.storageUnsentChanges"
+    private const val FILES_WAITING = "flutter.storageFilesWaiting"
+    private const val REFUSED_AT = "flutter.storageRefusedAt"
     private const val GOOGLE_HOST = "www.googleapis.com"
     private const val CONNECT_TIMEOUT_MS = 5000
     private val LONG_AGO_MS = TimeUnit.HOURS.toMillis(12)
@@ -62,8 +64,13 @@ object StorageSync {
         // Dart notes whether there are unsent changes. This must never open the database file: Android's SQLite deletes
         // a file that it finds damaged, and closing any handle on the file ends the locks of the app's own SQLite.
         val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+        // After a refusal, such as from a full server, every job would send the same again. Dart takes the note away when
+        // the user opens the app.
+        if (System.currentTimeMillis() - preferences.getLong(REFUSED_AT, 0) in 0..LONG_AGO_MS) return false
         val sinceLastSync = System.currentTimeMillis() - preferences.getLong(SYNCED_AT, 0)
-        return preferences.getBoolean(UNSENT_CHANGES, false) || sinceLastSync !in 0..LONG_AGO_MS
+        return preferences.getBoolean(UNSENT_CHANGES, false) ||
+            preferences.getBoolean(FILES_WAITING, false) ||
+            sinceLastSync !in 0..LONG_AGO_MS
     }
 
     /** The host and the port of the storage, or null without one. */

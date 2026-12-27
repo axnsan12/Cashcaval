@@ -1,5 +1,6 @@
 import 'package:budget/colors.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/struct/files/knownFiles.dart';
 import 'package:flutter/material.dart';
 
 String addInvisibleSpace(String original, String newString) {
@@ -15,6 +16,8 @@ String addInvisibleSpace(String original, String newString) {
   }
   return modifiedString;
 }
+
+const int _longestLabel = 40;
 
 class LinkHighlighter extends TextEditingController {
   // The spans of the text that name a selected tag or person. They show in the accent colour.
@@ -35,7 +38,15 @@ class LinkHighlighter extends TextEditingController {
 
   LinkHighlighter({String? initialText}) {
     this.text = withSpaceAfterLastLink(initialText ?? '');
+    knownFiles.addListener(notifyListeners);
   }
+
+  @override
+  void dispose() {
+    knownFiles.removeListener(notifyListeners);
+    super.dispose();
+  }
+
   @override
   TextSpan buildTextSpan({
     required BuildContext context,
@@ -76,11 +87,12 @@ class LinkHighlighter extends TextEditingController {
     text.splitMapJoin(
       noteLinkPattern,
       onMatch: (Match match) {
-        String websiteNameClean = getDomainNameFromURL(match[0] ?? "");
+        String label = knownFiles.labelOf(match[0] ?? "") ?? getDomainNameFromURL(match[0] ?? "");
+        // The label has to be shorter than the link.
+        if (label.length > _longestLabel) label = label.substring(0, _longestLabel).trimRight() + "…";
         children.add(
           TextSpan(
-            text:
-                addInvisibleSpace(match[0] ?? "", " " + websiteNameClean + " "),
+            text: addInvisibleSpace(match[0] ?? "", " " + label + " "),
             style: TextStyle(
               color: Theme.of(context).colorScheme.onPrimary,
               backgroundColor: dynamicPastel(

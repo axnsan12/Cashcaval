@@ -10,9 +10,14 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/statementFiles.dart';
 import 'package:budget/struct/external/statementPasswords.dart';
+import 'package:budget/struct/files/fileUploads.dart';
+import 'package:budget/struct/files/knownFiles.dart';
+import 'package:budget/struct/files/namedFile.dart';
+import 'package:budget/struct/storage/storageConnection.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
+import 'package:budget/widgets/openAttachment.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/settingsContainers.dart';
@@ -23,7 +28,7 @@ import 'package:flutter/material.dart';
 
 // The page of an account's statement source (EA-41), titled Statements under the account's name:
 // its imports, each of which can be removed, the password saved on this device, which copy of each
-// statement goes to Drive, Upload Statement and Remove Source.
+// statement goes to the storage, Upload Statement and Remove Source.
 class StatementSourcePage extends StatefulWidget {
   const StatementSourcePage({required this.externalSourcePk, super.key});
 
@@ -138,7 +143,7 @@ class StatementSourceDetails extends StatelessWidget {
         // The password saved on this device for the account's PDF statements.
         ExternalSectionHeader(title: "statement-password-title".tr()),
         StatementPasswordSetting(account: account),
-        ExternalSectionHeader(title: "statement-source-keep-files".tr()),
+        ExternalSectionHeader(title: "statement-files".tr()),
         KeepStatementFilesSetting(source: source, account: account),
         SizedBox(height: 10),
         SettingsContainer(
@@ -296,7 +301,6 @@ class StatementImportSheet extends StatelessWidget {
           ),
         ],
       ),
-      if (import.driveFileId != null) "statement-source-saved-in-drive".tr(),
     ];
     return PopupFramework(
       title: formatExternalPeriod(import.periodStart, import.periodEnd),
@@ -308,6 +312,7 @@ class StatementImportSheet extends StatelessWidget {
               padding: const EdgeInsetsDirectional.only(bottom: 4),
               child: TextFont(text: line, fontSize: 15, maxLines: 5),
             ),
+          StatementFileRow(import: import),
           SizedBox(height: 12),
           Button(
             key: const ValueKey("statement-source-remove-import"),
@@ -318,6 +323,42 @@ class StatementImportSheet extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+// The statement file that an import kept: where it is, and what it still waits for. A tap opens it. Shows nothing for an
+// import that kept none.
+class StatementFileRow extends StatelessWidget {
+  const StatementFileRow({required this.import, super.key});
+
+  final ExternalImport import;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([knownFiles, fileUploads]),
+      builder: (context, _) {
+        String? driveLink = import.driveFileId == null ? null : driveLinkOf(import.driveFileId!);
+        NamedFile? file = import.namedFileFk != null
+            ? knownFiles.behind(fileLinkOf(import.namedFileFk!))
+            : driveLink == null
+                ? null
+                : knownFiles.behind(driveLink);
+        if (file == null && driveLink == null) return SizedBox.shrink();
+        String? status = file == null ? null : fileStatusText(file.filePk);
+        return Padding(
+          padding: const EdgeInsetsDirectional.only(top: 8),
+          child: SettingsContainerOutlined(
+            key: const ValueKey("statement-import-file"),
+            title: file == null ? "statement-file".tr() : nameOf(file.path),
+            description: status ?? (file == null || file.provider == "" ? googleDrivePlace : file.provider),
+            icon: externalIcon(Icons.description_outlined, Icons.description_rounded),
+            isWideOutlined: true,
+            onTap: () => file == null ? openUrl(driveLink!) : openNamedFile(context, file.filePk),
+          ),
+        );
+      },
     );
   }
 }
@@ -543,9 +584,9 @@ class KeepStatementFilesSetting extends StatelessWidget {
             ),
             child: TextFont(
               key: const ValueKey("statement-source-keep-folder"),
-              text: "statement-source-keep-folder".tr(
-                args: [account.name.trim()],
-              ),
+              text: "statement-files-go-to".tr(args: [
+                storageFolderPlace([statementsFolderName, account.name.trim()]),
+              ]),
               fontSize: 13,
               maxLines: 4,
               textColor: externalSecondaryText(context),

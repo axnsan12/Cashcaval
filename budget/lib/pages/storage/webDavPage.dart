@@ -4,6 +4,7 @@ import 'package:budget/pages/storage/copyBackups.dart';
 import 'package:budget/pages/storage/pickFolderPage.dart';
 import 'package:budget/pages/storage/storageFlow.dart';
 import 'package:budget/struct/driveFolders.dart' show cashcavalDriveFolderName;
+import 'package:budget/struct/files/fileUploads.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
 import 'package:budget/struct/storage/localNetwork.dart';
@@ -173,13 +174,16 @@ class _WebDavPageState extends State<WebDavPage> {
       (address, serverMark) = await widget.check(address, user, password, folder);
       StorageConnection connection =
           StorageConnection.webDav(address: address.toString(), user: user, folder: folder, serverMark: serverMark);
-      if (!await offerToCopyBackups(
-        liveContext(context),
-        to: connection,
-        open: () => openFileStorage(connection, password: password, byUser: true),
-      )) return;
-      await useWebDavStorage(connection, password);
-      if (mounted) popRoute(context, true);
+      bool changed = await fileUploads.whilePaused(() async {
+        if (!await offerToCopyBackups(
+          liveContext(context),
+          to: connection,
+          open: () => openFileStorage(connection, password: password, byUser: true),
+        )) return false;
+        await useWebDavStorage(connection, password);
+        return true;
+      });
+      if (changed && mounted) popRoute(context, true);
     });
   }
 

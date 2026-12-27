@@ -99,6 +99,7 @@ class DavServer {
       case "PUT":
         if (!folders.contains(_parentOf(path))) return empty(409);
         bool existed = files.containsKey(path);
+        if (existed && request.headers.value("if-none-match") == "*") return empty(412);
         files[path] = body;
         return empty(existed ? 204 : 201);
       case "GET":

@@ -1,10 +1,14 @@
 import 'package:budget/pages/storage/storageFlow.dart';
+import 'package:budget/struct/files/fileUploads.dart';
+import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/storage/fileStorage.dart';
 import 'package:budget/struct/storage/storageConnection.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/moreIcons.dart';
 import 'package:budget/widgets/navigationFramework.dart';
+import 'package:budget/widgets/openAttachment.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/settingsContainers.dart';
@@ -67,6 +71,28 @@ Future<void> openChangeStorageSheet(BuildContext context) async {
   if (kind is StorageKind) await pickStorage(liveContext(context), kind);
 }
 
+// Asks for a storage when there is none, because attachments go where the backups go (ST-13). Returns whether there is one.
+Future<bool> ensureStorageForFiles(BuildContext context) async {
+  if (storageConnection != null) return true;
+  dynamic kind = await openBottomSheet(
+    context,
+    Builder(
+      builder: (context) => PopupFramework(
+        title: "storage".tr(),
+        subtitle: "attachments-need-storage".tr(),
+        child: Column(
+          children: [
+            for (StorageKind kind in StorageKind.values)
+              StorageChoice(kind: kind, onTap: () => popRoute(context, kind)),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (kind is StorageKind) await pickStorage(liveContext(context), kind);
+  return storageConnection != null;
+}
+
 // The buttons below the storage in use: one to change it, and one to leave it.
 class StorageButtons extends StatelessWidget {
   const StorageButtons({required this.leaveLabel, required this.onLeave, super.key});
@@ -123,6 +149,8 @@ class StorageChoices extends StatelessWidget {
             ),
             for (StorageKind kind in StorageKind.values)
               StorageChoice(kind: kind, onTap: () => pickStorage(context, kind)),
+            const SizedBox(height: 15),
+            const WaitingFilesRow(),
           ],
         ),
       ),
@@ -169,6 +197,47 @@ class ConnectedStorageHeader extends StatelessWidget {
           StorageButtons(leaveLabel: "disconnect".tr(), onLeave: () => askToDisconnectStorage(context)),
         ],
       ),
+    );
+  }
+}
+
+// The files that wait on this device for their upload, and why (ST-14). A tap tries again, or first asks for what the
+// storage lacks: the password or the permission for the local network. Shows nothing without any.
+class WaitingFilesRow extends StatelessWidget {
+  const WaitingFilesRow({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([fileUploads, loginChanges]),
+      builder: (context, _) {
+        int count = fileUploads.waiting.length;
+        if (count == 0) return const SizedBox.shrink();
+        Object? problem = fileUploads.problem;
+        return Padding(
+          padding: const EdgeInsetsDirectional.only(start: 18, end: 18, bottom: 10),
+          child: SettingsContainerOutlined(
+            key: const ValueKey("waiting-files"),
+            title: count == 1 ? "file-waits-count-one".tr() : "file-waits-count".tr(args: [count.toString()]),
+            description: storageConnection == null
+                ? "file-waits-no-storage".tr()
+                : fileUploads.current != null
+                    ? uploadingText()
+                    : problem == null
+                        ? null
+                        : problem is StorageException && problem.problem == StorageProblem.needsUser
+                            ? "tap-to-upload".tr()
+                            : uploadProblemText(problem),
+            icon: appStateSettings["outlinedIcons"] ? Icons.cloud_upload_outlined : Icons.cloud_upload_rounded,
+            isWideOutlined: true,
+            onTap: () => switch (problem) {
+              StorageException(problem: StorageProblem.refused) => reconnectStorage(context),
+              StorageException(problem: StorageProblem.localNetworkDenied) => allowLocalNetwork(context),
+              _ => fileUploads.run(interactive: true),
+            },
+          ),
+        );
+      },
     );
   }
 }

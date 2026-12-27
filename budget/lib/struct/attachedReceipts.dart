@@ -1,38 +1,47 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:budget/database/tables.dart' show NamedFile;
 import 'package:budget/functions.dart' show driveFileLinkPattern;
 import 'package:budget/struct/cashewAttachments.dart';
+import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/driveFolders.dart';
+import 'package:budget/struct/files/fileReader.dart';
+import 'package:budget/struct/files/fileUploads.dart' show namedFileOf;
+import 'package:budget/struct/files/namedFile.dart';
 import 'package:budget/struct/receiptPhotos.dart';
-import 'package:budget/struct/uploadAttachment.dart';
+import 'package:budget/struct/storage/errorForLog.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:http/http.dart' as http;
 
-// Receipts that are attached to a transaction already. An attachment is a link in the note to a file in
-// the user's Google Drive, uploaded by Cashcaval or by Cashew. The link names neither the file nor its
-// type, so Drive is asked for both when the user starts a scan.
+// Receipts that are attached to a transaction already. An attachment is a link in the note: the link of a named file, or
+// one to a file in the user's Google Drive, which Cashew and Cashcaval up to 7.2.0 uploaded. A Drive link names neither
+// the file nor its type, so Drive is asked for both when the user starts a scan.
 
-final RegExp _driveFileLink =
-    RegExp(driveFileLinkPattern + r'|https?://drive\.google\.com/\S+');
+final RegExp _attachmentLink =
+    RegExp(fileLinkPattern + '|' + driveFileLinkPattern + r'|https?://drive\.google\.com/\S+');
 
-// Returns the Drive file id of an attachment link, or null for any other link. Google documents, on
+// Returns the key of a named file or the id of a Drive file, or null for any other link. Google documents, on
 // docs.google.com, are not files that can be downloaded, so their links return null too.
 String? attachedFileIdOf(String link) {
-  RegExpMatch? match = _driveFileLink.matchAsPrefix(link) as RegExpMatch?;
-  return match == null ? null : driveFileIdOf(match.group(0)!);
+  String? match = _attachmentLink.matchAsPrefix(link)?.group(0);
+  return match == null ? null : fileKeyOfLink(match) ?? driveFileIdOf(match);
 }
 
 // Returns the attachment links of a note in their order, each file once.
 List<String> attachedFileLinks(String note) {
   Set<String> ids = {};
   return [
-    for (RegExpMatch match in _driveFileLink.allMatches(note))
+    for (RegExpMatch match in _attachmentLink.allMatches(note))
       if (attachedFileIdOf(match.group(0)!) case String id when ids.add(id))
         match.group(0)!,
   ];
 }
+
+// Returns the note with `link` in the place of every link to a Drive file.
+String withoutDriveLink(String note, {required String driveFileId, required String link}) => note.replaceAllMapped(
+    _attachmentLink, (match) => attachedFileIdOf(match.group(0)!) == driveFileId ? link : match.group(0)!);
 
 // Whether every file of a photo set is attached to the note. False for photos that came from the camera,
 // the gallery or the file picker.
@@ -70,90 +79,83 @@ class AttachedReceiptException implements Exception {
   String toString() => "AttachedReceiptException(${problem.name})";
 }
 
-// The Drive client that reads attachments. Signs in with Drive access when needed. Tests replace it.
-Future<DriveFiles> Function() attachmentDriveFiles =
-    () async => DriveApiFiles(await driveFileApi());
-
 // The Drive client when this session can use it without asking the user anything, or else null. Tests
 // replace it.
 Future<DriveFiles?> Function() signedInAttachmentDriveFiles = () async =>
-    await ensureDriveFileAccess() ? DriveApiFiles(await driveFileApi()) : null;
+    await ensureDriveFileAccess() ? await openDriveFiles() : null;
 
 // How long Drive may take to answer.
 const Duration _driveTimeout = Duration(seconds: 30);
 
-const List<String> _imageExtensions = [
-  "jpg",
-  "jpeg",
-  "png",
-  "webp",
-  "avif",
-  "heic",
-  "heif",
-  "bmp",
-  "gif",
-];
-
-// The upload puts the time in front of the file's name: "2026-03-04-093000receipt-1.avif".
-final RegExp _uploadTime = RegExp(r'^(\d{4})-(\d{2})-(\d{2})-\d{6}');
-
-// What Drive says about an attachment.
+// What the row of an attachment or Drive says about it.
 class AttachedFile {
   AttachedFile(drive.File file)
       : fullName = file.name ?? "",
         mimeType = file.mimeType ?? "",
         size = int.tryParse(file.size ?? "");
 
+  AttachedFile.named(NamedFile file)
+      : fullName = nameOf(file.path),
+        mimeType = file.mimeType ?? "",
+        size = file.size;
+
   final String fullName;
   final String mimeType;
   final int? size;
 
   // The name of the file as it was picked, without the time of the upload.
-  String get name {
-    String rest = fullName.replaceFirst(_uploadTime, "");
-    return rest.trim().isEmpty ? fullName : rest;
-  }
+  String get name => pickedNameOf(fullName);
 
-  // The day of the upload, or null for a file that was not uploaded as an attachment.
-  DateTime? get uploaded {
-    RegExpMatch? time = _uploadTime.firstMatch(fullName);
-    return time == null
-        ? null
-        : DateTime(int.parse(time.group(1)!), int.parse(time.group(2)!),
-            int.parse(time.group(3)!));
-  }
+  // The day on which it was attached, or null for a file that was not uploaded as an attachment.
+  DateTime? get uploaded => attachedDayOf(fullName);
 
-  // Whether the file is an image or a PDF. Drive doesn't recognize every format, so the name counts too.
-  bool get canBeReceipt {
-    String extension = fullName.split(".").last.toLowerCase();
-    return mimeType.startsWith("image/") ||
-        mimeType == "application/pdf" ||
-        extension == "pdf" ||
-        _imageExtensions.contains(extension);
-  }
+  // Whether the file is an image or a PDF.
+  bool get canBeReceipt => isImageFile(fullName, mimeType) || isPdfFile(fullName, mimeType);
 }
 
-// Returns what Drive says about the files behind the links, by link. Returns nothing about a file that
-// Drive doesn't answer for, and an empty map when the user would have to sign in first.
+// Returns the rows of the attachments that have one, by link. A file in Google Drive has one since version 1017, or since
+// it was copied to another storage.
+Future<Map<String, NamedFile>> _rowsOf(List<String> links) async {
+  Map<String, NamedFile> rows = {};
+  for (String link in links) {
+    String id = attachedFileIdOf(link)!;
+    NamedFile? row =
+        fileKeyOfLink(link) != null ? await namedFileOf(database, id) : await namedFileInDrive(database, id);
+    if (row != null) rows[link] = row;
+  }
+  return rows;
+}
+
+// Describes the files behind the links, by link. Returns nothing about a file that has no row and that Drive doesn't
+// answer for, or that would need the user to sign in first.
 Future<Map<String, AttachedFile>> describeAttachedFiles(
     List<String> links) async {
+  Map<String, AttachedFile> described = {};
   try {
-    DriveFiles? files = await signedInAttachmentDriveFiles();
-    if (files == null) return {};
-    Map<String, AttachedFile> described = {};
+    for (MapEntry<String, NamedFile> row in (await _rowsOf(links)).entries) {
+      described[row.key] = AttachedFile.named(row.value);
+    }
+    List<String> inDrive = _withoutRow(links, described);
+    DriveFiles? files = inDrive.isEmpty ? null : await signedInAttachmentDriveFiles();
+    if (files == null) return described;
     await Future.wait([
-      for (String link in links)
+      for (String link in inDrive)
         files
             .details(attachedFileIdOf(link)!)
             .timeout(_driveTimeout)
             .then((file) => described[link] = AttachedFile(file))
             .then((_) {}, onError: (_) {}),
     ]);
-    return described;
+    files.close();
   } catch (e) {
-    return {};
+    print("Error describing attachments: " + errorForLog(e));
   }
+  return described;
 }
+
+// The links to Google Drive of files that Cashcaval has no row for.
+List<String> _withoutRow(List<String> links, Map<String, Object> rows) =>
+    [for (String link in links) if (!rows.containsKey(link) && fileKeyOfLink(link) == null) link];
 
 AttachedReceiptException _driveProblem(Object error) {
   if (error is AttachedReceiptException) return error;
@@ -168,10 +170,10 @@ AttachedReceiptException _driveProblem(Object error) {
   return const AttachedReceiptException(AttachedReceiptProblem.failed);
 }
 
-// Reads the files behind the attachment links from the user's Drive, in order, as if the user had picked
-// them. Takes the files that `kept` still holds from there instead. Calls onProgress with the share of the
-// content that has arrived, from 0 to 1. Throws an AttachedReceiptException that names the problem, before
-// anything is downloaded when a file is missing or is neither an image nor a PDF.
+// Reads the files behind the attachment links, in order, as if the user had picked them. Takes the files that `kept`
+// still holds from there instead. Calls onProgress with the share of the content that has arrived, from 0 to 1. Throws an
+// AttachedReceiptException that names the problem with a file in Google Drive, before anything is downloaded when a file
+// is missing or is neither an image nor a PDF. Other files throw as readNamedFile does.
 Future<List<PickedReceiptFile>> readAttachedReceipts(
   List<String> links, {
   ReceiptPhotoSet? kept,
@@ -186,7 +188,22 @@ Future<List<PickedReceiptFile>> readAttachedReceipts(
     for (String link in links)
       if (!read.containsKey(link)) link
   ];
-  if (missing.isNotEmpty) {
+  if (missing.isEmpty) return [for (String link in links) read[link]!];
+
+  Map<String, NamedFile> rows = await _rowsOf(missing);
+  for (String link in missing) {
+    if (fileKeyOfLink(link) != null && !rows.containsKey(link)) {
+      throw const FileProblemException(FileProblem.unknown);
+    }
+  }
+  for (NamedFile row in rows.values) {
+    _checkReceipt(AttachedFile.named(row));
+  }
+  List<String> inDrive = _withoutRow(missing, rows);
+  // The files without a row come first, because most problems are theirs.
+  int parts = rows.length + (inDrive.isEmpty ? 0 : 1), done = 0;
+  void onPart(double share) => onProgress?.call((done + share) / parts);
+  if (inDrive.isNotEmpty) {
     if (!await googleConnectionCheck()) {
       throw const AttachedReceiptException(AttachedReceiptProblem.offline);
     }
@@ -199,12 +216,28 @@ Future<List<PickedReceiptFile>> readAttachedReceipts(
           : AttachedReceiptProblem.signedOut);
     }
     try {
-      read.addAll(await _download(files, missing, onProgress));
+      read.addAll(await _download(files, inDrive, onPart));
     } catch (e) {
       throw _driveProblem(e);
+    } finally {
+      files.close();
     }
+    done++;
+  }
+  for (MapEntry<String, NamedFile> row in rows.entries) {
+    read[row.key] = PickedReceiptFile(
+      name: AttachedFile.named(row.value).name,
+      bytes: await readNamedFile(database, row.value.filePk, onProgress: onPart),
+    );
+    done++;
   }
   return [for (String link in links) read[link]!];
+}
+
+void _checkReceipt(AttachedFile file) {
+  if (!file.canBeReceipt) {
+    throw AttachedReceiptException(AttachedReceiptProblem.notReceipt, name: file.name);
+  }
 }
 
 Future<Map<String, PickedReceiptFile>> _download(DriveFiles files,
@@ -225,12 +258,7 @@ Future<Map<String, PickedReceiptFile>> _download(DriveFiles files,
     throw AttachedReceiptException(AttachedReceiptProblem.unavailable,
         fileIds: unavailable);
   }
-  for (AttachedFile file in details.values) {
-    if (!file.canBeReceipt) {
-      throw AttachedReceiptException(AttachedReceiptProblem.notReceipt,
-          name: file.name);
-    }
-  }
+  details.values.forEach(_checkReceipt);
 
   int total = details.values.fold(0, (sum, file) => sum + (file.size ?? 0));
   int before = 0;

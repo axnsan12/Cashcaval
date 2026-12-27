@@ -4,10 +4,13 @@ import 'dart:convert';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/exchangeRateUpdates.dart';
+import 'package:budget/struct/files/fileUploads.dart';
+import 'package:budget/struct/files/localFiles.dart';
 import 'package:budget/struct/external/matchRunner.dart' show matchScheduler;
 import 'package:budget/struct/localBackups.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/storage/errorForLog.dart';
 import 'package:budget/struct/storage/storageConnection.dart' show webDavPasswordSecret;
 import 'package:budget/struct/sync/syncLock.dart';
 import 'package:budget/struct/syncClient.dart';
@@ -53,6 +56,7 @@ Future<void> closeAppData() async {
 // current ones.
 Future<bool> replaceAppData(Uint8List bytes) async {
   await cancelAndPreventSyncOperation();
+  await fileUploads.stop();
   // No background sync may write to the new data what it knows about the old. The app restarts with the lock.
   void Function() giveBackLock = await syncLock.hold();
   LocalBackup? snapshot = await createSafetySnapshot(SafetySnapshotReason.restore);
@@ -85,6 +89,7 @@ const String deletingAppDataPreference = "deletingAppData";
 // database file itself, for a database that doesn't open. Once this returns, the app must restart.
 Future<void> deleteAppData({bool deleteFile = false}) async {
   await cancelAndPreventSyncOperation();
+  await fileUploads.stop();
   void Function() giveBackLock = await syncLock.hold();
   await sharedPreferences.setBool(deletingAppDataPreference, true);
   try {
@@ -97,6 +102,7 @@ Future<void> deleteAppData({bool deleteFile = false}) async {
     rethrow;
   }
   settingsDeleted = true;
+  await _deleteLocalFiles();
   await _deleteStoragePassword();
   await sharedPreferences.clear();
 }
@@ -110,6 +116,15 @@ Future<void> _deleteStoragePassword() async {
   }
 }
 
+// Deletes the files on this device, also those that no storage has yet.
+Future<void> _deleteLocalFiles() async {
+  try {
+    await localFiles.deleteAll();
+  } catch (e) {
+    print("Error deleting the files on this device: " + errorForLog(e));
+  }
+}
+
 // Finishes a deleteAppData that the end of the app cut off. Otherwise the app would start empty but
 // still signed in, and a sync would bring the data back. Runs before anything reads the settings. A
 // database that doesn't open stays for the popup that offers to reset it.
@@ -117,6 +132,7 @@ Future<void> finishDeletingAppData() async {
   if (sharedPreferences.getBool(deletingAppDataPreference) != true) return;
   try {
     await database.deleteEverything();
+    await _deleteLocalFiles();
     await _deleteStoragePassword();
     await sharedPreferences.clear();
   } catch (e) {

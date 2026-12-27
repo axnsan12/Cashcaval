@@ -13,8 +13,8 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'fakes/fake_drive_files.dart';
 import 'fakes/fake_pdf_reader.dart';
+import 'helpers/file_storage.dart';
 import 'helpers/pdf_fixture.dart';
 import 'helpers/pdf_statement_fixtures.dart';
 import 'helpers/widget_harness.dart';
@@ -244,53 +244,37 @@ void main() {
       ..password = "nov-2026"
       ..protected = true;
     ExternalImportResult result = await import(btNovember(), file);
-    FakeDriveFiles drive = FakeDriveFiles();
+    TestFiles files = await connectTestFiles();
+    Future<List<int>> kept(StatementFile file) async {
+      String? filePk = await keepStatementFile(db,
+          account: account,
+          source: source,
+          importPk: result.importPk!,
+          file: file,
+          periodEnd: DateTime(2026, 11, 5),
+          pdfReader: reader);
+      return files.local.waitingFiles[filePk]!;
+    }
 
-    Future<List<int>> uploaded(String id) async =>
-        [for (List<int> chunk in await drive.media[id]!.stream.toList()) ...chunk];
-
-    StatementUpload? original = await keepStatementFile(db, drive,
-        account: account,
-        source: source,
-        importPk: result.importPk!,
-        file: file,
-        periodEnd: DateTime(2026, 11, 5),
-        pdfReader: reader);
-    expect(original!.fileName, "2026-11-05 Meridian Card statement.pdf");
-    expect(await uploaded(original.fileId), file.bytes);
+    expect(await kept(file), file.bytes);
     expect(reader.decryptedCopies, 0);
     expect((await db.select(db.externalImports).get()).single.keptCopy, ExternalKeptCopy.original);
 
     await db.externalAccountsDao
         .setSourceConfig(source.externalSourcePk, "keepFiles", ExternalKeptCopy.decrypted.name);
-    StatementUpload? decrypted = await keepStatementFile(db, drive,
-        account: account,
-        source: source,
-        importPk: result.importPk!,
-        file: file,
-        periodEnd: DateTime(2026, 11, 5),
-        pdfReader: reader);
-    expect(await uploaded(decrypted!.fileId), FakePdfReader.decryptedBytes);
+    expect(await kept(file), FakePdfReader.decryptedBytes);
     expect(reader.decryptedCopies, 1);
     expect(reader.tried.last, "nov-2026");
     expect((await db.select(db.externalImports).get()).single.keptCopy, ExternalKeptCopy.decrypted);
-    expect(drive.media[decrypted.fileId]!.contentType, "application/pdf");
+    expect([for (NamedFile f in await db.select(db.namedFiles).get()) f.path], [
+      "Statements/Meridian Card/2026-11-05 Meridian Card statement.pdf",
+      "Statements/Meridian Card/2026-11-05 Meridian Card statement (2).pdf",
+    ]);
 
-    // A PDF without a password has nothing to remove: the original goes up as the decrypted copy.
+    // A PDF without a password has nothing to remove: the original is kept as the decrypted copy.
     StatementFile open = pdfFile("meridian-open.pdf");
-    StatementUpload? same = await keepStatementFile(db, drive,
-        account: account,
-        source: source,
-        importPk: result.importPk!,
-        file: open,
-        periodEnd: DateTime(2026, 11, 5),
-        pdfReader: reader);
-    expect(await uploaded(same!.fileId), open.bytes);
+    expect(await kept(open), open.bytes);
     expect(reader.decryptedCopies, 1);
-    expect(
-      drive.files.values.where((f) => f.$1.mimeType == "application/vnd.google-apps.folder"),
-      hasLength(3),
-    );
   });
 
   test('a PDF file is recognised by its extension or its header', () {

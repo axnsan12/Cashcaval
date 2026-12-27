@@ -5,6 +5,7 @@ import 'dart:math' show max;
 import 'dart:typed_data';
 
 import 'package:budget/struct/databaseGlobal.dart' show uuid;
+import 'package:budget/struct/storage/errorForLog.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
 import 'package:budget/struct/sync/serverClock.dart';
 import 'package:flutter/foundation.dart';
@@ -57,26 +58,34 @@ class WebDavStorage implements FileStorage {
         ],
       );
 
-  Uri _file(String path) => _uri(address, [..._segments(folder), ..._segments(path)]);
+  Uri _file(String path) => _uri(address, [..._segments(folder), ...partsOfPath(path)]);
 
   Future<http.StreamedResponse> _send(
     String method,
     Uri uri, {
     Map<String, String> headers = const {},
     Uint8List? body,
+    void Function(int bytes)? onSent,
     Duration timeout = _answerTimeout,
   }) async {
     if (serverMark != null && !await (_isKnownServer ??= _checkServerMark())) {
       throw const StorageException(StorageProblem.wrongAddress);
     }
-    http.Request request = http.Request(method, uri);
+    http.BaseRequest request;
+    // A browser takes the whole file before it sends any of it, so there is no progress to tell.
+    if (body != null && onSent != null && !kIsWeb) {
+      http.StreamedRequest streamed = http.StreamedRequest(method, uri)..contentLength = body.length;
+      unawaited(streamed.sink.addStream(countedChunks(body, onSent)).whenComplete(streamed.sink.close));
+      request = streamed;
+    } else {
+      request = http.Request(method, uri)..bodyBytes = body ?? Uint8List(0);
+    }
     // Only a download may go on at another address. The other methods would turn into a GET there.
     request.followRedirects = method == "GET";
     request.headers.addAll({
       "Authorization": "Basic ${base64.encode(utf8.encode("$user:$password"))}",
       ...headers,
     });
-    if (body != null) request.bodyBytes = body;
     try {
       return await _client.send(request).timeout(timeout);
     } catch (e) {
@@ -84,11 +93,12 @@ class WebDavStorage implements FileStorage {
     }
   }
 
-  Future<Uint8List> _bodyOf(http.StreamedResponse response) async {
+  Future<Uint8List> _bodyOf(http.StreamedResponse response, {void Function(int bytes)? onProgress}) async {
     BytesBuilder bytes = BytesBuilder(copy: false);
     try {
       await for (List<int> chunk in response.stream.timeout(_answerTimeout)) {
         bytes.add(chunk);
+        onProgress?.call(bytes.length);
       }
     } catch (e) {
       throw _connectionProblem(e);
@@ -129,7 +139,7 @@ class WebDavStorage implements FileStorage {
   @override
   Future<StorageListing> list(String folder) async {
     StorageListing? listing =
-        await _list(_uri(address, [..._segments(this.folder), ..._segments(folder)], isFolder: true), depth: 1);
+        await _list(_uri(address, [..._segments(this.folder), ...partsOfPath(folder)], isFolder: true), depth: 1);
     if (listing != null) return listing;
     // The folder is missing only when the user's files are there. In another network, another device can have the address
     // of a server at home. It would get all data into a folder that looks empty, and its clock would count.
@@ -147,7 +157,9 @@ class WebDavStorage implements FileStorage {
   // open WebDAV server counts always, because hardly any other device answers 207.
   Future<bool> _checkServerMark() async {
     String mark = await _askWithoutPassword();
-    return mark == serverMark && (byUser || mark.contains(" ") || mark == "207");
+    if (mark != serverMark) return false;
+    if (byUser || mark.contains(" ") || mark == "207") return true;
+    throw const StorageException(StorageProblem.needsUser);
   }
 
   // Returns the status of the answer, and the realm in which the server asks for the password: "401 Nextcloud".
@@ -178,34 +190,56 @@ class WebDavStorage implements FileStorage {
       kIsWeb || !address.isScheme("http") ? null : await _askWithoutPassword();
 
   @override
-  Future<Uint8List> read(String path) async {
+  Future<Uint8List> read(String path, {void Function(int bytes)? onProgress}) async {
     http.StreamedResponse response = await _send("GET", _file(path));
-    Uint8List body = await _bodyOf(response);
+    Uint8List body = await _bodyOf(response, onProgress: response.statusCode == 200 ? onProgress : null);
     if (response.statusCode != 200) throw _refusal(response.statusCode);
     return body;
   }
 
-  Future<int> _put(String path, Uint8List bytes, String mimeType) async => _statusOf(await _send(
+  Future<int> _put(
+    String path,
+    Uint8List bytes,
+    String mimeType, {
+    required bool onlyNew,
+    void Function(int bytes)? onProgress,
+  }) async =>
+      _statusOf(await _send(
         "PUT",
         _file(path),
-        headers: {"Content-Type": mimeType},
+        // A browser asks the server for permission to send the header, and not every server gives it.
+        headers: {"Content-Type": mimeType, if (onlyNew && !kIsWeb) "If-None-Match": "*"},
         body: bytes,
+        onSent: onProgress,
         timeout: _uploadTimeout(bytes.length),
       ));
 
   static bool _isDone(int status) => status >= 200 && status < 300;
 
   @override
-  Future<void> write(String path, Uint8List bytes, {String? mimeType}) async {
-    mimeType ??= "application/octet-stream";
-    int status = await _put(path, bytes, mimeType);
+  Future<String?> write(
+    String path,
+    Uint8List bytes, {
+    String? mimeType,
+    bool onlyNew = false,
+    void Function(int bytes)? onProgress,
+  }) async {
+    Future<int> put() => _put(
+          path,
+          bytes,
+          mimeType ?? "application/octet-stream",
+          onlyNew: onlyNew,
+          onProgress: onProgress,
+        );
+    int status = await put();
     // The server answers that way when the folder of the file is missing.
     if (status == 404 || status == 409) {
-      List<String> segments = _segments(path);
-      await _createFolders(segments.sublist(0, segments.length - 1));
-      status = await _put(path, bytes, mimeType);
+      List<String> parts = partsOfPath(path);
+      await _createFolders(parts.sublist(0, parts.length - 1));
+      status = await put();
     }
     if (!_isDone(status)) throw _refusal(status, writing: true);
+    return null;
   }
 
   // Creates the folders of the path one after another. Whether a folder can't be created or exists already differs
@@ -292,6 +326,7 @@ class WebDavStorage implements FileStorage {
           403 => writing ? StorageProblem.readOnly : StorageProblem.denied,
           405 || 423 when writing => StorageProblem.readOnly,
           404 || 410 when !writing => StorageProblem.missing,
+          412 when writing => StorageProblem.taken,
           502 || 503 || 504 => StorageProblem.unreachable,
           507 => StorageProblem.full,
           _ => StorageProblem.failed,
@@ -300,7 +335,7 @@ class WebDavStorage implements FileStorage {
       );
 
   static StorageException _connectionProblem(Object error) {
-    print("Error reaching the WebDAV server: " + error.toString());
+    print("Error reaching the WebDAV server: " + errorForLog(error));
     if (error is StorageException) return error;
     if (kIsWeb && error is! TimeoutException) return const StorageException(StorageProblem.blockedByBrowser);
     if (error is TlsException) {

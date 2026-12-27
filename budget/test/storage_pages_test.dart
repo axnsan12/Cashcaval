@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show InternetAddress;
 import 'dart:typed_data';
 
 import 'package:budget/colors.dart';
@@ -9,9 +10,13 @@ import 'package:budget/pages/storage/pickFolderPage.dart';
 import 'package:budget/pages/storage/storageFlow.dart';
 import 'package:budget/pages/storage/webDavPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/files/fileUploads.dart';
+import 'package:budget/struct/files/knownFiles.dart';
+import 'package:budget/struct/files/localFiles.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
+import 'package:budget/struct/storage/localNetwork.dart';
 import 'package:budget/struct/storage/storageConnection.dart';
 import 'package:budget/struct/storage/webDavStorage.dart';
 import 'package:budget/struct/syncClient.dart';
@@ -19,6 +24,7 @@ import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart';
+import 'package:budget/widgets/openAttachment.dart' show fileStatusText;
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/saveBottomButton.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -30,6 +36,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/fake_file_storage.dart';
+import 'fakes/memory_local_files.dart';
 import 'fakes/memory_secret_store.dart';
 import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
@@ -93,8 +100,12 @@ void main() {
     openedByUser = [];
     openFileStorage = (_, {password, byUser = false}) async {
       openedByUser.add(byUser);
-      return storage;
+      return storage..closed = false;
     };
+    localFiles = MemoryLocalFiles();
+    fileUploads.reset();
+    knownFiles.show(const []);
+    global.database = FinanceDatabase(NativeDatabase.memory());
     storageRefused = false;
     entireAppLoaded = true;
     await loadTestSettings();
@@ -102,6 +113,7 @@ void main() {
   });
 
   tearDown(() async {
+    await global.database.close();
     openFileStorage = openStorage;
     googleUser = null;
     await global.sharedPreferences.remove(storageConnectionPreference);
@@ -479,15 +491,12 @@ void main() {
       }
       openFileStorage = (connection, {password, byUser = false}) async {
         openedByUser.add(byUser);
-        if (connection.place == nextcloud.place) return old;
+        if (connection.place == nextcloud.place) return old..closed = false;
         passwordOfNext = password;
-        return next;
+        return next..closed = false;
       };
       await saveWebDavConnection(nextcloud, "x");
-      global.database = FinanceDatabase(NativeDatabase.memory());
     });
-
-    tearDown(() => global.database.close());
 
     // Connects a second server in the form, up to the first question.
     Future<void> connectNext(WidgetTester tester, {double textScale = 1}) async {
@@ -644,11 +653,87 @@ void main() {
     });
   });
 
-  group('a sync', () {
-    // The storage fails before the sync reads the database.
-    setUp(() => global.database = FinanceDatabase(NativeDatabase.memory()));
-    tearDown(() => global.database.close());
+  group('files on Data Backup', () {
+    setUp(() => saveWebDavConnection(nextcloud, "x"));
 
+    for (double textScale in [1.0, 1.5]) {
+      testWidgets('say how many wait and why at text scale $textScale', (tester) async {
+        storage.failure = const StorageException(StorageProblem.unreachable);
+        await addFile(global.database, bytes: Uint8List(3), path: "a.txt");
+        await addFile(global.database, bytes: Uint8List(4), path: "b.txt");
+        await tester.runAsync(() => fileUploads.run());
+        await open(tester, const AccountsPage(), textScale: textScale);
+        expect(find.text("2 files waiting to upload"), findsOneWidget);
+        expect(find.text("Server not reachable"), findsOneWidget);
+        expectWholeTexts(tester);
+        storage.failure = null;
+        await tester.ensureVisible(find.byKey(const ValueKey("waiting-files")));
+        await settle(tester);
+        await tester.tap(find.byKey(const ValueKey("waiting-files")));
+        await settle(tester);
+        expect(storage.files, hasLength(2));
+        expect(find.byKey(const ValueKey("waiting-files")), findsNothing);
+      });
+    }
+
+    testWidgets('lead to the password when the server refuses it', (tester) async {
+      storage.failure = const StorageException(StorageProblem.refused, status: 401);
+      await addFile(global.database, bytes: Uint8List(3), path: "a.txt");
+      await tester.runAsync(() => fileUploads.run());
+      await open(tester, const AccountsPage());
+      await tester.ensureVisible(find.byKey(const ValueKey("waiting-files")));
+      await settle(tester);
+      int calls = storage.calls;
+      await tester.tap(find.byKey(const ValueKey("waiting-files")));
+      await settle(tester);
+      expect(find.byType(WebDavPage), findsOneWidget);
+      expect(storage.calls, calls, reason: "the refused password isn't sent again");
+    });
+
+    for (double textScale in [1.0, 1.5]) {
+      testWidgets('ask for the local network when Android blocks it at text scale $textScale', (tester) async {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(localNetworkChannel, (_) async => false);
+        addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(localNetworkChannel, null));
+        var lookUp = lookUpHost;
+        lookUpHost = (host) async => [InternetAddress(host)];
+        addTearDown(() => lookUpHost = lookUp);
+        await saveWebDavConnection(
+            const StorageConnection.webDav(address: "https://192.168.1.20/dav", user: "mira", folder: "Cashcaval"), "x");
+        storage.failure = const StorageException(StorageProblem.localNetworkDenied);
+        String filePk = await addFile(global.database, bytes: Uint8List(3), path: "a.txt");
+        await tester.runAsync(() => fileUploads.run());
+        await open(tester, const AccountsPage(), textScale: textScale);
+        expect(fileStatusText(filePk), "Waiting to upload · No access to the local network");
+        expectWholeTexts(tester);
+        await tester.ensureVisible(find.byKey(const ValueKey("waiting-files")));
+        await settle(tester);
+        await tester.tap(find.byKey(const ValueKey("waiting-files")));
+        await settle(tester);
+        expect(find.text("Local Network Access"), findsOneWidget);
+      });
+    }
+
+    testWidgets('that the server takes only from the user say so, and go with a sync of the user', (tester) async {
+      storage.failure = const StorageException(StorageProblem.needsUser);
+      String filePk = await addFile(global.database, bytes: Uint8List(3), path: "a.txt");
+      await tester.runAsync(() => fileUploads.run());
+      expect(openedByUser, [false]);
+      await open(tester, const AccountsPage());
+      expect(find.text("Tap to upload"), findsOneWidget);
+      expect(fileStatusText(filePk), "Waiting to upload · Start it on Data Backup");
+      storage.failure = null;
+      appStateSettings["backupSync"] = appStateSettings["autoBackups"] = false;
+      await tester.runAsync(() => runAllCloudFunctions(navigatorKey.currentContext!));
+      await settle(tester);
+      expect(openedByUser, [false, true]);
+      expect(storage.files.keys, ["a.txt"]);
+      await tester.pump(const Duration(seconds: 3));
+    });
+  });
+
+  group('a sync', () {
     Future<bool> sync(WidgetTester tester, {bool quiet = false}) async {
       await saveWebDavConnection(nextcloud, "x");
       await open(tester, const Scaffold());
@@ -680,12 +765,14 @@ void main() {
       expect(find.text("Syncing Failed"), findsNothing);
       expect(canSyncData, isTrue);
       expect(openedByUser, [false]);
+      expect(global.sharedPreferences.getInt("storageRefusedAt"), isNull);
     });
 
     testWidgets('with a refused password offers to connect again, and asks the server no more', (tester) async {
       storage.failure = const StorageException(StorageProblem.refused, status: 401);
       expect(await sync(tester, quiet: true), isFalse);
       expect(storageSignInFailed, isTrue);
+      expect(global.sharedPreferences.getInt("storageRefusedAt"), isNotNull, reason: "the hourly job waits, too");
       await tester.tap(find.text("Reconnect"));
       await settle(tester);
       expect(find.byType(WebDavPage), findsOneWidget);

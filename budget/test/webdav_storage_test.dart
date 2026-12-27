@@ -162,14 +162,15 @@ void main() {
       WebDavStorage storage, {
       required int answers,
       String? challenge,
+      StorageProblem problem = StorageProblem.wrongAddress,
     }) async {
       server
         ..isOpen = false
         ..refusal = answers
         ..challenge = challenge
         ..passwords.clear();
-      await expectLater(storage.list("Sync"), throwsProblem(StorageProblem.wrongAddress));
-      await expectLater(storage.write("Sync/b", bytes("b")), throwsProblem(StorageProblem.wrongAddress));
+      await expectLater(storage.list("Sync"), throwsProblem(problem));
+      await expectLater(storage.write("Sync/b", bytes("b")), throwsProblem(problem));
       expect(server.passwords, [null], reason: "it answers $answers");
     }
 
@@ -198,7 +199,7 @@ void main() {
           ..challenge = challenge;
         var open = await connect();
         expect((await open(byUser: true).list("Sync")).files, isEmpty);
-        await expectNoPassword(open(), answers: 401, challenge: challenge);
+        await expectNoPassword(open(), answers: 401, challenge: challenge, problem: StorageProblem.needsUser);
         for (int status in [200, 404]) {
           await expectNoPassword(open(byUser: true), answers: status);
         }

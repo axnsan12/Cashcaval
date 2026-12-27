@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/compositeTransactionPage.dart';
-import 'package:budget/pages/external/statementPreviewPage.dart';
 import 'package:budget/pages/receiptReviewPage.dart' show receiptScanAttachPhotoSetting;
 import 'package:budget/pages/sharedFiles/sharedFilesFlow.dart';
 import 'package:budget/struct/ai/aiProviders.dart';
@@ -22,9 +21,9 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:image/image.dart' as img;
 
-import 'fakes/fake_drive_files.dart';
 import 'fakes/fake_pdf_reader.dart';
 import 'fakes/memory_secret_store.dart';
+import 'helpers/file_storage.dart';
 import 'helpers/pdf_fixture.dart';
 import 'helpers/pdf_statement_fixtures.dart';
 import 'helpers/settle_io.dart' show settleIo, appears, disappears;
@@ -52,14 +51,13 @@ void main() {
     await loadAppFonts();
   });
 
-  setUp(() {
+  setUp(() async {
     secretStore = MemorySecretStore();
     statementPasswords = StatementPasswords(web: false);
     statementPdfReader = FakePdfReader(
       fragmentsOf([[const PdfFixtureText(40, 40, "FRESHMART")]]),
     );
-    FakeDriveFiles drive = FakeDriveFiles();
-    statementDriveFiles = () async => drive;
+    await connectTestFiles();
     keptReceiptPhotos = null;
   });
   tearDown(() => statementPdfReader = const PdfiumStatementReader());

@@ -9,7 +9,10 @@ import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
 import 'package:budget/struct/attachedReceipts.dart';
 import 'package:budget/struct/compositeTransactions.dart' show GoalAndBudgets, goalAndBudgetsOfNewItem;
 import 'package:budget/struct/databaseGlobal.dart' as global;
-import 'package:budget/struct/receiptPhotoUpload.dart';
+import 'package:budget/struct/files/fileReader.dart';
+import 'package:budget/struct/files/fileUploads.dart';
+import 'package:budget/struct/files/namedFile.dart';
+import 'package:budget/struct/storage/fileStorage.dart';
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/sharedFiles/sharedFile.dart';
@@ -24,10 +27,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'fakes/fake_drive_files.dart';
 import 'fakes/memory_secret_store.dart';
 import 'helpers/external_pages_harness.dart';
+import 'helpers/file_storage.dart';
 import 'helpers/settle_io.dart' show appears, disappears, settleIo;
 import 'helpers/widget_harness.dart';
 
-// A new transaction with shared files (SH-05 of docs/features/share-target.md): they are uploaded after the save,
+// A new transaction with shared files (SH-05 of docs/features/share-target.md): they are attached on the save,
 // and their links go in the note. Data is invented.
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -42,9 +46,7 @@ void main() {
     name: "invoice.pdf",
     bytes: Uint8List.fromList(utf8.encode("%PDF-1.4 invented")),
   );
-  // The names of the uploaded files, and whether each was compressed.
-  late List<(String, bool)> uploads;
-  late bool uploadFails;
+  late TestFiles files;
 
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -63,16 +65,13 @@ void main() {
     });
     secretStore = MemorySecretStore();
     keptReceiptPhotos = null;
-    uploads = [];
-    uploadFails = false;
-    receiptPhotoUploader = (file,
-        {required mayAskForAccess, required cancellation, required onSent}) async {
-      if (uploadFails) throw "invented outage";
-      uploads.add((file.name, file.compressed));
-      return "https://drive.google.com/file/d/${file.name}/view";
-    };
+    files = await connectTestFiles();
   });
-  tearDown(() => receiptPhotoUploader = uploadReceiptPhoto);
+
+  // The names of the attached files, without the time in front, in the order in which they were added.
+  Future<List<String>> attached(WidgetTester tester, FinanceDatabase db) => dbRun(tester, () async => [
+        for (NamedFile file in await db.select(db.namedFiles).get()) pickedNameOf(file.path),
+      ]);
 
   // Opens the add page of a new transaction with an amount and a category, so it can be saved.
   Future<FinanceDatabase> openPage(
@@ -137,45 +136,57 @@ void main() {
     expect(find.text("Uploads on save"), findsNWidgets(2));
     // A transfer has no place for the files.
     expect(find.text("Transfer"), findsNothing);
-    expect(uploads, isEmpty);
+    expect(files.local.waitingFiles, isEmpty);
 
     await tester.tap(saveButton());
     await settleIo(tester, until: disappears(find.byType(AddTransactionPage)));
-    expect(uploads, [("boiler.jpg", true), ("invoice.pdf", false)]);
+    // Compression turns the photo into a JPEG.
+    expect(await attached(tester, db), unorderedEquals(["boiler.jpg", "invoice.pdf"]));
     Transaction saved = (await transactions(tester, db)).single;
     expect(saved.name, "Boiler service");
-    expect(saved.note.split("\n"), [
-      "https://drive.google.com/file/d/boiler.jpg/view",
-      "https://drive.google.com/file/d/invoice.pdf/view",
-    ]);
+    List<String> keys = [for (String link in saved.note.split("\n")) fileKeyOfLink(link)!];
+    expect(keys, hasLength(2));
+    expect(keys.last, fileKeyOf(invoice.bytes));
+    await dbRun(tester, () => fileUploads.run());
+    expect(files.storage.files.keys.map(pickedNameOf), unorderedEquals(["boiler.jpg", "invoice.pdf"]));
     await dismissSnackbars(tester);
   });
 
   testWidgets('a file that is taken out stays out, and Compress applies to this save', (tester) async {
-    await openPage(tester, [photo, invoice]);
+    FinanceDatabase db = await openPage(tester, [photo, invoice]);
     await tester.tap(find.byKey(const ValueKey("shared-file-remove-invoice.pdf")));
     await tester.tap(find.byKey(const ValueKey("compress-photos")));
     await settle(tester);
     expect(find.text("invoice.pdf"), findsNothing);
     await tester.tap(saveButton());
     await settleIo(tester, until: disappears(find.byType(AddTransactionPage)));
-    expect(uploads, [("boiler.png", false)]);
+    expect(await attached(tester, db), ["boiler.png"]);
+    expect((await transactions(tester, db)).single.note, fileLinkOf(fileKeyOf(photo.bytes)));
     await dismissSnackbars(tester);
   });
 
-  testWidgets('an upload that fails leaves the transaction saved', (tester) async {
-    uploadFails = true;
+  testWidgets('without a connection, the transaction is saved with the link and the file waits', (tester) async {
+    files.storage.failure = const StorageException(StorageProblem.unreachable);
     FinanceDatabase db = await openPage(tester, [invoice]);
     expect(find.byKey(const ValueKey("compress-photos")), findsNothing);
     await tester.tap(saveButton());
-    await settleIo(tester, until: appears(find.text("Attachment Upload Failed")));
-    expect((await transactions(tester, db)).single.note, "");
-
-    uploadFails = false;
-    await tester.tap(find.text("Try Again"));
     await settleIo(tester, until: disappears(find.byType(AddTransactionPage)));
-    expect((await transactions(tester, db)).single.note,
-        "https://drive.google.com/file/d/invoice.pdf/view");
+    expect((await transactions(tester, db)).single.note, fileLinkOf(fileKeyOf(invoice.bytes)));
+    expect(files.local.waitingFiles, hasLength(1));
+    expect(fileUploads.waiting, hasLength(1));
+    await dismissSnackbars(tester);
+  });
+
+  testWidgets('without a storage, the save asks for one', (tester) async {
+    await tester.runAsync(() => connectTestFiles(connected: false));
+    FinanceDatabase db = await openPage(tester, [invoice]);
+    await tester.tap(saveButton());
+    await settleIo(tester, until: appears(find.text("For attachments, sync and backups")));
+    expect(find.text("WebDAV"), findsOneWidget);
+    await tester.tapAt(const Offset(200, 10));
+    await settleIo(tester, until: disappears(find.byType(AddTransactionPage)));
+    expect((await transactions(tester, db)).single.note, "");
+    expect(await attached(tester, db), isEmpty);
     await dismissSnackbars(tester);
   });
 
@@ -183,7 +194,7 @@ void main() {
     FinanceDatabase db = await openPage(tester, [invoice]);
     await tester.binding.handlePopRoute();
     await settle(tester);
-    expect(uploads, isEmpty);
+    expect(files.local.waitingFiles, isEmpty);
     expect(await transactions(tester, db), isEmpty);
   });
 

@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:budget/colors.dart';
 import 'package:budget/database/generatePreviewData.dart' show checkLockedFeatureIfInDemoMode;
 import 'package:budget/functions.dart';
 import 'package:budget/pages/storage/webDavPage.dart';
+import 'package:budget/struct/files/fileUploads.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/storage/localNetwork.dart';
 import 'package:budget/struct/storage/storageConnection.dart';
@@ -47,8 +50,10 @@ String megabytesText(BuildContext context, int bytes) =>
 Future<void> useWebDavStorage(StorageConnection connection, String password) async {
   StorageConnection? before = storageConnection;
   await stopRunningSync();
+  await fileUploads.stop();
   await saveWebDavConnection(connection, password);
   storageRefused = false;
+  await forgetRefusal();
   if (before?.isSameStorage(connection) != true) await _forgetLastStorage();
   refreshUIAfterLoginChange();
 }
@@ -57,6 +62,7 @@ Future<void> useWebDavStorage(StorageConnection connection, String password) asy
 Future<void> useGoogleDriveStorage() async {
   if (googleSignInConnectsStorage) return;
   await stopRunningSync();
+  await fileUploads.stop();
   await saveGoogleDriveConnection();
   await _forgetLastStorage();
   refreshUIAfterLoginChange();
@@ -95,6 +101,7 @@ Future<void> syncNewStorage(BuildContext context) async {
   } finally {
     loadingIndeterminateKey.currentState?.setVisibility(false);
   }
+  unawaited(fileUploads.run(interactive: !isGoogleDriveStorage));
 }
 
 // Lets the user enter the password again, after the storage has refused the one that Cashcaval has.
@@ -142,6 +149,7 @@ Future<void> askToDisconnectStorage(BuildContext context) async {
   );
   if (confirmed != true) return;
   await stopRunningSync();
+  await fileUploads.stop();
   await deleteStorageConnection();
   await _forgetLastStorage();
   refreshUIAfterLoginChange();

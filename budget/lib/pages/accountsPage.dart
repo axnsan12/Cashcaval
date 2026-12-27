@@ -238,6 +238,7 @@ class AccountsPageState extends State<AccountsPage> {
                         ),
                       ),
                       const SizedBox(height: 25),
+                      const WaitingFilesRow(),
                       if (!isGoogleDriveStorage &&
                           appStateSettings["hasSignedIn"] == true)
                         AttachmentsAccountRow(

@@ -10,7 +10,7 @@ import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/ai/geminiClient.dart';
 import 'package:budget/struct/labels.dart';
-import 'package:budget/struct/receiptPhotoUpload.dart';
+import 'package:budget/struct/files/namedFile.dart';
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/widgets/compositeItemSheet.dart';
@@ -25,6 +25,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/memory_secret_store.dart';
 import 'helpers/external_pages_harness.dart';
+import 'helpers/file_storage.dart';
+import 'helpers/settle_io.dart' show disappears, settleIo;
 import 'helpers/widget_harness.dart';
 
 // The tags of a receipt while its scan is under review: the review keeps edited lines of its own, over the
@@ -278,12 +280,7 @@ void main() {
   testWidgets('new tags and people are created once, and stay linked when the photo\'s link goes in the note',
       (tester) async {
     await loadSettings(attachPhoto: true);
-    Completer<String> link = Completer();
-    ReceiptPhotoUploader uploader = receiptPhotoUploader;
-    addTearDown(() => receiptPhotoUploader = uploader);
-    receiptPhotoUploader = (photo,
-            {required mayAskForAccess, required cancellation, required onSent}) =>
-        link.future;
+    await dbRun(tester, () => connectTestFiles());
     FinanceDatabase db = await openTestDatabase(tester);
     CompositeDraft draft = shop();
     await openReview(tester, draft);
@@ -334,14 +331,9 @@ void main() {
       },
     ];
 
-    expect(find.text("Uploading Receipt Photo"), findsOneWidget);
-    expect(await labels(), expected);
-    expect(await savedNote(), startsWith("Groceries #weekly @ana"));
-
-    link.complete("https://drive.google.com/file/d/invented/view");
-    await settle(tester);
-    expect(find.byType(CompositeTransactionPage), findsNothing);
-    expect(await savedNote(), "Groceries #weekly @ana\nhttps://drive.google.com/file/d/invented/view");
+    await settleIo(tester, until: disappears(find.byType(CompositeTransactionPage)));
+    String filePk = (await dbRun(tester, () => db.select(db.namedFiles).get())).single.filePk;
+    expect(await savedNote(), "Groceries #weekly @ana\n${fileLinkOf(filePk)}");
     expect(await labels(), expected);
     expect(tester.takeException(), isNull);
     await dismissSnackbars(tester);

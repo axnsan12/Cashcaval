@@ -13,10 +13,13 @@ import 'package:budget/struct/appRestart.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/exchangeRateUpdates.dart';
 import 'package:budget/struct/external/matchRunner.dart';
+import 'package:budget/struct/files/fileUploads.dart';
 import 'package:budget/struct/localBackups.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart' as settings;
 import 'package:budget/struct/settings.dart' show appStateSettings, updateSettings;
+import 'package:budget/struct/storage/storageConnection.dart';
+import 'package:budget/struct/sync/syncLock.dart';
 import 'package:budget/struct/syncClient.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/localBackupsSettings.dart';
@@ -35,7 +38,10 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
+import 'fakes/fake_file_storage.dart';
 import 'fakes/memory_secret_store.dart';
+import 'helpers/file_storage.dart';
+import 'helpers/settle_io.dart' show waitUntil;
 import 'helpers/widget_harness.dart';
 
 // Replacing and deleting the app's data, and the restart after it (docs/features/backup-and-sync.md
@@ -359,6 +365,41 @@ void main() {
       expect(global.sharedPreferences.getKeys(), isEmpty);
       await expectLater(addWallet(global.database, "Late"), throwsA(anything));
       expect(walletsIn(databaseFile()), isEmpty);
+    });
+
+    test('takes the files along that wait for their upload, and an upload that runs', () async {
+      await openApp("Before");
+      // The deletions and restores of the tests before keep the lock, because the app starts again after each.
+      while (!await syncLock.tryAcquire()) {
+        await syncLock.release();
+        await pumpEventQueue();
+      }
+      await syncLock.release();
+      FakeFileStorage storage = FakeFileStorage();
+      TestFiles files = await connectTestFiles();
+      openFileStorage = (_, {password, byUser = false}) async => storage;
+      for (String name in ["a.txt", "b.txt"]) {
+        await addFile(global.database, bytes: utf8.encode(name), path: name);
+      }
+      Completer<void> hold = storage.waitBeforeWrite = Completer();
+      Future<void> running = fileUploads.run();
+      await waitUntil(() => fileUploads.current != null);
+      Future<void> deleting = deleteAppData();
+      hold.complete();
+      await deleting;
+      await running;
+      expect(files.local.waitingFiles, isEmpty);
+      expect(files.local.copies, isEmpty);
+      expect(storage.files, isEmpty);
+      expect(global.sharedPreferences.getKeys(), isEmpty);
+    });
+
+    test('a restored backup keeps the files that wait, for when their row comes back', () async {
+      await openApp("Before");
+      TestFiles files = await connectTestFiles();
+      String filePk = await addFile(global.database, bytes: utf8.encode("a"), path: "a.txt");
+      await replaceAppData(await template.readAsBytes());
+      expect(files.local.waitingFiles.keys, [filePk]);
     });
 
     test('a database that does not open is deleted with its file', () async {

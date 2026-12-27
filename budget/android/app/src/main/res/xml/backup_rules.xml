@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 11 and earlier: the rules of data_extraction_rules.xml. -->
+<!-- Android 11 and earlier: the rules of data_extraction_rules.xml for a backup. -->
 <full-backup-content>
     <exclude domain="file" path="scan_diagnostics/" />
     <exclude domain="file" path="diagnostics/" />
     <exclude domain="file" path="externalGeminiSuggestions.json" />
+    <exclude domain="file" path="file_uploads/" />
 </full-backup-content>

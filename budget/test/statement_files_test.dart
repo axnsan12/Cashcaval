@@ -5,22 +5,24 @@ import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/statementFiles.dart';
 import 'package:budget/struct/external/statementImport.dart';
+import 'package:budget/struct/files/fileUploads.dart';
+import 'package:budget/struct/files/namedFile.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'fakes/fake_drive_files.dart';
+import 'helpers/file_storage.dart';
 import 'helpers/widget_harness.dart';
 
 // The statement upload flow without its screens (EA3): reading, the saved format, the import, the
-// file kept in Drive, and removing an import. Data is invented.
+// file that it keeps, and removing an import. Data is invented.
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   late FinanceDatabase db;
   late ExternalAccount account;
   late ExternalSource source;
+  late TestFiles files;
 
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -32,6 +34,7 @@ void main() {
     await loadTestSettings({"selectedWalletPk": "0"});
     db = FinanceDatabase(NativeDatabase.memory());
     global.database = db;
+    files = await connectTestFiles();
     await db.into(db.wallets).insert(WalletsCompanion.insert(
         walletPk: Value("0"), name: "Card", order: 0, currency: Value("ron")));
     account = await db.externalAccountsDao.createAccount(
@@ -120,72 +123,41 @@ void main() {
         refused(StatementFileProblem.unreadable));
   });
 
-  test('statement files go to Cashcaval › Statements › account, named by period end', () async {
-    FakeDriveFiles fake = FakeDriveFiles();
+  Future<String?> keep(ExternalImportResult result, StatementFile file, {DateTime? periodEnd}) => keepStatementFile(db,
+      account: account,
+      source: source,
+      importPk: result.importPk!,
+      file: file,
+      periodEnd: periodEnd ?? DateTime(2026, 11, 5));
+
+  test('statement files go to Statements › account, named by period end', () async {
     ExternalImportResult result = await importFile(november());
-    StatementUpload? upload = await keepStatementFile(db, fake,
-        account: account,
-        source: source,
-        importPk: result.importPk!,
-        file: november(),
-        periodEnd: DateTime(2026, 11, 5));
-    expect(upload!.fileName, "2026-11-05 Meridian Card statement.csv");
+    String? filePk = await keep(result, november());
+    expect(filePk, fileKeyOf(november().bytes));
     ExternalImport stored = (await db.select(db.externalImports).get()).single;
-    expect(stored.driveFileId, upload.fileId);
+    expect((stored.namedFileFk, stored.driveFileId), (filePk, null));
     expect(stored.keptCopy, ExternalKeptCopy.original);
-    expect(fake.media[upload.fileId]!.length, november().bytes.length);
-    expect(fake.media[upload.fileId]!.contentType, "text/csv");
+    NamedFile file = (await namedFileOf(db, filePk!))!;
+    expect(file.path, "Statements/Meridian Card/2026-11-05 Meridian Card statement.csv");
+    expect(file.mimeType, "text/csv");
+    await fileUploads.run();
+    expect(files.storage.files, {file.path: november().bytes});
 
-    List<String> folders = [
-      for (var entry in fake.files.values)
-        if (entry.$1.mimeType == "application/vnd.google-apps.folder") entry.$1.name!,
-    ];
-    expect(folders, ["Cashcaval", "Statements", "Meridian Card"]);
-
-    // A second copy of the period: the folders are reused and the name gets " (2)".
-    StatementUpload? second = await keepStatementFile(db, fake,
-        account: account,
-        source: source,
-        importPk: result.importPk!,
-        file: november(),
-        periodEnd: DateTime(2026, 11, 5));
-    expect(second!.fileName, "2026-11-05 Meridian Card statement (2).csv");
-    expect(second.folderId, upload.folderId);
-    expect(fake.creates, 5);
+    // The same file again is no second one. Another file of the period gets " (2)".
+    expect(await keep(result, november()), filePk);
+    String? second = await keep(result, csv("nov-2.csv", ["Date;Amount", "05.11.2026;1,00"]));
+    await fileUploads.run();
+    expect((await namedFileOf(db, second!))!.path,
+        "Statements/Meridian Card/2026-11-05 Meridian Card statement (2).csv");
+    expect(files.storage.files, hasLength(2));
   });
 
-  test('a failed upload leaves the import in place, and Try again saves the file', () async {
-    FakeDriveFiles fake = FakeDriveFiles()..failingCreates = 1;
-    ExternalImportResult result = await importFile(november());
-    Future<StatementUpload?> keep() => keepStatementFile(db, fake,
-        account: account,
-        source: source,
-        importPk: result.importPk!,
-        file: november(),
-        periodEnd: DateTime(2026, 11, 5));
-    await expectLater(keep(), throwsA(anything));
-    ExternalImport stored = (await db.select(db.externalImports).get()).single;
-    expect(stored.driveFileId, isNull);
-    expect(await db.select(db.externalSourceRows).get(), hasLength(3));
-
-    StatementUpload? retried = await keep();
-    expect((await db.select(db.externalImports).get()).single.driveFileId, retried!.fileId);
-  });
-
-  test('a source that keeps no files uploads nothing', () async {
-    FakeDriveFiles fake = FakeDriveFiles();
+  test('a source that keeps no files adds nothing', () async {
     await db.externalAccountsDao
         .setSourceConfig(source.externalSourcePk, "keepFiles", ExternalKeptCopy.none.name);
     ExternalImportResult result = await importFile(november());
-    expect(
-        await keepStatementFile(db, fake,
-            account: account,
-            source: source,
-            importPk: result.importPk!,
-            file: november(),
-            periodEnd: DateTime(2026, 11, 5)),
-        isNull);
-    expect(fake.files, isEmpty);
+    expect(await keep(result, november()), isNull);
+    expect(files.local.waitingFiles, isEmpty);
     expect((await db.select(db.externalImports).get()).single.keptCopy, ExternalKeptCopy.none);
   });
 
@@ -222,16 +194,7 @@ void main() {
   test('statement file names', () {
     expect(fileExtensionOf("Statement.Nov.XLSX"), ".xlsx");
     expect(fileExtensionOf("statement"), "");
-    expect(
-        statementFileName(
-            periodEnd: DateTime(2026, 11, 5),
-            accountName: " Meridian Card ",
-            extension: ".pdf",
-            taken: {"2026-11-05 Meridian Card statement.pdf",
-                "2026-11-05 Meridian Card statement (2).pdf"}),
-        "2026-11-05 Meridian Card statement (3).pdf");
     expect(keptCopyOf({}), ExternalKeptCopy.original);
     expect(keptCopyOf({"keepFiles": "decrypted"}), ExternalKeptCopy.decrypted);
-    expect(drive.File().name, isNull);
   });
 }

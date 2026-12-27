@@ -1,5 +1,6 @@
 import 'package:budget/functions.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/storage/errorForLog.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart';
@@ -511,7 +512,7 @@ Future openLoadingPopupTryCatch(
     if (onSuccess != null) onSuccess(result);
     return result;
   } catch (e) {
-    print("Error caught: " + e.toString());
+    print("Error caught: " + errorForLog(e));
     popRoute(context ?? navigatorKey.currentContext!, null);
     if (onError != null)
       onError(e);

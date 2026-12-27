@@ -5,29 +5,31 @@ import 'package:budget/pages/external/statementUploadPage.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/external/statementImport.dart';
+import 'package:budget/struct/files/fileReader.dart';
+import 'package:budget/struct/files/fileUploads.dart';
+import 'package:budget/struct/storage/fileStorage.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'fakes/fake_drive_files.dart';
 import 'helpers/external_pages_harness.dart' show pumpExternalApp;
+import 'helpers/file_storage.dart';
 import 'helpers/statement_harness.dart';
 
 // The statement preview (EA-08, EA-09): the totals check, the import and its result line, the
-// same-file notice, and the file kept in Drive with Try Again. Data is invented.
+// same-file notice, and the file that the import keeps. Data is invented.
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   late FinanceDatabase db;
   late ExternalAccount account;
   late ExternalSource source;
-  late FakeDriveFiles drive;
+  late TestFiles files;
 
   setUpAll(setUpStatementTests);
 
-  setUp(() {
-    drive = FakeDriveFiles();
-    statementDriveFiles = () async => drive;
-  });
+  setUp(() async => files = await connectTestFiles());
+
+  const String novemberPath = "Statements/Meridian Card/2026-11-05 Meridian Card statement.csv";
 
   Future<void> seed(WidgetTester tester) async {
     (db, account) = await openStatementDatabase(tester);
@@ -112,7 +114,7 @@ void main() {
       expect(find.text("3 rows"), findsOneWidget);
       expectImportCounts(added: 3);
       expect(find.text("New"), findsNWidgets(4));
-      expect(find.text("Keep the Statement in Drive"), findsOneWidget);
+      expect(find.text("Keep the Statement File"), findsOneWidget);
 
       await tester.tap(find.text("Import 3 Rows"));
       await settle(tester);
@@ -125,12 +127,10 @@ void main() {
       );
       ExternalImport stored = (await imports(tester)).single;
       expect(stored.totalsCheck, ExternalTotalsCheck.passed);
-      expect(stored.driveFileId, isNotNull);
-      expect(drive.media[stored.driveFileId], isNotNull);
-      expect(
-        find.text("Saved in Drive as 2026-11-05 Meridian Card statement.csv"),
-        findsOneWidget,
-      );
+      expect(stored.driveFileId, isNull);
+      expect(files.storage.files, {novemberPath: novemberStatement().bytes});
+      expect(await run(tester, () => readNamedFile(db, stored.namedFileFk!)), novemberStatement().bytes);
+      expect(find.text("Statement file saved to $testServerPlace"), findsOneWidget);
       // The keep choice is stored, and the format too.
       ExternalSource saved = (await run(
         tester,
@@ -375,43 +375,43 @@ void main() {
     expect(find.text("Read with your saved format"), findsOneWidget);
     expectImportCounts(matched: 3);
     // The keep choice was made at the first upload.
-    expect(find.text("Keep the Statement in Drive"), findsNothing);
+    expect(find.text("Keep the Statement File"), findsNothing);
   });
 
-  testWidgets(
-    'a failed Drive upload offers Try Again, and the retry stores the file ID',
-    (tester) async {
-      phoneScreen(tester);
-      await seed(tester);
-      drive.failingCreates = 1;
-      await openPreview(tester, novemberStatement());
-      await tester.tap(find.text("Import 3 Rows"));
-      await settle(tester);
+  testWidgets('a storage that is out of reach keeps the file waiting, and the import is done', (tester) async {
+    phoneScreen(tester);
+    await seed(tester);
+    files.storage.failure = const StorageException(StorageProblem.unreachable);
+    await openPreview(tester, novemberStatement());
+    await tester.tap(find.text("Import 3 Rows"));
+    await settle(tester);
+    expect(
+      find.text("Statement file saved to $testServerPlace · Waiting to upload · Server not reachable"),
+      findsOneWidget,
+    );
+    expect((await imports(tester)).single.namedFileFk, isNotNull);
 
-      expect(
-        find.text(
-          "The statement was imported, but Cashcaval couldn't save the file to Drive.",
-        ),
-        findsOneWidget,
-      );
-      expect((await imports(tester)).single.driveFileId, isNull);
-      expect(
-        await run(tester, () => db.select(db.externalSourceRows).get()),
-        hasLength(3),
-      );
+    files.storage.failure = null;
+    await run(tester, () => fileUploads.run());
+    await settle(tester);
+    expect(find.text("Statement file saved to $testServerPlace"), findsOneWidget);
+    expect(files.storage.files.keys, [novemberPath]);
+  });
 
-      await tester.tap(find.text("Try Again"));
-      await settle(tester);
-      String? fileId = (await imports(tester)).single.driveFileId;
-      expect(fileId, isNotNull);
-      expect(drive.media[fileId], isNotNull);
-      expect(find.text("Try Again"), findsNothing);
-      expect(
-        find.text("Saved in Drive as 2026-11-05 Meridian Card statement.csv"),
-        findsOneWidget,
-      );
-    },
-  );
+  testWidgets('without a storage, the import is done and the card offers to connect one', (tester) async {
+    await run(tester, () => connectTestFiles(connected: false));
+    phoneScreen(tester);
+    await seed(tester);
+    await openPreview(tester, novemberStatement());
+    await tester.tap(find.text("Import 3 Rows"));
+    await settle(tester);
+    expect(find.text("No storage to keep the file in"), findsOneWidget);
+    expect((await imports(tester)).single.namedFileFk, isNull);
+    await tester.tap(find.byKey(const ValueKey("statement-preview-connect-storage")));
+    await settle(tester);
+    expect(find.text("WebDAV"), findsOneWidget);
+    expect(find.text("Google Drive"), findsOneWidget);
+  });
 
   testWidgets('Don\'t Keep stores the choice and uploads nothing', (
     tester,
@@ -425,10 +425,11 @@ void main() {
     await settle(tester);
     expect(find.text("Statement Imported"), findsOneWidget);
     expectImportCounts(added: 3);
-    expect(drive.files, isEmpty);
+    expect(files.storage.files, isEmpty);
+    expect(files.local.waitingFiles, isEmpty);
     ExternalImport stored = (await imports(tester)).single;
     expect(stored.keptCopy, ExternalKeptCopy.none);
-    expect(stored.driveFileId, isNull);
+    expect(stored.namedFileFk, isNull);
   });
 
   for (double scale in [1.0, 1.5]) {

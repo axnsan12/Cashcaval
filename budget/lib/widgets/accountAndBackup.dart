@@ -48,6 +48,7 @@ import 'package:budget/struct/storage/driveFileStorage.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
 import 'package:budget/struct/storage/storageConnection.dart';
 import 'package:budget/pages/storage/copyBackups.dart';
+import 'package:budget/struct/files/fileUploads.dart';
 import 'package:budget/pages/storage/storageFlow.dart';
 
 Future<bool> checkConnection() async {
@@ -105,6 +106,9 @@ List<String> googleBaseScopes = [
   "https://www.googleapis.com/auth/userinfo.email",
   drive.DriveApi.driveAppdataScope,
 ];
+
+// The scopes for the files that Cashcaval has in the user's Drive.
+List<String> get filesGoogleScopes => [...googleBaseScopes, drive.DriveApi.driveFileScope];
 
 // Scopes this session has been authorized for. Attachments add the drive.file scope on first use.
 List<String> googleScopes = [...googleBaseScopes];
@@ -688,7 +692,7 @@ Future<void> signInForDriveFiles() async {
   if (googleUser != null &&
       googleScopes.contains(drive.DriveApi.driveFileScope)) return;
   if (!isGoogleDriveStorage &&
-      await restoreGoogleAccount([...googleBaseScopes, drive.DriveApi.driveFileScope])) return;
+      await restoreGoogleAccount(filesGoogleScopes)) return;
   await signInGoogle(drivePermissionsAttachments: true);
 }
 
@@ -773,15 +777,19 @@ Future<bool> signInAndSync(BuildContext context,
       waitForCompletion: false,
       next: next,
     );
-    if (!await offerToCopyBackups(
-      liveContext(context),
-      to: const StorageConnection.googleDrive(),
-      open: () => _openDriveFolder(interactive: true),
-    )) {
+    bool changed = await fileUploads.whilePaused(() async {
+      if (!await offerToCopyBackups(
+        liveContext(context),
+        to: const StorageConnection.googleDrive(),
+        open: () => openDriveFolder(interactive: true),
+      )) return false;
+      await useGoogleDriveStorage();
+      return true;
+    });
+    if (!changed) {
       loadingIndeterminateKey.currentState?.setVisibility(false);
       return false;
     }
-    await useGoogleDriveStorage();
     if (appStateSettings["username"] == "" && googleUser != null) {
       await updateSettings("username", googleUser?.displayName ?? "",
           pagesNeedingRefresh: [0], updateGlobalState: false);
@@ -930,7 +938,7 @@ Future<void> createBackup(
 
   FileStorage? storage;
   try {
-    storage = await openBackupStorage(interactive: silentBackup != true);
+    storage = await openStorage(interactive: silentBackup != true);
     CloudBackups backups = CloudBackups(storage);
     DBFileInfo currentDBFileInfo = await getCurrentDBFileInfo();
 
@@ -985,25 +993,29 @@ Future<void> createBackup(
   }
 }
 
-// Opens the storage for cloud backups. In Google Drive they go to a folder in My Drive, which needs the drive.file
-// scope. An automatic backup cannot ask for it, so it stops and the home page asks the user to sign in.
-Future<FileStorage> openBackupStorage({required bool interactive}) async {
+// Opens the storage for cloud backups and files. In Google Drive they go to a folder in My Drive, which needs the
+// drive.file scope. An automatic backup cannot ask for it, so it stops and the home page asks the user to sign in.
+Future<FileStorage> openStorage({required bool interactive}) async {
   StorageConnection? connection = storageConnection;
   // The user has just disconnected it.
   if (connection == null) throw const StorageException(StorageProblem.failed);
   if (connection.kind != StorageKind.googleDrive) return openFileStorage(connection, byUser: interactive);
-  return _openDriveFolder(interactive: interactive);
+  return openDriveFolder(interactive: interactive);
 }
 
-Future<FileStorage> _openDriveFolder({required bool interactive}) async {
+Future<DriveFileStorage> openDriveFolder({required bool interactive}) async {
   if (!await ensureDriveFileAccess(interactive: interactive)) {
     throw DriveFileAccessMissing();
   }
-  return DriveFileStorage(await _driveFiles());
+  DriveFiles files = await openDriveFiles();
+  return DriveFileStorage(files, onClose: files.close);
 }
 
-Future<DriveFiles> _driveFiles() async =>
-    DriveApiFiles(drive.DriveApi(GoogleAuthClient(await googleAuthHeaders())));
+// Returns the Drive files of the signed-in user. Tests replace it.
+Future<DriveFiles> Function() openDriveFiles = () async {
+  http.Client client = GoogleAuthClient(await googleAuthHeaders());
+  return DriveApiFiles(drive.DriveApi(client), onClose: client.close);
+};
 
 class DriveFileAccessMissing implements Exception {
   @override
@@ -1204,7 +1216,7 @@ Future<(List<CloudBackup>, bool)> listCloudBackups({bool signInAgain = true}) as
       return (await CloudBackups(await openFileStorage(connection, byUser: true)).list(), true);
     }
     bool folderVisible = await ensureDriveFileAccess();
-    DriveFiles files = await _driveFiles();
+    DriveFiles files = await openDriveFiles();
     return (
       [
         if (folderVisible) ...await CloudBackups(DriveFileStorage(files)).list(),

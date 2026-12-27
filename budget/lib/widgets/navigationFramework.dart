@@ -31,6 +31,7 @@ import 'package:budget/pages/upcomingOverdueTransactionsPage.dart';
 import 'package:budget/pages/walletDetailsPage.dart';
 import 'package:budget/pages/creditDebtTransactionsPage.dart';
 import 'package:budget/struct/exchangeRateUpdates.dart';
+import 'package:budget/struct/files/fileUploads.dart';
 import 'package:budget/struct/external/scan/scanDiagnostics.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/pages/tagsFromNotesPage.dart'
@@ -396,6 +397,9 @@ Future<bool> runAllCloudFunctions(BuildContext context,
     }
     loadingIndeterminateKey.currentState?.setVisibility(true);
     await createBackupInBackground(liveContext(context));
+    // Cashcaval: a sync that the user starts takes the waiting files along. Google Drive can need a sign-in for them,
+    // which their row on Data Backup offers.
+    if (!atStart) fileUploads.run(interactive: !isGoogleDriveStorage);
     loadingIndeterminateKey.currentState?.setVisibility(true);
     exchangeRateUpdates.refresh();
   } catch (e, stackTrace) {
@@ -591,6 +595,7 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
       await database.fixDuplicateAssociatedTitles();
 
       entireAppLoaded = true;
+      fileUploads.run();
 
       print("Entire app loaded");
 

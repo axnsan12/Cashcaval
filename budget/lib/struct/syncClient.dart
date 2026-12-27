@@ -385,6 +385,26 @@ bool isConnectionProblem(Object error) =>
         ? error.problem.isConnection
         : error is http.ClientException || error is SocketException || error is TimeoutException;
 
+// SharedPreferences key of when the storage last refused a sync or a file, in milliseconds. StorageSync.kt reads it.
+const String storageRefusedAtPreference = "storageRefusedAt";
+
+// Notes a failed sync or upload for the background job. After a refusal, such as from a full server, the job waits for 12
+// hours or until the user opens the app. It would send the same again every hour otherwise, and a refused password can
+// lock the user out. A storage that can't be reached costs little, so the job goes on asking for it.
+Future<void> noteRefusal(Object error) async {
+  if (kIsWeb || appDataClosed) return;
+  bool needsUser = error is StorageException && error.problem == StorageProblem.needsUser;
+  if (isConnectionProblem(error) && !needsUser) return;
+  await sharedPreferences.setInt(storageRefusedAtPreference, DateTime.now().millisecondsSinceEpoch);
+}
+
+// Lets the background job try again, because the user is there or has changed the connection.
+Future<void> forgetRefusal() async {
+  if (sharedPreferences.containsKey(storageRefusedAtPreference)) {
+    await sharedPreferences.remove(storageRefusedAtPreference);
+  }
+}
+
 // Syncs with the storage, and shows the progress and the errors.
 Future<bool> _syncData(
     BuildContext context, String? removeDevice, bool removeUnreadable, bool quiet, bool byUser) async {
@@ -493,6 +513,7 @@ Future<bool> _syncData(
     if ((e is drive.DetailedApiRequestError && e.status == 401) ||
         e is PlatformException) rethrow;
     loadingProgressKey.currentState?.setProgressPercentage(1);
+    await noteRefusal(e);
     if (quiet && isConnectionProblem(e)) return false;
     StorageProblem? problem = e is StorageException ? e.problem : null;
     // What the user can do about it, and the label of the button for it.

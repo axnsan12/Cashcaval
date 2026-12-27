@@ -98,7 +98,7 @@ void main() {
       expect(
         find.text(
           "Your Cashcaval transactions stay, including the one created from it. "
-          "Statement files in your Drive stay. "
+          "The statement files stay. "
           "Its rename rule stays and applies to all accounts: ZIPRIDE* → ZipRide.",
         ),
         findsOneWidget,
@@ -229,7 +229,7 @@ void main() {
         "Its external account Meridian Card is unlinked too. "
         "This removes from Cashcaval: the external account and its source; "
         "2 external transactions and their links. "
-        "Statement files in your Drive stay. "
+        "The statement files stay. "
         "Its rename rule stays and applies to all accounts: ZIPRIDE* → ZipRide.",
       );
       expect(

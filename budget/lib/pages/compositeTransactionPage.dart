@@ -1,5 +1,6 @@
 import 'package:budget/struct/exchangeRateHistory.dart' show loadMissingRatesOn;
 import 'package:budget/struct/receiptPhotos.dart';
+import 'package:budget/struct/uploadAttachment.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -22,7 +23,6 @@ import 'package:budget/pages/external/cleanSlateSheet.dart' show openSlateOfCorr
 import 'package:budget/pages/sharedFiles/filesToAttach.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
-import 'package:budget/struct/receiptPhotoUpload.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/repeatDay.dart';
 import 'package:budget/struct/transactionLinks.dart';
@@ -47,7 +47,6 @@ import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/attachedReceiptSources.dart';
 import 'package:budget/widgets/receiptScanFlow.dart';
-import 'package:budget/widgets/receiptUploadPopup.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/compositeRows.dart';
@@ -792,7 +791,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
               : null;
       bool attached = await attachReceiptPhotos(saved);
       if (saved != null && mounted) {
-        await widget.filesToAttach?.uploadTo(context, saved);
+        await widget.filesToAttach?.attachTo(context, saved);
       }
       if (mounted) popPage(context, saved);
       if (adding && widget.showAdded) {
@@ -888,16 +887,15 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
     fetchRateOfItsDay();
   }
 
-  // Uploads the receipt photos and adds their links to the note of the saved entry. Returns false when a
-  // photo is missing because the upload failed or the user cancelled it.
+  // Attaches the receipt photos to the saved entry. Returns false when a photo is missing.
   Future<bool> attachReceiptPhotos(CashcavalEntryRef? saved) async {
     if (receiptPhotos.isEmpty || saved == null || !mounted) return true;
-    ReceiptPhotoUpload upload = ReceiptPhotoUpload(
+    return await attachFilesToSaved(
+      context,
+      saved,
       prepare: () => receiptAttachments(receiptPhotos, receiptOriginals,
           compress: compressReceiptPhotos),
-      onUploaded: (link) => addLinkToEntryNote(database, saved, link),
     );
-    return await uploadReceiptPhotosInPopup(context, upload);
   }
 
   Future<void> mergeItems() async {

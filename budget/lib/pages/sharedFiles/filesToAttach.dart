@@ -6,23 +6,21 @@ import 'package:budget/pages/external/externalWidgets.dart'
 import 'package:budget/pages/sharedFiles/sharedFileSheet.dart'
     show SharedFilePicture;
 import 'package:budget/struct/attachmentCompression.dart';
-import 'package:budget/struct/receiptPhotoUpload.dart';
 import 'package:budget/struct/receiptPhotos.dart'
     show PickedReceiptFile, receiptPhotoLimit;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/compositeTransactions.dart'
     show CashcavalEntryRef;
-import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/sharedFiles/sharedFile.dart';
+import 'package:budget/struct/uploadAttachment.dart';
 import 'package:budget/widgets/attachmentCompressionWidgets.dart';
 import 'package:budget/widgets/iconButtonScaled.dart';
-import 'package:budget/widgets/receiptUploadPopup.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
 // Shared files that a new transaction attaches (SH-05). They stay in memory until the transaction is saved,
-// so one that is discarded leaves no file in Drive. They move along when the add page turns into a composite.
+// so one that is discarded leaves no file in the storage. They move along when the add page turns into a composite.
 class FilesToAttach {
   FilesToAttach(List<SharedFile> files) : files = [...files];
 
@@ -38,26 +36,22 @@ class FilesToAttach {
     (file) => read.any((picked) => identical(picked.bytes, file.bytes)),
   );
 
-  // Uploads the files behind the popup with its progress and puts their links in the note of the saved
-  // entry. Returns whether every file is uploaded.
-  Future<bool> uploadTo(BuildContext context, CashcavalEntryRef entry) async {
+  // Attaches the files to the saved entry. Returns whether every file is attached.
+  Future<bool> attachTo(BuildContext context, CashcavalEntryRef entry) async {
     if (files.isEmpty) return true;
     List<SharedFile> sent = [...files];
     bool compressed = compress;
-    return uploadReceiptPhotosInPopup(
+    return attachFilesToSaved(
       context,
-      ReceiptPhotoUpload(
-        prepare: () async => [
-          for (SharedFile file in sent)
-            await prepareAttachment(
-              file.bytes,
-              name: file.name,
-              compress: compressed && file.kind == SharedFileKind.image,
-            ),
-        ],
-        onUploaded: (link) => addLinkToEntryNote(database, entry, link),
-      ),
-      texts: const UploadPopupTexts.attachments(),
+      entry,
+      prepare: () async => [
+        for (SharedFile file in sent)
+          await prepareAttachment(
+            file.bytes,
+            name: file.name,
+            compress: compressed && file.kind == SharedFileKind.image,
+          ),
+      ],
     );
   }
 }

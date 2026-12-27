@@ -51,12 +51,20 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/repeatDay.dart';
 import 'package:budget/struct/upcomingTransactionsFunctions.dart';
 import 'package:budget/struct/uploadAttachment.dart';
+import 'package:budget/pages/external/externalAccountCards.dart'
+    show externalSecondaryText;
+import 'package:budget/pages/storage/storageChoices.dart'
+    show ensureStorageForFiles;
+import 'package:budget/struct/driveFolders.dart' show DriveFiles;
+import 'package:budget/struct/files/fileReader.dart';
+import 'package:budget/struct/files/fileUploads.dart';
+import 'package:budget/struct/files/knownFiles.dart';
+import 'package:budget/struct/files/namedFile.dart';
+import 'package:budget/widgets/openAttachment.dart';
 import 'package:budget/widgets/addAttachmentSheet.dart';
-import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/accountPicker.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:budget/widgets/bottomButtonBar.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/categoryHeading.dart';
@@ -881,7 +889,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         }
 
         if (mounted) {
-          await filesToAttach.uploadTo(
+          await filesToAttach.attachTo(
               context,
               CashcavalEntryRef(
                   transactionPk: transactionJustAdded.transactionPk));
@@ -5290,6 +5298,7 @@ String? getFileIdFromUrl(String url) {
   }
 }
 
+// Reads a file in Google Drive that has no row, such as an attachment from before version 1017.
 Future<List<int>?> getGoogleDriveFileImageData(String url) async {
   // Drive answers 404 for a file outside the drive.file scope, such as an attachment Cashew uploaded.
   bool notGranted = false;
@@ -5297,41 +5306,23 @@ Future<List<int>?> getGoogleDriveFileImageData(String url) async {
     () async {
       String? fileId = getFileIdFromUrl(url);
       if (fileId == null) throw ("No file id found!");
-
-      await signInForDriveFiles();
-
-      final authHeaders = await googleAuthHeaders();
-      final authenticateClient = GoogleAuthClient(authHeaders);
-      drive.DriveApi driveApi = drive.DriveApi(authenticateClient);
-
-      List<int> dataStore = [];
-
-      drive.File fileMetadata =
-          await driveApi.files.get(fileId, $fields: 'size') as drive.File;
-      int totalBytes = int.parse(fileMetadata.size ?? "0");
-
-      dynamic response = await driveApi.files
-          .get(fileId, downloadOptions: drive.DownloadOptions.fullMedia);
-
-      num receivedBytes = 0;
-
-      loadingProgressKey.currentState?.setProgressPercentage(0);
-
-      await for (var data in response.stream) {
-        dataStore.insertAll(dataStore.length, data);
-        receivedBytes += data.length;
-        double progress = receivedBytes / totalBytes;
-        loadingProgressKey.currentState?.setProgressPercentage(progress);
+      DriveFiles files = await attachmentDriveFiles();
+      try {
+        int size = int.tryParse((await files.details(fileId)).size ?? "") ?? 0;
+        loadingProgressKey.currentState?.setProgressPercentage(0);
+        return await files.download(fileId, onReceived: (received) {
+          if (size > 0) loadingProgressKey.currentState?.setProgressPercentage(received / size);
+        });
+      } finally {
+        files.close();
       }
-      loadingProgressKey.currentState?.setProgressPercentage(0);
-      return dataStore;
     },
     onError: (error) {
-      loadingProgressKey.currentState?.setProgressPercentage(0);
-      notGranted = error is drive.DetailedApiRequestError && error.status == 404;
+      notGranted = isMissingInDrive(error);
       print(error);
     },
   );
+  loadingProgressKey.currentState?.setProgressPercentage(0);
   if (result is List<int>) return result;
   String? fileId = getFileIdFromUrl(url);
   BuildContext? context = navigatorKey.currentContext;
@@ -5345,9 +5336,14 @@ Future<List<int>?> getGoogleDriveFileImageData(String url) async {
 
 class RenderImageData extends StatelessWidget {
   const RenderImageData(
-      {required this.imageData, required this.openLinkOnError, super.key});
+      {required this.imageData,
+      required this.openLinkOnError,
+      this.openLinkLabel,
+      super.key});
   final List<int>? imageData;
   final VoidCallback openLinkOnError;
+  // The label of the button for an image that can't be shown. "Open Link" by default.
+  final String? openLinkLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -5377,7 +5373,9 @@ class RenderImageData extends StatelessWidget {
                       maxLines: 4,
                     ),
                     SizedBox(height: 15),
-                    LowKeyButton(onTap: openLinkOnError, text: "open-link".tr()),
+                    LowKeyButton(
+                        onTap: openLinkOnError,
+                        text: openLinkLabel ?? "open-link".tr()),
                   ],
                 ),
               ),
@@ -5398,9 +5396,15 @@ class LinkInNotes extends StatelessWidget {
     this.iconDataAfter,
     this.color,
     this.extraWidget,
+    this.label,
+    this.status,
     super.key,
   });
   final String link;
+  // What the row shows in the place of the link's address.
+  final String? label;
+  // Cashcaval: what an attachment still waits for, in small text below.
+  final String? status;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
   final IconData? iconData;
@@ -5434,10 +5438,22 @@ class LinkInNotes extends StatelessWidget {
             ),
             SizedBox(width: 10),
             Expanded(
-              child: TextFont(
-                text: getDomainNameFromURL(link),
-                fontSize: 16,
-                maxLines: 1,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextFont(
+                    text: label ?? getDomainNameFromURL(link),
+                    fontSize: 16,
+                    maxLines: 1,
+                  ),
+                  if (status != null)
+                    TextFont(
+                      text: status!,
+                      fontSize: 12,
+                      maxLines: 2,
+                      textColor: externalSecondaryText(context),
+                    ),
+                ],
               ),
             ),
             if (iconDataAfter != null) Icon(iconDataAfter),
@@ -5445,6 +5461,37 @@ class LinkInNotes extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+// Cashcaval: a link of a note. The row of a file shows the file's name and what it still waits for, and opens the file.
+class AttachmentLinkRow extends StatelessWidget {
+  const AttachmentLinkRow({required this.link, this.extraWidget, super.key});
+  final String link;
+  final Widget? extraWidget;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([knownFiles, fileUploads]),
+      builder: (context, _) {
+        NamedFile? file = knownFiles.behind(link);
+        String? filePk = file?.filePk ?? fileKeyOfLink(link);
+        return LinkInNotes(
+          link: link,
+          label: knownFiles.labelOf(link),
+          status: filePk == null ? null : fileStatusText(filePk),
+          iconData: filePk == null
+              ? null
+              : fileIcon(file == null ? "" : nameOf(file.path), file?.mimeType),
+          onLongPress: () => copyToClipboard(link),
+          onTap: () => filePk == null
+              ? openUrl(link)
+              : openNamedFile(context, filePk),
+          extraWidget: extraWidget,
+        );
+      },
     );
   }
 }
@@ -5527,10 +5574,17 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
   void initState() {
     super.initState();
     widget.noteInputController.addListener(_printLatestValue);
+    knownFiles.addListener(refreshLinks);
+  }
+
+  // Cashcaval: what the row of a link offers depends on the file behind it.
+  void refreshLinks() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    knownFiles.removeListener(refreshLinks);
     widget.noteInputController.removeListener(_printLatestValue);
     super.dispose();
   }
@@ -5630,6 +5684,11 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
                       ),
                     ),
               onTap: () async {
+                if (await checkLockedFeatureIfInDemoMode(context) != true ||
+                    !await ensureStorageForFiles(context) ||
+                    !context.mounted) {
+                  return;
+                }
                 dynamic choice = await openBottomSheet(
                   context,
                   // We need to use the custom controller because the ask for title popup uses the default controller
@@ -5641,12 +5700,9 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
                   AddAttachmentSheet(),
                 );
                 if (choice is! AttachmentChoice || !mounted) return;
-                if (await checkLockedFeatureIfInDemoMode(context) != true) {
-                  return;
-                }
                 String? result = choice.source == AttachmentSource.file
-                    ? await getFileAndUpload(compress: choice.compress)
-                    : await getPhotoAndUpload(
+                    ? await pickAndAttachFile(compress: choice.compress)
+                    : await pickAndAttachPhoto(
                         source: choice.source == AttachmentSource.camera
                             ? ImageSource.camera
                             : ImageSource.gallery,
@@ -5664,17 +5720,12 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
                 : Column(
                     children: [
                       for (String link in extractedLinks)
-                        LinkInNotes(
+                        AttachmentLinkRow(
                           link: link,
-                          onLongPress: () {
-                            copyToClipboard(link);
-                          },
-                          onTap: () async {
-                            openUrl(link);
-                          },
                           extraWidget: Row(
                             children: [
-                              if (link.contains("drive.google.com"))
+                              if (link.contains("drive.google.com") &&
+                                  knownFiles.behind(link) == null)
                                 Padding(
                                   padding: const EdgeInsetsDirectional.only(
                                       end: 3, start: 5),
@@ -5721,7 +5772,10 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
                                   ),
                                 ),
                               if (widget.onScanAttachment != null &&
-                                  attachedFileIdOf(link) != null)
+                                  attachedFileIdOf(link) != null &&
+                                  (knownFiles.behind(link) == null ||
+                                      AttachedFile.named(knownFiles.behind(link)!)
+                                          .canBeReceipt))
                                 Padding(
                                   padding: const EdgeInsetsDirectional.only(
                                       end: 3, start: 5),
@@ -5752,8 +5806,10 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
                                           ? Icons.link_off_outlined
                                           : Icons.link_off_rounded,
                                       title: "remove-link-question".tr(),
-                                      description:
-                                          "remove-link-description".tr(),
+                                      description: attachedFileIdOf(link) == null
+                                          ? null
+                                          : "remove-link-description"
+                                              .tr(args: [placeOfAttachment(link)]),
                                       onCancel: () {
                                         popRoute(context);
                                       },

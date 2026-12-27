@@ -11,8 +11,8 @@ import 'package:excel_plus/excel_plus.dart' as xl;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'fakes/fake_drive_files.dart';
 import 'fakes/fake_pdf_reader.dart';
+import 'helpers/file_storage.dart';
 import 'helpers/pdf_fixture.dart';
 import 'helpers/pdf_statement_fixtures.dart';
 import 'helpers/statement_harness.dart';
@@ -60,11 +60,10 @@ void main() {
     await loadAppFonts();
   });
 
-  setUp(() {
+  setUp(() async {
     picks = [];
     pickStatementFile = () async => picks.isEmpty ? null : picks.removeAt(0);
-    FakeDriveFiles drive = FakeDriveFiles();
-    statementDriveFiles = () async => drive;
+    await connectTestFiles();
   });
 
   Future<void> upload(WidgetTester tester) =>

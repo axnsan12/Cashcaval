@@ -13,7 +13,7 @@ import 'package:budget/struct/storage/webDavStorage.dart';
 import 'package:budget/struct/sync/syncFile.dart';
 import 'package:budget/struct/sync/syncState.dart';
 import 'package:budget/struct/syncClient.dart';
-import 'package:budget/widgets/accountAndBackup.dart' show openBackupStorage;
+import 'package:budget/widgets/accountAndBackup.dart' show openStorage;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -85,9 +85,9 @@ void main() {
     loadStorageConnection();
     for (var (bool byUser, FileStorage storage) in [
       (false, await openFileStorage(storageConnection!)),
-      (false, await openBackupStorage(interactive: false)),
+      (false, await openStorage(interactive: false)),
       (true, await openFileStorage(storageConnection!, byUser: true)),
-      (true, await openBackupStorage(interactive: true)),
+      (true, await openStorage(interactive: true)),
     ]) {
       expect(((storage as WebDavStorage).serverMark, storage.byUser), ("401 files", byUser));
       storage.close();
@@ -167,6 +167,17 @@ void main() {
     await global.sharedPreferences.setString(storageConnectionPreference, '{"kind": "carrierPigeon"}');
     loadStorageConnection();
     expect(storageConnection, isNull);
+  });
+
+  test('the place of a file names the server and the folder, and no user or password', () {
+    for (var (String address, String place) in [
+      ("https://cloud.example.org/remote.php/dav/files/mira", "cloud.example.org / Cashcaval"),
+      ("http://192.168.1.20:8080/dav", "192.168.1.20:8080 / Cashcaval"),
+      ("http://[fd00::20]:8080/dav", "[fd00::20]:8080 / Cashcaval"),
+      ("https://mira:secret@cloud.example.org/dav", "cloud.example.org / Cashcaval"),
+    ]) {
+      expect(StorageConnection.webDav(address: address, user: "mira", folder: "Cashcaval").place, place);
+    }
   });
 
   test('an address is read as people type it', () {

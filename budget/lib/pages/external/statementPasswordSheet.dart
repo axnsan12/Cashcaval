@@ -6,6 +6,8 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
 import 'package:budget/struct/external/pdfText.dart';
 import 'package:budget/struct/external/statementPasswords.dart';
+import 'package:budget/struct/external/statementFiles.dart' show statementsFolderName;
+import 'package:budget/struct/storage/storageConnection.dart' show storageFolderPlace;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -55,7 +57,7 @@ class StatementPasswordSheet extends StatefulWidget {
   final String accountName;
   final String fileName;
   final StatementPasswordPrompt prompt;
-  // Whether the sheet offers the copy to keep in Drive.
+  // Whether the sheet offers the copy to keep.
   final bool askKeep;
 
   @override
@@ -239,7 +241,7 @@ class _StatementPasswordSheetState extends State<StatementPasswordSheet>
   }
 }
 
-// The copy of a statement to keep in Drive: Don't Keep, Original File (the default) and, for a
+// The copy of a statement to keep: Don't Keep, Original File (the default) and, for a
 // protected PDF, Decrypted Copy, with its warning while it is chosen.
 class StatementKeepChoice extends StatelessWidget {
   const StatementKeepChoice({
@@ -266,16 +268,14 @@ class StatementKeepChoice extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         TextFont(
-          text: "statement-preview-keep-file".tr(),
+          text: "statement-keep-file".tr(),
           fontSize: 15,
           fontWeight: FontWeight.bold,
           maxLines: 2,
         ),
         SizedBox(height: 2),
         TextFont(
-          text: "statement-preview-keep-file-folder".tr(
-            namedArgs: {"account": accountName.trim()},
-          ),
+          text: storageFolderPlace([statementsFolderName, accountName.trim()]),
           fontSize: 13,
           maxLines: 3,
           textColor: externalSecondaryText(context),
@@ -309,7 +309,7 @@ class StatementKeepChoice extends StatelessWidget {
             padding: const EdgeInsetsDirectional.only(top: 6, start: 2),
             child: TextFont(
               key: const ValueKey("statement-keep-decrypted-warning"),
-              text: "statement-pdf-decrypted-warning".tr(),
+              text: "statement-decrypted-warning".tr(),
               fontSize: 13,
               maxLines: 4,
               textColor: getColor(context, "warningOrange"),

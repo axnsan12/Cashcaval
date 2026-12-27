@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:budget/database/tables.dart';
-import 'package:budget/pages/external/statementPreviewPage.dart';
 import 'package:budget/pages/external/statementUploadPage.dart';
 import 'package:budget/struct/diagnostics/diagnosticsDelivery.dart';
 import 'package:budget/struct/diagnostics/diagnosticsEnvelope.dart';
@@ -20,9 +19,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-import 'fakes/fake_drive_files.dart';
 import 'fakes/fake_pdf_reader.dart';
 import 'fakes/memory_secret_store.dart';
+import 'helpers/file_storage.dart';
 import 'helpers/pdf_statement_fixtures.dart';
 import 'helpers/settle_io.dart';
 import 'helpers/statement_harness.dart';
@@ -87,7 +86,7 @@ void main() {
     await loadAppFonts();
   });
 
-  setUp(() {
+  setUp(() async {
     picks = [];
     sent = [];
     answers = [];
@@ -100,8 +99,7 @@ void main() {
       }),
     );
     pickStatementFile = () async => picks.isEmpty ? null : picks.removeAt(0);
-    FakeDriveFiles drive = FakeDriveFiles();
-    statementDriveFiles = () async => drive;
+    await connectTestFiles();
     delivery = FakeDelivery();
     diagnosticsDelivery = delivery;
     reader = FakePdfReader(auroraStatement());

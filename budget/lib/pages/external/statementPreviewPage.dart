@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
@@ -10,8 +12,8 @@ import 'package:budget/pages/external/statementPasswordSheet.dart'
 import 'package:budget/pages/external/statementTemplateFlow.dart';
 import 'package:budget/pages/external/statementUploadPage.dart';
 import 'package:budget/pages/sharedFiles/statementAccountSheet.dart';
+import 'package:budget/pages/storage/storageChoices.dart' show ensureStorageForFiles;
 import 'package:budget/struct/databaseGlobal.dart';
-import 'package:budget/struct/driveFolders.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/issuers/issuers.dart'
     show PdfStatementParse, StatementIssuerParser, statementIssuerParsers;
@@ -26,29 +28,26 @@ import 'package:budget/struct/external/statementTableParser.dart';
 import 'package:budget/struct/external/statementTextTemplate.dart';
 import 'package:budget/struct/external/statementTotals.dart';
 import 'package:budget/struct/external/xlsxRows.dart' show SheetCell;
+import 'package:budget/struct/files/fileUploads.dart';
+import 'package:budget/struct/storage/storageConnection.dart';
 import 'package:budget/struct/merchantNames.dart' show fallbackMerchantName;
 import 'package:budget/struct/renameRules.dart' show RenameRule, winningRule;
-import 'package:budget/struct/uploadAttachment.dart' show driveFileApi;
 import 'package:budget/widgets/bottomButtonBar.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
+import 'package:budget/widgets/openAttachment.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/util/showDatePicker.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
-// Returns the Drive that statement files go to, signing in with Drive access when needed. Tests
-// replace it with a fake.
-Future<DriveFiles> Function() statementDriveFiles = () async =>
-    DriveApiFiles(await driveFileApi());
-
-// Where the statement file stands after the import.
-enum _FileState { idle, saving, saved, failed }
+// Where the statement file stands after the import. Without a storage, the file would have nowhere to go.
+enum _FileState { idle, saving, saved, noStorage, failed }
 
 // The statement preview (EA-08, EA-09): how many transactions the import adds, matches, changes and deletes,
 // the period, how the file was read, the totals check, the notices, the rows with what the import does to
-// each, then Import. After the import the page keeps showing what it did, and saves the file to Drive. Pops a
+// each, then Import. After the import the page keeps showing what it did, and keeps the file. Pops a
 // StatementPreviewExit.
 class StatementPreviewPage extends StatefulWidget {
   const StatementPreviewPage({required this.flow, super.key});
@@ -76,7 +75,8 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
   String? importError;
   ExternalImportResult? result;
   _FileState fileState = _FileState.idle;
-  StatementUpload? upload;
+  // The key of the file that the import kept.
+  String? keptFile;
   final GlobalKey rowsKey = GlobalKey();
   // PageFramework disposes it with the page.
   final ScrollController scroll = ScrollController();
@@ -196,32 +196,40 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
     if (imported.importPk != null) await saveFile(imported.importPk!);
   }
 
-  // Saves the statement file in Drive when the source keeps files. A failure leaves the import in
-  // place and offers Try Again.
+  // Keeps the statement file when the source keeps files. A failure leaves the import in place and offers Try Again.
   Future<void> saveFile(String importPk) async {
     ExternalSource source =
         await dao.getSource(flow.source.externalSourcePk) ?? flow.source;
     if (keptCopyOf(dao.configOf(source)) == ExternalKeptCopy.none || !mounted)
       return;
+    if (storageConnection == null) {
+      setState(() => fileState = _FileState.noStorage);
+      return;
+    }
     setState(() => fileState = _FileState.saving);
     try {
-      StatementUpload? saved = await keepStatementFile(
+      String? saved = await keepStatementFile(
         database,
-        await statementDriveFiles(),
         account: account,
         source: source,
         importPk: importPk,
         file: flow.file,
         periodEnd: preview!.periodEnd,
       );
+      unawaited(fileUploads.run(interactive: true));
       if (!mounted) return;
       setState(() {
-        upload = saved;
+        keptFile = saved;
         fileState = saved == null ? _FileState.idle : _FileState.saved;
       });
     } catch (e) {
+      debugPrint("Keeping the statement file failed: $e");
       if (mounted) setState(() => fileState = _FileState.failed);
     }
+  }
+
+  Future<void> connectStorage() async {
+    if (await ensureStorageForFiles(context) && mounted) await saveFile(result!.importPk!);
   }
 
   // Returns the stored template that read this PDF statement when its rows don't add up to the
@@ -809,7 +817,7 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
     );
   }
 
-  // The choice of the copy to keep in Drive, offered at the source's first upload. A protected
+  // The choice of the copy to keep, offered at the source's first upload. A protected
   // PDF also offers the decrypted copy.
   Widget keepFileCard() {
     return ExternalCard(
@@ -823,7 +831,7 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
     );
   }
 
-  // What the import does, or what it did once it ran, and then where the file stands in Drive.
+  // What the import does, or what it did once it ran, and then where the file stands.
   Widget summaryCard(StatementPreview current) {
     ExternalImportResult? imported = result;
     return ExternalCard(
@@ -913,40 +921,61 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
       case _FileState.saved:
         return Padding(
           padding: const EdgeInsetsDirectional.only(top: 6),
-          child: TextFont(
-            key: ValueKey("statement-preview-file-saved"),
-            text: "statement-preview-file-saved".tr(
-              namedArgs: {"name": upload?.fileName ?? ""},
+          child: ListenableBuilder(
+            listenable: fileUploads,
+            builder: (context, _) => TextFont(
+              key: ValueKey("statement-preview-file-saved"),
+              text: [
+                "statement-preview-file-kept".tr(args: [storageConnection?.place ?? ""]),
+                fileStatusText(keptFile!),
+              ].nonNulls.join(" · "),
+              fontSize: 13,
+              maxLines: 4,
+              textColor: faint,
             ),
-            fontSize: 13,
-            maxLines: 3,
-            textColor: faint,
           ),
+        );
+      case _FileState.noStorage:
+        return fileProblem(
+          "statement-preview-file-no-storage".tr(),
+          key: "statement-preview-connect-storage",
+          label: "connect-storage".tr(),
+          onTap: connectStorage,
         );
       case _FileState.failed:
-        return Padding(
-          padding: const EdgeInsetsDirectional.only(top: 6),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextFont(
-                key: ValueKey("statement-preview-file-failed"),
-                text: "statement-preview-file-failed".tr(),
-                fontSize: 13,
-                maxLines: 4,
-                textColor: getColor(context, "warningOrange"),
-              ),
-              SizedBox(height: 6),
-              Button(
-                key: ValueKey("statement-preview-retry-upload"),
-                flexibleLayout: true,
-                label: "statement-preview-try-again".tr(),
-                onTap: () => saveFile(result!.importPk!),
-              ),
-            ],
-          ),
+        return fileProblem(
+          "statement-preview-file-not-kept".tr(),
+          key: "statement-preview-retry-upload",
+          label: "statement-preview-try-again".tr(),
+          onTap: () => saveFile(result!.importPk!),
         );
     }
+  }
+
+  // Why the file isn't kept, and the button that helps.
+  Widget fileProblem(String text, {required String key, required String label, required VoidCallback onTap}) {
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(top: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextFont(
+            key: ValueKey("statement-preview-file-failed"),
+            text: text,
+            fontSize: 13,
+            maxLines: 4,
+            textColor: getColor(context, "warningOrange"),
+          ),
+          SizedBox(height: 6),
+          Button(
+            key: ValueKey(key),
+            flexibleLayout: true,
+            label: label,
+            onTap: onTap,
+          ),
+        ],
+      ),
+    );
   }
 
   // The bottom buttons: Import, or Import Anyway when the totals failed, and after the import, See

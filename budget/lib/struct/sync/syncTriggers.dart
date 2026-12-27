@@ -6,7 +6,9 @@ import 'package:budget/struct/backgroundJobs.dart';
 import 'package:budget/struct/backupRetention.dart';
 import 'package:budget/struct/cloudBackups.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/files/fileUploads.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/storage/errorForLog.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
 import 'package:budget/struct/storage/storageConnection.dart';
 import 'package:budget/struct/sync/folderSyncStorage.dart';
@@ -58,15 +60,20 @@ class SyncTriggers with WidgetsBindingObserver {
 
   void start() {
     WidgetsBinding.instance.addObserver(this);
+    forgetRefusal();
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     wifiChannel.setMethodCallHandler((call) async {
-      if (call.method == "wifiConnected") unawaited(syncIfDue(networkChanged: true));
+      if (call.method == "wifiConnected") unawaited(catchUp(networkChanged: true));
     });
     // The hourly job, while this app is in memory. The job has checked that a sync is due and that the storage answers.
     backgroundScheduleChannel.setMethodCallHandler((call) async {
-      if (call.method == "run" && call.arguments == backgroundTaskSync) await syncIfDue(networkChanged: true);
+      if (call.method == "run" && call.arguments == backgroundTaskSync) await catchUp(networkChanged: true);
     });
     loginChanges.addListener(scheduleBackgroundSync);
+    // Files can wait while the sync is off.
+    fileUploads.addListener(() {
+      if (_scheduledForFiles != fileUploads.waiting.isNotEmpty) scheduleBackgroundSync();
+    });
     scheduleBackgroundSync();
     sharedPreferences.setInt(_startedSchemaPreference, schemaVersionGlobal);
     // The job learns about changes without the database.
@@ -81,7 +88,15 @@ class SyncTriggers with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) syncIfDue();
+    if (state != AppLifecycleState.resumed || appDataClosed) return;
+    forgetRefusal();
+    catchUp();
+  }
+
+  // Syncs, and then uploads the files that wait.
+  Future<void> catchUp({bool networkChanged = false}) async {
+    await syncIfDue(networkChanged: networkChanged);
+    if (entireAppLoaded && !appDataClosed) await fileUploads.runIfDue(networkChanged: networkChanged);
   }
 
   // Syncs without a word about a storage that can't be reached, and makes the daily backup when it is due.
@@ -113,13 +128,23 @@ SyncTriggers? _triggers;
 void startSyncTriggers() {
   if (_triggers != null) return;
   _triggers = SyncTriggers()..start();
+  // Another storage or a new sign-in can take the files that wait.
+  loginChanges.addListener(() {
+    if (entireAppLoaded && !appDataClosed) fileUploads.run();
+  });
 }
+
+// Whether files waited when the job was scheduled last.
+bool _scheduledForFiles = false;
 
 // Schedules the job that syncs while the app is closed, or cancels it. StorageSync.kt starts a sync only when one is due
 // and the storage answers, so an hourly job costs little.
 Future<void> scheduleBackgroundSync() async {
   if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
-  bool wanted = storageConnection != null && !isGoogleDriveStorage && appStateSettings["backupSync"] == true;
+  _scheduledForFiles = fileUploads.waiting.isNotEmpty;
+  bool wanted = storageConnection != null &&
+      !isGoogleDriveStorage &&
+      (appStateSettings["backupSync"] == true || _scheduledForFiles);
   try {
     if (wanted) {
       await backgroundScheduleChannel.invokeMethod("schedulePeriodic", {
@@ -151,7 +176,7 @@ Future<void> syncInBackground() async {
   appStateSettings = await getUserSettings();
   loadStorageConnection();
   StorageConnection? connection = storageConnection;
-  if (connection == null || isGoogleDriveStorage || !_mayRunWithoutUser() || await backgroundUiActive()) return;
+  if (connection == null || isGoogleDriveStorage || !_mayOpenData() || await backgroundUiActive()) return;
   if (!await syncLock.tryAcquire()) return;
   FileStorage? storage;
   // The app syncs by itself once it has started, and waits for the lock. Ending the connection ends a request that runs.
@@ -165,10 +190,12 @@ Future<void> syncInBackground() async {
     database = await constructDb('db');
     try {
       storage = await openFileStorage(connection);
-      await syncStorageInBackground(storage, shouldStop: () => uiStarted);
+      if (_maySync()) await syncStorageInBackground(storage, shouldStop: () => uiStarted);
+      await uploadFilesInBackground(storage, connection, shouldStop: () => uiStarted, sync: _maySync());
     } catch (e) {
       // The next job tries again, and so does the app when it starts.
-      print("The background sync failed: " + e.toString());
+      print("The background sync failed: " + errorForLog(e));
+      if (!uiStarted) await noteRefusal(e);
     } finally {
       await database.close();
     }
@@ -179,13 +206,45 @@ Future<void> syncInBackground() async {
   }
 }
 
-bool _mayRunWithoutUser() =>
+bool _mayOpenData() =>
     // After an update of the app, its first start upgrades the database. Two isolates must not do that at once.
     sharedPreferences.getInt(_startedSchemaPreference) == schemaVersionGlobal &&
+    appStateSettings["databaseJustImported"] != true;
+
+bool _maySync() =>
     appStateSettings["backupSync"] == true &&
     appStateSettings["shouldSyncSettings"] != true &&
-    appStateSettings["databaseJustImported"] != true &&
     sharedPreferences.getBool(askBeforeSyncPreference) != true;
+
+// Uploads the files that wait. They come after the sync, which matters more when the job runs out of time. Another sync
+// then tells the other devices where the files are. The caller holds the syncLock.
+Future<void> uploadFilesInBackground(
+  FileStorage storage,
+  StorageConnection connection, {
+  required bool Function() shouldStop,
+  required bool sync,
+}) async {
+  if (shouldStop()) return;
+  int uploaded = 0;
+  Object? failure;
+  try {
+    await uploadWaitingFiles(
+      database,
+      storage,
+      place: connection.place,
+      shouldStop: shouldStop,
+      onUploaded: (_) => uploaded++,
+    );
+  } catch (e) {
+    // The others can be there although the storage has refused one.
+    failure = e;
+  }
+  await noteWaitingFiles(database);
+  if (uploaded > 0 && sync && !shouldStop() && !(failure != null && isConnectionProblem(failure))) {
+    await syncWithStorage(FolderSyncStorage(storage), shouldCancel: shouldStop);
+  }
+  if (failure != null) throw failure;
+}
 
 // Syncs the open database with a storage, and makes the daily backup when it is due. The caller holds the syncLock. The
 // settings stay as they are, because the app may start meanwhile and change them.

@@ -4,19 +4,22 @@ import 'package:budget/functions.dart';
 import 'package:budget/struct/attachedReceipts.dart';
 import 'package:budget/struct/cashewAttachments.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
+import 'package:budget/struct/files/fileReader.dart';
 import 'package:budget/struct/phoneBars.dart';
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/storage/fileStorage.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/navigationFramework.dart';
+import 'package:budget/widgets/openAttachment.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/outlinedButtonStacked.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
-// Scanning a receipt that is attached to the transaction: reading the files from Drive with a message for
+// Scanning a receipt that is attached to the transaction: reading the files with a message for
 // each way that can fail, and the part of the source sheet that offers them.
 
 IconData _icon(IconData outlined, IconData rounded) =>
@@ -24,7 +27,7 @@ IconData _icon(IconData outlined, IconData rounded) =>
 
 // Reads the attachments behind the links and prepares them for a scan, behind a loading popup. The photos
 // become the kept photos, as new ones do. Gemini gets a screenshot without this phone's bars, and the kept
-// file stays as it is in Drive. When a file can't be read, says why and tries again if the user
+// file stays as it is in the storage. When a file can't be read, says why and tries again if the user
 // can fix it. Returns null when the user stops.
 Future<ReceiptPhotoSet?> loadAttachedReceipts(
     BuildContext context, List<String> links) async {
@@ -58,6 +61,10 @@ Future<ReceiptPhotoSet?> loadAttachedReceipts(
 // Says why the attachments can't be read. Returns whether to try again, after the user signed in or gave
 // access to the files.
 Future<bool> _solveProblem(BuildContext context, Object? failure) async {
+  if (failure is FileProblemException || failure is StorageException) {
+    await openFileProblem(context, failure!);
+    return false;
+  }
   AttachedReceiptException? problem =
       failure is AttachedReceiptException ? failure : null;
   bool canGiveAccess =

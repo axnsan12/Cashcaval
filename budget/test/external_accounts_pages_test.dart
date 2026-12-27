@@ -383,7 +383,7 @@ void main() {
         textScale: scale,
       );
       double left = tester.getTopLeft(find.text("Oct 6 – Nov 5, 2026")).dx;
-      for (String title in ["Imports", "Password", "Files in Drive"]) {
+      for (String title in ["Imports", "Password", "Statement Files"]) {
         expect(tester.getTopLeft(find.text(title)).dx, left, reason: title);
       }
       expect(tester.takeException(), isNull);
@@ -411,7 +411,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.text("Files go to My Drive › Cashcaval › Statements › Meridian Card"),
+        find.text("Saved to Statements › Meridian Card"),
         findsOneWidget,
       );
 
@@ -438,7 +438,7 @@ void main() {
       expect(
         find.text(
           "Removes its 2 rows. 2 external transactions that only this import saw go, with "
-          "their links. Your Cashcaval transactions and the file in Drive stay.",
+          "their links. Your Cashcaval transactions and the statement file stay.",
         ),
         findsOneWidget,
       );

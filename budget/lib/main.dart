@@ -4,6 +4,7 @@ import 'package:budget/struct/external/matchRunner.dart' show startExternalMatch
 import 'package:budget/struct/cashewApp.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/exchangeRateUpdates.dart';
+import 'package:budget/struct/files/knownFiles.dart';
 import 'package:budget/struct/fonts.dart';
 import 'package:budget/struct/iconObjects.dart';
 import 'package:budget/struct/keyboardIntents.dart';
@@ -94,6 +95,8 @@ void main() async {
     startNotificationSource(database);
     // Cashcaval: fetches the bank connections of this phone on start and resume, when due.
     startBankSources(database);
+    // Cashcaval: the names of the files that notes link.
+    if (!isDatabaseCorrupted) knownFiles.watch(database);
     // Cashcaval: syncs when the user comes back, when the phone joins a Wi-Fi network, and while the app is closed.
     startSyncTriggers();
     // Cashcaval: lets Android's scrolling screenshot scroll the frontmost list.

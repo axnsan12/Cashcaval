@@ -17,11 +17,17 @@ abstract class DriveFiles {
   Future<Uint8List> download(String fileId, {void Function(int bytes)? onReceived});
   Future<drive.File> create(drive.File file, {drive.Media? media});
   Future<void> delete(String fileId);
+  // Ends the connection to Drive, with the request that runs.
+  void close();
 }
 
 class DriveApiFiles implements DriveFiles {
-  DriveApiFiles(this.api);
+  DriveApiFiles(this.api, {this.onClose});
   final drive.DriveApi api;
+  final void Function()? onClose;
+
+  @override
+  void close() => onClose?.call();
 
   @override
   Future<List<drive.File>> list(String query, {String spaces = "drive"}) async {

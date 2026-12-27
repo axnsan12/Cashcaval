@@ -1,6 +1,7 @@
 import 'package:budget/functions.dart';
 import 'package:budget/struct/attachmentCompression.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/storage/storageConnection.dart';
 import 'package:budget/widgets/attachmentCompressionWidgets.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/outlinedButtonStacked.dart';
@@ -62,7 +63,7 @@ class _AddAttachmentSheetState extends State<AddAttachmentSheet> {
   Widget build(BuildContext context) {
     return PopupFramework(
       title: "add-attachment".tr().capitalizeFirstofEach,
-      subtitle: "add-attachment-description".tr(),
+      subtitle: "files-saved-to".tr(args: [storageConnection?.place ?? ""]),
       child: Column(
         children: [
           Padding(

@@ -2,4 +2,6 @@
 <paths>
     <!-- The encrypted diagnostics files that DiagnosticsMail attaches to a draft. -->
     <cache-path name="diagnostics" path="diagnostics/" />
+    <!-- The file that OpenFile hands to another app. -->
+    <cache-path name="open" path="open/" />
 </paths>

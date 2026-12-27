@@ -7,7 +7,7 @@ import 'package:budget/pages/external/addFromExternal.dart' show openSettledRow;
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/depositsCategory.dart';
-import 'package:budget/struct/receiptPhotoUpload.dart';
+import 'package:budget/struct/files/namedFile.dart';
 import 'package:budget/struct/sharedFiles/sharedFile.dart';
 import 'package:budget/struct/external/decisions.dart' show SettledRow;
 import 'package:budget/struct/transactionLinks.dart';
@@ -32,6 +32,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/file_storage.dart';
 import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
 
@@ -737,15 +738,9 @@ void main() {
     testWidgets('a new refund of several items takes its shared files along, and attaches them on save',
         (tester) async {
       await seed(tester);
-      List<String> uploads = [];
-      receiptPhotoUploader = (file,
-          {required mayAskForAccess, required cancellation, required onSent}) async {
-        uploads.add(file.name);
-        return "https://drive.google.com/file/d/${file.name}/view";
-      };
-      addTearDown(() => receiptPhotoUploader = uploadReceiptPhoto);
+      TestFiles files = (await tester.runAsync(() => connectTestFiles()))!;
       SharedFile file(String name) =>
-          SharedFile(name: name, bytes: Uint8List.fromList("%PDF-1.4 invented".codeUnits));
+          SharedFile(name: name, bytes: Uint8List.fromList("%PDF-1.4 $name".codeUnits));
       Transaction shoes = (await load(tester, "shoes"))!;
       await pumpAndOpen(
           tester,
@@ -775,17 +770,18 @@ void main() {
       await tester.tap(remove);
       await settle(tester);
       expect(find.text("Uploads on save"), findsOneWidget);
-      expect(uploads, isEmpty);
+      expect(files.local.waitingFiles, isEmpty);
 
       await tester.ensureVisible(find.byKey(const ValueKey("composite-save")));
       await settle(tester);
       await tester.tap(find.byKey(const ValueKey("composite-save")));
       await settleIo(tester, until: disappears(find.byType(CompositeTransactionPage)));
-      expect(uploads, ["return.pdf"]);
+      NamedFile attached = (await tester.runAsync(() => db.select(db.namedFiles).getSingle()))!;
+      expect(pickedNameOf(attached.path), "return.pdf");
       List<CompositeTransaction> saved =
           (await tester.runAsync(() => db.select(db.compositeTransactions).get()))!;
       expect([for (CompositeTransaction c in saved) c.note],
-          contains("https://drive.google.com/file/d/return.pdf/view"));
+          contains(fileLinkOf(attached.filePk)));
       expect(tester.takeException(), isNull);
       await dismissSnackbars(tester);
     });

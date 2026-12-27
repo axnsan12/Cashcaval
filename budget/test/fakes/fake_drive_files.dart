@@ -113,4 +113,7 @@ class FakeDriveFiles implements DriveFiles {
 
   @override
   Future<void> delete(String fileId) async => files.remove(fileId);
+
+  @override
+  void close() {}
 }

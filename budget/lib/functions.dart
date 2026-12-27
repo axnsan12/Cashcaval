@@ -4,6 +4,8 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/main.dart';
 import 'package:budget/pages/subscriptionsPage.dart';
 import 'package:budget/struct/budgetPeriods.dart';
+import 'package:budget/struct/files/knownFiles.dart';
+import 'package:budget/struct/files/namedFile.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart';
@@ -1110,10 +1112,12 @@ const String driveFileLinkPattern =
     r'\?usp=(?:drivesdk|drive_link|sharing|share_link)(?![&_])';
 
 // Matches the links in a note. A link counts once whitespace follows it, so one that is being typed
-// doesn't. A link to a Drive file ends where Drive ends it, so it also counts at the end of the note, where
-// a receipt scan leaves the last photo's link, and doesn't take in a word typed right after it.
-final RegExp noteLinkPattern = RegExp(
-    driveFileLinkPattern + r'|https?:\/\/(?:www\.)?\S+(?=\s)');
+// doesn't. The link of a named file and one to a Drive file have an end of their own, so they also count at the end of
+// the note, where a receipt scan leaves the last photo's link, and don't take in a word typed right after it.
+final RegExp noteLinkPattern = RegExp(fileLinkPattern +
+    '|' +
+    driveFileLinkPattern +
+    r'|https?:\/\/(?:www\.)?\S+(?=\s)');
 
 final RegExp _linkAtEnd = RegExp(r'https?:\/\/\S+$');
 
@@ -1141,6 +1145,9 @@ String getDomainNameFromURL(String text) {
 }
 
 String cleanupNoteStringWithURLs(String text) {
+  // Files show their name.
+  text = text.replaceAllMapped(RegExp(fileLinkPattern + '|' + driveFileLinkPattern),
+      (link) => knownFiles.labelOf(link.group(0)!) ?? link.group(0)!);
   RegExp regExp =
       RegExp(r'https?:\/\/(?:www\.)?\S+', caseSensitive: false);
 

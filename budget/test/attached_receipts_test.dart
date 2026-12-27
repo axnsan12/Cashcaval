@@ -1,21 +1,29 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:budget/database/tables.dart';
 import 'package:budget/struct/attachedReceipts.dart';
+import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/driveFolders.dart';
+import 'package:budget/struct/files/fileReader.dart';
+import 'package:budget/struct/files/namedFile.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/photoPixels.dart';
 import 'package:budget/struct/platformPhotoDecoder.dart';
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
+import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:image/image.dart' as img;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/fake_drive_files.dart';
+import 'helpers/file_storage.dart';
+import 'helpers/widget_harness.dart';
 
 String linkTo(String id) => "https://drive.google.com/file/d/$id/view?usp=drivesdk";
 
@@ -27,13 +35,29 @@ void main() {
   final Uint8List pdf = Uint8List.fromList("%PDF-1.7 invented receipt".codeUnits);
   final Uint8List jpeg = img.encodeJpg(img.Image(width: 30, height: 60));
   late FakeDriveFiles files;
+  late TestFiles stored;
 
-  setUp(() {
+  setUp(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    await loadTestSettings();
+    global.database = FinanceDatabase(NativeDatabase.memory());
+    stored = await connectTestFiles();
     files = FakeDriveFiles();
     attachmentDriveFiles = () async => files;
     signedInAttachmentDriveFiles = () async => files;
     googleConnectionCheck = () async => true;
   });
+  tearDown(() => global.database.close());
+
+  // Adds the row of a file that the storage has, and returns its link.
+  Future<String> addNamed(String path, Uint8List content, {String? driveFileId}) async {
+    await global.database.into(global.database.namedFiles).insert(NamedFilesCompanion.insert(
+        filePk: fileKeyOf(content), provider: testServerPlace, path: path, size: content.length,
+        driveFileId: Value(driveFileId)));
+    stored.storage.files[path] = content;
+    return fileLinkOf(fileKeyOf(content));
+  }
 
   Future<AttachedReceiptException> problemOf(Future<void> Function() read) async {
     try {
@@ -45,7 +69,7 @@ void main() {
   }
 
   group('links', () {
-    test('only links to Drive files are attachments', () {
+    test('only links to files are attachments', () {
       expect(attachedFileIdOf(linkTo("abcdefghij12")), "abcdefghij12");
       expect(attachedFileIdOf("https://drive.google.com/open?id=abcdefghij12"),
           "abcdefghij12");
@@ -74,6 +98,46 @@ void main() {
           photosAreAttachedTo(
               const ReceiptPhotoSet(files: [], photos: []), "$first "),
           isFalse);
+    });
+  });
+
+  group('named files', () {
+    test('are described and read without Google, next to old links to Drive', () async {
+      String named = await addNamed("2026-03-04-093000bill.pdf", pdf);
+      String inDrive = linkTo(files.addContent("2026-03-04-093100photo.jpg", jpeg));
+      expect(attachedFileLinks("Lunch $named\n$inDrive"), [named, inDrive]);
+      Map<String, AttachedFile> described = await describeAttachedFiles([named, inDrive]);
+      expect(described[named]!.name, "bill.pdf");
+      expect(described[named]!.uploaded, DateTime(2026, 3, 4));
+      expect(described[inDrive]!.name, "photo.jpg");
+      List<double> shares = [];
+      List<PickedReceiptFile> read = await readAttachedReceipts([named, inDrive], onProgress: shares.add);
+      expect(read.map((file) => file.bytes), [pdf, jpeg]);
+      expect(read.first.name, "bill.pdf");
+      expect(shares.last, 1);
+
+      googleConnectionCheck = () async => fail("Google was asked");
+      attachmentDriveFiles = signedInAttachmentDriveFiles = () async => fail("Google was asked");
+      expect((await readAttachedReceipts([named])).single.bytes, pdf);
+      expect(await describeAttachedFiles([named]), hasLength(1));
+    });
+
+    test('are found behind an old link to Drive once they are copied', () async {
+      await addNamed("bill.pdf", pdf, driveFileId: "copied-from-drive");
+      attachmentDriveFiles = signedInAttachmentDriveFiles = () async => fail("Google was asked");
+      String link = linkTo("copied-from-drive");
+      expect((await describeAttachedFiles([link]))[link]!.name, "bill.pdf");
+      expect((await readAttachedReceipts([link])).single.bytes, pdf);
+    });
+
+    test('that are no receipt or unknown are not read', () async {
+      String table = await addNamed("rows.csv", jpeg);
+      expect((await problemOf(() => readAttachedReceipts([table]))).problem, AttachedReceiptProblem.notReceipt);
+      await expectLater(
+        readAttachedReceipts([fileLinkOf(fileKeyOf(pdf))]),
+        throwsA(isA<FileProblemException>().having((e) => e.problem, "problem", FileProblem.unknown)),
+      );
+      expect(stored.storage.calls, 0);
     });
   });
 

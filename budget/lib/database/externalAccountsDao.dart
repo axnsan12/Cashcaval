@@ -509,15 +509,15 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
         ..limit(1))
       .getSingleOrNull();
 
-  // Records the copy of an import's statement file that Cashcaval saved in Drive.
+  // Records the copy of an import's statement file that Cashcaval keeps.
   Future<void> setImportFile(
     String importPk, {
-    required String? driveFileId,
+    required String namedFileFk,
     required ExternalKeptCopy keptCopy,
   }) =>
       (update(externalImports)..where((i) => i.externalImportPk.equals(importPk)))
           .write(ExternalImportsCompanion(
-        driveFileId: Value(driveFileId),
+        namedFileFk: Value(namedFileFk),
         keptCopy: Value(keptCopy),
         dateTimeModified: Value(DateTime.now()),
       ));

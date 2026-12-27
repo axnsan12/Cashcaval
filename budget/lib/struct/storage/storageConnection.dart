@@ -14,6 +14,8 @@ import 'package:easy_localization/easy_localization.dart';
 
 enum StorageKind { googleDrive, webDav }
 
+const String googleDrivePlace = "drive.google.com / Cashcaval";
+
 class StorageConnection {
   const StorageConnection.googleDrive()
       : kind = StorageKind.googleDrive,
@@ -36,12 +38,13 @@ class StorageConnection {
 
   // The provider and the folder in it, such as "cloud.example.org / Cashcaval".
   String get place => switch (kind) {
-        StorageKind.googleDrive => "drive.google.com / Cashcaval",
+        StorageKind.googleDrive => googleDrivePlace,
         StorageKind.webDav => "$server / $folder",
       };
 
-  // The host of the server, with its port when that isn't the usual one.
-  String get server => Uri.tryParse(address)?.authority ?? address;
+  // The host of the server, with its port when that isn't the usual one. The rows of files hold it, and they go into the
+  // synced data and the backups, so it never has a user name or a password from the address.
+  String get server => Uri.tryParse(address)?.replace(userInfo: "").authority ?? "";
 
   // Whether both reach the same folder as the same user, at the same address.
   bool isSameStorage(StorageConnection other) => kind == other.kind && place == other.place && user == other.user;
@@ -65,6 +68,17 @@ String storageLabel(StorageKind kind) => switch (kind) {
       StorageKind.googleDrive => "google-drive".tr(),
       StorageKind.webDav => "WebDAV",
     };
+
+// Where Cashcaval puts files, such as "My Drive › Cashcaval › Statements › ING" or "cloud.example.org / Cashcaval /
+// Statements / ING". Only the folders without a storage.
+String storageFolderPlace(List<String> folders) {
+  StorageConnection? connection = storageConnection;
+  return switch (connection?.kind) {
+    null => folders.join(" › "),
+    StorageKind.googleDrive => ["my-drive".tr(), "Cashcaval", ...folders].join(" › "),
+    StorageKind.webDav => [connection!.place, ...folders].join(" / "),
+  };
+}
 
 // SharedPreferences key of the connection. It holds `_noStorage` once the user has disconnected a storage other than
 // Google Drive.

@@ -2,7 +2,6 @@ import 'dart:typed_data';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/external/linkExternalAccountSheet.dart';
-import 'package:budget/pages/external/statementPreviewPage.dart';
 import 'package:budget/pages/external/statementUploadPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/statementImport.dart';
@@ -12,7 +11,7 @@ import 'package:excel_plus/excel_plus.dart' as xl;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'fakes/fake_drive_files.dart';
+import 'helpers/file_storage.dart';
 import 'helpers/statement_harness.dart';
 import 'helpers/widget_harness.dart';
 
@@ -22,16 +21,14 @@ import 'helpers/widget_harness.dart';
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   late FinanceDatabase db;
-  late FakeDriveFiles drive;
 
   setUpAll(() async {
     await setUpStatementTests();
     await loadAppFonts();
   });
 
-  setUp(() {
-    drive = FakeDriveFiles();
-    statementDriveFiles = () async => drive;
+  setUp(() async {
+    await connectTestFiles();
   });
 
   // Opens an in-memory database with the Card account and no external account.
@@ -137,7 +134,7 @@ void main() {
       expect(imported.periodStart, DateTime(2026, 11, 13));
       expect(imported.periodEnd, DateTime(2026, 11, 15));
       expect(imported.totalsCheck, ExternalTotalsCheck.passed);
-      expect(imported.driveFileId, isNotNull);
+      expect(imported.namedFileFk, isNotNull);
       expect(await db.select(db.externalTransactions).get(), hasLength(3));
     });
   });

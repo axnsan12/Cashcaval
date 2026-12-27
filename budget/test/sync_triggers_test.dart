@@ -3,8 +3,11 @@ import 'dart:io';
 
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
+import 'package:budget/pages/storage/storageFlow.dart' show useWebDavStorage;
 import 'package:budget/struct/backgroundJobs.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/files/fileUploads.dart';
+import 'package:budget/struct/files/localFiles.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
@@ -22,6 +25,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/fake_file_storage.dart';
+import 'fakes/memory_local_files.dart';
 import 'fakes/memory_secret_store.dart';
 import 'helpers/settle_io.dart';
 import 'helpers/throwaway_database.dart';
@@ -39,6 +43,7 @@ void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   late Directory folder;
   late FakeFileStorage storage;
+  late MemoryLocalFiles local;
   late Future<FileStorage> Function(StorageConnection connection, {String? password, bool byUser}) openStorage;
   late List<MethodCall> scheduled;
 
@@ -64,9 +69,11 @@ void main() {
     secretStore = MemorySecretStore();
     storage = FakeFileStorage();
     openFileStorage = (_, {password, byUser = false}) async {
-      expect(byUser, isFalse, reason: "nobody has asked for these syncs and backups");
-      return storage;
+      expect(byUser, isFalse, reason: "nobody has asked for these syncs, backups and uploads");
+      return storage..closed = false;
     };
+    localFiles = local = MemoryLocalFiles();
+    fileUploads.reset();
     storageRefused = false;
     entireAppLoaded = true;
     runningCloudFunctions = false;
@@ -157,6 +164,117 @@ void main() {
     expect(storage.files.keys.where((path) => path.startsWith("Backups/")), hasLength(1));
   });
 
+  test('the job is there for files that wait, also while sync is off', () async {
+    await saveWebDavConnection(nas, "x");
+    appStateSettings["backupSync"] = false;
+    await addFile(global.database, bytes: Uint8List(3), path: "a.txt");
+    await scheduleBackgroundSync();
+    await fileUploads.run();
+    await scheduleBackgroundSync();
+    expect(scheduled.map((call) => call.method), ["schedulePeriodic", "cancel"]);
+  });
+
+  group('the job uploads the files that wait', () {
+    Future<void> job({bool sync = true, bool Function()? shouldStop}) =>
+        uploadFilesInBackground(storage, nas, shouldStop: shouldStop ?? () => false, sync: sync);
+
+    test('and then tells the other devices where they are', () async {
+      String filePk = await addFile(global.database, bytes: Uint8List(3), path: "a.txt");
+      await syncStorageInBackground(storage, shouldStop: () => false);
+      expect(storage.files.keys, isNot(contains("a.txt")));
+      // StorageSync.kt learns about them from this alone.
+      expect(global.sharedPreferences.getBool("storageFilesWaiting"), isTrue);
+      await job();
+      expect(storage.files.keys, contains("a.txt"));
+      expect(local.waitingFiles, isEmpty);
+      expect((await namedFileOf(global.database, filePk))!.provider, nas.place);
+      expect(syncFiles(), hasLength(2));
+      expect(global.sharedPreferences.getBool("storageFilesWaiting"), isFalse);
+      expect(global.sharedPreferences.getBool("storageUnsentChanges"), isFalse);
+      int calls = storage.calls;
+      await job();
+      expect(storage.calls, calls, reason: "nothing waits");
+    });
+
+    test('and leaves the rest to the app when that starts', () async {
+      for (int i = 1; i <= 2; i++) {
+        await addFile(global.database, bytes: Uint8List(i), path: "$i.txt");
+      }
+      await job(shouldStop: () => storage.files.isNotEmpty);
+      expect(storage.files, hasLength(1));
+      expect(local.waitingFiles, hasLength(1));
+      // The app finds what the job did, and goes on with the other file alone.
+      await saveWebDavConnection(nas, "x");
+      await fileUploads.run();
+      expect(storage.writes, ["1.txt", "2.txt"]);
+    });
+
+    test('and tells the other devices about the rest when the server refuses one', () async {
+      await addFile(global.database, bytes: Uint8List(3), path: "too-large.txt");
+      await addFile(global.database, bytes: Uint8List(4), path: "b.txt");
+      storage.beforeWrite = (path) {
+        if (path == "too-large.txt") throw const StorageException(StorageProblem.failed, status: 413);
+      };
+      await expectLater(job(), throwsA(isA<StorageException>()));
+      expect(storage.files.keys, contains("b.txt"));
+      expect(syncFiles(), hasLength(1));
+      expect(global.sharedPreferences.getBool("storageFilesWaiting"), isTrue);
+    });
+
+    test('without a sync while that is off', () async {
+      await addFile(global.database, bytes: Uint8List(3), path: "a.txt");
+      await job(sync: false);
+      expect(storage.files.keys, ["a.txt"]);
+    });
+  });
+
+  group('after a refusal', () {
+    // StorageSync.kt goes by this alone.
+    bool jobWaits() => global.sharedPreferences.getInt("storageRefusedAt") != null;
+
+    test('the job waits, and not while the storage only cannot be reached', () async {
+      for (StorageProblem problem in [
+        StorageProblem.unreachable,
+        StorageProblem.serverUnknown,
+        StorageProblem.wrongAddress,
+      ]) {
+        await noteRefusal(StorageException(problem));
+        expect(jobWaits(), isFalse, reason: problem.name);
+      }
+      for (StorageProblem problem in [
+        StorageProblem.full,
+        StorageProblem.readOnly,
+        StorageProblem.refused,
+        StorageProblem.failed,
+        StorageProblem.needsUser,
+      ]) {
+        await noteRefusal(StorageException(problem));
+        expect(jobWaits(), isTrue, reason: problem.name);
+        await forgetRefusal();
+        expect(jobWaits(), isFalse);
+      }
+    });
+
+    test('of a file in the app, the job waits too, until the app is open again or the storage changes', () async {
+      await saveWebDavConnection(nas, "x");
+      await addFile(global.database, bytes: Uint8List(3), path: "a.txt");
+      storage.failure = const StorageException(StorageProblem.unreachable);
+      await fileUploads.run();
+      expect(jobWaits(), isFalse);
+      storage.failure = const StorageException(StorageProblem.full, status: 507);
+      await fileUploads.run();
+      expect(jobWaits(), isTrue);
+      SyncTriggers().didChangeAppLifecycleState(AppLifecycleState.paused);
+      await pumpEventQueue();
+      expect(jobWaits(), isTrue);
+      SyncTriggers().didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await waitUntil(() => !jobWaits());
+      await noteRefusal(const StorageException(StorageProblem.full));
+      await useWebDavStorage(nas, "another password");
+      expect(jobWaits(), isFalse);
+    });
+  });
+
   test('the job leaves the settings alone, because the app may have changed them meanwhile', () async {
     appStateSettings["autoBackups"] = true;
     await global.sharedPreferences.setString("userSettings", '{"theme": "changed by the app"}');
@@ -231,6 +349,22 @@ void main() {
       storage.failure = null;
       await trigger(tester, networkChanged: true);
       expect(syncFiles(), hasLength(1));
+    });
+
+    testWidgets('files that wait go up when the network changes, also when no sync is due', (tester) async {
+      await open(tester);
+      await trigger(tester);
+      storage.failure = const StorageException(StorageProblem.unreachable);
+      await tester.runAsync(() async {
+        await addFile(global.database, bytes: Uint8List(3), path: "a.txt");
+        await fileUploads.run();
+        await triggers.catchUp();
+      });
+      expect(fileUploads.waiting, hasLength(1));
+      storage.failure = null;
+      await tester.runAsync(() => triggers.catchUp(networkChanged: true));
+      await tester.pump(const Duration(seconds: 1));
+      expect(storage.files.keys, contains("a.txt"));
     });
 
     testWidgets('nothing syncs by itself without a storage, or before the question after a restore', (tester) async {

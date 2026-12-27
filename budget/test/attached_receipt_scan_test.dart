@@ -9,7 +9,8 @@ import 'package:budget/struct/attachedReceipts.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/ai/geminiClient.dart';
-import 'package:budget/struct/receiptPhotoUpload.dart';
+import 'package:budget/struct/files/fileReader.dart';
+import 'package:budget/struct/files/namedFile.dart';
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/sharedFiles/sharedFile.dart';
@@ -34,6 +35,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'fakes/fake_drive_files.dart';
 import 'fakes/memory_secret_store.dart';
 import 'helpers/external_pages_harness.dart';
+import 'helpers/file_storage.dart';
 import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
 
@@ -73,8 +75,7 @@ void main() {
   late List<http.Request> sent;
   late List<http.Response> answers;
   late DateTime receiptDay;
-  // The names of the photos that a save uploaded.
-  late List<String> uploads;
+  late TestFiles stored;
 
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -98,12 +99,7 @@ void main() {
     sent = [];
     answers = [];
     receiptDay = DateTime.now();
-    uploads = [];
-    receiptPhotoUploader = (photo,
-        {required mayAskForAccess, required cancellation, required onSent}) async {
-      uploads.add(photo.name);
-      return linkTo("uploaded-again");
-    };
+    stored = await connectTestFiles();
     geminiClient = GeminiClient(
         httpClient: () => MockClient((request) async {
               sent.add(request);
@@ -284,7 +280,8 @@ void main() {
               ..where((t) => t.compositePk.equals(adopted.compositeFk!)))
             .getSingle());
     expect(composite.note, "Weekly shopping, edited\n$link");
-    expect(uploads, isEmpty);
+    expect(stored.local.waitingFiles, isEmpty);
+    expect(stored.storage.files, isEmpty);
     expect(files.creates, 0);
     expect(files.downloads, 1);
     await closeAll(tester);
@@ -343,6 +340,44 @@ void main() {
     await closeAll(tester);
   });
 
+  testWidgets('a receipt in the storage is scanned without Google, also after a start of the app', (tester) async {
+    attachmentDriveFiles = () async => fail("Google was asked");
+    FinanceDatabase db = await openTestDatabase(tester);
+    String link = fileLinkOf(fileKeyOf(pdf));
+    await dbRun(tester, () => db.into(db.namedFiles).insert(NamedFilesCompanion.insert(
+          filePk: fileKeyOf(pdf),
+          provider: testServerPlace,
+          path: "2026-03-04-093000bill.pdf",
+          mimeType: const Value("application/pdf"),
+          size: pdf.length,
+        )));
+    stored.storage.files["2026-03-04-093000bill.pdf"] = pdf;
+    await addShop(db, tester, "$link ");
+    await openShop(tester, db);
+    await tap(tester, scanButton(link));
+    await waitFor(tester, find.text("Ask AI"));
+    await tap(tester, find.text("Send"));
+    await waitFor(tester, find.text("Review Receipt"));
+    expect(filesOf(sent.single).single.$2, pdf);
+    // The receipt is attached already, so the review doesn't offer to attach it.
+    expect(find.byKey(const ValueKey("receipt-attach-photo")), findsNothing);
+    await closeAll(tester);
+  });
+
+  testWidgets('a receipt that the storage lost names the storage', (tester) async {
+    FinanceDatabase db = await openTestDatabase(tester);
+    String link = fileLinkOf(fileKeyOf(pdf));
+    await dbRun(tester, () => db.into(db.namedFiles).insert(NamedFilesCompanion.insert(
+          filePk: fileKeyOf(pdf), provider: testServerPlace, path: "bill.pdf", size: pdf.length)));
+    await addShop(db, tester, "$link ");
+    await openShop(tester, db);
+    await tap(tester, scanButton(link));
+    await waitFor(tester, find.text("File Not Found"));
+    expect(find.text("It was saved to $testServerPlace."), findsOneWidget);
+    await tap(tester, find.text("OK"));
+    expect(find.byType(AddTransactionPage), findsOneWidget);
+  });
+
   group('files that another app shared for a new transaction', () {
     // Opens the add page with a photo and a PDF, and starts the scan that reads both.
     Future<FinanceDatabase> scanShared(WidgetTester tester) async {
@@ -384,7 +419,7 @@ void main() {
           .add(CompositeItemDraft(
               name: "Bread", amount: -21.30, kind: CompositeItemKind.expense, categoryPk: "food"));
       await save(tester);
-      expect(uploads, hasLength(2));
+      expect(await dbRun(tester, () => db.select(db.namedFiles).get()), hasLength(2));
       List<Transaction> saved = await dbRun(tester, () => db.select(db.transactions).get());
       expect(saved, hasLength(1));
       await closeAll(tester);
@@ -394,7 +429,7 @@ void main() {
       testWidgets(
           'are ${attach ? "attached once" : "left out"} as the review says, with its switch ${attach ? "on" : "off"}',
           (tester) async {
-        await scanShared(tester);
+        FinanceDatabase db = await scanShared(tester);
         await tap(tester, find.text("Send"));
         await waitFor(tester, find.text("Review Receipt"));
         expect(filesOf(sent.single), hasLength(2));
@@ -405,7 +440,7 @@ void main() {
         expect(find.byKey(const ValueKey("receipt-photos-pending")),
             attach ? findsOneWidget : findsNothing);
         await save(tester);
-        expect(uploads, hasLength(attach ? 2 : 0));
+        expect(await dbRun(tester, () => db.select(db.namedFiles).get()), hasLength(attach ? 2 : 0));
         await closeAll(tester);
       });
     }
@@ -538,7 +573,8 @@ void main() {
         tester, () => db.select(db.compositeTransactions).getSingle());
     expect(saved.dateCreated, DateTime(2020, 12, 28, 18, 12));
     expect(saved.note, "Old receipt\n$link");
-    expect(uploads, isEmpty);
+    expect(stored.local.waitingFiles, isEmpty);
+    expect(stored.storage.files, isEmpty);
     await closeAll(tester);
   });
 

@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:budget/database/tables.dart';
-import 'package:budget/struct/driveFolders.dart';
+import 'package:budget/struct/files/fileUploads.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/issuers/issuers.dart';
 import 'package:budget/struct/external/linkState.dart';
@@ -506,13 +506,12 @@ Future<ExternalImportResult> importStatement(
   );
 }
 
-// Saves the statement file of an import in Drive when its source keeps files, and records it on
-// the import. Returns the upload, or null when the source keeps none. A failed upload throws and
-// leaves the import as it was, so the caller can offer Try again. The decrypted copy of a protected
-// PDF is written by `pdfReader` with the password that opened the file.
-Future<StatementUpload?> keepStatementFile(
-  FinanceDatabase db,
-  DriveFiles files, {
+// Keeps the statement file of an import when its source keeps files, and records it on the import. Returns the key of the
+// file, whose upload follows, or null when the source keeps none. Throws and leaves the import as it was when the file
+// can't be written, so the caller can offer Try again. The decrypted copy of a protected PDF is written by `pdfReader`
+// with the password that opened the file.
+Future<String?> keepStatementFile(
+  FinanceDatabase db, {
   required ExternalAccount account,
   required ExternalSource source,
   required String importPk,
@@ -533,13 +532,15 @@ Future<StatementUpload?> keepStatementFile(
       password: file.password,
     );
   }
-  StatementUpload upload = await uploadStatementFile(
-    files,
+  String filePk = await addFile(
+    db,
     bytes: bytes,
-    accountName: account.name,
-    periodEnd: periodEnd,
-    extension: file.isPdf ? ".pdf" : file.extension,
+    path: statementPath(
+      periodEnd: periodEnd,
+      accountName: account.name,
+      extension: file.isPdf ? ".pdf" : file.extension,
+    ),
   );
-  await dao.setImportFile(importPk, driveFileId: upload.fileId, keptCopy: keep);
-  return upload;
+  await dao.setImportFile(importPk, namedFileFk: filePk, keptCopy: keep);
+  return filePk;
 }
