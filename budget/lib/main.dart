@@ -162,7 +162,9 @@ class App extends StatelessWidget {
   Widget build(BuildContext context) {
     print("Rebuilt Material App");
     return MaterialApp(
-      showPerformanceOverlay: kProfileMode,
+      // The showcase recordings use a profile build without the overlay (showcase/README.md).
+      showPerformanceOverlay: kProfileMode &&
+          !const bool.fromEnvironment("HIDE_PERFORMANCE_OVERLAY"),
       localizationsDelegates: context.localizationDelegates,
       supportedLocales: context.supportedLocales,
       locale: context.locale,
