@@ -1779,6 +1779,12 @@ class _EditorItemRow extends StatelessWidget {
         if (item.tagPks.contains(label.pk))
           UserTagChip(tag: (label as TagLabel).tag),
     ];
+    Widget name = TextFont(
+      text: title,
+      fontSize: 15,
+      maxLines: 1,
+      textColor: unnamed ? getColor(context, "textLight") : null,
+    );
     return Tappable(
       color: Colors.transparent,
       onTap: onTap,
@@ -1809,23 +1815,18 @@ class _EditorItemRow extends StatelessWidget {
             ),
             SizedBox(width: 10),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  TextFont(
-                    text: title,
-                    fontSize: 15,
-                    maxLines: 1,
-                    textColor: unnamed ? getColor(context, "textLight") : null,
-                  ),
-                  Padding(
-                    padding: const EdgeInsetsDirectional.only(top: 2),
-                    child: chips.isEmpty
-                        ? const ChipLinePlaceholder()
-                        : Wrap(runSpacing: 2, children: chips),
-                  ),
-                ],
-              ),
+              child: chips.isEmpty
+                  ? NameWithoutChips(name: name, gap: 2)
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        name,
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(top: 2),
+                          child: Wrap(runSpacing: 2, children: chips),
+                        ),
+                      ],
+                    ),
             ),
             SizedBox(width: 8),
             TextFont(

@@ -69,6 +69,45 @@ class TransactionEntryTag extends StatelessWidget {
   final Objective? objectiveLoan;
   final bool Function(Transaction transaction)? showExcludedBudgetTag;
 
+  // Returns the chips of the transaction's tags and people that the row shows.
+  List<Widget> _labels(BuildContext context) =>
+      listRowsShowLabels(layoutTypeOverride)
+          ? labelChips(context, transaction.transactionPk)
+          : const [];
+
+  // Returns the purchase whose chip the row shows, or null.
+  Transaction? _linkTarget(BuildContext context) =>
+      nestedUnderTarget ? null : allLinksOf(context).targetOf(transaction);
+
+  MoneyBack? _back(BuildContext context) =>
+      allLinksOf(context).backByTarget[transaction.transactionPk];
+
+  // Returns which of the chips the row shows, in the order in which build makes them.
+  List<bool> _shownTags(BuildContext context) => [
+        appStateSettings["showAccountLabelTagInTransactionEntry"] == true, //0
+        transaction.subCategoryFk != null, //1
+        transaction.sharedReferenceBudgetPk != null, //2
+        transaction.objectiveLoanFk != null, //3
+        transaction.objectiveFk != null, //4
+        transaction.budgetFksExclude != null &&
+            showExcludedBudgetTag != null &&
+            showExcludedBudgetTag!(transaction), //5
+        receiptChip != null, //6
+        _linkTarget(context) != null, //7
+        _back(context) != null, //8
+        categoryChip != null && transaction.subCategoryFk == null, //9
+      ];
+
+  bool get _showsSharedBudget =>
+      transaction.sharedKey != null ||
+      transaction.sharedStatus == SharedStatus.waiting;
+
+  // Whether anything shows under the name of the transaction.
+  bool hasChips(BuildContext context) =>
+      _showsSharedBudget ||
+      _shownTags(context).contains(true) ||
+      _labels(context).isNotEmpty;
+
   @override
   Widget build(BuildContext context) {
     bool showObjectivePercentageCheck = showObjectivePercentage &&
@@ -78,36 +117,15 @@ class TransactionEntryTag extends StatelessWidget {
         (objective != null && getIsDifferenceOnlyLoan(objective!)))
       showObjectivePercentageCheck = false;
 
-    bool showExcludedBudgetTagCheck = false;
-    if (transaction.budgetFksExclude != null && showExcludedBudgetTag != null) {
-      showExcludedBudgetTagCheck = showExcludedBudgetTag!(transaction);
-    }
-
     return Theme(
       data: withAppColorScheme(Theme.of(context)),
       child: Padding(
         padding: const EdgeInsetsDirectional.only(top: 1.0),
         child: Builder(builder: (context) {
-          List<Widget> labels = listRowsShowLabels(layoutTypeOverride)
-              ? labelChips(context, transaction.transactionPk)
-              : const [];
-          AllLinks links = allLinksOf(context);
-          Transaction? linkTarget =
-              nestedUnderTarget ? null : links.targetOf(transaction);
-          MoneyBack? back = links.backByTarget[transaction.transactionPk];
-          List<bool> tagsToShow = [
-            appStateSettings["showAccountLabelTagInTransactionEntry"] ==
-                true, //0
-            transaction.subCategoryFk != null, //1
-            transaction.sharedReferenceBudgetPk != null, //2
-            transaction.objectiveLoanFk != null, //3
-            transaction.objectiveFk != null, //4
-            showExcludedBudgetTagCheck, //5
-            receiptChip != null, //6
-            linkTarget != null, //7
-            back != null, //8
-            categoryChip != null && transaction.subCategoryFk == null, //9
-          ];
+          List<Widget> labels = _labels(context);
+          Transaction? linkTarget = _linkTarget(context);
+          MoneyBack? back = _back(context);
+          List<bool> tagsToShow = _shownTags(context);
           List<Widget> tags = [
             // 0
             AccountTag(
@@ -262,8 +280,7 @@ class TransactionEntryTag extends StatelessWidget {
               // Widens the column to the room available, so the chips start at its start edge.
               if (shrinkWrap == false) SizedBox(width: double.infinity),
               ...chipLines(chips, labels),
-              if (transaction.sharedKey != null ||
-                  transaction.sharedStatus == SharedStatus.waiting)
+              if (_showsSharedBudget)
                 SharedBudgetLabel(transaction: transaction),
             ],
           );

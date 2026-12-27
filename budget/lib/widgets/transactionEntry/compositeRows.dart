@@ -29,9 +29,6 @@ import 'package:provider/provider.dart';
 // The width of the leading column that holds a header's icon and, under it, the items' connector.
 const double compositeLeadingWidth = 47;
 
-// The width of the column of category dots on a header's category line.
-const double compositeDotsWidth = 30;
-
 // Holds the composites whose expansion the user toggled, by composite key. The others follow the
 // compositeItemsExpanded setting.
 ValueNotifier<Map<String, bool>> globalExpandedComposites =
@@ -576,29 +573,23 @@ class CompositeHeaderRow extends StatelessWidget {
       padding: const EdgeInsetsDirectional.only(start: 3),
       child: Row(
         children: [
-          SizedBox(
-            width: compositeDotsWidth,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                for (TransactionCategory category in dots)
-                  Padding(
-                    padding: const EdgeInsetsDirectional.only(end: 3),
-                    child: Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        color: HexColor(
-                          category.colour,
-                          defaultColor: Theme.of(context).colorScheme.primary,
-                        ),
-                        shape: BoxShape.circle,
-                      ),
-                    ),
+          for (TransactionCategory category in dots)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 3),
+              child: Container(
+                key: const ValueKey("composite-category-dot"),
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: HexColor(
+                    category.colour,
+                    defaultColor: Theme.of(context).colorScheme.primary,
                   ),
-              ],
+                  shape: BoxShape.circle,
+                ),
+              ),
             ),
-          ),
+          if (dots.isNotEmpty) const SizedBox(width: 1),
           Flexible(
             child: TextFont(
               text: compositeCategoryLine(categories, transfers),
@@ -716,8 +707,32 @@ String? _sharedMainKey(List<TransactionWithCategory> items) {
   return items.every((e) => mainKeyOf(e.transaction) == key) ? key : null;
 }
 
-// The room of one line of chips, empty, for an item row without chips. Every item row then has the
-// same height. It scales with the text, as a chip does.
+// The name of an item or a linked row, without any chips. The row is as high as one with a line of chips
+// `gap` below the name, and the name stands in its middle, level with the icon and the amount.
+class NameWithoutChips extends StatelessWidget {
+  const NameWithoutChips({required this.name, this.gap = 0, super.key});
+  final Widget name;
+  final double gap;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget half = Padding(
+      padding: EdgeInsets.only(top: gap / 2),
+      child: const Align(
+        heightFactor: 0.5,
+        widthFactor: 1,
+        child: ChipLinePlaceholder(),
+      ),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [half, name, half],
+    );
+  }
+}
+
+// The room of one line of chips, empty. It scales with the text, as a chip does.
 class ChipLinePlaceholder extends StatelessWidget {
   const ChipLinePlaceholder({super.key});
 
@@ -843,6 +858,15 @@ class CompositeItemRow extends StatelessWidget {
     List<Widget> labels = listRowsShowLabels()
         ? labelChips(context, item.transactionPk)
         : const [];
+    Widget name = Padding(
+      padding: const EdgeInsetsDirectional.only(start: 3),
+      child: TextFont(
+        text: title,
+        fontSize: fontSize - 1,
+        maxLines: 1,
+        textColor: unnamed ? getColor(context, "textLight") : null,
+      ),
+    );
     return _RowFrame(
       selected: selected,
       background: background,
@@ -892,23 +916,9 @@ class CompositeItemRow extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(start: 3),
-                      child: TextFont(
-                        text: title,
-                        fontSize: fontSize - 1,
-                        maxLines: 1,
-                        textColor: unnamed
-                            ? getColor(context, "textLight")
-                            : null,
-                      ),
-                    ),
-                    SizedBox(height: 1),
-                    if (chips.isEmpty && labels.isEmpty)
-                      const ChipLinePlaceholder(),
-                    ...chipLines(chips, labels),
-                  ],
+                  children: chips.isEmpty && labels.isEmpty
+                      ? [NameWithoutChips(name: name, gap: 1)]
+                      : [name, SizedBox(height: 1), ...chipLines(chips, labels)],
                 ),
               ),
             ),

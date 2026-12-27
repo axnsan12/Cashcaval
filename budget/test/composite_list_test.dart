@@ -2,7 +2,6 @@ import 'package:budget/database/searchFunctions.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
-import 'package:budget/struct/settings.dart';
 import 'package:budget/pages/compositeTransactionPage.dart';
 import 'package:budget/widgets/transactionEntries.dart';
 import 'package:budget/widgets/transactionEntry/compositeRows.dart';
@@ -251,6 +250,37 @@ void main() {
     await tester.pumpAndSettle();
     expect(shownHeight(tester, "Bread"), 0);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the category line starts level with the name and the chips', (tester) async {
+    await seed(tester);
+    await pumpList(tester);
+    double name = tester.getTopLeft(find.text("Supermarket")).dx;
+    double chip = tester
+        .getRect(find.descendant(
+            of: find.descendant(
+                of: find.byType(CompositeHeaderRow), matching: find.byType(AccountTag)),
+            matching: find.byWidgetPredicate((w) => w is Container && w.decoration != null)))
+        .left;
+    double dot = tester
+        .getTopLeft(find.byKey(const ValueKey("composite-category-dot")).first)
+        .dx;
+    expect(chip, closeTo(name, 0.5));
+    expect(dot, closeTo(name, 0.5));
+    expect(tester.getTopLeft(find.text("Food, Home, 1 transfer")).dx, lessThan(dot + 32));
+  });
+
+  testWidgets('an item without chips has its name level with its icon', (tester) async {
+    await seed(tester);
+    await pumpList(tester, settings: {"compositeItemsExpanded": true});
+    Finder row(String name) =>
+        find.ancestor(of: find.text(name), matching: find.byType(CompositeItemRow));
+    // Bread is Food like the receipt, and Soap has a chip with its category.
+    double iconMiddle = tester
+        .getCenter(find.descendant(of: row("Bread"), matching: find.byType(CategoryIcon)))
+        .dy;
+    expect(tester.getCenter(find.text("Bread")).dy, closeTo(iconMiddle, 1.5));
+    expect(tester.getSize(row("Bread")).height, tester.getSize(row("Soap")).height);
   });
 
   testWidgets('the List Layout setting expands every receipt', (tester) async {

@@ -189,8 +189,9 @@ mockups pixel by pixel. For composites in particular:
   in a rounded elbow at the last item; no gaps between rows.
 - Item amounts sit in the same right-aligned column as the header's amount (the chevron keeps its own
   column).
-- Category dots sit in a fixed-width column, vertically centred on the line of category names; icons,
-  chips and chevrons are centred on the text line they belong to.
+- The line of category names starts with their dots, level with the start of the name and the chips above
+  it. Dots, icons, chips and chevrons are centred on the text line they belong to.
+- An item without chips has its name in the middle of the row, which is as high as the others.
 - Chips and buttons never shrink or clip: a row that does not fit wraps or scrolls. An item row in a list
   keeps its chips on one line instead, and a "+N" chip counts the ones that don't fit
   ([tags-and-people.md](tags-and-people.md) §4.6).
@@ -208,7 +209,7 @@ mockups pixel by pixel. For composites in particular:
 
 - **Header row.** The icon of the receipt's category, or a receipt icon when it has none, as with only
   transfer items. The composite's name. Under it, the account chip and an "N items" chip, then the category line: up to
-  three category dots in a fixed column, then the item categories, largest first, then "+N"
+  three category dots, then the item categories, largest first, then "+N"
   ("Groceries, Household, +1"). Transfer items add their count to that line ("Restaurants, 1 transfer"),
   with the Balance Correction category's dot. The total at the right,
   coloured by its sign, with the time above it as on other rows. A chevron at the far right expands or

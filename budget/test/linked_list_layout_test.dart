@@ -5,6 +5,7 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/transactionEntries.dart';
+import 'package:budget/widgets/transactionEntry/chipLine.dart';
 import 'package:budget/widgets/transactionEntry/compositeRows.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryAmount.dart';
@@ -15,6 +16,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart' hide Table;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers/external_pages_harness.dart';
@@ -42,7 +44,7 @@ void main() {
 
   // Shows the list of all transactions, or of one account, on a screen that is 360 dp wide.
   Future<FinanceDatabase> pumpList(WidgetTester tester, Future<void> Function(FinanceDatabase db) seed,
-      {double scale = 1, SearchFilters? filters}) async {
+      {double scale = 1, SearchFilters? filters, Map<String, List<Tag>> Function()? tags}) async {
     phoneScreen(tester, width: 360, height: 2000);
     FinanceDatabase db = await openTestDatabase(tester);
     await dbRun(tester, () async {
@@ -52,23 +54,27 @@ void main() {
       }
       await seed(db);
     });
-    await pumpExternalApp(
-      tester,
-      WatchAllComposites(
-        child: WatchAllLinks(
-          child: Scaffold(
-            body: SingleChildScrollView(
-              child: TransactionEntries(
-                null,
-                null,
-                renderType: TransactionEntriesRenderType.nonSlivers,
-                listID: "links",
-                searchFilters: filters,
-              ),
+    Widget list = WatchAllComposites(
+      child: WatchAllLinks(
+        child: Scaffold(
+          body: SingleChildScrollView(
+            child: TransactionEntries(
+              null,
+              null,
+              renderType: TransactionEntriesRenderType.nonSlivers,
+              listID: "links",
+              searchFilters: filters,
             ),
           ),
         ),
       ),
+    );
+    await pumpExternalApp(
+      tester,
+      tags == null
+          ? list
+          : Provider<AllTags>.value(
+              value: AllTags(list: [], byTransactionPk: tags()), child: list),
       textScale: scale,
     );
     await settle(tester);
@@ -154,6 +160,112 @@ void main() {
           .left;
       expect(line("sent fee"), line("in"));
       expect(find.descendant(of: entryOf("late fee"), matching: find.textContaining("↪ out, Jan 28")), findsOneWidget);
+    });
+  }
+
+  // The name, the icon and the amount of `row` stand in its middle. The time over an amount belongs to it.
+  void expectOneLine(WidgetTester tester, Finder row, String name) {
+    double middle = tester.getRect(row).center.dy;
+    expect(icon(tester, row).center.dy, closeTo(middle, 0.5), reason: "the icon of $name");
+    expect(tester.getRect(find.descendant(of: row, matching: find.text(name))).center.dy, closeTo(middle, 1),
+        reason: name);
+    Rect end = amount(tester, row);
+    Finder time = find.descendant(of: row, matching: find.textContaining(":"));
+    if (time.evaluate().isNotEmpty) end = end.expandToInclude(tester.getRect(time));
+    expect(end.center.dy, closeTo(middle, 0.5), reason: "the amount of $name");
+  }
+
+  // The name stands over the chips, and the icon and the amount in the middle of the row.
+  void expectOverChips(WidgetTester tester, Finder row, String name, {required int lines}) {
+    double middle = tester.getRect(row).center.dy;
+    Finder chips = find.descendant(of: row, matching: find.byType(ChipLine));
+    expect(chips, findsNWidgets(lines));
+    expect(tester.getRect(find.descendant(of: row, matching: find.text(name))).bottom,
+        lessThanOrEqualTo(tester.getRect(chips.first).top + 0.5));
+    expect(icon(tester, row).center.dy, closeTo(middle, 0.5), reason: "the icon of $name");
+  }
+
+  // The line that joins the items ends in the middle of its own height, so that has to be the icon's.
+  void expectConnected(WidgetTester tester, Finder row, String name) {
+    Rect line = tester
+        .getRect(find.descendant(of: row, matching: find.byKey(const ValueKey("composite-connector"))));
+    expect(line.center.dy, closeTo(icon(tester, row).center.dy, 0.5), reason: "the line of $name");
+  }
+
+  for (double scale in [1.0, 1.5]) {
+    testWidgets('an item without a chip has its icon, name and amount on one line, at text scale $scale',
+        (tester) async {
+      await loadTestSettings({
+        "selectedWalletPk": "card",
+        "transactionEntryLayoutType": 2,
+        "compositeItemsExpanded": true,
+      });
+      Tag tag = Tag(tagPk: "t", name: "home", dateCreated: dueDay, order: 0, archived: false);
+      Map<String, List<Tag>> tags = {};
+      await pumpList(tester, scale: scale, tags: () => tags, (db) async {
+        String bill = await addBill(db, repeats: false, items: [
+          billItem("Plan", -45, "phone"),
+          billItem("TV", -20, "tv"),
+          billItem("Boxes", -10, "tv"),
+          billItem("Case", -5, "phone"),
+          billItem("Cable", -2, "phone"),
+        ]);
+        List<Transaction> items = await itemsOf(db, bill);
+        tags[items[2].transactionPk] = [tag];
+        tags[items[3].transactionPk] = [tag];
+      });
+      expect(tester.takeException(), isNull);
+      expectOneLine(tester, itemOf("Plan"), "Plan");
+      expectOverChips(tester, itemOf("TV"), "TV", lines: 1);
+      expectOverChips(tester, itemOf("Boxes"), "Boxes", lines: 2);
+      expectOverChips(tester, itemOf("Case"), "Case", lines: 1);
+      // The last item, where the line ends in a corner.
+      expectOneLine(tester, itemOf("Cable"), "Cable");
+      for (String name in ["Plan", "TV", "Boxes", "Case", "Cable"]) {
+        expectConnected(tester, itemOf(name), name);
+      }
+      double plain = tester.getSize(itemOf("Plan")).height;
+      expect(plain, closeTo(tester.getSize(itemOf("TV")).height, 0.01));
+      expect(tester.getSize(itemOf("Boxes")).height, greaterThan(plain + 10));
+    });
+
+    testWidgets('a linked fee without a chip has its icon, name and amount on one line, at text scale $scale',
+        (tester) async {
+      Future<void> pump({required bool accounts, bool time = false}) async {
+        await loadTestSettings({
+          "selectedWalletPk": "card",
+          "showAccountLabelTagInTransactionEntry": accounts,
+          "transactionEntryShowTime": time,
+        });
+        await pumpList(tester, scale: scale, (db) async {
+          await addTransfer(db, repeats: false);
+          await addRow(db, "sent fee", -0.51, category: "fees", to: "out", repeats: false);
+          await addRow(db, "game", -480, repeats: false, date: dueDay.subtract(const Duration(days: 4)));
+          await addRow(db, "game fee", -1.2, category: "fees", to: "game", repeats: false,
+              date: dueDay.subtract(const Duration(days: 4)));
+        });
+        expect(tester.takeException(), isNull);
+      }
+
+      await pump(accounts: false);
+      expectOneLine(tester, entryOf("game fee"), "game fee");
+      double plain = tester.getSize(entryOf("game fee")).height;
+      // The fee of a transfer has its category in the place of a name.
+      Finder sent = entryOf("sent fee");
+      expect(
+          tester.getRect(find.descendant(of: sent, matching: find.widgetWithText(TransactionTag, "Bank fees"))).center.dy,
+          closeTo(amount(tester, sent).center.dy, 1));
+      await tester.pumpWidget(Container());
+      await tester.pump(const Duration(seconds: 1));
+
+      await pump(accounts: false, time: true);
+      expectOneLine(tester, entryOf("game fee"), "game fee");
+      await tester.pumpWidget(Container());
+      await tester.pump(const Duration(seconds: 1));
+
+      await pump(accounts: true);
+      expectOverChips(tester, entryOf("game fee"), "game fee", lines: 1);
+      expect(tester.getSize(entryOf("game fee")).height, closeTo(plain, 0.01));
     });
   }
 

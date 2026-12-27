@@ -454,6 +454,29 @@ void main() {
     expect(items.map((t) => t.categoryFk), ["food", "food"]);
   });
 
+  testWidgets('an item without chips has its name level with its amount', (tester) async {
+    await seed(tester);
+    String compositePk = (await tester.runAsync<String?>(() => saveComposite(
+        db,
+        CompositeDraft(
+          name: "Market",
+          walletPk: "card",
+          date: when,
+          categoryPk: "food",
+          items: [
+            CompositeItemDraft(
+                name: "Bread", amount: -4, kind: CompositeItemKind.expense, categoryPk: "food"),
+            CompositeItemDraft(
+                name: "Soap", amount: -3, kind: CompositeItemKind.expense, categoryPk: "home"),
+          ],
+        ))))!;
+    await pumpAndOpen(tester, (context) => openCompositeEditor(context, compositePk));
+    double middle(Finder finder) => tester.getCenter(finder).dy;
+    expect(middle(find.text("Bread")), closeTo(middle(find.text("−4 USD")), 1.5));
+    // Soap has a chip with its category below its name.
+    expect(middle(find.text("Soap")), lessThan(middle(find.text("−3 USD")) - 5));
+  });
+
   testWidgets('the category counts as a change only once the user picks one', (tester) async {
     await seed(tester);
     // A receipt that follows its items, as every receipt from before categories does.

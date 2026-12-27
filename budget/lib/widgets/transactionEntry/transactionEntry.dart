@@ -30,7 +30,7 @@ import 'package:budget/colors.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 import 'package:budget/widgets/transactionEntry/swipeToSelectTransactions.dart';
-import 'package:budget/widgets/transactionEntry/compositeRows.dart' show ChipLinePlaceholder;
+import 'package:budget/widgets/transactionEntry/compositeRows.dart' show ChipLinePlaceholder, NameWithoutChips;
 import 'package:budget/widgets/transactionEntry/transactionEntryAmount.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryNote.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
@@ -123,6 +123,31 @@ class TransactionEntryBox extends SingleChildRenderObjectWidget {
   void updateRenderObject(
       BuildContext context, TransactionEntryHitBox renderObject) {
     renderObject..transactionKey = transactionKey;
+  }
+}
+
+// The name and the chips of a row that hangs under the transaction it is linked to, laid out as in the row of
+// an item: over a line of chips, or in the middle of a row as high when there are none.
+class _NestedRowText extends StatelessWidget {
+  const _NestedRowText({required this.name, required this.tags});
+  final Widget name;
+  final TransactionEntryTag tags;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget label = Padding(
+      padding: const EdgeInsetsDirectional.only(start: 3),
+      child: name,
+    );
+    if (!tags.hasChips(context)) return NameWithoutChips(name: label, gap: 1);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        label,
+        // Keeps the room of a chip that waits for its name.
+        Stack(children: [const ChipLinePlaceholder(), tags]),
+      ],
+    );
   }
 }
 
@@ -511,7 +536,7 @@ class TransactionEntry extends StatelessWidget {
         transaction: transaction,
         category: category,
       );
-      Widget tags = TransactionEntryTag(
+      TransactionEntryTag tags = TransactionEntryTag(
         transaction: transaction,
         showObjectivePercentage: showObjectivePercentage,
         subCategory: subCategory,
@@ -723,20 +748,19 @@ class TransactionEntry extends StatelessWidget {
                             mainAxisAlignment: MainAxisAlignment.center,
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              if (nestedUnderTarget) SizedBox(height: 3),
-                              Padding(
-                                padding:
-                                    const EdgeInsetsDirectional.only(start: 3),
-                                child: transactionLabel,
-                              ),
-                              // The line of chips keeps its room without a chip, as in the row of an item.
-                              if (nestedUnderTarget)
-                                Stack(
-                                  children: [const ChipLinePlaceholder(), tags],
-                                )
-                              else
+                              if (nestedUnderTarget) ...[
+                                SizedBox(height: 3),
+                                _NestedRowText(
+                                    name: transactionLabel, tags: tags),
+                                SizedBox(height: 3),
+                              ] else ...[
+                                Padding(
+                                  padding: const EdgeInsetsDirectional.only(
+                                      start: 3),
+                                  child: transactionLabel,
+                                ),
                                 tags,
-                              if (nestedUnderTarget) SizedBox(height: 3),
+                              ],
                             ],
                           ),
                   ),
