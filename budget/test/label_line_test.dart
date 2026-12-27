@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/transactionEntry/chipLine.dart';
 import 'package:budget/widgets/transactionEntry/compositeRows.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
@@ -340,14 +341,43 @@ void main() {
         for (int layout in [0, 1]) {
           expect(find.descendant(of: card(layout), matching: find.byType(LabelChip)), findsNothing);
         }
-        // Larger text may leave the last labels to the counter.
-        List<String> labels = ["#Home", if (scale == 1) ...["#Gift", "@Ana"]];
+        // The tag Home has an icon in place of its #. Larger text may leave the last labels to the counter.
+        List<String> labels = ["Home", if (scale == 1) ...["#Gift", "@Ana"]];
         for (String text in labels) {
           expect(find.descendant(of: card(2), matching: find.text(text)), findsOneWidget);
         }
         expect(tester.takeException(), isNull);
       });
     }
+
+    testWidgets('Tag Icons and Subcategory Icon change the previews', (tester) async {
+      await pumpRows(tester, 0, 1, [const TransactionsListLayoutSheet()]);
+      Finder inCard(int layout, Finder finder) => find.descendant(of: card(layout), matching: finder);
+      // The icon in the circle of the row, which is the first one.
+      TransactionCategory? shownIn(int layout) =>
+          tester.widget<CategoryIcon>(inCard(layout, find.byType(CategoryIcon)).first).category;
+      Future<void> toggle(String title) async {
+        await tester.ensureVisible(find.text(title));
+        await settle(tester);
+        await tester.tap(find.text(title));
+        await settle(tester);
+      }
+
+      expect(inCard(2, find.text("Home")), findsOneWidget);
+      await toggle("Tag Icons");
+      expect(inCard(2, find.text("Home")), findsNothing);
+      expect(inCard(2, find.text("#Home")), findsOneWidget);
+
+      for (int layout in [0, 1, 2]) {
+        expect(shownIn(layout)?.name, isNot("Snacks"), reason: "layout $layout");
+        expect(inCard(layout, find.text("Snacks")), findsOneWidget, reason: "layout $layout");
+      }
+      await toggle("Subcategory Icon");
+      for (int layout in [0, 1, 2]) {
+        expect(shownIn(layout)?.name, "Snacks", reason: "layout $layout");
+      }
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('the third card selects layout 2, which offers Show people', (tester) async {
       await pumpRows(tester, 0, 1, [const TransactionsListLayoutSheet()]);

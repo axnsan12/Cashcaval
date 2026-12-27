@@ -1,6 +1,7 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/transactionEntries.dart';
@@ -128,6 +129,8 @@ void main() {
     });
 
     testWidgets('the fees of a transfer are rows like its amounts, at text scale $scale', (tester) async {
+      // Beside the chip of the account, larger text can leave the one of the category to the counter.
+      appStateSettings["showAccountLabelTagInTransactionEntry"] = false;
       await pumpList(tester, scale: scale, (db) async {
         await addTransfer(db, repeats: false);
         await addRow(db, "sent fee", -0.51, category: "fees", to: "out", repeats: false);

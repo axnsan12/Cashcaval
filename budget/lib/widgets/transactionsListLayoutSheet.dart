@@ -68,11 +68,13 @@ class _TransactionsListLayoutSheetState
   void initState() {
     super.initState();
     Future.delayed(Duration.zero, () async {
-      List<TransactionCategory> categories =
-          await database.getAllCategories(limit: 1);
-      if (mounted && categories.isNotEmpty)
+      // Leaves out the category of transfers, which is among the first ones when it has any.
+      TransactionCategory? category = (await database.getAllCategories(limit: 2))
+          .where((c) => c.categoryPk != "0")
+          .firstOrNull;
+      if (mounted && category != null)
         setState(() {
-          previewCategory = categories.first;
+          previewCategory = category;
         });
     });
   }
@@ -86,6 +88,7 @@ class _TransactionsListLayoutSheetState
       amount: -12,
       note: layoutType == labelLineLayoutType ? "" : "example-note".tr(),
       categoryFk: previewCategory?.categoryPk ?? "-1",
+      subCategoryFk: exampleSubCategory.categoryPk,
       walletFk: appStateSettings["selectedWalletPk"] ?? "0",
       dateCreated: DateTime.now(),
       income: false,
@@ -94,21 +97,36 @@ class _TransactionsListLayoutSheetState
     );
   }
 
+  // Has an icon of its own, so the previews show what Subcategory Icon changes.
+  TransactionCategory get exampleSubCategory => TransactionCategory(
+        categoryPk: "-2",
+        name: "example-subcategory".tr(),
+        colour: "0xFFFFA726",
+        iconName: "cookies.png",
+        dateCreated: DateTime(2000),
+        order: 0,
+        income: false,
+        archived: false,
+        mainCategoryPk: previewCategory?.categoryPk ?? "-1",
+      );
+
   int get selectedLayoutType =>
       appStateSettings["transactionEntryLayoutType"] ?? 0;
 
-  // Gives the previews two tags and a person of their own, without the database.
+  // Gives the previews two tags and a person of their own, without the database. The first tag has an icon, so the
+  // preview shows what Tag Icons changes.
   Widget withExampleLabels(Widget child) {
-    Tag exampleTag(String nameKey, String colour) => Tag(
+    Tag exampleTag(String nameKey, String colour, {String? iconName}) => Tag(
           tagPk: nameKey,
           name: nameKey.tr(),
           colour: colour,
+          iconName: iconName,
           dateCreated: DateTime(2000),
           order: 0,
           archived: false,
         );
     List<Tag> tags = [
-      exampleTag("example-tag-home", "0xFF42A5F5"),
+      exampleTag("example-tag-home", "0xFF42A5F5", iconName: "house.png"),
       exampleTag("example-tag-gift", "0xFFEC407A"),
     ];
     Person person = Person(
@@ -168,6 +186,7 @@ class _TransactionsListLayoutSheetState
               containerColor: Colors.transparent,
               openPage: Container(),
               category: previewCategory ?? previewPlaceholderCategory(),
+              subCategory: exampleSubCategory,
               transaction: previewTransaction(layoutType),
               layoutTypeOverride: layoutType,
             ),

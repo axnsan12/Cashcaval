@@ -383,7 +383,7 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "showBackupLimit": false,
     "outlinedIcons": false,
     "previewDemo": false,
-    "showAccountLabelTagInTransactionEntry": false,
+    "showAccountLabelTagInTransactionEntry": true,
     "showTransactionsMonthlySpendingSummary": true,
     "showTransactionsBalanceTransferTab": true,
     "hideAddAttachmentButton": false,
