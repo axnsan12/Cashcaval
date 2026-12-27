@@ -126,6 +126,12 @@ void main() {
     lockAppWaitForRestart = false;
     global.appDataClosed = false;
     settings.settingsDeleted = false;
+    // Deletions and restores keep the lock, because the app starts again after them. The next one would wait for it.
+    while (!await syncLock.tryAcquire()) {
+      await syncLock.release();
+      await pumpEventQueue();
+    }
+    await syncLock.release();
   });
 
   File databaseFile() => File(p.join(folder.path, "db.sqlite"));
@@ -373,12 +379,6 @@ void main() {
 
     test('takes the files along that wait for their upload, and an upload that runs', () async {
       await openApp("Before");
-      // The deletions and restores of the tests before keep the lock, because the app starts again after each.
-      while (!await syncLock.tryAcquire()) {
-        await syncLock.release();
-        await pumpEventQueue();
-      }
-      await syncLock.release();
       FakeFileStorage storage = FakeFileStorage();
       TestFiles files = await connectTestFiles();
       openFileStorage = (_, {password, byUser = false}) async => storage;
