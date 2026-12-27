@@ -14,8 +14,8 @@
   <div class="wrap">
     <a class="brand" href="/"><img src="/icon.png" alt="">Cashcaval</a>
     <nav>
-      <a href="/faq.html">FAQ</a>
-      <a href="/policy.html">Privacy &amp; terms</a>
+      <a href="/faq.html">FAQ &amp; Guides</a>
+      <a href="/policy.html">Privacy</a>
     </nav>
   </div>
 </header>
@@ -41,6 +41,8 @@
       (<a href="#on-device">what's in it</a>).</li>
     <li>Optional features that talk to other services (Gemini, OpenRouter, the bank connection) use keys you
       provide and run only when you turn them on or ask for them.</li>
+    <li>On Android, reading notifications and scanning your bank's app are off until you agree and turn
+      them on. The reading happens on your device.</li>
     <li>If you send diagnostics to Cashcaval's developers, people and automated tools, including but not
       limited to AI coding assistants, may view them (<a href="#diagnostics">what's in them</a>).</li>
   </ul>
@@ -108,8 +110,9 @@
 
   <h2 id="gemini">AI: Gemini and OpenRouter (optional)</h2>
   <p>Receipt scanning and the other AI features work only with an API key you enter, from Google's
-    Gemini or from OpenRouter, and run only when you ask. Before each request Cashcaval shows what it will
-    send, such as a receipt photo or lines of a statement, and which of the two gets it. The request
+    Gemini or from OpenRouter, and run only when you ask. Before a request Cashcaval shows what it will
+    send, such as a receipt photo or lines of a statement, and which of the two gets it. For receipts you can
+    turn that off with "Don't ask again", and later photos are then sent as soon as you pick them. The request
     goes from your device to them under your key, and they handle it under the terms of your account
     there. When AI compares your bank's transactions with yours, the model can ask for more of them while
     it works, and Cashcaval tells you how many at most before you send.</p>
@@ -118,11 +121,29 @@
     settings. That depends on what OpenRouter knows about those companies.</p>
 
   <h2 id="notifications">Notifications (optional, Android)</h2>
-  <p>If you give Cashcaval access to notifications, it reads notifications from the apps you choose,
-    such as your bank or wallet app, to record transactions. Reading happens on your device. Cashcaval
-    keeps the most recent notifications on the device so you can write rules for them, and a
-    diagnostics log you can <a href="#diagnostics">send to the developers</a> or share yourself. Neither
-    leaves the device unless you send or share it.</p>
+  <p>If you give Cashcaval access to notifications, it reads the ones from the apps you choose, such as
+    your bank or wallet app, to record transactions. Reading happens on your device.</p>
+  <p>Android has no access for single apps, so Cashcaval receives the notifications of all of them,
+    except conversations on Android 12 and later. It keeps the last 100 on the device, so that you can
+    choose an app and write rules for its messages. It also keeps the last 50 of each app you chose, for
+    up to 30 days, and while you set one up, those of every app, for up to 24 hours. It keeps a
+    diagnostics log of the apps you chose, which you can <a href="#diagnostics">send to the developers</a>
+    or share yourself. None of this leaves the device unless you send or share it. The transactions that
+    come from notifications are part of your data, which syncs and backs up like the rest if you use
+    that. You can take the access away at any time in Android's settings.</p>
+
+  <h2 id="app-scan">Scanning your bank's app (optional, Android)</h2>
+  <p>If you turn on the app scan, Cashcaval uses Android's accessibility access to read the text of the
+    transaction list and the balance in the one app you choose. It reads only while a scan runs, which
+    you start and end yourself. It takes no screenshots, reads no other app, and never taps, scrolls or
+    types. Cashcaval asks for your agreement before it sends you to Android's setting, and works without
+    it.</p>
+  <p>What the scan reads becomes transactions in Cashcaval, stored on your device, and syncs and backs up
+    like the rest of your data if you use that. To find out why a row was misread, Cashcaval keeps
+    recordings of the last three scans on the device for up to 5 days, and longer for one that you
+    mark as misread. A recording leaves the device only if you <a href="#diagnostics">send it</a> or export
+    it, or if you ask AI for a template: that request holds some sample rows and the structure of the
+    screen, and shows you both first. You can turn the access off at any time in Android's settings.</p>
 
   <h2 id="bank">Bank connection (optional, Android)</h2>
   <p>The bank connection fetches your transactions and balances through
@@ -229,7 +250,7 @@
       Kokoska and, like Cashew, is licensed under the GNU General Public License version 3. Its
       source code is on <a href="https://github.com/axnsan12/Cashcaval">GitHub</a>. Cashcaval is an
       independent project, not affiliated with or endorsed by Cashew or its author.</p>
-    <p><a href="/">Home</a> · <a href="/faq.html">FAQ</a></p>
+    <p><a href="/">Home</a> · <a href="/faq.html">FAQ &amp; Guides</a></p>
   </div>
 </footer>
 </body>

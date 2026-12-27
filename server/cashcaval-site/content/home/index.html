@@ -13,14 +13,15 @@
 <link rel="icon" type="image/png" href="/favicon.png">
 <link rel="stylesheet" href="/style.css">
 <script src="/home.js" defer></script>
+<script src="/media.js" defer></script>
 </head>
 <body>
 <header class="bar">
   <div class="wrap">
     <a class="brand" href="/"><img src="/icon.png" alt="">Cashcaval</a>
     <nav>
-      <a href="/faq.html">FAQ</a>
-      <a href="/policy.html">Privacy &amp; terms</a>
+      <a href="/faq.html">FAQ &amp; Guides</a>
+      <a href="/policy.html">Privacy</a>
     </nav>
   </div>
 </header>
@@ -32,57 +33,140 @@
       <h1>A budget and expense tracker for Android and the web</h1>
       <p>Type in what you spend, or import your bank's statements and let Cashcaval match them with
         what you've already entered. It's free, it has no ads, and your data stays on your device,
-        and in your own Google Drive if you sign in to back it up.</p>
+        and in your own Google Drive or on your own server if you back it up.</p>
       <div class="actions">
         <a class="button primary" id="download"
           href="https://github.com/axnsan12/Cashcaval/releases/latest">Download for Android</a>
         <a class="button secondary" href="/app/">Open the web app</a>
       </div>
-      <p class="release" id="release" hidden></p>
+      <p class="release loading" id="release">Version 0.0.0 · 00 MB · release notes<br>SHA-256
+        <code>0000000000000000000000000000000000000000000000000000000000000000</code></p>
     </div>
   </section>
 
-  <h2>What it does</h2>
-  <div class="features">
-    <div class="card">
-      <h3>Budgets and goals</h3>
-      <p>Set a budget for any period or category, save toward a goal, or pay down a loan. Cashcaval
-        also keeps track of subscriptions and other repeating payments, and your phone can remind you
-        about them.</p>
-    </div>
-    <div class="card">
-      <h3>Accounts in any currency</h3>
-      <p>Each account has its own currency. Totals convert at the rate of each transaction's date, so
-        last year's numbers stay put when exchange rates move.</p>
-    </div>
-    <div class="card">
-      <h3>Receipts with items</h3>
-      <p>Split a purchase into items with quantities, or set aside the part your friends will pay
-        back. Refunds and cashback link to the purchase they belong to. If you have a Gemini key, you
-        can scan a receipt instead of typing it in.</p>
-    </div>
-    <div class="card">
-      <h3>Bank statements</h3>
-      <p>Import a CSV, Excel or PDF statement. Cashcaval matches it with your transactions, shows you
-        what's missing, and checks your balance against the bank's.</p>
-    </div>
-    <div class="card">
-      <h3>Payments from your bank</h3>
-      <p>On Android, Cashcaval can pick up payments from the notifications of your bank or wallet app.
-        It can also fetch them from the bank through Enable Banking, but that takes some setting up:
-        you register your own application there first.</p>
-    </div>
-    <div class="card">
-      <h3>Backup and sync</h3>
-      <p>Sign in with Google to back up to your own Drive and sync your devices, including the web
-        app. Backups are kept daily for a week, weekly for 8 weeks and monthly for a year.</p>
-    </div>
+  <div class="showcases">
+    <section class="showcase" id="home-page">
+      <div>
+        <h2>Everything on one page</h2>
+        <p>Your accounts, this month's budget, your net worth and where the money went. You pick the sections
+          of the home page and their order.</p>
+      </div>
+      <img class="screen" src="/media/home.webp" width="360" height="640" loading="lazy" alt="Cashcaval's home page: accounts with balances, a monthly budget, a savings goal and the net worth">
+    </section>
+    <section class="showcase" id="budgets">
+      <div>
+        <h2>Budgets for any period</h2>
+        <p>A month, a week, or four days in London. Cashcaval shows what's left and how much that is per day.
+          When you change a limit, past months keep the one they had.</p>
+        <a class="more" href="/faq.html#budgets">How budgets keep past months</a>
+      </div>
+      <span class="player"><video class="screen" src="/media/budgets.webm" poster="/media/budgets.webp" width="360" height="640"
+        muted loop playsinline controls preload="none" aria-label="A budget for food and coffee, its categories, and the earlier months with the limit each one had"></video></span>
+    </section>
+    <section class="showcase" id="goals">
+      <div>
+        <h2>Goals and loans</h2>
+        <p>Save toward a new kitchen, or pay back your mum. Give it a date, and Cashcaval works out how much a
+          day gets you there.</p>
+      </div>
+      <img class="screen" src="/media/goals.webp" width="360" height="640" loading="lazy" alt="Savings goals: a new kitchen at 54 percent, and an interrail summer">
+    </section>
+    <section class="showcase" id="subscriptions">
+      <div>
+        <h2>Subscriptions and bills</h2>
+        <p>See what repeats and what it adds up to in a month or a year. Your phone can remind you before
+          something is due.</p>
+        <a class="more" href="/faq.html#subscriptions">How repeating payments work</a>
+      </div>
+      <img class="screen" src="/media/subscriptions.webp" width="360" height="640" loading="lazy" alt="The Subscriptions page: what repeats, and what it costs per month">
+    </section>
+    <section class="showcase" id="statements">
+      <div>
+        <h2>Bank statements</h2>
+        <p>Import your bank's CSV, Excel or PDF file. Cashcaval matches it with what you typed in, shows you what
+          you forgot, and checks that your balance is the same as the bank's.</p>
+        <a class="more" href="/faq.html#bank-statements">How to import a bank statement</a>
+      </div>
+      <span class="player"><video class="screen" src="/media/statements.webm" poster="/media/statements.webp" width="360" height="640"
+        muted loop playsinline controls preload="none" aria-label="Importing a bank statement: the rows add up to the bank's totals, and the review queue suggests a match for the ones that differ"></video></span>
+    </section>
+    <section class="showcase" id="web-app">
+      <div>
+        <h2>Backups and the web app</h2>
+        <p>Sign in with Google, and Cashcaval backs up to your own Drive and keeps your phone and the web app the
+          same. You'd rather use your own server? WebDAV works too, with Nextcloud for example. If you set up
+          neither, everything stays on your device.</p>
+        <a class="more" href="/faq.html#backups">Where your backups are</a>
+      </div>
+      <img class="screen" src="/media/web-app.webp" width="360" height="640" loading="lazy" alt="The same data in the web app on a computer and on a phone">
+    </section>
+    <section class="showcase" id="tags">
+      <div>
+        <h2>Tags and people</h2>
+        <p>Type <code>#london-weekend</code> or <code>@Freja</code> in a note, and the transaction gets that tag and
+          that person. Later you can filter by either and see what the weekend cost.</p>
+        <a class="more" href="/faq.html#tags">How tags and people work</a>
+      </div>
+      <span class="player"><video class="screen" src="/media/tags.webm" poster="/media/tags.webp" width="360" height="640"
+        muted loop playsinline controls preload="none" aria-label="Typing a note with #london-weekend and @Freja, which adds the tag and the person"></video></span>
+    </section>
+    <section class="showcase" id="currencies">
+      <div>
+        <h2>Paid in another currency</h2>
+        <p>Type &pound;46.50 on your euro account. Cashcaval works out the euros at the day's rate, and takes the
+          bank's own amount as soon as a statement or a notification has it.</p>
+        <a class="more" href="/faq.html#currencies">How other currencies work</a>
+      </div>
+      <span class="player"><video class="screen" src="/media/currencies.webm" poster="/media/currencies.webp" width="360" height="640"
+        muted loop playsinline controls preload="none" aria-label="Entering 46.50 pounds on a euro account, with the euros worked out"></video></span>
+    </section>
+    <section class="showcase" id="receipts">
+      <div>
+        <h2>Receipts with items</h2>
+        <p>Split one supermarket receipt into groceries, cat food and shower gel, each in its own category. If you
+          have a Gemini or OpenRouter key, a photo fills in the items for you.</p>
+        <a class="more" href="/faq.html#receipts">How to split and scan a receipt</a>
+      </div>
+      <span class="player"><video class="screen" src="/media/receipts.webm" poster="/media/receipts.webp" width="360" height="640"
+        muted loop playsinline controls preload="none" aria-label="A photo of a supermarket receipt becomes a transaction with ten items"></video></span>
+    </section>
+    <section class="showcase" id="refunds">
+      <div>
+        <h2>Refunds and shared bills</h2>
+        <p>Link a refund to its purchase, and the purchase counts for what it really cost. When you pay for the
+          whole table, your friends' shares stay out of your spending.</p>
+        <a class="more" href="/faq.html#refunds-and-shared-bills">How to link refunds and share a bill</a>
+      </div>
+      <img class="screen" src="/media/shared-bill.webp" width="360" height="640" loading="lazy" alt="A dinner for three, split into one's own part and what Freja and Luca still owe">
+    </section>
+    <section class="showcase" id="notifications">
+      <div>
+        <h2>Payments from notifications</h2>
+        <p>On Android, Cashcaval can read the payment notifications of the bank or wallet app you choose, and add
+          each payment as it happens. It's off until you turn it on.</p>
+        <a class="more" href="/faq.html#notifications">How to set it up, and what Cashcaval reads</a>
+      </div>
+      <span class="player"><video class="screen" src="/media/notifications.webm" poster="/media/notifications.webp" width="360" height="640"
+        muted loop playsinline controls preload="none" aria-label="A bank's payment notification arrives, and the payment is in Cashcaval"></video></span>
+    </section>
+    <section class="showcase" id="app-scan">
+      <div>
+        <h2>The list in your bank's app</h2>
+        <p>Your bank has no statement you can use? On Android, start a scan and scroll through the payments in its
+          app. Cashcaval reads them off the screen while you scroll, and only then.</p>
+        <a class="more" href="/faq.html#app-scan">How to scan, and what Cashcaval reads</a>
+      </div>
+      <span class="player"><video class="screen" src="/media/app-scan.webm" poster="/media/app-scan.webp" width="360" height="640"
+        muted loop playsinline controls preload="none" aria-label="Scrolling through the payments in a bank's app while Cashcaval counts the rows it reads"></video></span>
+    </section>
   </div>
+  <p class="fine">The banks, shops and people in the pictures are invented.</p>
 
   <div class="note">
     <strong>What happens to your data</strong>
     <p>There's no Cashcaval account to create, and the app has no analytics. Receipt scanning and the
-      bank connection are optional, and they don't work until you set them up with a key of your own.
+      <a href="/faq.html#bank-connection">bank connection</a> are optional, and they don't work until you
+      set them up with a key of your own. Notifications and the app scan are off until you allow them.
       The <a href="/policy.html">privacy policy</a> says what goes where.</p>
   </div>
 
@@ -101,7 +185,7 @@
       Kokoska and, like Cashew, is licensed under the GNU General Public License version 3. Its
       source code is on <a href="https://github.com/axnsan12/Cashcaval">GitHub</a>. Cashcaval is an
       independent project, not affiliated with or endorsed by Cashew or its author.</p>
-    <p><a href="/policy.html">Privacy policy and terms</a> · <a href="/faq.html">FAQ</a></p>
+    <p><a href="/faq.html">FAQ &amp; Guides</a> · <a href="/policy.html">Privacy policy and terms</a></p>
   </div>
 </footer>
 </body>

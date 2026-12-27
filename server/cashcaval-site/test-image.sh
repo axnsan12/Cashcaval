@@ -102,6 +102,23 @@ body_has /policy.html 'id="terms"'
 expect /faq.html '200|text/html*|no-cache|'
 body_has /faq.html 'id="app-links"'
 body_has /faq.html 'id="import-csv-data"'
+body_has /policy.html 'id="app-scan"'
+# The site's pages link to each other, to anchors and to files of the site. Every such target must exist.
+for page in / /faq.html /policy.html; do
+  expect "$page" '200|text/html*|no-cache|'
+  for link in $(curl --silent "$base$page" | grep -oE '(href|src|poster)="/?[^":]*"' | sed -E 's/^[a-z]+="//; s/"$//' | sort -u); do
+    target=${link%%#*} anchor=
+    [[ $link == *#* ]] && anchor=${link#*#}
+    # The web app is there only after a deploy.
+    [[ $target == /app/* ]] && continue
+    [ -n "$target" ] || target=$page
+    expect "$target" '200|*'
+    [ -z "$anchor" ] || body_has "$target" "id=\"$anchor\""
+  done
+done
+expect /media/budgets.webm '200|video/webm*|no-cache|'
+expect /media/budgets.webp '200|image/webp*|no-cache|'
+expect /media.js '200|*javascript*|no-cache|'
 expect /style.css '200|text/css*|no-cache|'
 expect /home.js '200|*javascript*|no-cache|'
 expect /privacy.html '301|*|*|*/policy.html'

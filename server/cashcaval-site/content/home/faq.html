@@ -3,29 +3,87 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cashcaval: FAQ</title>
-<meta name="description" content="How to install Cashcaval, move from Cashew, import CSV files, add transactions with links and find your backups.">
+<title>Cashcaval: FAQ &amp; guides</title>
+<meta name="description" content="How things work in Cashcaval: installing it, budgets, bank statements, payments from notifications, receipts, refunds, backups and more.">
 <meta name="theme-color" content="#1b1f3b">
 <link rel="icon" type="image/png" href="/favicon.png">
 <link rel="stylesheet" href="/style.css">
+<script src="/media.js" defer></script>
 </head>
 <body>
 <header class="bar">
   <div class="wrap">
     <a class="brand" href="/"><img src="/icon.png" alt="">Cashcaval</a>
     <nav>
-      <a href="/faq.html">FAQ</a>
-      <a href="/policy.html">Privacy &amp; terms</a>
+      <a href="/faq.html">FAQ &amp; Guides</a>
+      <a href="/policy.html">Privacy</a>
     </nav>
   </div>
 </header>
 
-<main class="wrap">
+<main class="wrap guide">
+<div class="intro">
+  <h1>FAQ &amp; guides</h1>
+  <p>Short answers, and step by step instructions for the parts that need some setting up.</p>
+</div>
+<nav class="toc" aria-label="Contents">
+  <strong>Contents</strong>
+  <div>
+    <section>
+      <a class="group" href="#start">Getting started</a>
+      <ul>
+        <li><a href="#install">Install on Android</a></li>
+        <li><a href="#blocked">“App blocked” message</a></li>
+        <li><a href="#web-app">The web version</a></li>
+        <li><a href="#from-cashew">Move from Cashew</a></li>
+      </ul>
+    </section>
+    <section>
+      <a class="group" href="#everyday">Everyday use</a>
+      <ul>
+        <li><a href="#budgets">Budgets and past months</a></li>
+        <li><a href="#subscriptions">Subscriptions</a></li>
+        <li><a href="#tags">Tags and people</a></li>
+        <li><a href="#currencies">Other currencies</a></li>
+        <li><a href="#widgets">Widgets</a></li>
+        <li><a href="#lock">Fingerprint lock</a></li>
+      </ul>
+    </section>
+    <section>
+      <a class="group" href="#bank">Your bank and Cashcaval</a>
+      <ul>
+        <li><a href="#bank-statements">Bank statements</a></li>
+        <li><a href="#notifications">Payments from notifications</a></li>
+        <li><a href="#app-scan">The list in your bank's app</a></li>
+        <li><a href="#bank-connection">Bank connection</a></li>
+      </ul>
+    </section>
+    <section>
+      <a class="group" href="#purchases">Purchases</a>
+      <ul>
+        <li><a href="#receipts">Receipts with items</a></li>
+        <li><a href="#refunds-and-shared-bills">Refunds and shared bills</a></li>
+        <li><a href="#ai-key">AI key</a></li>
+      </ul>
+    </section>
+    <section>
+      <a class="group" href="#data">Your data</a>
+      <ul>
+        <li><a href="#backups">Backups</a></li>
+        <li><a href="#attachments">Attachments</a></li>
+        <li><a href="#sync">Several devices</a></li>
+        <li><a href="#share">Share a file</a></li>
+        <li><a href="#import-csv-data">CSV files</a></li>
+        <li><a href="#app-links">Links</a></li>
+        <li><a href="#automation-apps">Tasker and MacroDroid</a></li>
+      </ul>
+    </section>
+  </div>
+</nav>
 <article>
-  <h1>Frequently asked questions</h1>
-  <p class="updated">Installing the app, moving from Cashew, CSV files, links and backups.</p>
+  <h2 id="start">Getting started</h2>
 
-  <h2 id="install">How do I install Cashcaval on Android?</h2>
+  <h3 id="install">How do I install Cashcaval on Android?</h3>
   <p>Open the <a href="/">home page</a> on your phone, tap Download for Android, and open the APK once
     it's downloaded. The first time, Android asks you to let your browser install apps. Updates work the
     same way: install the new version over the old one, and your data stays.</p>
@@ -37,18 +95,23 @@
     <code>Get-FileHash cashcaval-&lt;version&gt;.apk</code> in PowerShell, and compare the result with
     the SHA-256 on the home page or on the release.</p>
 
-  <h2 id="attachments">Where do my attachments go?</h2>
-  <p>To the same place as your backups: the Cashcaval folder in your Google Drive, or the folder on the
-    WebDAV server you connected. If you're offline, the file waits on your phone and uploads later, and
-    you can open it from the transaction right away. When you move from Google Drive to WebDAV, the app
-    offers to copy your files and backups to the new place.</p>
+  <h3 id="blocked">Android says "App blocked to protect your device". Why?</h3>
+  <p>Because Cashcaval can ask for access to notifications and to the screen. Google Play Protect stops every app with
+    one of those permissions that comes from a browser or a file manager, in the countries where Google has turned this
+    on. It goes by the list of permissions, and doesn't look at what the app does with them.</p>
+  <p>In Cashcaval, both are off until you turn them on yourself: one is for
+    <a href="#notifications-reads">payments from notifications</a>, the other for
+    <a href="#app-scan-reads">scanning the list in your bank's app</a>. The app works without them.</p>
+  <p>That message has no button to go on. You can use the <a href="/app/">web app</a>, or install the APK from a
+    computer with <code>adb install cashcaval-&lt;version&gt;.apk</code>. Check the
+    <a href="#install">SHA-256</a> first.</p>
 
-  <h2 id="web-app">Is there a web version?</h2>
+  <h3 id="web-app">Is there a web version?</h3>
   <p>Yes, at <a href="/app/">cashcaval.cvjd.me/app</a>. It keeps your data in the browser's storage for
     this site, so clearing the site's data deletes it. Sign in with Google to back it up to your Drive
     and sync it with your phone.</p>
 
-  <h2 id="from-cashew">How do I move my data from Cashew?</h2>
+  <h3 id="from-cashew">How do I move my data from Cashew?</h3>
   <p>Export a file from Cashew and import it in Cashcaval. If you have Cashew on your Android phone,
     Cashcaval walks you through this the first time you open it. You can also do it later, but the
     import replaces whatever is already in Cashcaval.</p>
@@ -63,7 +126,470 @@
     in Cashew itself. If you want to go back, tap Export to Cashew on the same page. It saves a file that
     Cashew can import, and tells you first what Cashew has no place for.</p>
 
-  <h2 id="import-csv-data">How do I import a CSV file?</h2>
+  <h2 id="everyday">Everyday use</h2>
+
+  <h3 id="budgets">What happens to past months when I change a budget?</h3>
+  <p>They keep the limit they had. When you edit a budget, the row Applies To says which periods the change counts for,
+    and it starts at From This Period On. You can also change only this period, all of them, or a range that you
+    choose, such as next month on.</p>
+  <p>The clock button on a budget opens its history, where each month has its own limit. If you meant a change for the
+    earlier months too, tap it there, then Apply to Earlier Periods.</p>
+
+  <h3 id="subscriptions">How do subscriptions and other repeating payments work?</h3>
+  <p>When you add a transaction, choose Subscription or Repetitive under the date and say how often it repeats. The next
+    one then shows up in your lists in grey, and doesn't count in your balance until it's paid. Cashcaval can mark it as
+    paid on its day, or wait until you do (Settings, then Transactions).</p>
+  <p>Subscriptions, under More, lists them with what they cost per month or per year. For a reminder on the day
+    something is due, turn on Upcoming Transactions in Settings, then Notifications.</p>
+
+  <h3 id="tags">How do tags and people work?</h3>
+  <p>A transaction has one category, but as many tags and people as you like. So a hotel, a dinner and a museum can all
+    be <code>#london-weekend</code>, and the two of them you shared can have <code>@Freja</code>.</p>
+  <p>Type them in the note, or tap them in the row under it. A tag or person that doesn't exist yet shows as a chip
+    under the note; tap that to create it. Names can have spaces. To see everything with a tag, open the search in
+    Transactions and pick it in the filters.</p>
+
+  <h3 id="currencies">Can I pay in another currency?</h3>
+  <p>Yes. On the number pad, tap the currency next to the amount and pick another one. Type what you paid, such as
+    &pound;46.50, and Cashcaval works out the euros at that day's rate. The amount has a &asymp; in front, because your
+    bank uses a rate of its own.</p>
+  <p>When a statement, a notification or the bank connection brings the real amount, it replaces the estimate. If you
+    use none of those, you can type what your account was charged. An account in another currency is a different
+    thing: make one for money that you hold in that currency, such as dollars in a wallet.</p>
+
+  <h3 id="widgets">Are there widgets for the home screen?</h3>
+  <p>Yes, on Android: one to add a transaction, one for transfers, and others that show your net total, your accounts,
+    this month's income and expenses, or a budget. Hold an empty spot on your home screen, choose Widgets and find
+    Cashcaval.</p>
+
+  <h3 id="lock">Can I lock Cashcaval with my fingerprint?</h3>
+  <p>Yes. Open Settings, then General, then Biometric Lock. It can ask each time the app opens, or only after you've
+    been away for one or five minutes.</p>
+
+  <h2 id="bank">Your bank and Cashcaval</h2>
+  <p>When you link a bank account, Cashcaval keeps an external account for it, next to your own account. The external
+    account is a copy of the bank's list: every transaction, one to one, with the bank's date, text and amount. Your own
+    account records the same money the way you think about it. There, a supermarket receipt is split into groceries and
+    cat food, money you move to your savings is a transfer, and what you paid for a friend at dinner is something they
+    still owe you.</p>
+  <p>Cashcaval links the two, so you can see what's missing. A bank payment that has no transaction is probably one
+    you forgot, and if the balances don't agree, Balance Check looks for the reason. You can sort, split and rename in
+    your own account as much as you like: the bank's list stays as it is.</p>
+  <p>There are four ways to get payments from your bank into Cashcaval, and you can use more than one for the same
+    account. A payment that two of them report still counts once.</p>
+  <table>
+    <tr><th>What</th><th>Works on</th><th>Good for</th></tr>
+    <tr><td><a href="#bank-statements">Bank statements</a></td><td>Android and web</td>
+      <td>Checking a whole month at once. Start with this one.</td></tr>
+    <tr><td><a href="#notifications">Payments from notifications</a></td><td>Android</td>
+      <td>Card payments, added the moment you pay.</td></tr>
+    <tr><td><a href="#app-scan">The list in your bank's app</a></td><td>Android</td>
+      <td>Banks without a usable statement.</td></tr>
+    <tr><td><a href="#bank-connection">Bank connection</a></td><td>Android</td>
+      <td>Fetching payments by themselves, a few times a day. It takes the longest to set up.</td></tr>
+  </table>
+
+  <h3 id="bank-statements">Import a bank statement</h3>
+  <p class="updated">Android and web.</p>
+  <p>When you're done, you know two things about last month: which payments you forgot to enter, and whether your
+    balance in Cashcaval is the same as the bank's. All you need is a statement from your bank, as a file.</p>
+  <span class="player"><video class="screen" src="/media/statements.webm" poster="/media/statements.webp" width="360" height="640"
+    muted loop playsinline controls preload="none" aria-label="Importing a statement: the preview, the totals, and the review queue with its suggestions"></video></span>
+
+  <h4 id="bank-statements-files">Which files work</h4>
+  <ul>
+    <li>CSV and Excel (<code>.xlsx</code>) files from any bank, as long as each payment has a row with a date, a
+      text and an amount. The old <code>.xls</code> format doesn't work, and neither do Excel files with a
+      password.</li>
+    <li>PDF files, with or without a password. Cashcaval reads the statements of BT Direct cards and of UniCredit in
+      Romania by itself. For any other bank's PDF, it offers to ask AI for the format, which needs
+      <a href="#ai-key">a key of your own</a>. If your bank has CSV or Excel too, take that.</li>
+  </ul>
+
+  <h4 id="bank-statements-first">The first statement</h4>
+  <ol>
+    <li>Open More, then External Accounts, and tap Link External Account (<a href="#bank">what an external account
+      is</a>).</li>
+    <li>Pick the Cashcaval account it belongs to, and choose Bank account or Card.</li>
+    <li>Under First Source, tap Statement upload and pick the file.</li>
+    <li>For a CSV or Excel file, the Statement Columns page asks what each column holds. It has usually guessed
+      right, so check the date and the amount and tap Continue. It remembers the answer for next time.</li>
+    <li>The Statement Preview shows the period, every row, and whether the rows add up to the bank's own totals.
+      Nothing is saved yet. Uncheck a row to leave it out, then tap Import.</li>
+  </ol>
+
+  <h4 id="bank-statements-review">What you forgot</h4>
+  <p>Cashcaval compares each row with your transactions by amount, day and name, and links the ones that clearly
+    belong together. The rest wait under Review, on the external account's page:</p>
+  <ul>
+    <li>Suggested: Cashcaval thinks it's the same payment, but wants you to confirm it.</li>
+    <li>Unmatched: the bank has it and Cashcaval doesn't. Tap it to add it, to link it to a transaction yourself, or
+      to ignore it.</li>
+    <li>Conflicts: both have it, with different amounts.</li>
+  </ul>
+  <p>To add or ignore several rows at once, hold one and select the others.</p>
+
+  <h4 id="bank-statements-balance">The balance</h4>
+  <p>The card at the top of the page compares your balance with the one the bank should have now. If they differ,
+    Difference says by how much, and usually why: "1 recent bank row not in Cashcaval", for example. Add that
+    payment and the two are the same.</p>
+  <p>If your old numbers never matched and you don't feel like looking for the reason, tap Set a Clean Slate. You
+    pick a day and the balance the bank had then, and the checks start from there. It also shortens a long list under
+    Review, because nothing before that day waits there any more.</p>
+
+  <h4 id="bank-statements-next">The next statements</h4>
+  <p>Tap Upload Statement on the external account's page, or share the file to Cashcaval from your mail or your
+    bank's app (on Android). Importing the same file twice changes nothing.</p>
+  <p>Banks write shops the way their terminals do: "SUNDOLLARS COFFEE 1138". A rename rule turns that into
+    "Sundollars" from then on. Cashcaval offers one when you rename such a payment, and the rules are in Settings, then
+    Merchant Rename Rules.</p>
+
+  <h3 id="notifications">Payments from notifications</h3>
+  <p class="updated">Android only.</p>
+  <p>You pay for a coffee, your bank's app says so, and the coffee is in Cashcaval before you've put the phone away.
+    It works with any app that sends a notification with the amount and the shop: your bank's own, or a wallet app
+    such as Google Wallet. It's off until you set it up.</p>
+  <span class="player"><video class="screen" src="/media/notifications.webm" poster="/media/notifications.webp" width="360" height="640"
+    muted loop playsinline controls preload="none" aria-label="A payment notification from a bank's app, and the same payment in Cashcaval"></video></span>
+
+  <h4 id="notifications-reads">What Cashcaval reads</h4>
+  <p>Android has one switch for this, and it gives an app every notification on the phone. So here is what
+    Cashcaval does with them:</p>
+  <ul>
+    <li>It records payments only from the apps you choose.</li>
+    <li>It keeps the last 100 notifications on your phone, so that you can pick your bank and show Cashcaval what its
+      messages look like. Chats never reach it, because Cashcaval tells Android to leave conversations out (on
+      Android 12 and later).</li>
+    <li>Nothing leaves your phone except the payments it finds, and those only if you sync or back up to your own
+      Google Drive or server.</li>
+    <li>It doesn't dismiss, answer or change notifications.</li>
+  </ul>
+
+  <h4 id="notifications-setup">Set it up</h4>
+  <p>You need one payment notification from your bank's app that's still fresh, so the easiest time to do this is
+    right after you've paid for something.</p>
+  <ol>
+    <li>Open More, then External Accounts, and open your bank account there. If it isn't linked yet, tap Link External
+      Account and pick the Cashcaval account it belongs to.</li>
+    <li>Tap Add Source, then Notifications.</li>
+    <li>Cashcaval says what it needs the access for. Tap Allow Access, then Open Settings. On Android's page, switch on
+      Allow notification access and confirm with Allow. Then go back.</li>
+    <li>Under Choose the App, pick your bank's app and tap Next.</li>
+    <li>The Read Notifications page shows the app's last message, word by word. Amount is already selected, so tap the
+      amount. Then tap Merchant, and the shop's name in the message. Cashcaval tries the same on the app's other
+      messages and puts a tick next to the ones it can read.</li>
+    <li>Under New Transactions, choose what happens with a new payment: Add directly, Ask me, or Review later.</li>
+    <li>Tap Save.</li>
+  </ol>
+  <span class="player"><video class="screen" src="/media/notifications-ask.webm" poster="/media/notifications-ask.webp" width="360" height="640"
+    muted loop playsinline controls preload="none" aria-label="Cashcaval says what it reads, asks, and opens Android's page with the switch"></video></span>
+  <p>Is the switch greyed out? Android 13 and later does that to apps installed from a file. Try switching it on
+    once, then open Android's App info page for Cashcaval, tap the three dots at the top right, choose Allow
+    restricted settings, and switch it on again. Cashcaval has a button that opens that page.</p>
+
+  <h4 id="notifications-same">You already typed it in?</h4>
+  <p>If you added the payment before the notification came, Cashcaval links the two and adds nothing. If it isn't sure,
+    it asks. When the bank's statement has the same payment later, it joins the one you have.</p>
+
+  <h4 id="notifications-off">Turn it off</h4>
+  <span class="player"><video class="screen" src="/media/notifications-off.webm" poster="/media/notifications-off.webp" width="360" height="640"
+    muted loop playsinline controls preload="none" aria-label="Android's page for Cashcaval's notification access, and switching it off"></video></span>
+  <p>To stop for a while, open the external account, tap Notifications, then Pause. To take the access away, search
+    for "notification access" in Android's settings (the newest versions call that page "Notification read, reply &amp;
+    control"), open Cashcaval there and switch it off. The payments it has added stay.</p>
+
+  <h4 id="notifications-late">Nothing arrives?</h4>
+  <p>Some phones stop apps in the background to save power. On the Notifications page of the external account, tap
+    Battery and allow Cashcaval to run in the background. If your bank changed its messages, the same page says how
+    many it couldn't read, and lets you mark a new one.</p>
+
+  <h3 id="app-scan">Scan the list in your bank's app</h3>
+  <p class="updated">Android only.</p>
+  <p>Some banks give you a list of payments in their app and nothing you can use anywhere else. For those, Cashcaval
+    can read the list off the screen while you scroll through it. It uses Android's accessibility access, which allows
+    an app a lot, so read the next part before you turn it on.</p>
+  <span class="player"><video class="screen" src="/media/app-scan.webm" poster="/media/app-scan.webp" width="360" height="640"
+    muted loop playsinline controls preload="none" aria-label="Scrolling through a bank app's payments while Cashcaval counts the rows, then the preview"></video></span>
+
+  <h4 id="app-scan-reads">What the scan reads, and what it doesn't</h4>
+  <ul>
+    <li>It reads the text of the transaction list and the balance in the one app you chose, the way a screen reader
+      gets it. It takes no screenshots.</li>
+    <li>It reads only while a scan runs: from your tap on Start scan until you tap Done.</li>
+    <li>It doesn't read other apps. It never taps, scrolls or types for you; you do the scrolling.</li>
+    <li>What it read stays on your phone as rows of that account, and syncs or backs up only to your own Google
+      Drive or server, if you use one.</li>
+  </ul>
+  <p>Cashcaval isn't an accessibility tool, and it tells Android so. Android shows the same warning for every app that
+    uses this access: it asks whether to allow "full control of your device", and says that this isn't appropriate for
+    most apps. The scan uses only the reading part of it.</p>
+  <p>Your bank decides what other apps may read in its own, and its terms may have something to say about it too. If
+    an app hides its list, the scan finds nothing, and Cashcaval doesn't try to get around that. A few bank apps
+    refuse to open while any accessibility access like this is on. Turn it off after the scan, then.</p>
+
+  <h4 id="app-scan-setup">Set it up</h4>
+  <ol>
+    <li>Open More, then External Accounts, and open your bank account there. If it isn't linked yet, tap Link External
+      Account and pick the Cashcaval account it belongs to.</li>
+    <li>Tap Add Source, then App scan.</li>
+    <li>Cashcaval shows what the scan reads. If that's fine with you, tap Turn on in Settings. If it isn't, tap Not
+      now, and nothing changes.</li>
+    <li>In Android's accessibility settings, tap Cashcaval scan and switch on Use Cashcaval scan. Android shows its
+      warning. Tap Allow.</li>
+    <li>Go back to Cashcaval, tap Choose the app and pick your bank's.</li>
+  </ol>
+  <span class="player"><video class="screen" src="/media/scan-disclosure.webm" poster="/media/scan-disclosure.webp" width="360" height="640"
+    muted loop playsinline controls preload="none" aria-label="The page that says what the scan reads, Android's switch, and Android's warning"></video></span>
+  <p>Is the switch greyed out? Android 13 and later does that to apps installed from a file. Try switching it on
+    once, then open Android's App info page for Cashcaval, tap the three dots at the top right, choose Allow
+    restricted settings, and switch it on again. Cashcaval has a button that opens that page.</p>
+
+  <h4 id="app-scan-scan">Scan</h4>
+  <ol>
+    <li>Tap Start scan. Your bank's app opens, with Cashcaval's bar on top of it. Log in and open the list of
+      payments.</li>
+    <li>Scroll down as far back as you need, then up again. The bar counts the rows. Don't fling the list: rows that
+      fly past aren't read.</li>
+    <li>Tap Done in the bar.</li>
+    <li>Check the preview: what's new, what Cashcaval already has, and rows it couldn't read. Uncheck the rows you
+      don't want, and tap Import.</li>
+  </ol>
+  <p>Payments that you've typed in already are linked, and the rest wait under Review, the same as after
+    <a href="#bank-statements-review">a statement</a>.</p>
+
+  <h4 id="app-scan-off">Turn it off</h4>
+  <span class="player"><video class="screen" src="/media/scan-off.webm" poster="/media/scan-off.webp" width="360" height="640"
+    muted loop playsinline controls preload="none" aria-label="Android's accessibility settings, and switching the scan off"></video></span>
+  <p>Open Android's settings, then Accessibility, then Cashcaval scan, and switch it off. You can do that after each
+    scan and switch it on again for the next one. To remove the scan altogether, open the external account, tap the
+    scan, then Remove. The transactions stay.</p>
+
+  <h4 id="app-scan-wrong">Rows missing or wrong?</h4>
+  <p>Cashcaval expects a row to have a name and an amount with a currency, under a date. When an app does it
+    differently, the preview offers to ask AI for a template (with <a href="#ai-key">your own key</a>, and with the
+    digits changed before anything is sent). It opens in an editor that shows which rows it reads, so you can correct
+    it before you save it. You can also write a template yourself, or send the scan to the developers, encrypted.</p>
+  <p>Are the dates wrong or missing? Cashcaval guesses the languages of the month names from your phone and your
+    accounts. To pick others, open Settings, then Language &amp; Formats, then Recognized Languages. Statements use
+    the same ones.</p>
+
+  <h3 id="bank-connection">Connect your bank</h3>
+  <p class="updated">Android only. The web app shows the payments once your devices sync.</p>
+  <p>With a bank connection, Cashcaval fetches your payments and balances by itself, up to three times a day. It goes
+    through <a href="https://enablebanking.com/">Enable Banking</a>, a company licensed to read bank accounts in Europe
+    with the owner's consent. Cashcaval only reads with it, and never starts a payment.</p>
+  <p>The catch is the setup. Cashcaval has no contract with Enable Banking and no server in between, so you register an
+    application of your own there. It takes a while, and you do it on the phone that will fetch the payments. If that
+    sounds like too much, <a href="#bank-statements">statements</a> get you the same payments once a
+    month.</p>
+
+  <h4 id="bank-connection-before">Before you start</h4>
+  <ul>
+    <li>Your bank has to be on <a href="https://enablebanking.com/">Enable Banking's</a> list, which covers European
+      banks.</li>
+    <li>You need your bank login at hand, because you log in at the bank twice.</li>
+    <li>Everything belongs to this phone. The key that Cashcaval makes can't be copied to another one.</li>
+  </ul>
+
+  <h4 id="bank-connection-register">Register your application</h4>
+  <p>Open More, then External Accounts, then your bank account, tap Add Source and choose Bank connection. Cashcaval's
+    page leads you through these steps, and has a button that copies each value you have to paste:</p>
+  <ol>
+    <li>Create an Enable Banking account with your email address.</li>
+    <li>In its Control Panel, add a production application, with the name, the redirect URL, the description and the
+      two policy addresses that Cashcaval shows. For the data protection email, use your own.</li>
+    <li>Tap Make the Key. Your phone makes a key in its secure hardware, and Cashcaval gives you its certificate. Paste
+      that into the Control Panel as an externally generated key.</li>
+    <li>In the Control Panel, link the accounts that Cashcaval may read. Your bank asks you to log in.</li>
+    <li>Copy the application's ID from the Control Panel, paste it into Cashcaval, and tap Test the Application.</li>
+  </ol>
+
+  <h4 id="bank-connection-connect">Connect the bank</h4>
+  <ol>
+    <li>Tap Choose the Bank and find yours.</li>
+    <li>The next sheet has two steps. The first is to link the bank's accounts in the Control Panel, which you've just
+      done for this bank. When you add another bank later, do it here first, or the bank returns no accounts.</li>
+    <li>The second step is the login. Cashcaval asks to read your accounts for as long as the bank allows, usually 180
+      days, and shows you the number. Tap Continue and log in on your bank's own page.</li>
+    <li>Back in Cashcaval, choose which account goes where. "Don't link" leaves one out.</li>
+  </ol>
+  <p>The first time, Cashcaval fetches as much history as the bank gives. After that, payments that you've already typed
+    in are linked, and the others are added or wait under Review.</p>
+
+  <h4 id="bank-connection-renew">Every half a year</h4>
+  <p>Most banks end the access after 180 days, and some sooner. Cashcaval reminds you two weeks before, one week
+    before and the day before. Tap Renew and log in at the bank again. The accounts stay linked.</p>
+
+  <h4 id="bank-connection-off">Turn it off</h4>
+  <p>Open the bank connection on the external account's page. Pause stops the updates, and Remove takes the connection
+    and its rows away. Your transactions stay. You can also end the access from your bank's own app or website, where
+    it's listed under Enable Banking.</p>
+
+  <h2 id="purchases">Purchases</h2>
+
+  <h3 id="receipts">Receipts with items</h3>
+  <p class="updated">Android and web. Scanning a photo needs an AI key.</p>
+  <p>One trip to the supermarket is dinner, cat food and shower gel. As a single transaction it all counts as groceries.
+    Split into items, each part counts in its own category and budget, and the total stays what your card paid.</p>
+  <span class="player"><video class="screen" src="/media/receipts.webm" poster="/media/receipts.webp" width="360" height="640"
+    muted loop playsinline controls preload="none" aria-label="Scanning a supermarket receipt and checking the items before saving them"></video></span>
+
+  <h4 id="receipts-split">Split by hand</h4>
+  <ol>
+    <li>While you're adding a transaction, open More Options and tap Split into Items. For one that's already saved,
+      open it and find the same under the three dots. You can also hold it in a list and look under the three dots
+      there.</li>
+    <li>In the Items box, tap Add, and give the item a name, an amount and a category. It can have a quantity:
+      2 &times; 1.89.</li>
+    <li>With Keep Total on, whatever you haven't listed stays in one line, "Not itemized", in the transaction's own
+      category. So you can take out only the cat food and leave the rest.</li>
+    <li>Save the transaction. Nothing is split before that.</li>
+  </ol>
+  <p>In lists it's still one entry with one total. Tap it to see the items. Discounts and vouchers go in as items with
+    a minus, and lower the category they belong to. A tag, a person or a budget that you pick on the page counts for all
+    items, and an item can have others of its own.</p>
+  <p>Changed your mind? Merge Items, under the same three dots, makes it one amount again and can list the items in the
+    note.</p>
+
+  <h4 id="receipts-scan">Scan a photo</h4>
+  <p>This sends the photo to Google's Gemini or to OpenRouter, with <a href="#ai-key">a key of your own</a> and
+    Receipt Scanning turned on. Cashcaval does it only when you ask, and the first time it always shows
+    you what it's about to send.</p>
+  <ol>
+    <li>Tap + and then the scan icon, or tap the scan icon beside Add attachment in a transaction that's open. On
+      Android you can also share a photo or a PDF to Cashcaval from another app.</li>
+    <li>Take a photo or pick up to three. Photograph a long receipt in parts, from top to bottom.</li>
+    <li>The Ask AI sheet lists what goes out. "See prompt" has the exact text. Tap Agree and Send.</li>
+    <li>On Review Receipt, check the items and their categories. If they don't add up to the total on the receipt,
+      Cashcaval says so. Tap Use Items, and they fill in on the transaction's page. Then save it.</li>
+  </ol>
+  <p>A model can misread a crumpled receipt, so do look at the items before you save them.</p>
+  <p>The photo can stay attached to the transaction. It's kept with your backups, in your own Google Drive or on
+    your server, so one of them has to be connected. The Compress box makes it smaller first.</p>
+
+  <h4 id="receipts-repeat">Bills with several parts</h4>
+  <p>A phone bill with two numbers on it can repeat every month with its items. Choose Subscription or Repetitive under
+    the date, just as for any other transaction.</p>
+
+  <h3 id="refunds-and-shared-bills">Refunds and shared bills</h3>
+  <p class="updated">Android and web.</p>
+  <p>You bought cabinet fronts for &euro;389 and sent two back for &euro;59. You spent &euro;330, and that's what your
+    budget should say. The same goes for a dinner you paid for three people. Cashcaval handles the two in different
+    ways, because a shop's refund lowers a purchase and a friend's share was never your spending.</p>
+
+  <h4 id="refunds-and-shared-bills-refund">A refund</h4>
+  <ol>
+    <li>Open the purchase, tap the three dots at the top, then Add Refund. The amount, the category and the account
+      are filled in, so change the amount if only a part came back.</li>
+    <li>Save it. The purchase now has a card, Refunds and Returns, with what you paid, what came back and what's
+      left.</li>
+  </ol>
+  <p>Is the refund already in Cashcaval, from a statement for example? Open it, then More Options, tap Linked To and
+    pick the purchase. It can be a refund, cashback, or a reimbursement from your employer or insurer.</p>
+  <div class="shots">
+    <figure>
+      <img class="screen" src="/media/refunds.webp" width="360" height="640" loading="lazy" alt="The purchase with its refund, and what it cost in the end">
+      <figcaption>The purchase, after the refund.</figcaption>
+    </figure>
+  </div>
+  <p>The refund lowers your spending in the month and the category of the purchase. If you'd rather count it as income
+    on the day it arrives, turn off Count with the Purchase in Settings, then Transactions. Your account balance
+    follows the real dates either way.</p>
+
+  <h4 id="refunds-and-shared-bills-shared">A bill you paid for others</h4>
+  <p>Make an account for money that friends owe you, and call it something like "Owed by friends". You need it only
+    once. Then:</p>
+  <ol>
+    <li>Enter the whole bill, open More Options, and tap Split into Items.</li>
+    <li>Tap Add, and enter your own part with its category.</li>
+    <li>Add each friend's part as an item, choose Transfer, and pick the account "Owed by friends".</li>
+    <li>Save. Your part counts as spending. The rest moved to the other account, whose balance is what you're
+      owed.</li>
+  </ol>
+  <p>When a friend pays you back, enter a transfer from "Owed by friends" to your bank account. Once it's back at zero,
+    everyone has paid.</p>
+  <div class="shots">
+    <figure>
+      <img class="screen" src="/media/shared-bill.webp" width="360" height="640" loading="lazy" alt="A dinner for three as one receipt: one's own part, and two transfers to Owed by friends">
+      <figcaption>A dinner for three.</figcaption>
+    </figure>
+  </div>
+  <p>Give each friend's part that friend as its person, such as <code>@Luca</code>. Then you can filter by them later
+    and see who's still missing.</p>
+
+  <h3 id="ai-key">Add an AI key</h3>
+  <p class="updated">Android and web. Optional.</p>
+  <p>Cashcaval has no AI of its own and works without one. A few things ask a model for help, though, and for those you
+    bring a key from Google (Gemini) or from OpenRouter:</p>
+  <ul>
+    <li>reading the items from a photo of a receipt;</li>
+    <li>working out the format of a PDF statement or of a bank app's list that Cashcaval doesn't know;</li>
+    <li>comparing the bank rows that don't match with your transactions, to find what belongs together and what's
+      wrong.</li>
+  </ul>
+
+  <h4 id="ai-key-get">Get a key and add it</h4>
+  <ol>
+    <li>Open Settings, then AI, and tap Gemini or OpenRouter.</li>
+    <li>Tap the link to get a key. Sign in on their page, create a key and copy it. Both have a free tier with a limit
+      per day.</li>
+    <li>Paste it into Cashcaval. Test Key says whether it works.</li>
+    <li>Back on the AI page, turn on what you want to use under Features: Receipt Scanning, Bank Statement Scanning,
+      Bank App Scanning or Balance Reconciliation. All four start off.</li>
+  </ol>
+  <p>The key stays on this device. It isn't synced, backed up or exported, so you add it on each device where you want
+    it. Don't share it: whoever has it can use your quota.</p>
+
+  <h4 id="ai-key-sent">What gets sent</h4>
+  <p>Nothing, until you ask for it. Before a request, the Ask AI sheet lists what goes out, and "See prompt" shows the
+    exact request. For receipts you can tick "Don't ask again", and later photos go out as soon as you've picked them.
+    Photos are made smaller, without their location. The digits of statements and scans are changed first, unless you
+    turn that off.</p>
+  <p>Comparing rows can take more than one request, because the model may ask to see more of your transactions before it
+    answers. The sheet says how many at most, and for which accounts and months.</p>
+  <p>Read this before you pick a free key: with Gemini's free tier, Google may use what you send to improve its
+    products, and people there may read it. Some free models on OpenRouter train on what they get as well, so Cashcaval
+    blocks those until you allow them. With a paid key you get stricter terms. The
+    <a href="/policy.html#gemini">privacy policy</a> has the details.</p>
+
+  <h4 id="ai-key-remove">Remove it</h4>
+  <p>Open Settings, then AI, tap the provider and clear the key. Delete it on Google's or OpenRouter's page too if you
+    don't need it any more.</p>
+
+  <h2 id="data">Your data</h2>
+
+  <h3 id="backups">Where are my backups?</h3>
+  <p>In your own Google Drive, once you've signed in with Google: look under My Drive, Cashcaval,
+    Backups. If you connected a WebDAV server instead, such as Nextcloud or a NAS, they're in the Backups
+    folder inside the folder you picked there. You can download them like any other file. To restore or
+    delete one in the app, open Settings, then Import &amp; Export, then Google Drive or WebDAV.</p>
+  <p>Cashcaval makes one a day when you use it, and keeps them daily for a week, weekly for 8 weeks and
+    monthly for a year. So if you only notice a mistake weeks later, you can still go back to before
+    it.</p>
+  <p>The Android app also keeps its last 7 daily backups on the phone, even if you never sign in. They're
+    in Settings, then Import &amp; Export, then Data Recovery. Uninstalling the app deletes those, so
+    don't count on them alone.</p>
+
+  <h3 id="attachments">Where do my attachments go?</h3>
+  <p>To the same place as your backups: the Cashcaval folder in your Google Drive, or the folder on the
+    WebDAV server you connected. If you're offline, the file waits on your phone and uploads later, and
+    you can open it from the transaction right away. When you move from Google Drive to WebDAV, the app
+    offers to copy your files and backups to the new place.</p>
+
+  <h3 id="sync">Can I use it on several devices?</h3>
+  <p>Yes. Sign in with the same Google account on each of them, your phone and the web app for example, and what you add
+    on one shows up on the others. The devices don't have to be on at the same time.</p>
+  <p>With a WebDAV server, connect them all to the same folder on it. That works between Android devices. The web app
+    can use the server only if it allows requests from other websites (CORS), and Nextcloud doesn't by default.</p>
+  <p>Keep the app up to date on all of them. Version 7.3.0 and later don't sync with older versions, so when you
+    update one device, update the others too.</p>
+
+  <h3 id="share">Can I send a file to Cashcaval from another app?</h3>
+  <p>On Android, yes. Share a bank statement, a photo of a receipt or a PDF from your mail, gallery or bank app, and
+    pick Cashcaval. A statement goes to its preview. For a photo, Cashcaval asks whether to scan it or to attach it to
+    a new transaction.</p>
+
+  <h3 id="import-csv-data">How do I import a CSV file?</h3>
   <p>Open Settings, then Import &amp; Export, tap Import CSV File and pick your file. Cashcaval suggests
     a backup first, which is a good idea because a CSV import is hard to undo. It then shows you the
     file's columns and asks which one holds each field:</p>
@@ -84,10 +610,10 @@
     <li>Amounts need a dot for decimals: <code>-12.50</code>.</li>
     <li>The Template button next to Import CSV File saves an example with the right columns.</li>
   </ul>
-  <p>Got a bank statement? Open Settings, then External Accounts instead. An import there matches the
-    statement with the transactions you already have, and it reads Excel and PDF files too.</p>
+  <p>Got a bank statement? Import it as one instead (the <a href="#bank-statements">guide</a> shows how).
+    Cashcaval then matches it with the transactions you already have, and it reads Excel and PDF files too.</p>
 
-  <h2 id="app-links">Can I add transactions with a link or from another app?</h2>
+  <h3 id="app-links">Can I add transactions with a link or from another app?</h3>
   <p>Yes. A link on <code>cashcaval.cvjd.me</code> can add a transaction, open a page in Cashcaval or
     correct an account's balance. On Android it opens the app, and anywhere else the web app. This one
     adds a coffee:</p>
@@ -117,7 +643,7 @@
     <li>If you leave out the date, Cashcaval uses the current time.</li>
   </ul>
 
-  <h2 id="automation-apps">Does it work with Tasker or MacroDroid?</h2>
+  <h3 id="automation-apps">Does it work with Tasker or MacroDroid?</h3>
   <p>Yes, on Android. These apps can send <code>addTransaction</code> and
     <code>correctTotalBalance</code> links in the background, without opening Cashcaval. Turn on Settings,
     then Transactions, then Automation Apps. Then have the automation app send a broadcast to package
@@ -126,18 +652,6 @@
   <p>Android can't tell Cashcaval who sent a link. So while Automation Apps is on, any app on your phone
     can add transactions and correct balances (but not read your data). Leave it off unless you use
     it.</p>
-
-  <h2 id="backups">Where are my backups?</h2>
-  <p>In your own Google Drive, once you've signed in with Google: look under My Drive, Cashcaval,
-    Backups. If you connected a WebDAV server instead, such as Nextcloud or a NAS, they're in the Backups
-    folder inside the folder you picked there. You can download them like any other file. To restore or
-    delete one in the app, open Settings, then Import &amp; Export, then Google Drive or WebDAV.</p>
-  <p>Cashcaval makes one a day when you use it, and keeps them daily for a week, weekly for 8 weeks and
-    monthly for a year. So if you only notice a mistake weeks later, you can still go back to before
-    it.</p>
-  <p>The Android app also keeps its last 7 daily backups on the phone, even if you never sign in. They're
-    in Settings, then Import &amp; Export, then Data Recovery. Uninstalling the app deletes those, so
-    don't count on them alone.</p>
 </article>
 </main>
 
