@@ -14,6 +14,8 @@ import 'package:budget/functions.dart' show pushRoute;
 import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
 import 'package:budget/widgets/compositeItemSheet.dart';
 import 'package:budget/widgets/noteLabelWidgets.dart';
+import 'package:budget/widgets/textInput.dart' show TextInput;
+import 'package:budget/widgets/textWidgets.dart' show TextFont;
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:easy_localization/easy_localization.dart';
@@ -417,6 +419,17 @@ void main() {
     expect(find.byKey(const ValueKey("hashtag-suggestion-bar")), findsOneWidget);
     Finder suggestion = find.byKey(const ValueKey("suggestion-t-pebble"));
     expect(suggestion, findsOneWidget);
+    // It sits below the attachment row, which stays joined to the notes box, and starts where a create chip does.
+    Rect attachments = tester.getRect(
+        find.ancestor(of: find.text("Add attachment"), matching: find.byType(LinkInNotes)));
+    double boxBottom = tester
+        .getRect(find.ancestor(of: noteField(), matching: find.byType(TextInput)))
+        .bottom;
+    expect(attachments.top - boxBottom, lessThanOrEqualTo(2));
+    expect(tester.getRect(suggestion).top, closeTo(attachments.bottom + 8, 0.5));
+    expect(tester.getRect(suggestion).left, closeTo(attachments.left + 2, 0.5));
+    expect(tester.getCenter(find.descendant(of: suggestion, matching: find.byType(TextFont))).dy,
+        closeTo(tester.getCenter(suggestion).dy, 0.5));
     await tester.tap(suggestion);
     await settle(tester);
     expect(

@@ -522,11 +522,16 @@ class HashtagSuggestionBar extends StatelessWidget {
   const HashtagSuggestionBar({
     required this.labels,
     required this.onReplaced,
+    this.start = 12,
+    this.top = 4,
     super.key,
   });
 
   final NoteLabels labels;
   final void Function(String text) onReplaced;
+  // The room before the first chip and above the chips.
+  final double start;
+  final double top;
 
   @override
   Widget build(BuildContext context) {
@@ -546,13 +551,15 @@ class HashtagSuggestionBar extends StatelessWidget {
           caret: query.end,
           child: Container(
             key: const ValueKey("hashtag-suggestion-bar"),
-            height: 44,
+            height: 40 + top,
             alignment: AlignmentDirectional.centerStart,
             child: ListView(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 12,
-                vertical: 4,
+              padding: EdgeInsetsDirectional.only(
+                start: start,
+                end: 12,
+                top: top,
+                bottom: 4,
               ),
               children: [
                 for (Label label in suggestions)
@@ -569,10 +576,13 @@ class HashtagSuggestionBar extends StatelessWidget {
                           horizontal: 12,
                           vertical: 6,
                         ),
-                        child: TextFont(
-                          text: sigil + label.name,
-                          fontSize: 14,
-                          textColor: color,
+                        child: Center(
+                          widthFactor: 1,
+                          child: TextFont(
+                            text: sigil + label.name,
+                            fontSize: 14,
+                            textColor: color,
+                          ),
                         ),
                       ),
                     ),
@@ -586,7 +596,7 @@ class HashtagSuggestionBar extends StatelessWidget {
   }
 }
 
-// Scrolls the page around `child`, which stands under the text field that is being typed in, until `child`
+// Scrolls the page around `child`, which stands below the text field that is being typed in, until `child`
 // and the line of the caret are above the keyboard. It does so when `child` appears, when the caret moves
 // and while the keyboard opens. Flutter itself only keeps the caret in sight, with little room below it, so on a
 // short screen the keyboard would cover what stands under a field of several lines. When the page has no

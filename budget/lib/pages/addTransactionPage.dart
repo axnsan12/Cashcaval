@@ -5631,13 +5631,6 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
               }
             },
           ),
-          if (widget.labels != null)
-            HashtagSuggestionBar(
-              labels: widget.labels!,
-              onReplaced: (text) {
-                widget.setSelectedNoteController(text, setInput: false);
-              },
-            ),
           // The "Add attachment" row is a setting; links already in the note
           // still show below.
           if (appStateSettings["hideAddAttachmentButton"] != true) ...[
@@ -5833,10 +5826,20 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
         ],
       ),
     );
-    // The create, archived and unselected chips sit under the rounded box of the note.
+    // The suggestions and the create, archived and unselected chips sit under the rounded box, so the note and its
+    // attachments stay one block.
     return Column(
       children: [
         noteBox,
+        if (widget.labels != null)
+          HashtagSuggestionBar(
+            labels: widget.labels!,
+            start: 2,
+            top: 8,
+            onReplaced: (text) {
+              widget.setSelectedNoteController(text, setInput: false);
+            },
+          ),
         if (widget.labels != null) NoteHashtagChips(labels: widget.labels!),
       ],
     );

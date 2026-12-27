@@ -130,8 +130,8 @@ two groups):
 
 Under the notes box, in this order:
 
-1. **Chips under the notes** (§4.3), only when there is something to show. They sit below the
-   attachment row, so the notes box and its attachment row stay one block.
+1. **The suggestion bar and the chips under the notes** (§4.3), only when there is something to show. They sit
+   below the attachments, so the notes box, its attachment row and its attachments stay one block.
 2. **The tags row.** A box with the label icon and a chevron at its left, then the selected tags
    (selection order), then the suggested tags (§6.5), then a "New tag" chip at the end. The box opens the
    tag list (§4.2). Tapping a chip toggles it. A long press opens the tag editor (TP-26).
@@ -160,7 +160,7 @@ labels the rows: the icon in the box says which is which, and the chips of a per
   a composite. Saving does not link it again. The note keeps its text, and the words that named the tag
   count as dismissed (§6.3). The deletion is no change to discard.
 
-In the build, the suggestion bar of §4.3 sits directly under the notes box instead of above the keyboard. While
+In the build, the suggestion bar of §4.3 sits below the attachments of the note instead of above the keyboard. While
 it shows, the page scrolls so that the bar and the line that is being typed stay above the keyboard; when both
 don't fit, the line does. The people row has no switch yet (§12, question 8). The composite editor shows the same two rows for the
 tags and people that every item shares, with the composite's note parsed like a transaction's note. The
