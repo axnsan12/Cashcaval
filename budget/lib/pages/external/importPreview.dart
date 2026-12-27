@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
@@ -66,6 +68,58 @@ class ImportPicks {
   }
 }
 
+// Tries an import out, one try at a time. A try that is asked for while one runs starts after it, and only the newest
+// one does: leaving ten rows out in a row takes two tries, not ten.
+class ImportTries {
+  // `onChanged` runs when `slow` changes.
+  ImportTries(this.onChanged);
+
+  static const Duration _slowAfter = Duration(milliseconds: 300);
+
+  final VoidCallback onChanged;
+  Future<void> Function()? _next;
+  Future<void>? _running;
+  Timer? _timer;
+
+  // Whether the page should say that it works something out.
+  bool get slow => _slow;
+  bool _slow = false;
+
+  // Whether a newer try waits, so that the answer of the one that runs is no longer wanted.
+  bool get overtaken => _next != null;
+
+  // Ends when no try runs or waits.
+  Future<void> get done => _running ?? Future.value();
+
+  Future<void> add(Future<void> Function() attempt) {
+    _next = attempt;
+    return _running ??= _run();
+  }
+
+  Future<void> _run() async {
+    _timer = Timer(_slowAfter, () => _setSlow(true));
+    try {
+      while (_next != null) {
+        Future<void> Function() attempt = _next!;
+        _next = null;
+        await attempt();
+      }
+    } finally {
+      _running = null;
+      _timer?.cancel();
+      _setSlow(false);
+    }
+  }
+
+  void _setSlow(bool value) {
+    if (_slow == value) return;
+    _slow = value;
+    onChanged();
+  }
+
+  void dispose() => _timer?.cancel();
+}
+
 String importChangeName(ImportChange change) => switch (change) {
       ImportChange.added => "scan-count-added".tr(),
       ImportChange.matched => "scan-count-matched".tr(),
@@ -83,15 +137,17 @@ Color _changeColor(BuildContext context, ImportChange change) => switch (change)
 // How many external transactions the import adds, matches, changes and deletes. Shows dashes until `effect` is
 // known.
 class ImportChangeCounts extends StatelessWidget {
-  const ImportChangeCounts({required this.effect, super.key});
+  const ImportChangeCounts({required this.effect, this.outdated = false, super.key});
 
   final ImportEffect? effect;
+  // Whether newer numbers are on their way.
+  final bool outdated;
 
   @override
   Widget build(BuildContext context) {
     int added = effect?.count(ImportChange.added) ?? 0;
     int inCashcaval = effect?.newInCashcaval ?? 0;
-    return Column(
+    Widget counts = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _counts(context),
@@ -106,6 +162,11 @@ class ImportChangeCounts extends StatelessWidget {
             textColor: externalSecondaryText(context),
           ),
       ],
+    );
+    return AnimatedOpacity(
+      opacity: outdated ? 0.4 : 1,
+      duration: const Duration(milliseconds: 150),
+      child: counts,
     );
   }
 

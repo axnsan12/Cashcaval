@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:budget/database/tables.dart';
+import 'package:budget/pages/external/importPreview.dart' show ImportTries;
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/matchRunner.dart';
 import 'package:budget/struct/external/parsedRow.dart';
@@ -90,11 +93,40 @@ void main() {
     expect(t.status, ExternalRowStatus.pending);
   });
 
+  testWidgets("quick changes take two tries, and only a slow one shows", (tester) async {
+    List<bool> slow = [];
+    late ImportTries tries;
+    tries = ImportTries(() => slow.add(tries.slow));
+    List<int> started = [], shown = [];
+    Completer<void> work = Completer();
+    for (int i = 0; i < 5; i++) {
+      tries.add(() async {
+        started.add(i);
+        await work.future;
+        if (!tries.overtaken) shown.add(i);
+      });
+    }
+    bool done = false;
+    tries.done.then((_) => done = true);
+    await tester.pump(const Duration(milliseconds: 299));
+    expect([started, slow], [[0], []]);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(slow, [true]);
+    work.complete();
+    await tester.pump();
+    expect([started, shown, slow, done], [[0, 4], [4], [true, false], true]);
+
+    // The next change starts a try of its own, and a quick one shows nothing.
+    await tries.add(() async => started.add(9));
+    await tester.pump(const Duration(seconds: 1));
+    expect([started.last, slow.length], [9, 2]);
+  });
+
   test("the preview says which new rows Cashcaval has already", () async {
     await f.cashcaval("fuel", "Zipride", -23.4, day(3));
     ImportEffect effect = await ExternalImporter(f.db).tryOut(
       statement([row(3, -23.4, "Zipride"), row(4, -12.5, "Card Fee")]),
-      linkedAfter: () => linkedAfterMatching(f.db, f.accountPk),
+      linkedAfter: () => linkedByMatching(f.db, f.accountPk),
     );
     expect([for (ImportedTransaction t in effect.rows) t.inCashcaval], [true, false]);
     expect(effect.newInCashcaval, 1);

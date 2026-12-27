@@ -80,8 +80,9 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
   // The import could not be tried out, so nothing says what it would do.
   bool previewFailed = false;
   final ImportPicks picks = ImportPicks();
-  // Counts the previews that were asked for, so that one that another has overtaken is dropped.
-  int asked = 0;
+  late final ImportTries tries = ImportTries(() {
+    if (mounted) setState(() {});
+  });
 
   String get sessionId => widget.result.recorder.id;
 
@@ -102,8 +103,15 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
     loadPreview();
   }
 
-  Future<void> loadPreview() async {
-    int turn = ++asked;
+  @override
+  void dispose() {
+    tries.dispose();
+    super.dispose();
+  }
+
+  Future<void> loadPreview() => tries.add(tryScan);
+
+  Future<void> tryScan() async {
     if (!identical(preview?.outcome, outcome)) picks.clear();
     ScanPreview? built;
     try {
@@ -118,7 +126,7 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
     } catch (e) {
       debugPrint("Scan preview: ${e.runtimeType}");
     }
-    if (!mounted || turn != asked) return;
+    if (!mounted || tries.overtaken) return;
     setState(() {
       preview = built;
       previewFailed = built == null;
@@ -250,9 +258,13 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
   }
 
   Future<void> import() async {
-    ScanPreview? ready = preview;
-    if (ready == null || busy || candidate != null) return;
+    if (preview == null || busy || candidate != null) return;
     setState(() => busy = true);
+    // The message afterwards names what the last try found.
+    await tries.done;
+    if (!mounted) return;
+    ScanPreview? ready = preview;
+    if (ready == null) return setState(() => busy = false);
     ExternalImportResult result = await importScan(
       database,
       account: widget.account,
@@ -336,7 +348,7 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
                 textColor: externalSecondaryText(context),
               ),
             ),
-          if (!empty && !previewFailed) ImportChangeCounts(effect: effect),
+          if (!empty && !previewFailed) ImportChangeCounts(effect: effect, outdated: tries.slow),
           if (!empty && previewFailed) ImportPreviewFailed(onRetry: loadPreview),
           if (!empty && outcome.gaps > 0)
             Padding(
@@ -556,6 +568,7 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
             key: const ValueKey("scan-preview-import"),
             label: "scan-preview-import".tr(),
             disabled: busy || noRows || candidate != null || effect == null || imported || nothingTaken,
+            loading: tries.slow && effect != null,
             onTap: import,
           ),
         ),

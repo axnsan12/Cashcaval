@@ -299,6 +299,17 @@ class ExternalImporter {
             ..where((r) => r.externalTransactionFk.equals(externalTransactionPk)))
           .get();
 
+  // Returns the source rows of an account by their external transaction.
+  Future<Map<String, List<ExternalSourceRow>>> _rowsByTransaction(String accountPk) async {
+    Map<String, List<ExternalSourceRow>> rows = {};
+    for (ExternalSourceRow r in await (db.select(db.externalSourceRows)
+          ..where((r) => r.externalAccountFk.equals(accountPk) & r.externalTransactionFk.isNotNull()))
+        .get()) {
+      rows.putIfAbsent(r.externalTransactionFk!, () => []).add(r);
+    }
+    return rows;
+  }
+
   // Applies one import. Returns what changed; an import that changes nothing writes nothing.
   Future<ExternalImportResult> apply(ExternalImportRequest request) {
     return db.transaction(() async {
@@ -446,36 +457,41 @@ class ExternalImporter {
             .go();
       }
 
-      Set<String> touched = {...lost.keys};
-      for ((String, String, ParsedRow) u in changedUpdates) {
-        ExternalSourceRow old = storedByPk[u.$1]!;
-        await (db.update(db.externalSourceRows)
-              ..where((r) => r.externalSourceRowPk.equals(u.$1)))
-            .write(_companionOf(u.$3, u.$2, source, account).copyWith(
-          externalImportFk: Value(importPk),
-          dateTimeModified: Value(now),
-        ));
-        if (old.externalTransactionFk != null) touched.add(old.externalTransactionFk!);
-      }
-
-      List<MergeRow> newRows = [];
-      for ((String, ParsedRow) entry in plan.inserts) {
-        String pk = uuid.v4();
-        await db.into(db.externalSourceRows).insert(
-              _companionOf(entry.$2, entry.$1, source, account).copyWith(
-                externalSourceRowPk: Value(pk),
-                externalImportFk: Value(importPk),
-                firstSeen: Value(now),
-                dateTimeModified: Value(now),
-              ),
-            );
-        newRows.add(mergeRowOf(
-          (await (db.select(db.externalSourceRows)
-                    ..where((r) => r.externalSourceRowPk.equals(pk)))
-                  .getSingle()),
-          source.kind,
-        ));
-      }
+      Set<String> touched = {
+        ...lost.keys,
+        for ((String, String, ParsedRow) u in changedUpdates) ?storedByPk[u.$1]!.externalTransactionFk,
+      };
+      List<String> newPks = [for (int i = 0; i < plan.inserts.length; i++) uuid.v4()];
+      // A statement has hundreds of rows, so they are written in batches, not one by one.
+      await db.batch((batch) {
+        for ((String, String, ParsedRow) u in changedUpdates) {
+          batch.update(
+            db.externalSourceRows,
+            _companionOf(u.$3, u.$2, source, account).copyWith(
+              externalImportFk: Value(importPk),
+              dateTimeModified: Value(now),
+            ),
+            where: (r) => r.externalSourceRowPk.equals(u.$1),
+          );
+        }
+        batch.insertAll(db.externalSourceRows, [
+          for (var (int i, (String, ParsedRow) entry) in plan.inserts.indexed)
+            _companionOf(entry.$2, entry.$1, source, account).copyWith(
+              externalSourceRowPk: Value(newPks[i]),
+              externalImportFk: Value(importPk),
+              firstSeen: Value(now),
+              dateTimeModified: Value(now),
+            ),
+        ]);
+      });
+      Map<String, ExternalSourceRow> written = {
+        if (newPks.isNotEmpty)
+          for (ExternalSourceRow r in await (db.select(db.externalSourceRows)
+                ..where((r) => r.externalImportFk.equals(importPk)))
+              .get())
+            r.externalSourceRowPk: r,
+      };
+      List<MergeRow> newRows = [for (String pk in newPks) mergeRowOf(written[pk]!, source.kind)];
 
       int founded = 0;
       int replaced = 0;
@@ -492,9 +508,10 @@ class ExternalImporter {
             .get();
         List<MergeCandidate> candidates = [];
         List<MergeCandidate> preferred = [];
+        // The new rows have no transaction yet, so none of them is among these.
+        Map<String, List<ExternalSourceRow>> rowsByTx = await _rowsByTransaction(account.externalAccountPk);
         for (ExternalTransaction t in nearby) {
-          List<ExternalSourceRow> current = (await _rowsOf(t.externalTransactionPk))
-              .where((r) => !newRows.any((n) => n.pk == r.externalSourceRowPk))
+          List<ExternalSourceRow> current = (rowsByTx[t.externalTransactionPk] ?? const <ExternalSourceRow>[])
               .where((r) => confirmed[t.externalTransactionPk]?.externalSourceRowPk != r.externalSourceRowPk)
               .toList();
           List<ExternalSourceRow>? gone = lost[t.externalTransactionPk];
@@ -526,29 +543,34 @@ class ExternalImporter {
             replaced++;
           }
           if (a.isNew) {
-            MergedValues values =
-                mergeValues([a.row], names: context.names, decimals: decimals);
-            await db.into(db.externalTransactions).insert(_transactionCompanion(
+            founded++;
+          } else {
+            touched.add(a.externalTransactionPk);
+          }
+        }
+        await db.batch((batch) {
+          batch.insertAll(db.externalTransactions, [
+            for (MergeAssignment a in assignments)
+              if (a.isNew)
+                _transactionCompanion(
                   a.externalTransactionPk,
                   account.externalAccountPk,
-                  values,
+                  mergeValues([a.row], names: context.names, decimals: decimals),
                   dateCreated: a.row.firstSeen,
                   now: now,
-                ));
-            founded++;
+                ),
+          ]);
+          for (MergeAssignment a in assignments) {
+            batch.update(
+              db.externalSourceRows,
+              ExternalSourceRowsCompanion(externalTransactionFk: Value(a.externalTransactionPk)),
+              where: (r) => r.externalSourceRowPk.equals(a.row.pk),
+            );
           }
-          await (db.update(db.externalSourceRows)
-                ..where((r) => r.externalSourceRowPk.equals(a.row.pk)))
-              .write(ExternalSourceRowsCompanion(
-            externalTransactionFk: Value(a.externalTransactionPk),
-          ));
-          if (!a.isNew) touched.add(a.externalTransactionPk);
-        }
+        });
       }
 
-      for (String pk in touched) {
-        await recompute(pk, context, kinds: kinds);
-      }
+      await _recomputeAll(touched, account.externalAccountPk, context, kinds);
       await dao.deleteEmptyTransactions(lost.keys);
       await consolidateAccount(account.externalAccountPk, context: context, kinds: kinds);
 
@@ -816,6 +838,31 @@ class ExternalImporter {
     );
   }
 
+  // Recomputes several external transactions of one account, with one read and one write for all of them.
+  Future<void> _recomputeAll(
+    Set<String> externalTransactionPks,
+    String accountPk,
+    MergeContext context,
+    Map<String, ExternalSourceKind> kinds,
+  ) async {
+    if (externalTransactionPks.isEmpty) return;
+    Map<String, List<ExternalSourceRow>> rowsByTx = await _rowsByTransaction(accountPk);
+    Map<String, ExternalTransactionsCompanion> changes = {};
+    for (ExternalTransaction stored in await (db.select(db.externalTransactions)
+          ..where((t) => t.externalAccountFk.equals(accountPk)))
+        .get()) {
+      String pk = stored.externalTransactionPk;
+      if (!externalTransactionPks.contains(pk)) continue;
+      List<MergeRow> rows = _mergeRows(rowsByTx[pk] ?? const [], kinds);
+      if (rows.isEmpty) continue;
+      ExternalTransactionsCompanion? change =
+          _changeOf(stored, mergeValues(rows, names: context.names, decimals: context.decimals));
+      if (change != null) changes[pk] = change;
+    }
+    await db.batch((batch) => changes.forEach((pk, change) =>
+        batch.update(db.externalTransactions, change, where: (t) => t.externalTransactionPk.equals(pk))));
+  }
+
   // The merge rows of stored source rows. A row whose source this device doesn't hold yet is left
   // out.
   List<MergeRow> _mergeRows(
@@ -829,6 +876,16 @@ class ExternalImporter {
   // Writes `values` to a stored external transaction when one of them changed. Returns whether it
   // wrote.
   Future<bool> _writeValues(ExternalTransaction stored, MergedValues values) async {
+    ExternalTransactionsCompanion? change = _changeOf(stored, values);
+    if (change == null) return false;
+    await (db.update(db.externalTransactions)
+          ..where((t) => t.externalTransactionPk.equals(stored.externalTransactionPk)))
+        .write(change);
+    return true;
+  }
+
+  // Returns what to write to a stored external transaction to give it `values`, or null when it has them.
+  ExternalTransactionsCompanion? _changeOf(ExternalTransaction stored, MergedValues values) {
     ExternalTransactionsCompanion next = _transactionCompanion(
       stored.externalTransactionPk,
       stored.externalAccountFk,
@@ -837,11 +894,9 @@ class ExternalImporter {
       now: stored.dateTimeModified,
       mergeLocked: stored.mergeLocked,
     );
-    if (_sameTransaction(stored, next)) return false;
-    await (db.update(db.externalTransactions)
-          ..where((t) => t.externalTransactionPk.equals(stored.externalTransactionPk)))
-        .write(next.copyWith(dateTimeModified: Value(_newerThan(stored.dateTimeModified))));
-    return true;
+    return _sameTransaction(stored, next)
+        ? null
+        : next.copyWith(dateTimeModified: Value(_newerThan(stored.dateTimeModified)));
   }
 
   // Merges two external transactions of one account by hand ("Merge with…", EA-23 and EA-27): the

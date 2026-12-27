@@ -62,6 +62,7 @@ class BottomButton {
     this.color,
     this.textColor,
     this.disabled = false,
+    this.loading = false,
   });
 
   final Key? key;
@@ -70,6 +71,8 @@ class BottomButton {
   final Color? color;
   final Color? textColor;
   final bool disabled;
+  // Shows a spinner before the label.
+  final bool loading;
 
   Color backgroundColor(BuildContext context) =>
       buttonColor(context, color: color, disabled: disabled);
@@ -82,6 +85,7 @@ class BottomButton {
       color: color,
       textColor: textColor,
       disabled: disabled,
+      loading: loading,
       flexibleLayout: true,
       fullSizeLabel: true,
       expandToFillBottomExtraSafeArea: fillsBottom,

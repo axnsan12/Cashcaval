@@ -424,7 +424,7 @@ Future<StatementEffect> tryStatement(
             complete: true,
             choices: choices,
           ),
-          linkedAfter: () => linkedAfterMatching(db, account.externalAccountPk),
+          linkedAfter: () => linkedByMatching(db, account.externalAccountPk),
         )
       : const ImportEffect(rows: [], others: []);
   AccountLinkState state = await loadLinkState(db, account);

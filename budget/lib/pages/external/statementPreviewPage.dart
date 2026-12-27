@@ -73,8 +73,11 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
   // import could not be tried out.
   StatementEffect? effect;
   final ImportPicks picks = ImportPicks();
-  // Counts the tries of the import, so that one that another has overtaken is dropped.
-  int asked = 0;
+  late final ImportTries tries = ImportTries(() {
+    if (mounted) setState(() {});
+  });
+  // Whether the statement itself is read again, for another period. The rows can't be picked meanwhile.
+  bool reading = false;
   String? importError;
   ExternalImportResult? result;
   _FileState fileState = _FileState.idle;
@@ -94,7 +97,18 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
     load();
   }
 
-  Future<void> load() async {
+  @override
+  void dispose() {
+    tries.dispose();
+    super.dispose();
+  }
+
+  Future<void> load() {
+    reading = true;
+    return tries.add(read).whenComplete(() => reading = false);
+  }
+
+  Future<void> read() async {
     StatementPreview next = await previewStatement(
       database,
       account: account,
@@ -113,9 +127,8 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
         await dao.getSource(flow.source.externalSourcePk) ?? flow.source;
     // The period decides which stored transactions the import changes, so the choice of those starts again.
     if (preview != null) picks.keepRowsOnly();
-    int turn = ++asked;
     StatementEffect? nextEffect = await tryImport(source, next);
-    if (!mounted || turn != asked) return;
+    if (!mounted || tries.overtaken) return;
     setState(() {
       preview = next;
       effect = nextEffect;
@@ -135,14 +148,14 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
   }
 
   // Leaving a row out can change what the import does to the others, so the import is tried out again.
-  Future<void> pick(VoidCallback change) async {
+  void pick(VoidCallback change) {
     StatementPreview? current = preview;
-    if (current == null || importing || result != null) return;
+    if (current == null || reading || importing || result != null) return;
     setState(change);
-    int turn = ++asked;
-    StatementEffect? next = await tryImport(flow.source, current);
-    if (!mounted || turn != asked) return;
-    setState(() => effect = next);
+    tries.add(() async {
+      StatementEffect? next = await tryImport(flow.source, current);
+      if (mounted && !tries.overtaken) setState(() => effect = next);
+    });
   }
 
   Future<void> pickPeriod() async {
@@ -173,6 +186,9 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
       importing = true;
       importError = null;
     });
+    // The page shows afterwards what the last try found.
+    await tries.done;
+    if (!mounted) return;
     ExternalImportResult imported;
     try {
       // Without a storage, Don't Keep is no choice of the user's, so the first upload with one asks.
@@ -877,7 +893,7 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
           if (effect == null)
             ImportPreviewFailed(onRetry: load)
           else
-            ImportChangeCounts(effect: effect!.effect),
+            ImportChangeCounts(effect: effect!.effect, outdated: tries.slow),
           if (imported != null) fileStatus(),
         ],
       ),
@@ -1040,6 +1056,7 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
               !current.hasRows ||
               effect == null ||
               picks.rowsLeftOut == current.parse.rows.length,
+          loading: tries.slow,
           onTap: () => runImport(accepted: true),
         ),
       );
@@ -1054,6 +1071,7 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
                   namedArgs: {"count": count.toString()},
                 ),
           disabled: importing || !current.hasRows || effect == null || count == 0,
+          loading: tries.slow,
           onTap: runImport,
         ),
       );

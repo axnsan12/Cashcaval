@@ -221,7 +221,7 @@ Future<ScanPreview> previewScan(
       ? const ImportEffect(rows: [], others: [])
       : await ExternalImporter(db)
           .tryOut(_scanRequest(account, source, outcome, rows, template, choices),
-              linkedAfter: () => linkedAfterMatching(db, account.externalAccountPk));
+              linkedAfter: () => linkedByMatching(db, account.externalAccountPk));
   return ScanPreview(outcome: outcome, rows: rows, effect: effect, template: template);
 }
 

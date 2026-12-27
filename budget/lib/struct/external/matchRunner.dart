@@ -538,18 +538,17 @@ Future<MatchRunResult> runMatchingForAccount(FinanceDatabase db, String accountP
     for (ExternalMatch m in stored.values)
       if (m.kind == ExternalMatchKind.autoLinked) m.externalTransactionFk,
   };
-  await db.transaction(() async {
-    for (MapEntry<String, MatchOutcome> o in outcomes.entries) {
-      ExternalMatch? current = stored[o.key];
-      if (current == null ? o.value.kind == ExternalMatchKind.none : _outcomeOf(current) == o.value) {
-        continue;
-      }
-      await db.into(db.externalMatches).insertOnConflictUpdate(
-            _companionOf(accountPk, o.key, o.value, written),
-          );
+  for (MapEntry<String, MatchOutcome> o in outcomes.entries) {
+    ExternalMatch? current = stored[o.key];
+    if (current == null ? o.value.kind != ExternalMatchKind.none : _outcomeOf(current) != o.value) {
       changed.add(o.key);
     }
-  });
+  }
+  if (changed.isNotEmpty) {
+    await db.batch((batch) => batch.insertAllOnConflictUpdate(db.externalMatches, [
+          for (String pk in changed) _companionOf(accountPk, pk, outcomes[pk]!, written),
+        ]));
+  }
   // Automatic links that went give the bank's rate back. Every linked row with amounts from a
   // statement, a booked bank row or an API keeps its entry's rate in step, also after an import
   // changed those amounts.
@@ -578,17 +577,14 @@ Future<MatchRunResult> runMatchingForAccount(FinanceDatabase db, String accountP
       writes: changed.length + settledPayments + corrections, changedExternals: changed);
 }
 
-// Runs the matching of an account and returns the keys of its external transactions that a Cashcaval entry is linked
-// with then.
-Future<Set<String>> linkedAfterMatching(FinanceDatabase db, String accountPk) async {
-  await runMatchingForAccount(db, accountPk);
+// Returns the keys of the external transactions of an account that the engine would link with a Cashcaval entry by
+// itself. Writes nothing.
+Future<Set<String>> linkedByMatching(FinanceDatabase db, String accountPk) async {
+  MatchInput? input = await loadMatchInput(db, accountPk);
   return {
-    for (ExternalMatch m in await (db.select(db.externalMatches)
-          ..where((m) =>
-              m.externalAccountFk.equals(accountPk) &
-              m.kind.equalsValue(ExternalMatchKind.autoLinked)))
-        .get())
-      m.externalTransactionFk,
+    if (input != null)
+      for (MapEntry<String, MatchOutcome> o in (await _run(input)).entries)
+        if (o.value.kind == ExternalMatchKind.autoLinked) o.key,
   };
 }
 
