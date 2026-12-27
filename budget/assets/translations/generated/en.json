@@ -2317,7 +2317,7 @@
   "balance-mode-available-description": "Limit plus balance",
   "balance-mode-available-formula": "Limit plus balance: {} {} {} = {}",
   "balance-mode-plus": "Balance plus another amount",
-  "balance-mode-plus-description": "For an app that adds a fixed amount",
+  "balance-mode-plus-description": "For an app that shows a fixed amount more or less",
   "balance-limit-header": "Credit Limit",
   "balance-amount-header": "Amount Added",
   "balance-no-limit": "No limit yet. Until you add one, Cashcaval takes what the app shows as the balance.",
@@ -3900,5 +3900,18 @@
   "export-to-cashew-lost-files": "Attachments outside Google Drive. Their links stay in the notes.",
   "changelog-files": "Attachments Wait for a Connection",
   "changelog-files-description": "You can attach a photo or a file while you're offline. It opens right away and uploads later. When you change the storage, the app offers to copy your files and backups to the new one.",
-  "download-file": "Download"
+  "download-file": "Download",
+  "balance-mode-plus-formula": "{} {} {} = {}",
+  "balance-conversion-minus": "Balance: {} + {}",
+  "balance-cashcaval-now": "Cashcaval now",
+  "balance-app-now": "The app should show",
+  "balance-offset-last-value": "Last value from the app • {}",
+  "balance-offset-replaces": "Replaces {}",
+  "import-left-out": "Left out",
+  "import-in-cashcaval": "In Cashcaval",
+  "import-new-in-cashcaval": "{} of the {} new ones already in Cashcaval",
+  "android-app-only": "Android app only",
+  "balance-without": "without {}",
+  "changelog-import-choices": "Choose What to Import",
+  "changelog-import-choices-description": "Uncheck rows of a statement or an app scan before you import them, and keep transactions that the import would delete."
 }

@@ -2317,7 +2317,7 @@
   "balance-mode-available-description": "Limita plus soldul",
   "balance-mode-available-formula": "Limita plus soldul: {} {} {} = {}",
   "balance-mode-plus": "Soldul plus altă sumă",
-  "balance-mode-plus-description": "Pentru o aplicație care adaugă o sumă fixă",
+  "balance-mode-plus-description": "Pentru o aplicație care arată o sumă fixă în plus sau în minus",
   "balance-limit-header": "Limita de credit",
   "balance-amount-header": "Suma adăugată",
   "balance-no-limit": "Încă nu există o limită. Până o adaugi, Cashcaval ia ce arată aplicația drept sold.",
@@ -3900,5 +3900,18 @@
   "export-to-cashew-lost-files": "Atașamentele din afara Google Drive. Linkurile lor rămân în note.",
   "changelog-files": "Atașamentele așteaptă conexiunea",
   "changelog-files-description": "Poți atașa o fotografie sau un fișier și fără internet. Se deschide imediat și se încarcă mai târziu. Când schimbi stocarea, aplicația îți oferă să copieze fișierele și copiile de rezervă în cea nouă.",
-  "download-file": "Descarcă"
+  "download-file": "Descarcă",
+  "balance-mode-plus-formula": "{} {} {} = {}",
+  "balance-conversion-minus": "Sold: {} + {}",
+  "balance-cashcaval-now": "Cashcaval acum",
+  "balance-app-now": "Aplicația ar trebui să arate",
+  "balance-offset-last-value": "Ultima valoare din aplicație • {}",
+  "balance-offset-replaces": "Înlocuiește {}",
+  "import-left-out": "Lăsat deoparte",
+  "import-in-cashcaval": "În Cashcaval",
+  "import-new-in-cashcaval": "{} din cele {} noi sunt deja în Cashcaval",
+  "android-app-only": "Doar în aplicația Android",
+  "balance-without": "fără {}",
+  "changelog-import-choices": "Alegi ce imporți",
+  "changelog-import-choices-description": "Debifează rânduri dintr-un extras sau dintr-o scanare a aplicației înainte de import și păstrează tranzacțiile pe care importul le-ar șterge."
 }

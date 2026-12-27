@@ -179,12 +179,20 @@ class _RecordBalanceSheetState extends State<RecordBalanceSheet> {
     setState(() => time = picked.isAfter(now) ? now : picked);
   }
 
+  // Lets the sheet follow the height of what the amount adds to it.
+  void _typed() {
+    setState(() {});
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) bottomSheetControllerGlobal.snapToExtent(0);
+    });
+  }
+
   // Whether the value looks typed in the wrong form: available credit below zero, a balance further
   // from Cashcaval than the offset itself, or a card balance with the other sign than Cashcaval's.
   bool looksWrong(double value, BalancePoint point) {
     if (!isReading) return false;
     if (convertsTyped) {
-      double offset = shown.offsetAt(time);
+      double offset = shown.offsetAt(time).abs();
       if (shown.mode == ExternalShownBalanceMode.availableCredit && value < 0) return true;
       return offset > 0 && (point.bank - point.cashcaval).abs() > offset;
     }
@@ -284,7 +292,7 @@ class _RecordBalanceSheetState extends State<RecordBalanceSheet> {
             autoFocus: widget.reading == null,
             padding: EdgeInsetsDirectional.zero,
             keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => _typed(),
             onSubmitted: (_) => save(),
           ),
           SizedBox(height: 10),
@@ -362,19 +370,89 @@ class _RecordBalanceSheetState extends State<RecordBalanceSheet> {
 
   // "Balance: 3,715.40 − limit 5,000.00 = −1,284.60 · Cashcaval at 09:30 −1,272.10 · Difference 12.50",
   // with the most likely cause.
-  Widget _comparison(BuildContext context, double value) {
-    BalanceRowInput row = rowFor(value);
+  Widget _comparison(BuildContext context, double value) => BalancePreviewBox(
+        key: const ValueKey("balance-reading-comparison"),
+        children: [
+          BalanceComparison(
+            data: data,
+            reconciler: reconciler,
+            row: rowFor(value),
+            when: when,
+            label: convertsTyped
+                ? balanceConversionText(context, account, shown,
+                    value: value, offset: shown.offsetAt(time))
+                : "balance-conversion-none".tr(),
+          ),
+        ],
+      );
+}
+
+// "Balance: 3,715.40 − limit 5,000.00", or "Balance: 12,000.00 + 2,000.00" for an app that shows less than the
+// balance.
+String balanceConversionText(
+  BuildContext context,
+  ExternalAccount account,
+  ShownBalance shown, {
+  required double value,
+  required double offset,
+}) {
+  String key = shown.mode == ExternalShownBalanceMode.availableCredit
+      ? "balance-conversion-available"
+      : offset < 0
+          ? "balance-conversion-minus"
+          : "balance-conversion-plus";
+  return key.tr(args: [
+    balanceMoney(context, account, value),
+    shown.mode == ExternalShownBalanceMode.availableCredit
+        ? balanceMoney(context, account, offset)
+        : balanceDifferenceMoney(context, account, offset),
+  ]);
+}
+
+// The box in which a sheet shows what a balance means before it is saved.
+class BalancePreviewBox extends StatelessWidget {
+  const BalancePreviewBox({required this.children, super.key});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 10),
+      decoration: BoxDecoration(
+        color: getColor(context, "lightDarkAccent"),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+    );
+  }
+}
+
+// Compares the balance that `row` stands for with Cashcaval's at that time: both, and ✓ or the difference with the
+// most likely cause.
+class BalanceComparison extends StatelessWidget {
+  const BalanceComparison({
+    required this.data,
+    required this.reconciler,
+    required this.row,
+    required this.when,
+    required this.label,
+    super.key,
+  });
+
+  final BalanceCheckData data;
+  final BalanceReconciler reconciler;
+  final BalanceRowInput row;
+  // The time of `row`, as the sheet writes it.
+  final String when;
+  // How the balance comes from the value of `row`.
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    ExternalAccount account = data.account;
     BalancePoint point = reconciler.pointAt(row);
     bool agrees = reconciler.agrees(point.bank, point.cashcaval);
-    String conversion;
-    if (convertsTyped) {
-      String offset = balanceMoney(context, account, shown.offsetAt(time));
-      conversion = shown.mode == ExternalShownBalanceMode.availableCredit
-          ? "balance-conversion-available".tr(args: [balanceMoney(context, account, value), offset])
-          : "balance-conversion-plus".tr(args: [balanceMoney(context, account, value), offset]);
-    } else {
-      conversion = "balance-conversion-none".tr();
-    }
     String? cause;
     if (!agrees) {
       BalanceCheck check = reconciler.checkAt(row);
@@ -391,51 +469,38 @@ class _RecordBalanceSheetState extends State<RecordBalanceSheet> {
         ]);
       }
     }
-    Color warning = getColor(context, "warningOrange");
-    return Container(
-      key: const ValueKey("balance-reading-comparison"),
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 10),
-      decoration: BoxDecoration(
-        color: getColor(context, "lightDarkAccent"),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        BalanceValueRow(label: label, value: balanceMoney(context, account, point.bank), bold: true),
+        BalanceValueRow(
+          label: "balance-cashcaval-at-time".tr(args: [when]),
+          value: balanceMoney(context, account, point.cashcaval),
+        ),
+        Divider(height: 14),
+        if (agrees)
+          TextFont(
+            text: "✓ " + "balance-matches-cashcaval".tr(),
+            fontSize: 15,
+            maxLines: 3,
+            textColor: getColor(context, "incomeAmount"),
+          )
+        else ...[
           BalanceValueRow(
-            label: conversion,
-            value: balanceMoney(context, account, point.bank),
+            label: "balance-difference".tr(),
+            value: balanceDifferenceMoney(context, account, point.difference),
+            color: getColor(context, "warningOrange"),
             bold: true,
           ),
-          BalanceValueRow(
-            label: "balance-cashcaval-at-time".tr(args: [when]),
-            value: balanceMoney(context, account, point.cashcaval),
+          TextFont(
+            text: balanceSpentText(context, account, point.difference) +
+                (cause == null ? "" : " " + cause),
+            fontSize: 13,
+            maxLines: 6,
+            textColor: externalSecondaryText(context),
           ),
-          Divider(height: 14),
-          if (agrees)
-            TextFont(
-              text: "✓ " + "balance-matches-cashcaval".tr(),
-              fontSize: 15,
-              maxLines: 3,
-              textColor: getColor(context, "incomeAmount"),
-            )
-          else ...[
-            BalanceValueRow(
-              label: "balance-difference".tr(),
-              value: balanceDifferenceMoney(context, account, point.difference),
-              color: warning,
-              bold: true,
-            ),
-            TextFont(
-              text: balanceSpentText(context, account, point.difference) +
-                  (cause == null ? "" : " " + cause),
-              fontSize: 13,
-              maxLines: 6,
-              textColor: externalSecondaryText(context),
-            ),
-          ],
         ],
-      ),
+      ],
     );
   }
 }

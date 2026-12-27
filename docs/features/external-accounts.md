@@ -1088,11 +1088,16 @@ counts toward net worth is negative (−1,284.60 owed), while the app shows 3,71
 
 - **The balance**: shown value = balance. The default for bank accounts and other kinds.
 - **Available credit**: shown value = balance + credit limit. The default for cards.
-- **Balance plus another amount**: for an app that adds some other fixed amount.
+- **Balance plus another amount**: for an app that shows some other fixed amount more, or less with a minus. An
+  app that shows 12,000.00 for a balance of 14,000.00 has the amount −2,000.00.
 
 The limit (or other amount) has a history with dates, because limits change: "From Mar 1, 2026:
 5,000.00 · From Jun 1, 2025: 3,000.00 · + The limit changed". Each shown value is converted with the
-amount in force on its own date, so old readings stay right after a change.
+amount in force on its own date, so old readings stay right after a change. A day has one amount: a new one for the
+same day replaces it, and the sheet says so. Each row has a delete button that asks first.
+
+Before saving, the sheet shows what the amount does: Cashcaval's balance now, what the app should show for it, and
+the last value that was read in the app from that day on, converted and compared like in Record Balance.
 
 "Use it for" says which values are shown values: balances the user records and app scans (on by
 default), the bank connection's available balance (on for cards, since banks usually report the
@@ -2577,7 +2582,10 @@ into `dismissedConflicts`.
 
 - `offsetAt(d)`: 0 when the account's `shownBalanceMode` is `balance`; otherwise the amount of the
   `external_balance_offsets` row with the latest `effectiveFrom` on or before day d, or 0 when there
-  is none.
+  is none. Saving an offset deletes the others of its day, and so does deleting it. Several can still exist for
+  one day: Cashcaval 7.2.0 and older added a row each time, and two devices can each add one. Then the one that was
+  modified last counts, and the page shows only that one. The others go when that one is changed or deleted. 7.2.0
+  takes any of them, so a device that still runs it may show another balance until then.
 - `balanceOf(row)`: for a row whose type is in `offsetAppliesTo`, `row.amount − offsetAt(row's day)`;
   for any other row, `row.amount`.
 - `includesPending(row)`: true for `expected` and `interimAvailable`, and for shown values when

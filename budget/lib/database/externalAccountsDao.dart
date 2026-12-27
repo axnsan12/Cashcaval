@@ -741,41 +741,66 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
     await transaction(() => _deleteBalance(balancePk));
   }
 
-  // Emits the account's offsets: the limit history, the newest first.
+  SimpleSelectStatement<$ExternalBalanceOffsetsTable, ExternalBalanceOffset> _offsetsOf(String accountPk) =>
+      select(externalBalanceOffsets)
+        ..where((o) => o.externalAccountFk.equals(accountPk))
+        ..orderBy([
+          (o) => OrderingTerm.desc(o.effectiveFrom),
+          (o) => OrderingTerm.desc(o.dateTimeModified),
+          (o) => OrderingTerm.desc(o.externalBalanceOffsetPk),
+        ]);
+
+  // Keeps the offset that was saved last for each day. Two devices can each add one for the same day.
+  static List<ExternalBalanceOffset> _onePerDay(List<ExternalBalanceOffset> offsets) => [
+        for (int i = 0; i < offsets.length; i++)
+          if (i == 0 || offsets[i].effectiveFrom != offsets[i - 1].effectiveFrom) offsets[i],
+      ];
+
+  // Emits the account's offsets, one for each day: the limit history, the newest first.
   Stream<List<ExternalBalanceOffset>> watchOffsets(String accountPk) =>
-      (select(externalBalanceOffsets)
-            ..where((o) => o.externalAccountFk.equals(accountPk))
-            ..orderBy([(o) => OrderingTerm.desc(o.effectiveFrom)]))
-          .watch();
+      _offsetsOf(accountPk).watch().map(_onePerDay);
+
+  Future<List<ExternalBalanceOffset>> getOffsets(String accountPk) async =>
+      _onePerDay(await _offsetsOf(accountPk).get());
 
   // Saves the amount the bank's app adds from a day on: a new one, or `offsetPk`'s new amount and
-  // day. Returns its key.
+  // day. It replaces the one that the day has already. Returns its key.
   Future<String> saveOffset({
     String? offsetPk,
     required String accountPk,
     required DateTime effectiveFrom,
     required double amount,
   }) async {
-    String pk = offsetPk ?? uuid.v4();
-    await into(externalBalanceOffsets).insertOnConflictUpdate(
-      ExternalBalanceOffsetsCompanion.insert(
-        externalBalanceOffsetPk: Value(pk),
-        externalAccountFk: accountPk,
-        effectiveFrom: DateTime(effectiveFrom.year, effectiveFrom.month, effectiveFrom.day),
-        amount: amount,
-        dateTimeModified: Value(DateTime.now()),
-      ),
-    );
-    return pk;
+    DateTime day = DateTime(effectiveFrom.year, effectiveFrom.month, effectiveFrom.day);
+    return transaction(() async {
+      List<ExternalBalanceOffset> sameDay = await _offsetsOnDay(accountPk, day);
+      String pk = offsetPk ?? sameDay.firstOrNull?.externalBalanceOffsetPk ?? uuid.v4();
+      await _deleteOffsets(sameDay.where((o) => o.externalBalanceOffsetPk != pk));
+      await into(externalBalanceOffsets).insertOnConflictUpdate(
+        ExternalBalanceOffsetsCompanion.insert(
+          externalBalanceOffsetPk: Value(pk),
+          externalAccountFk: accountPk,
+          effectiveFrom: day,
+          amount: amount,
+          dateTimeModified: Value(DateTime.now()),
+        ),
+      );
+      return pk;
+    });
   }
 
-  Future<void> deleteOffset(String offsetPk) async {
-    await transaction(() async {
-      await db.createDeleteLog(DeleteLogType.ExternalBalanceOffset, offsetPk);
-      await (delete(externalBalanceOffsets)
-            ..where((o) => o.externalBalanceOffsetPk.equals(offsetPk)))
-          .go();
-    });
+  // Deletes an offset, with the ones of the same day that it stands for (_onePerDay).
+  Future<void> deleteOffset(ExternalBalanceOffset offset) => transaction(() async =>
+      _deleteOffsets(await _offsetsOnDay(offset.externalAccountFk, offset.effectiveFrom)));
+
+  Future<List<ExternalBalanceOffset>> _offsetsOnDay(String accountPk, DateTime day) =>
+      (_offsetsOf(accountPk)..where((o) => o.effectiveFrom.equals(day))).get();
+
+  Future<void> _deleteOffsets(Iterable<ExternalBalanceOffset> offsets) async {
+    for (ExternalBalanceOffset o in offsets) {
+      await db.createDeleteLog(DeleteLogType.ExternalBalanceOffset, o.externalBalanceOffsetPk);
+      await delete(externalBalanceOffsets).delete(o);
+    }
   }
 
   // Unlinking

@@ -1273,10 +1273,7 @@ Future<BalanceCheckData> loadBalanceCheck(
   List<ExternalBalance> stored = await (db.select(db.externalBalances)
         ..where((b) => b.externalAccountFk.equals(accountPk)))
       .get();
-  List<ExternalBalanceOffset> offsets = await (db.select(db.externalBalanceOffsets)
-        ..where((o) => o.externalAccountFk.equals(accountPk))
-        ..orderBy([(o) => OrderingTerm.desc(o.effectiveFrom)]))
-      .get();
+  List<ExternalBalanceOffset> offsets = await db.externalAccountsDao.getOffsets(accountPk);
   Map<String, ExternalSourceKind> sourceKinds = {
     for (ExternalSource s in await db.externalAccountsDao.getSources(accountPk))
       s.externalSourcePk: s.kind,

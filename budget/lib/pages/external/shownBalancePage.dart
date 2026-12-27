@@ -2,7 +2,8 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
-import 'package:budget/pages/external/recordBalanceSheet.dart' show parseTypedAmount;
+import 'package:budget/pages/external/recordBalanceSheet.dart'
+    show BalanceComparison, BalancePreviewBox, balanceConversionText, parseTypedAmount;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/widgets/balanceCheckCard.dart';
@@ -168,20 +169,33 @@ class _ShownBalanceSettings extends StatelessWidget {
               color: Colors.transparent,
               onTap: () => openOffsetSheet(context, account, limit: limit, offset: o),
               child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 8),
-                child: ExternalAmountRow(
-                  leading: TextFont(
-                    text: "balance-offset-from".tr(args: [balanceDayText(o.effectiveFrom)]),
-                    fontSize: 15,
-                    maxLines: 2,
-                  ),
-                  trailing: TextFont(
-                    text: balanceMoney(context, account, o.amount),
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    maxLines: 2,
-                    textAlign: TextAlign.end,
-                  ),
+                padding: const EdgeInsetsDirectional.only(start: 18, end: 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: ExternalAmountRow(
+                        leading: TextFont(
+                          text: "balance-offset-from".tr(args: [balanceDayText(o.effectiveFrom)]),
+                          fontSize: 15,
+                          maxLines: 2,
+                        ),
+                        trailing: TextFont(
+                          text: externalAmountText(context, o.amount, account: account, plus: !limit),
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          maxLines: 2,
+                          textAlign: TextAlign.end,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      key: ValueKey("balance-offset-remove-" + o.externalBalanceOffsetPk),
+                      tooltip: "delete".tr(),
+                      icon: Icon(externalIcon(Icons.delete_outlined, Icons.delete_rounded), size: 20),
+                      color: Theme.of(context).colorScheme.secondary,
+                      onPressed: () => deleteOffset(context, o, limit: limit),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -225,7 +239,8 @@ class _ShownBalanceSettings extends StatelessWidget {
   Widget _modeOptions(BuildContext context, double cashcaval) {
     String money(double value) => balanceMoney(context, account, value);
     double? offset = currentOffset;
-    String availableDescription = offset == null
+    // A negative amount is no limit.
+    String availableDescription = offset == null || offset < 0
         ? "balance-mode-available-description".tr()
         : "balance-mode-available-formula".tr(args: [
             money(offset),
@@ -257,7 +272,14 @@ class _ShownBalanceSettings extends StatelessWidget {
           _ModeOption(
             mode: ExternalShownBalanceMode.balancePlusAmount,
             title: "balance-mode-plus".tr(),
-            description: "balance-mode-plus-description".tr(),
+            description: offset == null || account.shownBalanceMode != ExternalShownBalanceMode.balancePlusAmount
+                ? "balance-mode-plus-description".tr()
+                : "balance-mode-plus-formula".tr(args: [
+                    money(cashcaval),
+                    offset < 0 ? "−" : "+",
+                    balanceDifferenceMoney(context, account, offset),
+                    money(cashcaval + offset),
+                  ]),
             selected: account.shownBalanceMode,
             onSelected: setMode,
           ),
@@ -392,8 +414,20 @@ class _CheckRow extends StatelessWidget {
   }
 }
 
-// Opens the sheet of one offset: its amount and its first day. Editing an offset also offers
-// Delete.
+// Asks, then deletes an offset. Returns whether it is gone.
+Future<bool> deleteOffset(BuildContext context, ExternalBalanceOffset offset, {required bool limit}) async {
+  DeletePopupAction? action = await openDeletePopup(
+    context,
+    title: limit ? "balance-delete-limit-title".tr() : "balance-delete-amount-title".tr(),
+    description: "balance-delete-offset-description".tr(),
+  );
+  if (action != DeletePopupAction.Delete) return false;
+  await database.externalAccountsDao.deleteOffset(offset);
+  return true;
+}
+
+// Opens the sheet of one offset: its amount, its first day, and what they make of the balances. Editing an
+// offset also offers Delete.
 Future<void> openOffsetSheet(
   BuildContext context,
   ExternalAccount account, {
@@ -401,12 +435,17 @@ Future<void> openOffsetSheet(
   ExternalBalanceOffset? offset,
   DateTime? defaultDay,
 }) async {
+  BalanceCheckData data = await loadBalanceCheck(database, account);
+  List<ExternalBalanceOffset> offsets =
+      await database.externalAccountsDao.getOffsets(account.externalAccountPk);
+  if (!context.mounted) return;
   await openBottomSheet(
     context,
     fullSnap: true,
     popupWithKeyboard: offset == null,
     OffsetSheet(
-      account: account,
+      data: data,
+      offsets: offsets,
       limit: limit,
       offset: offset,
       defaultDay: defaultDay ?? DateTime.now(),
@@ -416,14 +455,17 @@ Future<void> openOffsetSheet(
 
 class OffsetSheet extends StatefulWidget {
   const OffsetSheet({
-    required this.account,
+    required this.data,
+    required this.offsets,
     required this.limit,
     required this.defaultDay,
     this.offset,
     super.key,
   });
 
-  final ExternalAccount account;
+  final BalanceCheckData data;
+  // Every offset of the account.
+  final List<ExternalBalanceOffset> offsets;
   // A credit limit, or another amount the app adds.
   final bool limit;
   final DateTime defaultDay;
@@ -439,16 +481,104 @@ class _OffsetSheetState extends State<OffsetSheet> {
   );
   late DateTime day = widget.offset?.effectiveFrom ?? widget.defaultDay;
 
+  ExternalAccount get account => widget.data.account;
+
+  // The other offset of the picked day, which this one replaces.
+  ExternalBalanceOffset? get replaced => widget.offsets
+      .where((o) =>
+          o.externalBalanceOffsetPk != widget.offset?.externalBalanceOffsetPk &&
+          o.effectiveFrom.justDay() == day.justDay())
+      .firstOrNull;
+
   @override
   void dispose() {
     controller.dispose();
     super.dispose();
   }
 
+  // Lets the sheet follow the height of what the amount adds to it.
+  void _typed() {
+    setState(() {});
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) bottomSheetControllerGlobal.snapToExtent(0);
+    });
+  }
+
+  // What the app shows with `amount` from the picked day on.
+  ShownBalance shownWith(double amount) {
+    ShownBalance shown = widget.data.input.shown;
+    return ShownBalance(
+      mode: shown.mode,
+      appliesTo: shown.appliesTo,
+      includesPendingSetting: shown.includesPendingSetting,
+      offsets: [
+        BalanceOffsetInput(day, amount),
+        for (ExternalBalanceOffset o in widget.offsets)
+          if (o != replaced && o.externalBalanceOffsetPk != widget.offset?.externalBalanceOffsetPk)
+            BalanceOffsetInput(o.effectiveFrom, o.amount),
+      ],
+    );
+  }
+
+  // Cashcaval's balance now and what the app should show for it. Below them, the last value that was read in the
+  // app from the picked day on, compared like in Record Balance.
+  Widget _preview(BuildContext context, double amount) {
+    BalanceCheckData data = widget.data;
+    ShownBalance shown = shownWith(amount);
+    BalanceReconciler reconciler =
+        BalanceReconciler(data.input.copyWith(shown: shown), now: DateTime.now());
+    double cashcaval = reconciler
+        .pointAt(BalanceRowInput(
+          key: "now",
+          type: ExternalBalanceType.reading,
+          amount: 0,
+          referenceDate: DateTime.now(),
+        ))
+        .cashcaval;
+    BalanceRowInput? last;
+    for (BalanceRowInput b in data.input.balances) {
+      if (!shown.isShownType(b.type) || b.startOnly || b.ofCashcaval) continue;
+      if (b.referenceDate.isBefore(day)) continue;
+      if (last == null || b.referenceDate.isAfter(last.referenceDate)) last = b;
+    }
+    return BalancePreviewBox(
+      key: const ValueKey("balance-offset-preview"),
+      children: [
+        BalanceValueRow(
+          label: "balance-cashcaval-now".tr(),
+          value: balanceMoney(context, account, cashcaval),
+        ),
+        BalanceValueRow(
+          label: "balance-app-now".tr(),
+          value: balanceMoney(context, account, cashcaval + shown.offsetAt(DateTime.now())),
+          bold: true,
+        ),
+        if (last != null) ...[
+          Divider(height: 14),
+          TextFont(
+            text: "balance-offset-last-value".tr(args: [balanceTimeText(last.referenceDate)]),
+            fontSize: 13,
+            maxLines: 2,
+            textColor: externalSecondaryText(context),
+          ),
+          BalanceComparison(
+            data: data,
+            reconciler: reconciler,
+            row: last,
+            when: balanceTimeText(last.referenceDate),
+            label: balanceConversionText(context, account, shown,
+                value: last.amount, offset: shown.offsetAt(last.referenceDate)),
+          ),
+        ],
+      ],
+    );
+  }
+
   Future<void> pickDay() async {
     DateTime? picked = await showCustomDatePicker(context, day);
     if (picked == null || !mounted) return;
-    setState(() => day = DateTime(picked.year, picked.month, picked.day));
+    day = DateTime(picked.year, picked.month, picked.day);
+    _typed();
   }
 
   Future<void> save() async {
@@ -456,7 +586,7 @@ class _OffsetSheetState extends State<OffsetSheet> {
     if (amount == null) return;
     await database.externalAccountsDao.saveOffset(
       offsetPk: widget.offset?.externalBalanceOffsetPk,
-      accountPk: widget.account.externalAccountPk,
+      accountPk: account.externalAccountPk,
       effectiveFrom: day,
       amount: amount,
     );
@@ -466,20 +596,13 @@ class _OffsetSheetState extends State<OffsetSheet> {
   Future<void> delete() async {
     ExternalBalanceOffset? offset = widget.offset;
     if (offset == null) return;
-    DeletePopupAction? action = await openDeletePopup(
-      context,
-      title: widget.limit ? "balance-delete-limit-title".tr() : "balance-delete-amount-title".tr(),
-      description: "balance-delete-offset-description".tr(),
-    );
-    if (action != DeletePopupAction.Delete || !mounted) return;
-    await database.externalAccountsDao.deleteOffset(offset.externalBalanceOffsetPk);
-    if (mounted) popRoute(context);
+    if (await deleteOffset(context, offset, limit: widget.limit) && mounted) popRoute(context);
   }
 
   @override
   Widget build(BuildContext context) {
     String title = widget.limit ? "balance-limit-header".tr() : "balance-amount-header".tr();
-    bool canSave = parseTypedAmount(controller.text) != null;
+    double? amount = parseTypedAmount(controller.text);
     return PopupFramework(
       title: title,
       child: Column(
@@ -491,8 +614,8 @@ class _OffsetSheetState extends State<OffsetSheet> {
             controller: controller,
             autoFocus: widget.offset == null,
             padding: EdgeInsetsDirectional.zero,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            onChanged: (_) => setState(() {}),
+            keyboardType: TextInputType.numberWithOptions(decimal: true, signed: !widget.limit),
+            onChanged: (_) => _typed(),
             onSubmitted: (_) => save(),
           ),
           SizedBox(height: 10),
@@ -521,12 +644,28 @@ class _OffsetSheetState extends State<OffsetSheet> {
               ),
             ),
           ),
+          if (replaced != null) ...[
+            SizedBox(height: 6),
+            TextFont(
+              key: const ValueKey("balance-offset-replaces"),
+              text: "balance-offset-replaces".tr(args: [
+                externalAmountText(context, replaced!.amount, account: account, plus: !widget.limit),
+              ]),
+              fontSize: 13,
+              maxLines: 2,
+              textColor: externalSecondaryText(context),
+            ),
+          ],
+          if (amount != null) ...[
+            SizedBox(height: 12),
+            _preview(context, amount),
+          ],
           SizedBox(height: 14),
           Button(
             key: const ValueKey("balance-offset-save"),
             label: "save".tr(),
             expandedLayout: true,
-            disabled: !canSave,
+            disabled: amount == null,
             onTap: save,
           ),
           if (widget.offset != null) ...[
