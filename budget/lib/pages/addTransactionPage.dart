@@ -4417,15 +4417,21 @@ Future<void> deleteTransactionPopup(
   }
   if (action == DeletePopupAction.Delete) {
     // The answer about this side's linked transactions holds for the other side's, too.
-    await checkToDeleteCloselyRelatedBalanceCorrectionTransaction(context,
+    OtherSideDeletion? otherSide = await askAboutOtherSideOfDeletion(context,
         transaction: transaction,
         withLinked: linked.isEmpty ? null : withLinked);
+    // Nothing is deleted before the last answer is in.
+    if (otherSide == null) return;
     if (routesToPopAfterDelete == RoutesToPopAfterDelete.All) {
       popAllRoutes(context);
     } else if (routesToPopAfterDelete == RoutesToPopAfterDelete.One) {
       popRoute(context);
     }
     await openLoadingPopupTryCatch(() async {
+      if (otherSide.side case Transaction side) {
+        await database.deleteTransaction(side.transactionPk);
+        await deleteLinked(database, otherSide.linked);
+      }
       await database.deleteTransaction(transaction.transactionPk);
       if (withLinked) await deleteLinked(database, linked);
       openSnackbar(
@@ -4507,75 +4513,78 @@ Future<DeletePopupAction?> openCompositeDeletePopup(
   );
 }
 
-Future checkToDeleteCloselyRelatedBalanceCorrectionTransaction(
+// What a deletion takes beside one side of a transfer: the other side, or null when it stays, and what is linked to
+// it.
+typedef OtherSideDeletion = ({Transaction? side, List<Transaction> linked});
+
+// Asks whether the other side of a transfer goes with `transaction`. Asks nothing when it is no side of a transfer.
+// `withLinked` tells whether the transactions that are linked to the other side go with it, and null asks when it has
+// some. Deletes nothing, and returns null when the user cancels or closes a question.
+Future<OtherSideDeletion?> askAboutOtherSideOfDeletion(
   BuildContext context, {
   required Transaction transaction,
-  // Whether the transactions that are linked to the other side go with it. Null asks when it has some.
   bool? withLinked,
 }) async {
-  if (transaction.categoryFk == "0") {
-    Transaction? closelyRelatedTransferCorrectionTransaction = await database
-        .getCloselyRelatedBalanceCorrectionTransaction(transaction);
-    if (closelyRelatedTransferCorrectionTransaction != null) {
-      await openPopup(
-        context,
-        title: "delete-both-transfers-question".tr(),
-        description: "delete-both-transfers-question-description".tr(),
-        descriptionWidget: IgnorePointer(
-          child: Column(
-            children: [
-              HorizontalBreak(
-                  padding: EdgeInsetsDirectional.only(top: 15, bottom: 10)),
-              TransactionEntry(
-                useHorizontalPaddingConstrained: false,
-                openPage: Container(),
-                transaction: transaction,
-                containerColor: Theme.of(context)
-                    .colorScheme
-                    .secondaryContainer
-                    .withOpacity(0.4),
-                customPadding: EdgeInsetsDirectional.zero,
-              ),
-              SizedBox(height: 5),
-              TransactionEntry(
-                useHorizontalPaddingConstrained: false,
-                openPage: Container(),
-                transaction: closelyRelatedTransferCorrectionTransaction,
-                containerColor: Colors.transparent,
-                customPadding: EdgeInsetsDirectional.zero,
-              ),
-            ],
+  Transaction? other = transaction.categoryFk != "0"
+      ? null
+      : await database.getCloselyRelatedBalanceCorrectionTransaction(transaction);
+  if (other == null) return (side: null, linked: <Transaction>[]);
+  if (!context.mounted) return null;
+  dynamic choice = await openPopup(
+    context,
+    title: "delete-both-transfers-question".tr(),
+    description: "delete-both-transfers-question-description".tr(),
+    descriptionWidget: IgnorePointer(
+      child: Column(
+        children: [
+          HorizontalBreak(
+              padding: EdgeInsetsDirectional.only(top: 15, bottom: 10)),
+          TransactionEntry(
+            useHorizontalPaddingConstrained: false,
+            openPage: Container(),
+            transaction: transaction,
+            containerColor: Theme.of(context)
+                .colorScheme
+                .secondaryContainer
+                .withOpacity(0.4),
+            customPadding: EdgeInsetsDirectional.zero,
           ),
-        ),
-        onCancel: () {
-          popRoute(context);
-        },
-        onCancelLabel: "only-current".tr(),
-        onSubmit: () async {
-          Transaction other = closelyRelatedTransferCorrectionTransaction;
-          List<Transaction> linked =
-              await linkedRowsOf(database, other.transactionPk);
-          if (linked.isNotEmpty && withLinked == null && context.mounted) {
-            TargetDeleteChoice? choice = await openTargetDeletePopup(
-              context,
-              linked: linked,
-              title: "delete-transaction-question".tr(),
-              subtitle: await getTransactionLabel(other),
-              walletPk: other.walletFk,
-            );
-            if (choice == null) return;
-            withLinked = choice == TargetDeleteChoice.all;
-          }
-          openLoadingPopupTryCatch(() async {
-            await database.deleteTransaction(other.transactionPk);
-            if (withLinked == true) await deleteLinked(database, linked);
-          });
-          popRoute(context);
-        },
-        onSubmitLabel: "delete-both".tr(),
-      );
-    }
+          SizedBox(height: 5),
+          TransactionEntry(
+            useHorizontalPaddingConstrained: false,
+            openPage: Container(),
+            transaction: other,
+            containerColor: Colors.transparent,
+            customPadding: EdgeInsetsDirectional.zero,
+          ),
+        ],
+      ),
+    ),
+    // Both answers delete, so both have the colour of Delete.
+    onExtraLabel: "delete-only-this".tr(),
+    onExtra: () => popRoute(context, TargetDeleteChoice.onlyThis),
+    onSubmitLabel: "delete-both".tr(),
+    onSubmit: () => popRoute(context, TargetDeleteChoice.all),
+    onExtraLabel2: "cancel".tr(),
+    onExtra2: () => popRoute(context),
+  );
+  if (choice is! TargetDeleteChoice) return null;
+  if (choice == TargetDeleteChoice.onlyThis) return (side: null, linked: <Transaction>[]);
+  List<Transaction> linked = await linkedRowsOf(database, other.transactionPk);
+  if (linked.isNotEmpty && withLinked == null) {
+    String? name = await getTransactionLabel(other);
+    if (!context.mounted) return null;
+    TargetDeleteChoice? linkedChoice = await openTargetDeletePopup(
+      context,
+      linked: linked,
+      title: "delete-transaction-question".tr(),
+      subtitle: name,
+      walletPk: other.walletFk,
+    );
+    if (linkedChoice == null) return null;
+    withLinked = linkedChoice == TargetDeleteChoice.all;
   }
+  return (side: other, linked: withLinked == true ? linked : <Transaction>[]);
 }
 
 // Asks about what is linked to the plain transactions and the whole composites of a deletion.

@@ -217,7 +217,9 @@ day as its main transaction.
   transaction (−0.51)" for a single one. The net is in the currency of the main transaction. The buttons are "Delete
   Only This", "Delete All" and "Cancel". The first two both delete the main transaction, so both have the colour of
   Delete. The mockups have other labels. A selection of several has "Delete Only These". On a transfer, the question
-  about the other side comes after this one, whatever the answer is.
+  about the other side comes after this one, whatever the answer is: "Delete Both Balance Transfers?" with "Delete Only
+  This", "Delete Both" and "Cancel". Nothing is deleted before the last answer is in, so Cancel, Back and a tap outside
+  keep everything.
 - **A change of a transfer asks about its other side first,** as today. The question about linked transactions comes
   after it, once, for the linked ones of every side that changed.
 - **A deletion asks about the linked ones first,** because that question is the confirmation, as it is for a purchase
@@ -395,7 +397,7 @@ A side without fees has "Add Fee" in More Options, where a purchase has "Add Ref
 change concerns them (RT-14). The exchange rate of one transfer changes as today: a new amount with "Only Current".
 
 **Deleting** asks whether to keep the fees, as it does for the refunds of a purchase, and then "Delete Both Balance
-Transfers?" as today (RT-12).
+Transfers?" (RT-12). Cancel in either question keeps both sides.
 
 **A purchase or an income with linked transactions** has one card for all of them (RT-16), the one of today:
 

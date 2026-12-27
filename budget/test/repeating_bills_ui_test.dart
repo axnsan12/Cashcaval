@@ -11,6 +11,7 @@ import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/struct/upcomingTransactionsFunctions.dart';
 import 'package:budget/widgets/bottomButtonBar.dart';
+import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/compositeItemSheet.dart';
 import 'package:budget/widgets/navigationFramework.dart' show navigatorKey;
 import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
@@ -396,9 +397,9 @@ void main() {
 
   for ((String, String, Set<String>) c in [
     ("Delete Only This", "Delete Both", {"fee", "arrival"}),
-    ("Delete Only This", "Only Current", {"in", "fee", "arrival"}),
+    ("Delete Only This", "Delete Only This", {"in", "fee", "arrival"}),
     ("Delete All", "Delete Both", {}),
-    ("Delete All", "Only Current", {"in", "arrival"}),
+    ("Delete All", "Delete Only This", {"in", "arrival"}),
   ]) {
     testWidgets('deleting a side with "${c.$1}" and "${c.$2}"', (tester) async {
       FinanceDatabase db = await openPage(
@@ -429,6 +430,87 @@ void main() {
       await dismissSnackbars(tester);
     });
   }
+
+  // Every way to leave a question without an answer.
+  final Map<String, Future<void> Function(WidgetTester tester)> waysOut = {
+    "Cancel": (tester) => tester.tap(find.text("Cancel")),
+    "Back": (tester) => tester.binding.handlePopRoute(),
+    "a tap outside": (tester) => tester.tapAt(const Offset(180, 5)),
+  };
+
+  Future<Set<String>> rowsLeft(WidgetTester tester, FinanceDatabase db) async => {
+        for (Transaction t in await dbRun(tester, () => db.select(db.transactions).get())) t.transactionPk
+      };
+
+  for (MapEntry<String, Future<void> Function(WidgetTester tester)> way in waysOut.entries) {
+    for (bool fee in [false, true]) {
+      testWidgets(
+          'leaving the question about both sides of a transfer ${fee ? "with a fee " : ""}with ${way.key} deletes nothing',
+          (tester) async {
+        FinanceDatabase db = await openPage(
+          tester,
+          (db) async {
+            await addTransfer(db);
+            if (fee) await addRow(db, "fee", -0.51, category: "fees", to: "out");
+          },
+          (context, db) => openRow(context, db, "out"),
+        );
+        Set<String> all = {"in", "out", if (fee) "fee"};
+        Future<void> askAboutBoth() async {
+          await tester.tap(find.byTooltip("Delete transaction"));
+          await settle(tester);
+          await tester.tap(find.text(fee ? "Delete All" : "Delete"));
+          await settle(tester);
+          expect(find.text("Delete Both Balance Transfers?"), findsOneWidget);
+        }
+
+        await askAboutBoth();
+        Color? colorOf(String label) => tester.widget<Button>(find.widgetWithText(Button, label)).color;
+        expect(colorOf("Delete Only This"), colorOf("Delete Both"));
+        expect(colorOf("Delete Only This"), isNot(colorOf("Cancel")));
+        await way.value(tester);
+        await settle(tester);
+        expect(find.text("Delete Both Balance Transfers?"), findsNothing);
+        expect(find.byType(AddTransactionPage), findsOneWidget);
+        expect(await rowsLeft(tester, db), all);
+        expect((await dbRun(tester, () => db.getTransactionFromPk("out"))).pairedTransactionFk, "in");
+
+        await askAboutBoth();
+        await tester.tap(find.text("Delete Both"));
+        await settle(tester);
+        expect(find.byType(AddTransactionPage), findsNothing);
+        expect(await rowsLeft(tester, db), isEmpty);
+        expect(tester.takeException(), isNull);
+        await dismissSnackbars(tester);
+      });
+    }
+  }
+
+  testWidgets('the fees of the other side are asked about before anything is deleted', (tester) async {
+    FinanceDatabase db = await openPage(
+      tester,
+      (db) async {
+        await addTransfer(db);
+        await addRow(db, "fee", -0.51, category: "fees", to: "out");
+      },
+      (context, db) => openRow(context, db, "in"),
+    );
+    for ((String, Set<String>) answer in [("Cancel", {"in", "out", "fee"}), ("Delete Only This", {"fee"})]) {
+      await tester.tap(find.byTooltip("Delete transaction"));
+      await settle(tester);
+      await tester.tap(find.text("Delete"));
+      await settle(tester);
+      await tester.tap(find.text("Delete Both"));
+      await settle(tester);
+      expect(find.text("1 linked transaction (−0.51 RON)"), findsOneWidget);
+      expect(await rowsLeft(tester, db), {"in", "out", "fee"});
+      await tester.tap(find.text(answer.$1));
+      await settle(tester);
+      expect(await rowsLeft(tester, db), answer.$2);
+    }
+    expect(tester.takeException(), isNull);
+    await dismissSnackbars(tester);
+  });
 
   testWidgets('a purchase with a fee, a cashback and refunds adds them up, and deletes with one question',
       (tester) async {
