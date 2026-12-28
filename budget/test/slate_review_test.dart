@@ -15,6 +15,7 @@ import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/matchRunner.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/external/reconcile.dart';
+import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/struct/external/slateHints.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/balanceCheckCard.dart';
@@ -356,24 +357,71 @@ void main() {
     expect(inKey("balance-card-difference", "−12.50"), findsOneWidget);
     expect(byKey("slate-remove"), findsNothing);
     expect(byKey("slate-review-insert"), findsOneWidget);
-    await tapKey(tester, "slate-review-check");
-    expect(find.byType(BalanceCheckPage), findsOneWidget);
+    await tapKey(tester, "slate-review-list");
+    expect(find.byType(ExternalTransactionsPage), findsOneWidget);
   });
 
-  testWidgets("the Balance Check page explains the correction", (tester) async {
-    phoneScreen(tester, height: 2400);
+  testWidgets("its balance card opens the external transactions at the clean slate", (tester) async {
+    phoneScreen(tester, height: 1000);
     await seed(tester);
     await openStretch(tester);
     await tapKey(tester, "balance-check-card");
-    Finder page = find.byType(BalanceCheckPage);
-    Finder inPage(Finder part) => find.descendant(of: page, matching: part);
-    expect(inPage(find.text("Correction")), findsOneWidget);
-    expect(inPage(find.text("Most Likely")), findsOneWidget);
-    expect(inPage(find.text("Petro Plus")), findsOneWidget);
-    // What is about the account as it is now stays out.
-    for (String key in ["balance-history-row", "balance-page-record", "balance-clean-slate"]) {
-      expect(byKey(key), findsNothing, reason: key);
-    }
+    await settle(tester, rounds: 40);
+    ExternalTransactionsPage page = tester.widget(find.byType(ExternalTransactionsPage));
+    expect((page.beforeSlate, page.scrollToBalance?.key), (null, newest));
+    expect(byKey("external-balance-$newest"), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets("the user can ignore it, and take that back in the clean slate's sheet", (tester) async {
+    phoneScreen(tester, height: 2000);
+    await seed(tester);
+    ReviewStore store = ReviewStore.of(db);
+    String accountPk = account.externalAccountPk;
+    Future<bool> ignored() => run(tester, () async => (await slateOf(db, accountPk))!.ignoresBefore);
+    await openPage(tester, ExternalAccountPage(externalAccountPk: accountPk));
+    Finder row = byKey("slate-before-$newest");
+    expect(row, findsOneWidget);
+    await tapKey(tester, "slate-before-ignore");
+    expect(await ignored(), isTrue);
+    expect(row, findsNothing);
+    // A tap on the message takes it back.
+    await tester.tap(find.textContaining("Tap to undo"));
+    await settle(tester, rounds: 12);
+    expect(await ignored(), isFalse);
+    expect(row, findsOneWidget);
+    await tapKey(tester, "slate-before-ignore");
+    await dismissSnackbars(tester);
+    expect(row, findsNothing);
+    // Nothing works it out for the page or ahead of time.
+    expect(stretchSlateOf(store.last(accountPk: accountPk)!.queues.single), isNull);
+
+    await openPage(tester, ExternalTransactionsPage(account: account));
+    await tapKey(tester, "external-balance-$newest");
+    expect(find.descendant(of: row, matching: find.text("Ignored")), findsOneWidget);
+    await tapKey(tester, "slate-before-ignore");
+    expect(await ignored(), isFalse);
+    expect(find.descendant(of: row, matching: find.text("Ignored")), findsNothing);
+    expect(find.descendant(of: row, matching: find.textContaining("to review")), findsOneWidget);
+    // It stays with the clean slate when that changes, and goes with it.
+    await tapKey(tester, "slate-before-ignore");
+    expect(await ignored(), isTrue);
+    // An open page would hold up the writes below, because its own queries need frames.
+    await tester.pumpWidget(Container());
+    await settle(tester, rounds: 12);
+    await run(tester, () async {
+      ExternalBalance slate = (await db.externalAccountsDao.getBalance(newest))!;
+      await db.externalAccountsDao.saveSlate(
+        balancePk: newest,
+        accountPk: accountPk,
+        type: slate.type,
+        amount: slate.amount + 1,
+        referenceDate: slate.referenceDate,
+      );
+    });
+    expect(await ignored(), isTrue);
+    await run(tester, () => db.externalAccountsDao.slateToBalance(newest));
+    expect((await run(tester, () => db.externalAccountsDao.getBalance(newest)))!.note, isNull);
   });
 
   testWidgets("the list of a stretch checks its balances, the clean slate's included", (tester) async {

@@ -3644,7 +3644,7 @@
   "changelog-rename-suggestions": "Nume sugerate pentru un comerciant",
   "changelog-rename-suggestions-description": "Redenumirea unui comerciant sugerează, pe măsură ce scrii, numele din tranzacțiile și regulile tale.",
   "changelog-slate-balance": "Starturile curate își păstrează soldul",
-  "changelog-slate-balance-description": "Eliminarea unuia îi lasă soldul în listă, iar din el se ajunge la corecția de sold",
+  "changelog-slate-balance-description": "Eliminarea unuia îi lasă soldul în listă, din el se ajunge la corecția de sold, iar ce este înaintea lui poate fi ignorat",
   "ai-error-minute-limit": "Limita {} pe minut s-a epuizat. Așteaptă un minut, apoi trimite din nou.",
   "shared-photo": "Fotografie partajată",
   "shared-photos": "Fotografii partajate",
@@ -3912,5 +3912,6 @@
   "filter-bank-row-any": "Oricare",
   "filter-bank-row-linked": "Cu rând bancar legat",
   "changelog-bank-row-filter": "Găsește tranzacțiile fără rând bancar",
-  "changelog-bank-row-filter-description": "Tranzacțiile și Căutarea pot arăta doar ce este legat de un rând bancar sau doar ce nu este. Alegerea este în lista de conturi."
+  "changelog-bank-row-filter-description": "Tranzacțiile și Căutarea pot arăta doar ce este legat de un rând bancar sau doar ce nu este. Alegerea este în lista de conturi.",
+  "slate-review-list": "Arată în listă"
 }

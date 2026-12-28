@@ -1503,13 +1503,19 @@ correction −12.50". The sheet of every clean slate has the same row, and so do
 opens, for an older pair of clean slates. The row counts in no badge, on the home page or in the queue, because
 a clean slate is there to take the backlog off the user's mind.
 
+**Ignoring it.** The row has the button that ignores an external transaction, a crossed-out eye. It says that the user will
+never review what lies before this clean slate. The row then goes from the account page, and nothing works the stretch
+out ahead of time any more. The sheet of the clean slate keeps the row, which says "Ignored", still opens the review, and
+has the open eye that takes the mark back. The mark is a note on the clean slate's balance (`ignoresBeforeNote`), so it
+syncs, also through devices with an older version. It goes when the clean slate is removed.
+
 **The page** (EA-65) is the review queue, titled "Nov 30 – Dec 14", or "Before Dec 14" when there is no older
 clean slate. Above the segments it has:
 
 - **the balance card as of the clean slate.** The clean slate takes the place of Expected balance, and
   "Correction" the place of "Difference". Account leaves the correction out, so it shows what Cashcaval's
-  transactions come to by themselves. A tap opens the Balance check page for the stretch, with the most likely
-  cause of the correction;
+  transactions come to by themselves. A tap opens the external transactions at the clean slate, with the stretch below
+  it. The Balance check page is about the account as it is now;
 - "Adding transactions here doesn't change today's balance.";
 - "1 balance doesn't match", which opens the list of the stretch. The clean slate's own line is checked there
   like any other balance.
@@ -1527,7 +1533,7 @@ clean slate. Above the segments it has:
   second time.
 
 **When nothing is left to review** and something is still open, the page offers Insert a missing transaction, which
-starts on a day of the stretch, and Balance check. It can also stay like that: the correction is then the record of it.
+starts on a day of the stretch, and Show in list. It can also stay like that: the correction is then the record of it.
 
 **When everything is explained** (EA-67), the card says "Nothing left to correct" and the page offers Remove clean
 slate. It asks first, like EA-54, under "Remove this clean slate?". Only the clean slate goes: "Its balance stays

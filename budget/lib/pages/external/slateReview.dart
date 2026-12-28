@@ -5,7 +5,9 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/external/balanceLineRow.dart' show slateBlue;
 import 'package:budget/pages/external/cleanSlateSheet.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
+import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/external/reviewActions.dart' show reviewSnackbar, runReviewAction;
 import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/pages/external/typedTransactionSheet.dart' show openInsertTransaction;
 import 'package:budget/struct/databaseGlobal.dart';
@@ -57,12 +59,14 @@ Future<void> openStretchReview(
   );
 }
 
-// The row that opens the review of the stretch before a clean slate: "Before Dec 14", and what is left there.
-// Shows nothing while the stretch loads, and once its transactions explain all that they can.
+// The row that opens the review of the stretch before a clean slate: "Before Dec 14", and what is left there. Its eye
+// button ignores the stretch: the row then goes, except from the clean slate's own sheet, where the same button takes that
+// back. Shows nothing while the stretch loads, and once its transactions explain all that they can.
 class StretchRow extends StatefulWidget {
   const StretchRow({
     required this.account,
-    required this.slateKey,
+    required this.slate,
+    this.ownSheet = false,
     this.horizontal = 18,
     this.onTap,
     this.onShown,
@@ -70,7 +74,9 @@ class StretchRow extends StatefulWidget {
   });
 
   final ExternalAccount account;
-  final String slateKey;
+  final BalanceRowInput slate;
+  // Whether it is in the sheet of `slate`, which tells of an ignored stretch too.
+  final bool ownSheet;
   final double horizontal;
   // Opens the review instead of the row itself.
   final VoidCallback? onTap;
@@ -82,95 +88,145 @@ class StretchRow extends StatefulWidget {
 }
 
 class _StretchRowState extends State<StretchRow> {
+  late bool ignored = widget.slate.ignoresBefore;
   late ReviewQueue? queue = _last();
+  // Whether the user has just taken the mark off. The row then stays while the stretch loads.
+  bool restored = false;
+  // Null while the stretch is ignored, so that nothing works it out.
+  StreamSubscription<ReviewQueues>? watch;
 
-  late StreamSubscription<ReviewQueues> watch;
+  String get slateKey => widget.slate.key;
 
   ReviewQueue? _last() => ReviewStore.of(database)
-      .last(accountPk: widget.account.externalAccountPk, beforeSlate: widget.slateKey)
+      .last(accountPk: widget.account.externalAccountPk, beforeSlate: slateKey)
       ?.queues
       .firstOrNull
       ?.queue;
 
-  StreamSubscription<ReviewQueues> _watch() => ReviewStore.of(database)
-          .watch(accountPk: widget.account.externalAccountPk, beforeSlate: widget.slateKey)
-          .listen((queues) {
-        ReviewQueue? loaded = queues.queues.firstOrNull?.queue;
-        if (!mounted || identical(loaded, queue)) return;
-        bool shown = _open(queue);
-        setState(() => queue = loaded);
-        if (!shown && _open(loaded)) widget.onShown?.call();
-      });
+  void _start() {
+    if (ignored) return;
+    watch = ReviewStore.of(database)
+        .watch(accountPk: widget.account.externalAccountPk, beforeSlate: slateKey)
+        .listen((queues) {
+      ReviewQueue? loaded = queues.queues.firstOrNull?.queue;
+      if (!mounted || identical(loaded, queue)) return;
+      bool shown = _open(queue);
+      setState(() => queue = loaded);
+      if (!shown && _open(loaded)) widget.onShown?.call();
+    });
+  }
+
+  void _restart({required bool ignored}) {
+    watch?.cancel();
+    watch = null;
+    this.ignored = ignored;
+    queue = _last();
+    _start();
+  }
 
   @override
   void initState() {
     super.initState();
-    watch = _watch();
+    _start();
   }
 
   @override
   void didUpdateWidget(StretchRow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.slateKey == widget.slateKey) return;
-    watch.cancel();
-    queue = _last();
-    watch = _watch();
+    if (oldWidget.slate.key == slateKey && oldWidget.slate.ignoresBefore == widget.slate.ignoresBefore) return;
+    _restart(ignored: widget.slate.ignoresBefore);
   }
 
   @override
   void dispose() {
-    watch.cancel();
+    watch?.cancel();
     super.dispose();
   }
+
+  Future<void> setIgnored(bool value) => runReviewAction(() async {
+        await database.externalAccountsDao.ignoreBeforeSlate(slateKey, value);
+        if (mounted) {
+          setState(() {
+            restored = !value;
+            _restart(ignored: value);
+          });
+        }
+        // In its own sheet, the button stays to take it back.
+        if (!value || widget.ownSheet) return;
+        String key = slateKey;
+        reviewSnackbar(
+          title,
+          description: "review-ignored".tr(),
+          icon: externalIcon(Icons.visibility_off_outlined, Icons.visibility_off_rounded),
+          undo: () => runReviewAction(() => database.externalAccountsDao.ignoreBeforeSlate(key, false)),
+        );
+      });
 
   static bool _open(ReviewQueue? queue) =>
       queue != null && (queue.badgeCount > 0 || !queue.stretch!.explained);
 
+  String get title => "slate-before".tr(args: [balanceDayText(widget.slate.time)]);
+
+  String facts(BuildContext context) {
+    if (ignored) return "review-ignored".tr();
+    if (queue == null) return "";
+    SlateStretch stretch = queue!.stretch!;
+    return [
+      if (queue!.badgeCount > 0) externalCount("review-count", queue!.badgeCount),
+      if (stretch.differing > 0) externalCount("balance-lines-off", stretch.differing),
+      // The amount stays on the line of its label.
+      if (stretch.correction != 0)
+        "slate-before-correction".tr(args: [
+          externalAmountText(context, stretch.correction, account: widget.account),
+        ]).replaceAll(" ", "\u00a0"),
+    ].join(" • ");
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (!_open(queue)) return SizedBox.shrink();
-    SlateStretch stretch = queue!.stretch!;
+    bool shown = ignored ? widget.ownSheet : _open(queue) || (restored && queue == null);
+    if (!shown) return SizedBox.shrink();
     return Tappable(
-      key: ValueKey("slate-before-" + widget.slateKey),
+      key: ValueKey("slate-before-" + slateKey),
       color: Colors.transparent,
-      onTap: widget.onTap ?? () => openStretchReview(context, widget.account, widget.slateKey),
+      onTap: widget.onTap ?? () => openStretchReview(context, widget.account, slateKey),
       child: Padding(
-        padding: EdgeInsetsDirectional.symmetric(horizontal: widget.horizontal, vertical: 8),
+        padding: EdgeInsetsDirectional.symmetric(horizontal: widget.horizontal, vertical: 2),
         child: Row(
           children: [
             Icon(
               externalIcon(Icons.flag_outlined, Icons.flag_rounded),
               size: MediaQuery.textScalerOf(context).scale(20),
-              color: slateBlue(context),
+              color: ignored ? externalSecondaryText(context) : slateBlue(context),
             ),
             SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  TextFont(
-                    text: "slate-before".tr(args: [balanceDayText(stretch.slate.time)]),
-                    fontSize: 14,
-                    maxLines: 2,
-                  ),
+                  TextFont(text: title, fontSize: 14, maxLines: 2),
                   TextFont(
                     key: const ValueKey("slate-before-facts"),
-                    text: [
-                      if (queue!.badgeCount > 0) externalCount("review-count", queue!.badgeCount),
-                      if (stretch.differing > 0)
-                        externalCount("balance-lines-off", stretch.differing),
-                      // The amount stays on the line of its label.
-                      if (stretch.correction != 0)
-                        "slate-before-correction".tr(args: [
-                          externalAmountText(context, stretch.correction, account: widget.account),
-                        ]).replaceAll(" ", "\u00a0"),
-                    ].join(" • "),
+                    text: facts(context),
                     fontSize: 13,
                     maxLines: 3,
                     textColor: externalSecondaryText(context),
                   ),
                 ],
               ),
+            ),
+            IconButton(
+              key: const ValueKey("slate-before-ignore"),
+              tooltip: (ignored ? "external-transaction-stop-ignoring" : "review-ignore").tr(),
+              visualDensity: VisualDensity.compact,
+              icon: Icon(
+                ignored
+                    ? externalIcon(Icons.visibility_outlined, Icons.visibility_rounded)
+                    : externalIcon(Icons.visibility_off_outlined, Icons.visibility_off_rounded),
+                size: 20,
+              ),
+              color: externalSecondaryText(context),
+              onPressed: () => setIgnored(!ignored),
             ),
             Icon(
               externalIcon(Icons.chevron_right_outlined, Icons.chevron_right_rounded),
@@ -203,6 +259,12 @@ class StretchHeader extends StatelessWidget {
     }
   }
 
+  // Opens the external transactions at the clean slate, with the stretch below it.
+  Future<void> showInList(BuildContext context) => pushRoute(
+        context,
+        ExternalTransactionsPage(account: account, scrollToBalance: stretch.slate.row),
+      );
+
   @override
   Widget build(BuildContext context) {
     BalanceLine? start = stretch.start;
@@ -214,7 +276,7 @@ class StretchHeader extends StatelessWidget {
         BalanceNumbersCard(
           data: stretch.data,
           stretch: stretch,
-          onTap: () => openBalanceCheckPage(context, account, beforeSlate: stretch.key),
+          onTap: () => showInList(context),
         ),
         if (!reviewed)
           Padding(
@@ -245,10 +307,10 @@ class StretchHeader extends StatelessWidget {
                   ),
                 ),
                 Button(
-                  key: const ValueKey("slate-review-check"),
-                  label: "balance-check-title".tr(),
+                  key: const ValueKey("slate-review-list"),
+                  label: "slate-review-list".tr(),
                   expandedLayout: true,
-                  onTap: () => openBalanceCheckPage(context, account, beforeSlate: stretch.key),
+                  onTap: () => showInList(context),
                 ),
               ],
             ),
@@ -265,7 +327,7 @@ class StretchHeader extends StatelessWidget {
               ),
             ),
           if (start != null && !start.row.startOnly)
-            StretchRow(account: account, slateKey: start.row.key),
+            StretchRow(account: account, slate: start.row),
         ],
         SizedBox(height: 6),
       ],

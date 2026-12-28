@@ -99,6 +99,8 @@ Future<void> _loadStretch(ExternalAccount account, String slateKey) async {
   String accountPk = account.externalAccountPk;
   if (store.last(accountPk: accountPk, beforeSlate: slateKey) != null) return;
   try {
+    // Nobody asks about an ignored one.
+    if ((await database.externalAccountsDao.getBalance(slateKey))?.note == ignoresBeforeNote) return;
     await store.load(accountPk: accountPk, beforeSlate: slateKey).timeout(const Duration(seconds: 1));
   } catch (_) {
     // The line watches the store by itself.
@@ -450,7 +452,8 @@ class _CleanSlateSheetState extends State<CleanSlateSheet> {
             SizedBox(height: 6),
             StretchRow(
               account: account,
-              slateKey: widget.editing!.key,
+              slate: widget.editing!,
+              ownSheet: true,
               horizontal: 4,
               onTap: () => popRoute(context, CleanSlateSheet.review),
               onShown: _grow,

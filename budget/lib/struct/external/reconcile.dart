@@ -137,6 +137,7 @@ class BalanceRowInput {
     required this.referenceDate,
     this.enteredByUser = false,
     this.cleanSlate = false,
+    this.ignoresBefore = false,
     this.periodStart,
   });
 
@@ -150,6 +151,8 @@ class BalanceRowInput {
   // Whether the user set it as a clean slate: the newest one is where the checks and the review start
   // (§7.9.5).
   final bool cleanSlate;
+  // Whether the user doesn't want to review what lies before this clean slate.
+  final bool ignoresBefore;
   // A statement's first day.
   final DateTime? periodStart;
 
@@ -1380,6 +1383,7 @@ BalanceRowInput balanceRowOf(ExternalBalance b) => BalanceRowInput(
       referenceDate: b.referenceDate,
       enteredByUser: b.enteredByUser,
       cleanSlate: b.cleanSlate,
+      ignoresBefore: b.cleanSlate && b.note == ignoresBeforeNote,
     );
 
 // Reads the account's balances, offsets, external transactions with their links, and the linked

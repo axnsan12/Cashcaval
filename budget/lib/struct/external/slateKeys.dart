@@ -16,3 +16,6 @@ bool isSlateCorrection(String transactionPk) => transactionPk.startsWith(correct
 
 // Returns the key of the clean slate that a correction belongs to.
 String slateOfCorrection(String transactionPk) => transactionPk.substring(correctionPrefix.length);
+
+// The note of a clean slate whose user doesn't want to review what lies before it.
+const String ignoresBeforeNote = "ignores-before";

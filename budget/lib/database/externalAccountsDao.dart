@@ -722,11 +722,21 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
         await (update(externalBalances)..where((b) => b.externalBalancePk.equals(balancePk))).write(
           ExternalBalancesCompanion(
             cleanSlate: const Value(false),
+            note: const Value(null),
             dateTimeModified: Value(DateTime.now()),
           ),
         );
         if (!keepCorrection) await db.deleteTransaction(correctionKey(balancePk), keepSlate: true);
       });
+
+  // Marks a clean slate as one whose user doesn't want to review what lies before it, or takes the mark off.
+  Future<void> ignoreBeforeSlate(String balancePk, bool ignored) =>
+      (update(externalBalances)..where((b) => b.externalBalancePk.equals(balancePk))).write(
+        ExternalBalancesCompanion(
+          note: Value(ignored ? ignoresBeforeNote : null),
+          dateTimeModified: Value(DateTime.now()),
+        ),
+      );
 
   // Removes the clean slates whose balance corrections are among `transactionPks`, before the caller deletes those. A
   // clean slate and its correction belong together, whichever of them the user deletes. Its balance stays, as when the

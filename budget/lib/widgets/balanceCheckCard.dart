@@ -25,7 +25,6 @@ import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/struct/external/reviewQueue.dart' show ReviewSegment;
-import 'package:budget/struct/external/slateStretch.dart';
 import 'package:budget/widgets/balanceNumbersCard.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
@@ -316,7 +315,7 @@ class BalanceCheckCard extends StatelessWidget {
             if (data.check.lines!.slate?.row.startOnly ?? true)
               _setSlate(context, account)
             else
-              StretchRow(account: account, slateKey: data.check.lines!.slate!.row.key),
+              StretchRow(account: account, slate: data.check.lines!.slate!.row),
             Padding(
               padding: const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 6),
               child: ExternalButtonRow(
@@ -379,11 +378,9 @@ class BalanceCheckCard extends StatelessWidget {
 // What the balance card leaves out: the last match of a balance that differs, and how many balances
 // don't match their transactions, which opens the list at the newest of them.
 class BalanceFindings extends StatelessWidget {
-  const BalanceFindings({required this.data, this.beforeSlate, super.key});
+  const BalanceFindings({required this.data, super.key});
 
   final BalanceCheckData data;
-  // The clean slate that ends the stretch `data` is about. Null for the check up to now.
-  final String? beforeSlate;
 
   @override
   Widget build(BuildContext context) {
@@ -407,7 +404,7 @@ class BalanceFindings extends StatelessWidget {
               textColor: externalSecondaryText(context),
             ),
           ),
-        BalanceLinesOff(account: account, differing: differing, beforeSlate: beforeSlate),
+        BalanceLinesOff(account: account, differing: differing),
       ],
     );
   }
@@ -620,14 +617,12 @@ Future<void> openBalanceCheckPage(
   BuildContext context,
   ExternalAccount account, {
   BalanceCheckActions actions = const BalanceCheckActions(),
-  String? beforeSlate,
 }) async {
   await pushRoute(
     context,
     BalanceCheckPage(
       externalAccountPk: account.externalAccountPk,
       actions: actions,
-      beforeSlate: beforeSlate,
     ),
   );
 }
@@ -639,14 +634,11 @@ class BalanceCheckPage extends StatelessWidget {
   const BalanceCheckPage({
     required this.externalAccountPk,
     this.actions = const BalanceCheckActions(),
-    this.beforeSlate,
     super.key,
   });
 
   final String externalAccountPk;
   final BalanceCheckActions actions;
-  // The clean slate that ends the stretch to check. Null checks the account up to now.
-  final String? beforeSlate;
 
   @override
   Widget build(BuildContext context) {
@@ -673,28 +665,18 @@ class BalanceCheckPage extends StatelessWidget {
           ),
         ],
         listWidgets: [
-          if (data != null) ?_detail(data),
+          if (data != null) _BalanceCheckDetail(data: data, actions: actions),
         ],
       ),
     );
   }
-
-  Widget? _detail(BalanceCheckData data) {
-    if (beforeSlate == null) return _BalanceCheckDetail(data: data, actions: actions);
-    SlateStretch? stretch = stretchBefore(data, beforeSlate!);
-    return stretch == null
-        ? null
-        : _BalanceCheckDetail(data: stretch.data, actions: actions, stretch: stretch);
-  }
 }
 
 class _BalanceCheckDetail extends StatelessWidget {
-  const _BalanceCheckDetail({required this.data, required this.actions, this.stretch});
+  const _BalanceCheckDetail({required this.data, required this.actions});
 
   final BalanceCheckData data;
   final BalanceCheckActions actions;
-  // The stretch before a clean slate that `data` is about.
-  final SlateStretch? stretch;
 
   ExternalAccount get account => data.account;
   BalanceCheck get check => data.check;
@@ -706,10 +688,9 @@ class _BalanceCheckDetail extends StatelessWidget {
       children: [
         BalanceNumbersCard(
           data: data,
-          stretch: stretch,
           onRecordBalance: () => actions.recordBalance(context, account),
         ),
-        BalanceFindings(data: data, beforeSlate: stretch?.key),
+        BalanceFindings(data: data),
         if (check.kind == BalanceCheckKind.cantCheck) _noBalanceButton(context),
         if (check.kind == BalanceCheckKind.difference) ..._explanation(context),
         if (data.checkpoints.isNotEmpty) ...[
@@ -717,14 +698,13 @@ class _BalanceCheckDetail extends StatelessWidget {
           for (StatementCheckpoint checkpoint in data.checkpoints)
             StatementCheckRow(data: data, checkpoint: checkpoint),
         ],
-        // The rest is about the account as it is now.
-        if (stretch == null) ..._now(context),
+        ..._more(context),
         SizedBox(height: 20),
       ],
     );
   }
 
-  List<Widget> _now(BuildContext context) => [
+  List<Widget> _more(BuildContext context) => [
         SizedBox(height: 6),
         SettingsContainer(
           key: const ValueKey("balance-history-row"),
@@ -799,7 +779,7 @@ class _BalanceCheckDetail extends StatelessWidget {
         icon: externalIcon(Icons.list_outlined, Icons.list_rounded),
         onTap: () => pushRoute(
           context,
-          ExternalTransactionsPage(account: account, beforeSlate: stretch?.key),
+          ExternalTransactionsPage(account: account),
         ),
       ),
     ];
@@ -925,17 +905,9 @@ class _BalanceCheckDetail extends StatelessWidget {
                   key: const ValueKey("balance-review"),
                   label: "balance-review-them".tr(),
                   expandedLayout: true,
-                  onTap: () => stretch == null
-                      ? actions.reviewUnmatched(context, account)
-                      : openStretchReview(
-                          context,
-                          account,
-                          stretch!.key,
-                          segment: ReviewSegment.unmatched,
-                        ),
+                  onTap: () => actions.reviewUnmatched(context, account),
                 ),
-                // Gemini's review is about what comes after the clean slate.
-                if (actions.askAi != null && stretch == null)
+                if (actions.askAi != null)
                   Button(
                     label: "balance-ask-gemini".tr(),
                     expandedLayout: true,

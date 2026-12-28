@@ -96,10 +96,10 @@ Future<ReviewAccountQueue?> _loadAccountQueue(
 }
 
 // Returns the key of the clean slate whose stretch the account's page tells of, or null when the account has none with a
-// balance.
+// balance, or when the user ignores what lies before it. Nothing then works that stretch out ahead of time.
 String? stretchSlateOf(ReviewAccountQueue q) {
   BalanceRowInput? slate = q.queue.balances.input.slate;
-  return slate == null || slate.startOnly ? null : slate.key;
+  return slate == null || slate.startOnly || slate.ignoresBefore ? null : slate.key;
 }
 
 // What a screen shows: every account, one of them, or the one that is linked to a Cashcaval account. With a clean

@@ -3644,7 +3644,7 @@
   "changelog-rename-suggestions": "Names Suggested for a Merchant",
   "changelog-rename-suggestions-description": "Rename Merchant suggests the names from your transactions and rules as you type.",
   "changelog-slate-balance": "Clean Slates Keep Their Balance",
-  "changelog-slate-balance-description": "Removing one leaves its balance in the list, and it leads to its balance correction",
+  "changelog-slate-balance-description": "Removing one leaves its balance in the list, it leads to its balance correction, and you can ignore what lies before it",
   "ai-error-minute-limit": "{}'s limit per minute is used up. Wait a minute, then send again.",
   "shared-photo": "Shared Photo",
   "shared-photos": "Shared Photos",
@@ -3912,5 +3912,6 @@
   "filter-bank-row-any": "Any",
   "filter-bank-row-linked": "Bank row linked",
   "changelog-bank-row-filter": "Find Transactions Without a Bank Row",
-  "changelog-bank-row-filter-description": "Transactions and Search can show only what is linked to a bank row, or only what isn't. The choice is in the list of accounts."
+  "changelog-bank-row-filter-description": "Transactions and Search can show only what is linked to a bank row, or only what isn't. The choice is in the list of accounts.",
+  "slate-review-list": "Show in List"
 }
