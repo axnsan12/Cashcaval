@@ -2530,7 +2530,8 @@ The rows of one import come from one source.
 
 Runs after each import, and after each sync that brought external rows, on whichever device did it.
 
-1. Keep one row per source and reference, for rows that two devices stored each on its own (§7.9.6). Then
+1. Keep one row per source and reference, for rows that two devices stored each on its own (§7.9.6). Give a row
+   whose external transaction is gone a new one: another device merged or deleted it before it knew of the row. Then
    delete external transactions without rows, with their match and decision. During an import,
    emptied external transactions wait until the import's new rows have tried them (§7.3), so links
    survive a re-upload.

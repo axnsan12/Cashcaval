@@ -295,6 +295,45 @@ void main() {
     await db.close();
   });
 
+  test('a row that a device imported into a payment that another one deleted shows again', () async {
+    Device phone = Device("phone", folder);
+    Device computer = Device("computer", folder);
+    global.database = phone.db;
+    String accountPk = (await phone.db.externalAccountsDao.createAccount(
+      walletPk: "0",
+      currency: "ron",
+      name: "Northbank card",
+      kind: ExternalAccountKind.card,
+      matchFrom: DateTime(2026, 10, 1),
+    )).externalAccountPk;
+    for (ExternalSourceKind kind in [ExternalSourceKind.notification, ExternalSourceKind.statement]) {
+      await phone.db.externalAccountsDao.sourceOfKind(accountPk, kind, label: kind.name);
+    }
+    await importInto(phone, accountPk, ExternalSourceKind.notification, notifications());
+    await sync(phone);
+    await sync(computer);
+
+    await importInto(computer, accountPk, ExternalSourceKind.statement, statement());
+    await letTimePass([phone.db, computer.db], remote: remote);
+    global.database = phone.db;
+    ExternalTransaction luna = (await phone.db.select(phone.db.externalTransactions).get())
+        .firstWhere((t) => t.amount == -9.5);
+    await phone.db.externalAccountsDao.deleteTransactions([luna.externalTransactionPk]);
+    for (int i = 0; i < 2; i++) {
+      await sync(phone);
+      await sync(computer);
+    }
+    expect(await state(phone), await state(computer));
+    for (Device device in [phone, computer]) {
+      List<ExternalTransaction> all = await device.db.select(device.db.externalTransactions).get();
+      expect(all, hasLength(3), reason: device.name);
+      expect(all.firstWhere((t) => t.amount == -9.5).sourceKinds, 1 << ExternalSourceKind.statement.index);
+      global.database = device.db;
+      expect(await repairExternalAccounts(device.db), isFalse);
+      await device.db.close();
+    }
+  });
+
   // A phone scans the bank's app, a computer reads the statement, and the app names two payments differently.
   for (bool statementFirst in [false, true]) {
     test(

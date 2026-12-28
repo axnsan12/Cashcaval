@@ -1072,10 +1072,41 @@ class ExternalImporter {
     };
   }
 
-  // Consolidates an account (§7.2.3): drops rows that are stored twice, deletes external transactions
-  // without rows, then merges the pairs that describe one purchase, repeating until none is left. A
-  // decision moves only when the survivor has none. With `refreshValues`, it then rewrites the merged values that differ from the
-  // rows, as after a sync. Returns how many external transactions it wrote or deleted.
+  // Gives rows whose external transaction is gone one of their own. This happens when a device imports a row into an
+  // external transaction that another one merges or deletes before the two sync. The keys follow from the rows, so
+  // every device founds the same ones.
+  Future<void> _foundForStrays(
+    List<ExternalSourceRow> rows,
+    Set<String> known,
+    MergeContext context,
+    Map<String, ExternalSourceKind> kinds,
+  ) async {
+    for (ExternalSourceRow row in rows) {
+      MergeRow stray = mergeRowOf(row, kinds[row.externalSourceFk]!);
+      String pk = foundedTransactionKey(stray);
+      // The one that the row founded once can live on with rows of other sources.
+      if (known.contains(pk)) pk += "-stray";
+      await db.into(db.externalTransactions).insertOnConflictUpdate(_transactionCompanion(
+            pk,
+            row.externalAccountFk,
+            mergeValues([stray], names: context.names, decimals: context.decimals),
+            dateCreated: row.firstSeen,
+            now: DateTime.now(),
+          ));
+      await (db.update(db.externalSourceRows)
+            ..where((r) => r.externalSourceRowPk.equals(row.externalSourceRowPk)))
+          .write(ExternalSourceRowsCompanion(
+        externalTransactionFk: Value(pk),
+        dateTimeModified: Value(_newerThan(row.dateTimeModified)),
+      ));
+    }
+  }
+
+  // Consolidates an account (§7.2.3): drops rows that are stored twice, gives rows whose external transaction is gone
+  // a new one, deletes external transactions without rows, then merges the pairs that describe one purchase, repeating
+  // until none is left. A decision moves only when the survivor has none. With `refreshValues`, it then rewrites the
+  // merged values that differ from the rows, as after a sync. Returns how many external transactions it wrote or
+  // deleted.
   Future<int> consolidateAccount(
     String accountPk, {
     MergeContext? context,
@@ -1097,6 +1128,18 @@ class ExternalImporter {
           .get()) {
         if (r.externalTransactionFk == null) continue;
         rowsByTx.putIfAbsent(r.externalTransactionFk!, () => []).add(r);
+      }
+      Set<String> known = {for (ExternalTransaction t in all) t.externalTransactionPk};
+      List<ExternalSourceRow> stray = [
+        for (MapEntry<String, List<ExternalSourceRow>> e in rowsByTx.entries)
+          if (!known.contains(e.key))
+            for (ExternalSourceRow r in e.value)
+              if (kinds[r.externalSourceFk] != null) r,
+      ];
+      if (stray.isNotEmpty) {
+        await _foundForStrays(stray, known, context, kinds);
+        writes += stray.length;
+        continue;
       }
       writes += (await dao.deleteEmptyTransactions([
         for (ExternalTransaction t in all)
