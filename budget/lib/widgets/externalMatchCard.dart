@@ -541,16 +541,20 @@ class ReviewCardButtons extends StatelessWidget {
     required this.buttons,
     this.onMore,
     this.busy = false,
+    this.deletes = false,
     super.key,
   });
 
   // Labels with their actions, the primary one first.
   final List<(Key, String, VoidCallback)> buttons;
+  // Whether the primary action deletes something, which gives its button the colours of an error.
+  final bool deletes;
   final VoidCallback? onMore;
   final bool busy;
 
   @override
   Widget build(BuildContext context) {
+    ColorScheme colors = Theme.of(context).colorScheme;
     List<Widget> children = [];
     for (int i = 0; i < buttons.length; i++) {
       (Key, String, VoidCallback) b = buttons[i];
@@ -567,8 +571,16 @@ class ReviewCardButtons extends StatelessWidget {
               horizontal: 10,
               vertical: 10,
             ),
-            color: i == 0 ? null : getColor(context, "lightDarkAccentHeavyLight"),
-            textColor: i == 0 ? null : getColor(context, "black"),
+            color: i > 0
+                ? getColor(context, "lightDarkAccentHeavyLight")
+                : deletes
+                ? colors.errorContainer
+                : null,
+            textColor: i > 0
+                ? getColor(context, "black")
+                : deletes
+                ? colors.onErrorContainer
+                : null,
             onTap: b.$3,
           ),
         ),

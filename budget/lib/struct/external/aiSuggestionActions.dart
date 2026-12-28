@@ -18,7 +18,8 @@ import 'package:drift/drift.dart';
 // or settled, no entry waits to be paid, and none is linked to a bank row of any account, except the one
 // that a duplicate names as linked. An entry of another account must also be able to move into this one, the parts of a
 // split can't be receipts, and a refund needs purchases that money can still come back for. A link whose amounts differ
-// can be corrected, completed or moved, as long as the user hasn't accepted the difference.
+// can be corrected, completed or moved, as long as the user hasn't accepted the difference. The amounts of the other
+// kinds still have to agree, since the user can have edited one (_amountsAgree).
 Future<List<AiSuggestion>> applicableSuggestions(
   FinanceDatabase db,
   ExternalAccount account,
@@ -75,6 +76,12 @@ Future<List<AiSuggestion>> applicableSuggestions(
           gaps.contains(key) &&
           !items.contains(key) &&
           state.externalsByEntry[key]!.every(s.externalPks.contains));
+  Map<CashcavalEntryRef, ResolvedEntry> entries = await resolveEntries(db, {
+    for (AiSuggestion s in suggestions)
+      for (String key in [?s.linkedKey, ...s.entryKeys, ...s.otherKeys]) entryRefOfKey(key),
+  });
+  double entryAmount(String key) => entries[entryRefOfKey(key)]?.total ?? 0;
+  double bankAmount(String pk) => (further[pk] ?? state).transactions[pk]?.amount ?? 0;
   return [
     for (AiSuggestion s in suggestions)
       if (s.externalPks.every((pk) => bankFits(s, pk)) &&
@@ -83,9 +90,26 @@ Future<List<AiSuggestion>> applicableSuggestions(
           (s.kind != ReconcileKind.split ||
               s.entryKeys.every((k) => entryRefOfKey(k).transactionPk != null)) &&
           s.purchaseKeys.every(canComeBack) &&
-          s.otherKeys.every((k) => free(k) && movable.contains(k)))
+          s.otherKeys.every((k) => free(k) && movable.contains(k)) &&
+          _amountsAgree(
+            s.kind,
+            banks: [for (String pk in s.externalPks) bankAmount(pk)],
+            entries: [for (String key in [?s.linkedKey, ...s.entryKeys, ...s.otherKeys]) entryAmount(key)],
+          ))
         s,
   ];
+}
+
+// Whether the amounts still are what a suggestion of `kind` says about them. A link takes over another amount, a refund
+// can be a part of the price, and the two sides of a transfer can have different currencies.
+bool _amountsAgree(ReconcileKind kind, {required List<double> banks, required List<double> entries}) {
+  double sum(List<double> amounts) => amounts.fold(0.0, (total, amount) => total + amount);
+  return switch (kind) {
+    ReconcileKind.group || ReconcileKind.split || ReconcileKind.wrongAccount => !amountsDiffer(sum(banks), sum(entries)),
+    ReconcileKind.duplicate => [...banks, ...entries].every((amount) => !amountsDiffer(amount, entries.first)),
+    ReconcileKind.cancelled || ReconcileKind.passThrough => !amountsDiffer(sum(banks), 0),
+    ReconcileKind.link || ReconcileKind.refund || ReconcileKind.transfer => true,
+  };
 }
 
 // Links a payment and what cancelled it to each other (docs/features/cancelled-pairs.md). More than two rows are ignored,

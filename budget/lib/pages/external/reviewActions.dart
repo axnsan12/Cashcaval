@@ -1011,7 +1011,7 @@ class ReviewEntryRow extends StatelessWidget {
         ? entry.resolved.name.trim()
         : entry.isComposite
         ? "receipt".tr()
-        : category?.name ?? "";
+        : category?.name ?? entry.resolved.title;
     bool pending = this.pending ??
         (transaction != null && isPendingEntry(transaction!));
     String day = externalDateText(entry.resolved.date);

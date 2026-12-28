@@ -1243,6 +1243,15 @@ of this document.
   | Transfer between accounts | Create transfer | Creates the transfer and links both bank rows to it |
 
   Reject hides that suggestion for good.
+- **⋮ on a card** has Go to Transaction and Go to Candidate, as in the review queue (above), until the user acts on the
+  card. When the card has several bank rows or several entries, a sheet asks which one to go to, and marks an entry that
+  is linked already. Several items of one receipt open the receipt. The candidate of a transfer is the other account's
+  bank row. A card whose only entry is linked has Go to Linked Transaction instead. A card without entries has no
+  candidate, and a duplicate without a bank row has only the candidate.
+- When the user comes back from there or from the review queue, the cards are read again, with the current amounts
+  and days. These go away: one whose rows were linked or deleted meanwhile, one of several rows whose amounts
+  no longer agree, and one that was rejected or cleared elsewhere. The device forgets a card that no longer fits only
+  when the page opens the next time, so an Undo of what the user did brings it back.
 - Nothing is written before a confirmation, and a card is checked again against the current rows
   when it is confirmed: when a row was linked or deleted meanwhile, the card says so and goes away.
   A transaction of another account counts as linked when a bank row of any external account links it,

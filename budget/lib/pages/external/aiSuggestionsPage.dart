@@ -5,8 +5,10 @@ import 'package:budget/pages/external/externalTransactionPage.dart' show externa
 import 'package:budget/pages/external/externalTransactionsPage.dart' show externalTransactionName;
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/aiReconcileFlow.dart';
+import 'package:budget/pages/external/goToTransaction.dart';
 import 'package:budget/pages/external/reviewActions.dart';
-import 'package:budget/pages/external/reviewQueuePage.dart' show ReviewQueuePage;
+import 'package:budget/pages/external/reviewQueuePage.dart'
+    show ExternalMatchState, ReviewQueuePage, externalMatchStateLabel;
 import 'package:budget/pages/promptPreviewPage.dart' show aiSecondaryText;
 import 'package:budget/struct/ai/aiSettings.dart' show aiModelLabel;
 import 'package:budget/struct/compositeTransactions.dart'
@@ -18,15 +20,18 @@ import 'package:budget/struct/external/aiSuggestionStore.dart';
 import 'package:budget/struct/external/decisions.dart' show addRefundAndLink;
 import 'package:budget/struct/external/linkState.dart' show existingEntryKeys, linkedEntryKeys;
 import 'package:budget/struct/external/links.dart';
+import 'package:budget/struct/external/merge.dart' show dayGap;
 import 'package:budget/struct/external/reconcilePairs.dart';
 import 'package:budget/struct/external/reviewQueue.dart' show ReviewEntry;
 import 'package:budget/struct/transactionLinks.dart' show isWholeComposite, mainTransactions;
 import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/externalMatchCard.dart' show ReviewCardButtons;
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/transactionPicker.dart' show PickerRow;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
@@ -76,9 +81,10 @@ String suggestionReason(SuggestionCardData data, {required String Function(doubl
           ReconcileKind.cancelled || ReconcileKind.passThrough => "gemini-reason-cancels-out".tr(),
           _ => "review-reason-same-amount".tr(),
         };
-  String days = s.daysApart == 0
+  int apart = data.daysApart;
+  String days = apart == 0
       ? "review-reason-same-day".tr()
-      : externalCount("review-reason-days-apart", s.daysApart);
+      : externalCount("review-reason-days-apart", apart);
   return amount.substring(0, 1).toUpperCase() + amount.substring(1) + " · " + days;
 }
 
@@ -119,6 +125,15 @@ class SuggestionCardData {
         _ => 0,
       };
 
+  // The days between the first and the last of the rows, as they are now.
+  int get daysApart {
+    List<DateTime> dates = [
+      for (ExternalTransaction x in banks) x.eventDate,
+      for (SuggestionEntry e in entries) e.entry.resolved.date,
+    ]..sort();
+    return dates.isEmpty ? 0 : dayGap(dates.first, dates.last);
+  }
+
   // Whether an expense was entered as income, or the other way.
   bool get oppositeSign => suggestion.kind == ReconcileKind.link && !amountsDiffer(_bank, -_entries);
 
@@ -127,6 +142,21 @@ class SuggestionCardData {
 
   // Whether linking changes the amount of the entry to the bank's.
   bool get corrects => suggestion.kind == ReconcileKind.link && amountsDiffer(gap, 0);
+
+  // The bank row of the other account of a transfer.
+  ExternalTransaction? get otherLeg => suggestion.kind == ReconcileKind.transfer
+      ? banks.lastWhere((x) => x.externalAccountFk != suggestion.accountPk, orElse: () => banks.last)
+      : null;
+
+  // The bank rows that "Go to Transaction" can open.
+  List<ExternalTransaction> get ownBanks => [
+        for (ExternalTransaction x in banks)
+          if (x.externalTransactionPk != otherLeg?.externalTransactionPk) x,
+      ];
+
+  // The entries that "Go to Candidate" can open. Two items of one receipt open the same receipt, which counts once.
+  List<ReviewEntry> get candidates =>
+      {for (SuggestionEntry e in entries.reversed) e.entry.key: e.entry}.values.toList().reversed.toList();
 }
 
 // Reads the rows of each suggestion. A suggestion whose rows are gone is left out.
@@ -189,7 +219,7 @@ class _AccountSuggestions {
 
   final ExternalAccount account;
   final ReconcileRun? run;
-  final List<SuggestionCardData> cards;
+  List<SuggestionCardData> cards;
   // How many bank rows that no suggestion covers still wait for an entry.
   int missing;
 }
@@ -211,6 +241,8 @@ class _AiSuggestionsPageState extends State<AiSuggestionsPage> {
   bool loaded = false;
   // The card whose action is running, so a second tap doesn't start another.
   String? busy;
+  // Whether the cards have to be read again once that action is done.
+  bool outdated = false;
 
   @override
   void initState() {
@@ -218,12 +250,13 @@ class _AiSuggestionsPageState extends State<AiSuggestionsPage> {
     load();
   }
 
-  Future<_AccountSuggestions> read(ExternalAccount found) async {
+  // Reads what the store holds of an account. Suggestions that no longer fit, such as one whose row was linked
+  // meanwhile, are not shown. With `forget`, the store loses them too.
+  Future<_AccountSuggestions> read(ExternalAccount found, {bool forget = true}) async {
     List<AiSuggestion> stored = await aiSuggestionStore.pending(found.externalAccountPk);
     List<AiSuggestion> fitting = await applicableSuggestions(database, found, stored);
-    // Suggestions whose rows were linked or deleted meanwhile are neither shown nor kept.
     for (AiSuggestion s in stored) {
-      if (!fitting.contains(s)) await aiSuggestionStore.confirm(s);
+      if (forget && !fitting.contains(s)) await aiSuggestionStore.confirm(s);
     }
     ReconcileRun? lastRun = await aiSuggestionStore.runOf(found.externalAccountPk);
     return _AccountSuggestions(
@@ -253,10 +286,10 @@ class _AiSuggestionsPageState extends State<AiSuggestionsPage> {
 
   _AccountSuggestions groupOf(SuggestionCardData card) => groups.firstWhere((g) => g.cards.contains(card));
 
-  Future<void> reject(SuggestionCardData card) async {
-    await aiSuggestionStore.reject(card.suggestion);
-    if (mounted) setState(() => card.outcome = SuggestionOutcome.rejected);
-  }
+  Future<void> reject(SuggestionCardData card) => guarded(card, () async {
+        await aiSuggestionStore.reject(card.suggestion);
+        if (mounted) setState(() => card.outcome = SuggestionOutcome.rejected);
+      });
 
   Future<void> finish(SuggestionCardData card, SuggestionOutcome outcome) async {
     await aiSuggestionStore.confirm(card.suggestion);
@@ -272,6 +305,7 @@ class _AiSuggestionsPageState extends State<AiSuggestionsPage> {
     } finally {
       if (mounted) setState(() => busy = null);
     }
+    if (outdated) await refresh();
   }
 
   Future<void> confirm(SuggestionCardData card) => guarded(card, () async {
@@ -357,11 +391,101 @@ class _AiSuggestionsPageState extends State<AiSuggestionsPage> {
     return true;
   }
 
-  // Opens the review queue, and counts the rows left over again afterwards.
   Future<void> openQueue(_AccountSuggestions group) async {
     await pushRoute(context, ReviewQueuePage(externalAccountPk: group.account.externalAccountPk));
-    int open = await countOpenBankRows(database, group.account, group.run?.missing ?? const []);
-    if (mounted) setState(() => group.missing = open);
+    await refresh();
+  }
+
+  // The ⋮ sheet of a card: Go to Transaction and Go to Candidate, as in the review queue. When the card has several
+  // rows on that side, a second sheet asks for one of them.
+  Future<void> more(SuggestionCardData card) async {
+    ExternalAccount account = groupOf(card).account;
+    dynamic picked = await openBottomSheet(context, _GoToSheet(card: card, account: account));
+    if (picked is! ReviewGoTo) return;
+    await runReviewAction(() async {
+      if (picked == ReviewGoTo.bankRow) {
+        ExternalTransaction? x = await pickOne(
+          "review-pick-row".tr(),
+          card.ownBanks,
+          (x, onTap) => PickerRow(
+            key: ValueKey("gemini-go-to-" + x.externalTransactionPk),
+            title: externalTransactionName(x),
+            meta: externalDateText(x.eventDate),
+            amount: externalRowAmountText(context, x, account: account),
+            amountColor: externalRowAmountColor(context, x),
+            onTap: onTap,
+          ),
+        );
+        if (x == null || !mounted) return;
+        await goToBankRow(context, x);
+      } else if (card.otherLeg case ExternalTransaction other) {
+        await goToBankRow(context, other);
+      } else {
+        Set<String> linked = {
+          for (SuggestionEntry e in card.entries)
+            if (e.linked) e.entry.key,
+        };
+        Map<String, Transaction> transactions = {
+          for (ReviewEntry e in card.candidates)
+            if (e.ref.transactionPk case String pk) e.key: ?await database.tryGetTransactionFromPk(pk),
+        };
+        ReviewEntry? entry = await pickOne(
+          "review-pick-entry".tr(),
+          card.candidates,
+          (entry, onTap) => ReviewEntryRow(
+            key: ValueKey("gemini-go-to-" + entry.key),
+            entry: entry,
+            account: account,
+            transaction: transactions[entry.key],
+            linkStatus: linked.contains(entry.key) ? externalMatchStateLabel(ExternalMatchState.linked) : null,
+            onTap: onTap,
+          ),
+        );
+        if (entry == null || !mounted) return;
+        await goToEntry(context, entry);
+      }
+      await refresh();
+    });
+  }
+
+  // Asks for one of `rows` in a sheet. Returns the only one without asking.
+  Future<T?> pickOne<T>(
+    String title,
+    List<T> rows,
+    Widget Function(T row, VoidCallback onTap) rowOf,
+  ) async {
+    if (rows.length == 1) return rows.single;
+    if (!mounted) return null;
+    return reviewPickOne<T>(context, title, [
+      for (T row in rows) (row, (onTap) => rowOf(row, onTap)),
+    ]);
+  }
+
+  // Reads the cards that wait for the user again, and counts the rows left over. On the pages that this one opens, the
+  // user can edit, link or delete the rows, and answer or clear the suggestions too. The store keeps a card that no
+  // longer fits until the page opens the next time, because the user can still undo what they did.
+  Future<void> refresh() async {
+    outdated = false;
+    for (_AccountSuggestions group in groups) {
+      _AccountSuggestions now = await read(group.account, forget: false);
+      if (!mounted) return;
+      if (busy != null) {
+        outdated = true;
+        return;
+      }
+      // Another page asked again, or cleared the answer.
+      if (now.run?.at != group.run?.at) return load();
+      Map<String, SuggestionCardData> waiting = {
+        for (SuggestionCardData card in now.cards) card.suggestion.fingerprint: card,
+      };
+      setState(() {
+        group.cards = [
+          for (SuggestionCardData card in group.cards)
+            if (card.outcome != null) card else ?waiting[card.suggestion.fingerprint],
+        ];
+        group.missing = now.missing;
+      });
+    }
   }
 
   // Removes the suggestions after the user agrees: another answer takes time and can cost money.
@@ -428,6 +552,7 @@ class _AiSuggestionsPageState extends State<AiSuggestionsPage> {
               busy: busy != null,
               onConfirm: () => confirm(card),
               onReject: () => reject(card),
+              onMore: () => more(card),
             ),
           if (group.missing > 0) _MissingCard(count: group.missing, onOpen: () => openQueue(group)),
         ],
@@ -682,6 +807,7 @@ class SuggestionCard extends StatelessWidget {
     required this.account,
     required this.onConfirm,
     required this.onReject,
+    required this.onMore,
     this.busy = false,
     super.key,
   });
@@ -691,6 +817,7 @@ class SuggestionCard extends StatelessWidget {
   final bool busy;
   final VoidCallback onConfirm;
   final VoidCallback onReject;
+  final VoidCallback onMore;
 
   String get confirmLabel => switch (data.suggestion.kind) {
         ReconcileKind.link => (data.alreadyLinked
@@ -793,36 +920,14 @@ class SuggestionCard extends StatelessWidget {
         ),
         SizedBox(height: 8),
         if (outcome == null)
-          Row(
-            children: [
-              Expanded(
-                child: Button(
-                  key: ValueKey("gemini-confirm-" + s.fingerprint),
-                  label: confirmLabel,
-                  expandedLayout: true,
-                  disabled: busy,
-                  color: s.kind == ReconcileKind.duplicate
-                      ? Theme.of(context).colorScheme.errorContainer
-                      : null,
-                  textColor: s.kind == ReconcileKind.duplicate
-                      ? Theme.of(context).colorScheme.onErrorContainer
-                      : null,
-                  onTap: onConfirm,
-                ),
-              ),
-              SizedBox(width: 8),
-              Expanded(
-                child: Button(
-                  key: ValueKey("gemini-reject-" + s.fingerprint),
-                  label: "gemini-action-reject".tr(),
-                  expandedLayout: true,
-                  disabled: busy,
-                  color: Theme.of(context).colorScheme.tertiaryContainer,
-                  textColor: Theme.of(context).colorScheme.onTertiaryContainer,
-                  onTap: onReject,
-                ),
-              ),
+          ReviewCardButtons(
+            buttons: [
+              (ValueKey("gemini-confirm-" + s.fingerprint), confirmLabel, onConfirm),
+              (ValueKey("gemini-reject-" + s.fingerprint), "gemini-action-reject".tr(), onReject),
             ],
+            onMore: onMore,
+            busy: busy,
+            deletes: s.kind == ReconcileKind.duplicate,
           )
         else
           Row(
@@ -922,6 +1027,37 @@ class _PairLine extends StatelessWidget {
           maxLines: 2,
           textColor: amount < 0 ? getColor(context, "expenseAmount") : getColor(context, "incomeAmount"),
         ),
+      ),
+    );
+  }
+}
+
+// The ⋮ sheet of a card. Pops which side of the card to go to.
+class _GoToSheet extends StatelessWidget {
+  const _GoToSheet({required this.card, required this.account});
+
+  final SuggestionCardData card;
+  final ExternalAccount account;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupFramework(
+      title: card.ownBanks.isEmpty
+          ? suggestionKindTitle(card.suggestion.kind)
+          : reviewRowsTitle(context, [for (ExternalTransaction x in card.ownBanks) (x, account)]),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // A duplicate can name two entries without a bank row.
+          if (card.ownBanks.isNotEmpty) goToBankRowOption(() => popRoute(context, ReviewGoTo.bankRow)),
+          if (card.otherLeg != null || card.candidates.isNotEmpty)
+            goToEntryOption(
+              () => popRoute(context, ReviewGoTo.entry),
+              linked: card.entries.length == 1 && card.entries.single.linked,
+              bankRow: card.otherLeg != null,
+            ),
+          SizedBox(height: 6),
+        ],
       ),
     );
   }

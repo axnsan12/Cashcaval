@@ -4033,5 +4033,8 @@
   "changelog-merge-external-description": "When two rows of an external account are one payment, select them and merge them. You pick the title that stays.",
   "review-linked-open": "✓ Linked · {} open",
   "changelog-link-matches": "Better Matches in Link to Existing",
-  "changelog-link-matches-description": "Transactions that already have their bank row are marked and come last. Scheduled payments have a section of their own, however far they are due."
+  "changelog-link-matches-description": "Transactions that already have their bank row are marked and come last. Scheduled payments have a section of their own, however far they are due.",
+  "review-pick-entry": "Which Transaction?",
+  "changelog-ai-suggestions-go-to": "Go to Transaction in AI Suggestions",
+  "changelog-ai-suggestions-go-to-description": "An AI suggestion opens its bank row or its Cashcaval transaction in the list that holds it."
 }
