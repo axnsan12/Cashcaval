@@ -978,8 +978,10 @@ linked entry. The rows of the entry then come first and are checked already.
   a row that is unchecked is unlinked. The total of the picked rows shows against the entry's. One snackbar with Undo
   covers all of it.
 
-A pending entry (§7.4.1) shows the outline too, once its due date is at most 31 days ahead. The list
-then leaves out money that goes the other way, says that linking marks the transaction paid, and has a
+A pending entry (§7.4.1) shows the outline too, also when it was due before the clean slate. One that repeats shows it
+once its due date is at most a period ahead, or 31 days when that is longer: until then, a payment belongs to an earlier
+occurrence. The list has the rows from 31 days before the due date on, however late, and those of the last 31 days that
+can pay it (§5.6). It leaves out money that goes the other way, says that linking marks the transaction paid, and has a
 Mark Paid button. The edit page saves and closes first, because its fields still hold the unpaid entry. When
 the saved edits moved the entry to another account or turned it from an expense into income, the rows no
 longer fit: nothing is linked or paid, and a snackbar says why ("Not linked · Different account").

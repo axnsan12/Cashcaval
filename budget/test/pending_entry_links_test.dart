@@ -429,12 +429,13 @@ void main() {
   group("the chip of a pending entry", () {
     Finder ghost = find.byKey(const ValueKey("external-transaction-ghost-chip"));
 
-    testWidgets("shows once bank rows can be near its due date", (tester) async {
+    testWidgets("shows once a bank row can pay it", (tester) async {
       MatchingFixture f = await open(tester);
       late List<Transaction> dues;
       await dbWork(tester, () async {
         await f.cashcaval("soon", "Streamly", -49, noon(-20), paid: false, type: subscription);
-        await f.cashcaval("later", "Insurance", -300, noon(-40), paid: false, type: upcoming);
+        // A payment of today belongs to the occurrence before this one.
+        await f.cashcaval("later", "Gym", -300, noon(-40), paid: false, type: subscription);
         await f.cashcaval("lent", "Lent to Ana", -30, noon(1),
             paid: false, type: TransactionSpecialType.credit);
         dues = await f.db.select(f.db.transactions).get();

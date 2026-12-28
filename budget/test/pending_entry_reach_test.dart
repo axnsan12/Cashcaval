@@ -5,6 +5,8 @@ import 'package:budget/struct/external/statementRates.dart' show linkOf;
 import 'package:budget/struct/repeatDay.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/upcomingTransactionsFunctions.dart';
+import 'package:budget/widgets/bankRowPicker.dart';
+import 'package:budget/widgets/externalTransactionChip.dart';
 import 'package:budget/widgets/transactionPicker.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart' hide Table;
@@ -15,8 +17,8 @@ import 'helpers/review_harness.dart';
 import 'helpers/statement_harness.dart' show setUpStatementTests;
 import 'helpers/widget_harness.dart';
 
-// Which scheduled payments Link to Existing offers for a bank row, and where it lists them
-// (docs/features/external-accounts.md §5.6). Data is invented.
+// How far from its due date a scheduled payment and a bank row are offered to each other, and where Link to Existing lists
+// it (docs/features/external-accounts.md §5.5 and §5.6). Data is invented.
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
 
@@ -197,6 +199,73 @@ void main() {
       expect(next.dateCreated, nextRepeatDate(due, BudgetReoccurence.yearly, 1));
       expect((await linkOf(f.db, row.externalTransactionPk))?.key, "t:year");
     });
+    await dismissSnackbars(tester);
+  });
+
+  testWidgets("a payment that was due before the clean slate can still be paid from its page", (tester) async {
+    MatchingFixture f = await open(tester);
+    await dbWork(tester, () async {
+      await f.cashcaval("late", "Rent", -900, noon(30), paid: false, type: repetitive);
+      await f.cashcaval("lunch", "Lunch", -8, noon(30));
+      await f.notify([
+        MatchingFixture.row(daysAgo(25), -900, "OLD ROW"),
+        MatchingFixture.row(daysAgo(2), -900, "NEW ROW"),
+      ]);
+      await f.db.externalAccountsDao.saveSlate(
+          accountPk: f.accountPk, type: ExternalBalanceType.other, referenceDate: daysAgo(20));
+    });
+    Finder ghost = find.byKey(const ValueKey("external-transaction-ghost-chip"));
+    for (String pk in ["lunch", "late"]) {
+      await tester.pumpWidget(Container());
+      await pumpAndPush(
+          tester, Scaffold(body: ExternalTransactionChip(entry: CashcavalEntryRef(transactionPk: pk))));
+      expect(ghost, pk == "late" ? findsOneWidget : findsNothing, reason: pk);
+    }
+    Map<String, String> pks = await dbWork(tester, () async => {
+          for (String text in ["OLD ROW", "NEW ROW"]) text: (await f.external(text)).externalTransactionPk,
+        });
+    await tapKey(tester, "external-transaction-ghost-chip");
+    // The clean slate holds the older row.
+    expect(find.byKey(ValueKey("external-pick-row-" + pks["OLD ROW"]!)), findsNothing);
+    expect(find.byKey(ValueKey("external-pick-row-" + pks["NEW ROW"]!)), findsOneWidget);
+  });
+
+  testWidgets("Link Bank Rows offers a scheduled payment the rows that can pay it", (tester) async {
+    MatchingFixture f = await open(tester);
+    await dbWork(tester, () async {
+      await f.cashcaval("late", "Rent", -900, noon(50), paid: false, type: repetitive);
+      await f.cashcaval("year", "Insurance", -612.50, noon(-90), paid: false, type: subscription);
+      await repeat(f, "year", BudgetReoccurence.yearly);
+      await f.cashcaval("lunch", "Lunch", -8, noon(50));
+      await f.notify([
+        MatchingFixture.row(daysAgo(1), -640, "NEW ROW"),
+        MatchingFixture.row(daysAgo(55), -30, "OLD ROW"),
+      ]);
+    });
+    Future<List<String?>> listed(String pk, {bool pending = true}) => dbWork(tester, () async {
+          CashcavalEntryRef ref = CashcavalEntryRef(transactionPk: pk);
+          ResolvedEntry entry = (await resolveEntry(f.db, ref))!;
+          return [
+            for (BankRowChoice c in listedBankRows(await bankRowChoices(f.db, f.account, ref, entry), entry,
+                due: pending ? await f.db.getTransactionFromPk(pk) : null))
+              c.row.x.counterparty,
+          ];
+        });
+    expect(await listed("late"), ["OLD ROW", "NEW ROW"]);
+    expect(await listed("year"), ["NEW ROW"]);
+    // The payment of something in the past isn't late.
+    expect(await listed("lunch", pending: false), ["OLD ROW"]);
+
+    await pumpAndPush(
+      tester,
+      const Scaffold(body: ExternalTransactionChip(entry: CashcavalEntryRef(transactionPk: "year"))),
+    );
+    await tapKey(tester, "external-transaction-ghost-chip");
+    ExternalTransaction row = await dbWork(tester, () => f.external("NEW ROW"));
+    await tapKey(tester, "external-pick-row-" + row.externalTransactionPk);
+    await tapKey(tester, "external-pick-link");
+    Transaction paid = await dbWork(tester, () => f.db.getTransactionFromPk("year"));
+    expect((paid.paid, paid.amount), (true, -640));
     await dismissSnackbars(tester);
   });
 }

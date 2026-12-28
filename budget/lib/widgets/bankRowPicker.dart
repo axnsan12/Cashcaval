@@ -9,7 +9,9 @@ import 'package:budget/pages/external/reviewActions.dart' show reviewLinkRows, r
 import 'package:budget/pages/external/reviewQueuePage.dart' show ExternalMatchState, ReviewUnmatchedRow;
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, ResolvedEntry, resolveEntries;
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/duePayments.dart';
 import 'package:budget/struct/external/links.dart';
+import 'package:budget/struct/external/merge.dart' show dayGap;
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/widgets/button.dart';
@@ -26,7 +28,8 @@ import 'package:flutter/material.dart';
 // opens from the faded chip of an entry without a bank row, and with a long press on the chip of a linked one, whose
 // rows are then checked already.
 
-// The days around an entry whose bank rows the picker offers. A search finds rows of any day.
+// The days around an entry whose bank rows the picker offers. A pending entry can have rows further away
+// (listedBankRows). A search finds rows of any day.
 const int pickBankRowDays = 31;
 
 // A bank row that the picker offers.
@@ -90,13 +93,16 @@ bool _inCurrencyOf(ResolvedEntry entry, ReviewRow r) =>
     entry.originalCurrency != null && r.x.originalCurrency?.toLowerCase() == entry.originalCurrency;
 
 // Returns what the picker lists, in order: the entry's own rows first, then the others by `sort`. Without a search,
-// those are the rows near the entry's date and the ones that are `picked`. A search finds rows of any day.
+// those are the rows near the entry's date and the ones that are `picked`. For an entry that is still `due`, those are the
+// rows from shortly before its due date on, however late, and the recent ones that can pay it before (canPayOn). A search
+// finds rows of any day.
 List<BankRowChoice> listedBankRows(
   List<BankRowChoice> choices,
   ResolvedEntry entry, {
   String search = "",
   PickerSort sort = PickerSort.defaultSort,
   Set<String> picked = const {},
+  Transaction? due,
 }) {
   DateTime day = entry.date.justDay();
   int gap(BankRowChoice c) => c.row.x.eventDate.justDay().difference(day).inDays.abs();
@@ -121,12 +127,20 @@ List<BankRowChoice> listedBankRows(
         byMatch: byMatch,
       );
 
+  DateTime today = DateTime.now();
+  bool near(BankRowChoice c) {
+    if (due == null) return gap(c) <= pickBankRowDays;
+    DateTime paid = c.row.x.eventDate;
+    return dayGap(paid, due.dateCreated) <= pickBankRowDays ||
+        dayGap(paid, today) <= pickBankRowDays && canPayOn(due, paid, days: pickBankRowDays);
+  }
+
   bool searching = search.trim().isNotEmpty;
   return [
     for (BankRowChoice c in choices)
       if (searching
           ? externalSearchMatches(c.row.x, search)
-          : c.linkedHere || picked.contains(c.pk) || gap(c) <= pickBankRowDays)
+          : c.linkedHere || picked.contains(c.pk) || near(c))
         c,
   ]..sort((a, b) {
       int byOwn = (a.linkedHere ? 0 : 1).compareTo(b.linkedHere ? 0 : 1);
@@ -163,7 +177,7 @@ Future<void> pickBankRowsFor(
       account: account,
       entry: entry,
       pick: pick,
-      pending: due != null,
+      due: due,
       statementExtension: statementExtension,
     ),
     fullSnap: true,
@@ -209,14 +223,15 @@ class _PickBankRowsSheet extends StatefulWidget {
     required this.account,
     required this.entry,
     required this.pick,
-    required this.pending,
+    required this.due,
     required this.statementExtension,
   });
 
   final ExternalAccount account;
   final ResolvedEntry entry;
   final _BankRowPick pick;
-  final bool pending;
+  // The entry's transaction while it waits to be paid.
+  final Transaction? due;
   final String? statementExtension;
 
   @override
@@ -238,16 +253,17 @@ class _PickBankRowsSheetState extends State<_PickBankRowsSheet> {
       search: search,
       sort: sort,
       picked: widget.pick.picked,
+      due: widget.due,
     );
     return PopupFramework(
       title: "external-pick-title".tr(),
       subtitle: [
         [
           entry.title,
-          widget.pending ? "review-due".tr(args: [day]) : day,
+          widget.due != null ? "review-due".tr(args: [day]) : day,
           externalAmountText(context, entry.total, account: account),
         ].join(" · "),
-        if (widget.pending) "external-pick-marks-paid".tr(),
+        if (widget.due != null) "external-pick-marks-paid".tr(),
       ].join("\n"),
       hasPadding: false,
       child: Column(

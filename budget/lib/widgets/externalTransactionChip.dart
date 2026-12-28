@@ -10,6 +10,7 @@ import 'package:budget/struct/compositeTransactions.dart'
     show CashcavalEntryRef, ResolvedEntry, resolveEntry;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/cleanSlates.dart' show slateOf;
+import 'package:budget/struct/external/duePayments.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/statementFiles.dart' show lastStatementExtension;
 import 'package:budget/struct/transactionLinks.dart' show mainTransaction, wholeCompositeKey;
@@ -124,9 +125,8 @@ Future<_ChipData> _loadChip(FinanceDatabase db, CashcavalEntryRef ref) async {
       ? await mainTransaction(db, wholeCompositeKey(ref.compositePk!))
       : await db.tryGetTransactionFromPk(ref.transactionPk!);
   if (transaction == null) return const _ChipData([]);
-  // No bank row can be near enough yet when the due date is further ahead than the picker looks.
-  if (isPendingEntry(transaction) &&
-      transaction.dateCreated.isBefore(DateTime.now().add(const Duration(days: pickBankRowDays)))) {
+  // While a payment of today would belong to an earlier occurrence, no bank row can pay this one.
+  if (isPendingEntry(transaction) && canPayOn(transaction, DateTime.now(), days: pickBankRowDays)) {
     due = transaction;
   }
   if (!transaction.paid && due == null) return const _ChipData([]);
@@ -134,8 +134,9 @@ Future<_ChipData> _loadChip(FinanceDatabase db, CashcavalEntryRef ref) async {
   if (entry == null) return const _ChipData([]);
   ExternalAccount? account = await db.externalAccountsDao.accountOfWallet(entry.walletPk);
   if (account == null) return const _ChipData([]);
-  // Nothing from before the clean slate waits for a link.
-  if ((await slateOf(db, account.externalAccountPk))?.includes(entry.date) ?? false) {
+  // Nothing from before the clean slate waits for a link, apart from a payment that is still due.
+  if (due == null &&
+      ((await slateOf(db, account.externalAccountPk))?.includes(entry.date) ?? false)) {
     return const _ChipData([]);
   }
   return _ChipData(const [], ghostAccount: account, entry: entry, due: due);
