@@ -336,6 +336,8 @@ When it is due:
   sets it, and the Rest takes the difference (§3.4). The rows always show what the payment will save, and follow each
   key of the number pad: the Rest, the items that a lower total takes from, and a row "Not itemized" for more than the
   items when there is no Rest. Closing the number pad without "Set Amount" brings back the amounts from before.
+- The number pad opens with the scheduled amount, and the first digit replaces it. An operator goes on with it ("42 + 3"),
+  and a digit goes behind an amount that the user typed in the sheet before.
 
 ### 4.4 The composite editor (RT-07) and splitting
 

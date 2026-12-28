@@ -366,6 +366,8 @@ Future openPayPopup(
               amountPassed: transaction.amount == 0
                   ? ""
                   : transaction.amount.abs().toString(),
+              // The first digit replaces the scheduled amount.
+              amountIsSuggested: true,
               nextLabel: transaction.income ? "deposit".tr() : "pay".tr(),
               popWithAmount: true,
               allowZero: true,

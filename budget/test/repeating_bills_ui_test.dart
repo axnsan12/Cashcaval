@@ -236,6 +236,26 @@ void main() {
     });
   }
 
+  testWidgets('the first digit replaces a scheduled amount, and goes behind a typed one', (tester) async {
+    var (FinanceDatabase db, String bill) = await openPaidSheet(
+        tester, [billItem("TV package", -12, "tv"), billItem("", -30, "phone")],
+        total: -42);
+    List<Transaction> items = await dbRun(tester, () => itemsOf(db, bill));
+    Finder tv = find.byKey(ValueKey("paid-item-" + items.first.transactionPk));
+    Finder rest = find.byKey(ValueKey("paid-item-" + items.last.transactionPk));
+    Finder total = find.byKey(const ValueKey("paid-total"));
+    await enter(tester, total, "44", clear: 0);
+    expect(rowTexts(total), ["Total", contains("−44 ")]);
+    expect(rowTexts(rest).last, contains("−32 "));
+    await enter(tester, total, "5", clear: 0);
+    expect(rowTexts(total), ["Total", contains("−445 ")]);
+    await enter(tester, tv, "9", clear: 0);
+    expect(rowTexts(tv).last, contains("−9 "));
+    await enter(tester, tv, "1", clear: 0);
+    expect(rowTexts(tv).last, contains("−91 "));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('without a rest, the sheet shows what is added or taken as it is saved', (tester) async {
     var (FinanceDatabase db, String bill) =
         await openPaidSheet(tester, [billItem("Plan", -45, "phone"), billItem("TV", -20, "tv")]);

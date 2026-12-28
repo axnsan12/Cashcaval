@@ -79,9 +79,10 @@ class _PaidAmountsSheetState extends State<PaidAmountsSheet> {
   }
 
   // Opens the number pad on `amount`, and hands over what is typed, with the sign of its direction, after every key.
-  // Closing the pad without its button takes the amounts from before.
+  // The first digit replaces an amount that the user hasn't typed. Closing the pad without its button takes the amounts
+  // from before.
   Future<void> enter(double amount, String label,
-      {required bool income, required ValueChanged<double> onAmount}) async {
+      {required bool income, required bool isTyped, required ValueChanged<double> onAmount}) async {
     Map<String, double> typedBefore = {...typed};
     double? totalBefore = typedTotal;
     void take(num value) {
@@ -100,6 +101,7 @@ class _PaidAmountsSheetState extends State<PaidAmountsSheet> {
         child: SelectAmount(
           setSelectedAmount: (typedAmount, _) => take(typedAmount),
           amountPassed: amount == 0 ? "" : amount.abs().toString(),
+          amountIsSuggested: !isTyped,
           nextLabel: "set-amount".tr(),
           popWithAmount: true,
           allowZero: true,
@@ -146,6 +148,7 @@ class _PaidAmountsSheetState extends State<PaidAmountsSheet> {
               paid.items[i].amount,
               labelOf(item, wallets),
               income: item.income,
+              isTyped: typed.containsKey(item.transactionPk),
               onAmount: (amount) {
                 typed[item.transactionPk!] = amount;
                 typedTotal = null;
@@ -173,7 +176,7 @@ class _PaidAmountsSheetState extends State<PaidAmountsSheet> {
           color: Colors.transparent,
           borderRadius: 12,
           onTap: () => enter(total, widget.title,
-              income: income, onAmount: (amount) => typedTotal = amount),
+              income: income, isTyped: typedTotal != null, onAmount: (amount) => typedTotal = amount),
           child: Padding(
             padding: const EdgeInsetsDirectional.symmetric(vertical: 10, horizontal: 4),
             child: Row(

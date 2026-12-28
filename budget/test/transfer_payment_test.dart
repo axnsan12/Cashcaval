@@ -69,11 +69,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.text(leg.income ? "Deposit" : "Pay").last);
     await settle(tester);
-    // The sheet opens with the scheduled amount in it.
-    for (int i = 0; i < 6; i++) {
-      await tester.tap(find.byIcon(Icons.backspace_rounded).last, warnIfMissed: false);
-      await tester.pump();
-    }
+    // The sheet opens with the scheduled amount in it, which the first digit replaces.
     for (String key in amount.split("")) {
       await tester.tap(find.text(key).last);
       await tester.pump();
