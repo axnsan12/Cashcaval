@@ -452,7 +452,8 @@ balance types seen. Actions: Update now, Renew access, Pause, Remove source.
 
 **Renewal** (EA-33): 14, 7 and 1 day before `valid_until`, a banner on the external account page and
 on the account card, and a notification on the fetching device. "Renew" runs a new `/auth` for the
-same bank and matches accounts by `identification_hash`; the mapping screen appears only when a new
+same bank, asks for the access that `GET /aspsps` allows for it at that moment (180 days when the list doesn't
+load), and matches accounts by `identification_hash`; the mapping screen appears only when a new
 account shows up. After expiry the source reads "Access ended Dec 2" with "Reconnect". An early
 `EXPIRED_SESSION` gives the same prompt with the reason: "Northbank ended access early, for example
 after a new login elsewhere or a yearly check."

@@ -13,6 +13,7 @@ import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
+import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/settingsContainers.dart';
@@ -76,13 +77,25 @@ Future<void> openBankConnection(BuildContext context, ExternalAccount account) a
   await pushRoute(context, BankListPage(account: account));
 }
 
-// The login at the bank of `aspsp` for a source being renewed: the same bank, without the list.
+// The login at the bank of `aspsp` for a source being renewed: the same bank, without the list. Looks
+// the bank up first, because `aspsp` comes from the source's config, without the bank's limit.
 Future<void> renewBankAccess(BuildContext context, ExternalAccount account, EbAspsp aspsp) async {
   if (await loadEbApp() == null) {
     if (!await openEnableBankingSetup(context)) return;
   }
   if (!context.mounted) return;
-  await _confirmAndOpenLogin(context, account.externalAccountPk, aspsp, newBank: false);
+  EbAspsp bank = aspsp;
+  await openLoadingPopupTryCatch(() async {
+    EnableBankingClient? client = await enableBankingClient();
+    if (client == null) return;
+    try {
+      bank = await listedAspsp(client, aspsp);
+    } finally {
+      client.close();
+    }
+  }, context: context);
+  if (!context.mounted) return;
+  await _confirmAndOpenLogin(context, account.externalAccountPk, bank, newBank: false);
 }
 
 // Another login at the bank of `pending`, after one that returned no accounts.
@@ -360,7 +373,9 @@ Future<void> _confirmAndOpenLogin(
   required bool newBank,
 }) async {
   Route<dynamic>? page = ModalRoute.of(context);
-  int days = consentValidUntil(aspsp, DateTime.now()).difference(DateTime.now()).inDays + 1;
+  DateTime now = DateTime.now();
+  // consentValidUntil stays a day below the limit.
+  int days = consentValidUntil(aspsp, now).difference(now).inDays + 1;
   dynamic go = await openBottomSheet(
     context,
     fullSnap: true,

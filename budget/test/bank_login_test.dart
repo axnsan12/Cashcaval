@@ -38,6 +38,7 @@ class _Signer implements EbSigner {
 class _FakeEnableBanking {
   List<Map<String, dynamic>> accounts = [];
   http.Response? sessionFailure;
+  http.Response? listFailure;
   // The state of each login that was started, in order.
   List<Map<String, dynamic>> logins = [];
 
@@ -50,11 +51,14 @@ class _FakeEnableBanking {
   Future<http.Response> answer(http.Request request) async {
     switch (request.url.path) {
       case "/aspsps":
-        return json({
-          "aspsps": [
-            {"name": "Northbank", "country": "RO", "maximum_consent_validity": 90 * 86400},
-          ],
-        });
+        return listFailure ??
+            json({
+              "aspsps": [
+                {"name": "Northbank", "country": "FI", "maximum_consent_validity": 30 * 86400},
+                {"name": "Lumen Bank", "country": "RO", "maximum_consent_validity": 60 * 86400},
+                {"name": "Northbank", "country": "RO", "maximum_consent_validity": 90 * 86400},
+              ],
+            });
       case "/auth":
         logins.add(jsonDecode(request.body) as Map<String, dynamic>);
         return json({
@@ -206,6 +210,35 @@ void main() {
     expect(find.text("Source"), findsOneWidget);
   });
 
+  // The longest access that a login asks for, in whole days from now.
+  int daysAsked(Map<String, dynamic> login) {
+    DateTime until = DateTime.parse((login["access"] as Map)["valid_until"] as String);
+    return (until.difference(DateTime.now()).inMinutes / Duration.minutesPerDay).round();
+  }
+
+  testWidgets('a renewal asks for no longer than the bank allows', (tester) async {
+    ExternalAccount account = await openHome(tester);
+    // A source's config names the bank without its limit.
+    renewBankAccess(home, account, const EbAspsp(name: "Northbank", country: "RO"));
+    await settle(tester);
+    expect(find.textContaining("for 90 days"), findsOneWidget);
+    await tester.tap(key("eb-consent-continue"));
+    await settle(tester);
+    expect(daysAsked(bank.logins.single), 89);
+  });
+
+  testWidgets('a renewal goes on without the bank list', (tester) async {
+    ExternalAccount account = await openHome(tester);
+    bank.listFailure = bank.json({"message": "Internal error"}, 500);
+    renewBankAccess(home, account, const EbAspsp(name: "Northbank", country: "RO"));
+    await settle(tester);
+    expect(find.textContaining("for 180 days"), findsOneWidget);
+    await tester.tap(key("eb-consent-continue"));
+    await settle(tester);
+    expect(daysAsked(bank.logins.single), 179);
+    expect(opened, ["https://login.example.com/1"]);
+  });
+
   testWidgets('a login without accounts offers the linking and another login', (tester) async {
     ExternalAccount account = await openHome(tester, textScale: 1.3);
     openBankConnection(home, account);
@@ -229,10 +262,7 @@ void main() {
     await settle(tester);
     expect(bank.logins, hasLength(2));
     // The second login asks for no more than the bank allows, as the first one did.
-    for (Map<String, dynamic> login in bank.logins) {
-      DateTime until = DateTime.parse((login["access"] as Map)["valid_until"] as String);
-      expect(until.difference(DateTime.now()).inDays, lessThanOrEqualTo(90));
-    }
+    expect([for (Map<String, dynamic> login in bank.logins) daysAsked(login)], [89, 89]);
 
     bank.accounts = [
       {"uid": "uid-1", "identification_hash": "hash-1", "currency": "RON", "product": "Current"},

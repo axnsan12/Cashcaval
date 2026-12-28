@@ -20,6 +20,9 @@ const String ebPendingConsentKey = "ebPendingConsent";
 // The longest access Cashcaval asks for, and the margin it leaves below the bank's own limit.
 const Duration ebMaximumConsent = Duration(days: 180);
 
+// How long a renewal waits for the bank list before it goes on without the bank's limit.
+const Duration ebBankLookupTimeout = Duration(seconds: 15);
+
 // A login in progress, kept until the bank sends the user back.
 class EbPendingConsent {
   const EbPendingConsent({
@@ -93,6 +96,21 @@ DateTime consentValidUntil(EbAspsp aspsp, DateTime now) {
   Duration limit = aspsp.maximumConsentValidity ?? ebMaximumConsent;
   if (limit > ebMaximumConsent) limit = ebMaximumConsent;
   return now.add(limit).subtract(const Duration(days: 1));
+}
+
+// Returns `aspsp` as Enable Banking lists it now. A source's config holds the bank's name and country, but
+// not the longest access that it allows. Returns `aspsp` itself when the list lacks the bank or doesn't
+// load.
+Future<EbAspsp> listedAspsp(EnableBankingClient client, EbAspsp aspsp) async {
+  try {
+    List<EbAspsp> banks = await client.aspsps(country: aspsp.country).timeout(ebBankLookupTimeout);
+    return banks
+            .where((b) => b.name == aspsp.name && b.country == aspsp.country)
+            .firstOrNull ??
+        aspsp;
+  } catch (_) {
+    return aspsp;
+  }
 }
 
 // Starts a login at `aspsp` and returns the link to open. The state stays in `prefs` until the bank
