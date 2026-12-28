@@ -66,7 +66,9 @@ class SelectChips<T> extends StatefulWidget {
 }
 
 class SelectChipsState<T> extends State<SelectChips<T>> {
-  double heightOfScroll = 0;
+  // The height of a chip with an icon, until the first frame has measured the row's own chips. A chip can't be laid out
+  // without any height.
+  double heightOfScroll = 38;
   final ItemScrollController itemScrollController = ItemScrollController();
   final ScrollOffsetController scrollOffsetController =
       ScrollOffsetController();
