@@ -7,6 +7,7 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionItems.dart';
 import 'package:budget/widgets/compositeItemSheet.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
+import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/openSnackbar.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -28,7 +29,7 @@ Future<bool> editTransactionItem(
     item: item,
     draft: draft,
     isNew: index == null,
-    canDelete: index != draft.notItemizedIndex,
+    canDelete: index == null || index != draft.notItemizedIndex,
   );
   if (!context.mounted) return false;
   if (result == null) {
@@ -60,9 +61,9 @@ Future<bool> editTransactionItem(
   return true;
 }
 
-// Asks for the category of the Not itemized amount. `current` is the one that it has.
-Future<void> pickRestCategory(BuildContext context, TransactionItems items,
-    {TransactionCategory? current}) async {
+// Asks for the category of an amount that isn't itemized, which has `current` now. Returns null when the user picks none.
+Future<MainAndSubcategory?> pickRestCategory(BuildContext context,
+    {required bool income, TransactionCategory? current}) async {
   MainAndSubcategory selected = await selectCategorySequence(
     context,
     selectedCategory: current,
@@ -70,12 +71,29 @@ Future<void> pickRestCategory(BuildContext context, TransactionItems items,
     selectedSubCategory: null,
     setSelectedSubCategory: (_) {},
     skipIfSet: false,
-    selectedIncomeInitial: items.draft.notItemized > 0,
+    selectedIncomeInitial: income,
     hideCategoryFks: const [balanceCorrectionCategoryPk],
   );
-  if (!context.mounted || selected.main == null) return;
-  items.setRestCategory((
-    categoryPk: selected.main!.categoryPk,
-    subCategoryPk: selected.sub?.categoryPk,
-  ));
+  return context.mounted && selected.main != null ? selected : null;
+}
+
+// Asks whether the items of a scanned receipt may take the place of the `count` items that are there.
+Future<bool> confirmReplaceItems(BuildContext context, int count) async {
+  bool replace = false;
+  await openPopup(
+    context,
+    icon: appStateSettings["outlinedIcons"]
+        ? Icons.document_scanner_outlined
+        : Icons.document_scanner_rounded,
+    title: "replace-items-question".tr(args: [count.toString()]),
+    description: "replace-items-description".tr(),
+    onSubmitLabel: "replace".tr(),
+    onSubmit: () {
+      replace = true;
+      popRoute(context);
+    },
+    onCancelLabel: "cancel".tr(),
+    onCancel: () => popRoute(context),
+  );
+  return replace;
 }

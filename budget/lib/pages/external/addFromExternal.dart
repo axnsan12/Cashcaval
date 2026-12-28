@@ -7,7 +7,7 @@ import 'package:budget/pages/compositeTransactionPage.dart'
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalTransactionPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
-import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
+import 'package:budget/struct/compositeTransactions.dart' show entryRefOf;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/widgets/renameRulePrompt.dart';
@@ -112,7 +112,7 @@ Future<void> afterAddFromExternal(
   await recordCreated(
     database,
     source.transaction.externalTransactionPk,
-    CashcavalEntryRef(transactionPk: saved.transactionPk),
+    entryRefOf(saved),
   );
   String title = saved.name.trim();
   if (title != source.draft.title.trim()) {

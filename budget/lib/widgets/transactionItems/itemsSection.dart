@@ -1,0 +1,109 @@
+import 'dart:async';
+
+import 'package:budget/database/tables.dart';
+import 'package:budget/struct/compositeTransactions.dart';
+import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/labels.dart';
+import 'package:budget/struct/noteLabels.dart';
+import 'package:budget/struct/transactionItems.dart';
+import 'package:budget/struct/transactionLinks.dart';
+import 'package:budget/widgets/transactionItems/itemsBox.dart';
+import 'package:flutter/material.dart';
+
+// The box of the items on the add and edit page, with the categories, budgets, goals and transactions that its rows name.
+class TransactionItemsSection extends StatefulWidget {
+  const TransactionItemsSection({
+    required this.items,
+    required this.noteLabels,
+    required this.onEdit,
+    required this.onPickRestCategory,
+    required this.onScan,
+    this.photosToAttach = 0,
+    super.key,
+  });
+  final TransactionItems items;
+  final NoteLabels noteLabels;
+  final void Function(int? index) onEdit;
+  final void Function(TransactionCategory? current) onPickRestCategory;
+  final VoidCallback onScan;
+  final int photosToAttach;
+
+  @override
+  State<TransactionItemsSection> createState() => _TransactionItemsSectionState();
+}
+
+class _TransactionItemsSectionState extends State<TransactionItemsSection> {
+  Map<String, TransactionCategory> categories = {};
+  Map<String, Budget> budgets = {};
+  Map<String, Objective> goals = {};
+  // The main transactions of the linked items, by key. A key without one is being read, or its transaction is gone.
+  Map<String, Transaction?> linkTargets = {};
+  late final List<StreamSubscription<Object?>> subscriptions;
+
+  @override
+  void initState() {
+    super.initState();
+    subscriptions = [
+      database.watchAllCategories().listen((all) => setState(() {
+            categories = {for (TransactionCategory c in all) c.categoryPk: c};
+          })),
+      database.watchAllAddableBudgets().listen((all) => setState(() {
+            budgets = {for (Budget b in all) b.budgetPk: b};
+          })),
+      database.watchAllObjectives(objectiveType: ObjectiveType.goal).listen((all) => setState(() {
+            goals = {for (Objective o in all) o.objectivePk: o};
+          })),
+    ];
+  }
+
+  @override
+  void dispose() {
+    for (StreamSubscription<Object?> subscription in subscriptions) {
+      subscription.cancel();
+    }
+    super.dispose();
+  }
+
+  Future<void> loadLinkTargets() async {
+    List<String> missing = [
+      for (CompositeItemDraft item in widget.items.draft.items)
+        if (item.mainKey case String key when !linkTargets.containsKey(key)) key
+    ];
+    if (missing.isEmpty) return;
+    for (String key in missing) {
+      linkTargets[key] = null;
+    }
+    Map<String, Transaction> found = await mainTransactions(database, missing);
+    if (mounted && found.isNotEmpty) setState(() => linkTargets.addAll(found));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    loadLinkTargets();
+    if (categories.isNotEmpty) {
+      widget.items.dropDeletedCategories(categories.keys.toSet());
+    }
+    return TransactionItemsBox(
+      items: widget.items,
+      categories: categories,
+      budgets: budgets,
+      goals: goals,
+      onEdit: widget.onEdit,
+      onPickRestCategory: widget.onPickRestCategory,
+      onScan: widget.onScan,
+      linkTargets: {
+        for (MapEntry<String, Transaction?> e in linkTargets.entries)
+          if (e.value != null) e.key: e.value!
+      },
+      unsavedLabels: unsavedLabelsOf(widget.noteLabels),
+      photosToAttach: widget.photosToAttach,
+    );
+  }
+}
+
+// The labels made on a page, which the lists of all tags and people lack until the transaction is saved.
+List<Label> unsavedLabelsOf(NoteLabels labels) => [
+      for (LabelKind kind in LabelKind.values)
+        for (Label label in labels.unsaved.of(kind))
+          if (labels.isUnsaved(kind, label.pk)) label,
+    ];

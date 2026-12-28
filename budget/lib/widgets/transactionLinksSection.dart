@@ -514,32 +514,6 @@ Future<void> offerToMoveLinkedRows(
   }
 }
 
-// The button "Add Fee" or "Add Refund" among More Options.
-class AddLinkedButton extends StatelessWidget {
-  const AddLinkedButton({required this.target, required this.fee, super.key});
-  final Transaction target;
-  final bool fee;
-
-  @override
-  Widget build(BuildContext context) {
-    bool outlined = appStateSettings["outlinedIcons"] == true;
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(start: 22, end: 22, bottom: 8, top: 5),
-      child: Button(
-        key: ValueKey(fee ? "add-fee" : "add-refund"),
-        flexibleLayout: true,
-        icon: fee
-            ? (outlined ? Icons.add_outlined : Icons.add_rounded)
-            : (outlined ? Icons.undo_outlined : Icons.undo_rounded),
-        label: (fee ? "add-fee" : "add-refund").tr(),
-        onTap: () => fee ? openAddFee(context, target) : openAddRefund(context, target),
-        color: Theme.of(context).colorScheme.secondaryContainer,
-        textColor: Theme.of(context).colorScheme.onSecondaryContainer,
-      ),
-    );
-  }
-}
-
 // Asks after a change of main transactions whether the linked ones on their old day change too, and changes them on
 // "Update All". Each pair is a main transaction before and after the change; a whole composite is the one that
 // wholeComposite makes. `except` are the keys of rows that changed already.

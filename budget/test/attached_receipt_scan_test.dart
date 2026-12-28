@@ -4,6 +4,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart' show pushRoute;
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/compositeTransactionPage.dart';
+import 'package:budget/widgets/transactionItems/itemsBox.dart';
 import 'package:budget/pages/receiptReviewPage.dart';
 import 'package:budget/struct/attachedReceipts.dart';
 import 'package:budget/struct/compositeTransactions.dart';
@@ -18,7 +19,6 @@ import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
 import 'package:budget/widgets/receiptScanFlow.dart';
-import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
@@ -228,12 +228,15 @@ void main() {
     await settle(tester);
   }
 
-  // Saves the composite and waits until its page is closed.
+  // Saves the transaction and waits until its page is closed.
   Future<void> save(WidgetTester tester) async {
-    await tap(tester, find.byKey(const ValueKey("composite-save")));
-    await settleIo(tester, until: disappears(find.byType(CompositeTransactionPage)));
-    expect(find.byType(CompositeTransactionPage), findsNothing);
+    await tap(tester, find.byKey(const ValueKey("save-transaction")));
+    await settleIo(tester, until: disappears(find.byType(AddTransactionPage)));
+    expect(find.byType(AddTransactionPage), findsNothing);
   }
+
+  CompositeDraft draftOf(WidgetTester tester) =>
+      tester.widget<TransactionItemsBox>(find.byType(TransactionItemsBox)).items.draft;
 
   // Closes the pages without saving.
   Future<void> closeAll(WidgetTester tester) async {
@@ -327,16 +330,17 @@ void main() {
     await tap(tester, scanButton(link));
     await tap(tester, find.text("Cancel").last);
     expect(sent, isEmpty);
-    expect(find.text("Split into Items"), findsOneWidget);
-    // The editor has nothing to discard, so Back closes it at once.
-    await tester.binding.handlePopRoute();
-    await settle(tester);
-    expect(find.byType(CompositeTransactionPage), findsNothing);
+    // The page is as it was, with the edits, and nothing is saved.
+    expect(find.byType(TransactionItemsBox), findsNothing);
+    expect(find.textContaining("Edited"), findsOneWidget);
+    expect((await shop(db, tester)).note, "$link ");
+    expect(keptReceiptPhotos, isNotNull);
+    await tap(tester, find.byKey(const ValueKey("save-transaction")));
+    await settleIo(tester, until: disappears(find.byType(AddTransactionPage)));
     Transaction after = await shop(db, tester);
     expect(after.compositeFk, isNull);
     expect(after.note, "Edited\n$link");
     expect(after.amount, -21.30);
-    expect(keptReceiptPhotos, isNotNull);
     await closeAll(tester);
   });
 
@@ -411,13 +415,6 @@ void main() {
       expect(sent, isEmpty);
       expect(find.text("Uploads on save"), findsNWidgets(2));
 
-      // The user enters the item by hand.
-      tester
-          .widget<CompositeTransactionPage>(find.byType(CompositeTransactionPage))
-          .draft
-          .items
-          .add(CompositeItemDraft(
-              name: "Bread", amount: -21.30, kind: CompositeItemKind.expense, categoryPk: "food"));
       await save(tester);
       expect(await dbRun(tester, () => db.select(db.namedFiles).get()), hasLength(2));
       List<Transaction> saved = await dbRun(tester, () => db.select(db.transactions).get());
@@ -446,7 +443,7 @@ void main() {
     }
   });
 
-  testWidgets('a new transaction hands what was typed to the composite', (tester) async {
+  testWidgets('a new transaction keeps what was typed when its scan is cancelled', (tester) async {
     await openTestDatabase(tester);
     String link = attachPdf();
     phoneScreen(tester, height: 2400);
@@ -472,12 +469,9 @@ void main() {
     await tap(tester, scanButton(link));
     await tap(tester, find.text("Cancel").last);
 
-    expect(find.byType(AddTransactionPage), findsNothing);
-    await waitFor(tester, find.byType(CompositeTransactionPage));
-    CompositeDraft draft =
-        tester.widget<CompositeTransactionPage>(find.byType(CompositeTransactionPage)).draft;
-    expect(draft.name, "Corner shop");
-    expect(draft.note, "Typed note\n$link ");
+    expect(find.byType(TransactionItemsBox), findsNothing);
+    expect(find.text("Corner shop"), findsOneWidget);
+    expect(find.textContaining("Typed note"), findsOneWidget);
     // Nothing is saved, so leaving asks before the typed text goes.
     await tester.binding.handlePopRoute();
     await settle(tester);
@@ -521,20 +515,19 @@ void main() {
       await tap(tester, find.text("Send"));
       await waitFor(tester, find.text("Review Receipt"));
       await tap(tester, find.byKey(const ValueKey("receipt-use-items")));
-      // The items show the tag, which only the editor has so far.
-      expect(
-          find.descendant(
-              of: find.byType(UserTagChip), matching: find.text("#kfc")),
-          findsNWidgets(2));
+      // The items have the tag, which only the page has so far.
+      List<CompositeItemDraft> items = draftOf(tester).items;
+      expect(items, hasLength(2));
+      expect({for (CompositeItemDraft item in items) item.tagPks.single}, hasLength(1));
       expect(await dbRun(tester, () => db.select(db.tags).get()), isEmpty);
       if (saved) {
-        await tap(tester, find.byKey(const ValueKey("composite-save")));
+        await tap(tester, find.byKey(const ValueKey("save-transaction")));
       } else {
         await tester.binding.handlePopRoute();
         await settle(tester);
         await tap(tester, find.text("Discard"));
       }
-      await settleIo(tester, until: disappears(find.byType(CompositeTransactionPage)));
+      await settleIo(tester, until: disappears(find.byType(AddTransactionPage)));
 
       List<Tag> tags = await dbRun(tester, () => db.select(db.tags).get());
       List<Person> people = await dbRun(tester, () => db.select(db.people).get());
@@ -563,12 +556,12 @@ void main() {
     await tap(tester, find.text("Send"));
     await waitFor(tester, find.text("Review Receipt"));
     await tap(tester, find.byKey(const ValueKey("receipt-use-items")));
-    await tap(tester, find.byKey(const ValueKey("composite-save")));
+    await tap(tester, find.byKey(const ValueKey("save-transaction")));
     expect(find.textContaining("Dec 28, 2020 is far in the past"), findsOneWidget);
     expect(await dbRun(tester, () => db.select(db.transactions).get()), isEmpty);
 
     await tap(tester, find.text("Save"));
-    await settleIo(tester, until: disappears(find.byType(CompositeTransactionPage)));
+    await settleIo(tester, until: disappears(find.byType(AddTransactionPage)));
     CompositeTransaction saved = await dbRun(
         tester, () => db.select(db.compositeTransactions).getSingle());
     expect(saved.dateCreated, DateTime(2020, 12, 28, 18, 12));
@@ -578,7 +571,7 @@ void main() {
     await closeAll(tester);
   });
 
-  testWidgets('the labels, amount and category of a new transaction go to the composite',
+  testWidgets('the labels, amount and category of a new transaction go to the items',
       (tester) async {
     FinanceDatabase db = await openTestDatabase(tester);
     String link = attachPdf();
@@ -621,22 +614,19 @@ void main() {
     await settle(tester);
     await tap(tester, scanButton(link));
 
-    await waitFor(tester, find.byType(CompositeTransactionPage));
-    CompositeDraft draft =
-        tester.widget<CompositeTransactionPage>(find.byType(CompositeTransactionPage)).draft;
-    expect(draft.newItemTagPks, ["trip"]);
-    expect(draft.newItemPersonPks, ["dan"]);
-    expect(draft.total, -50);
-    expect((draft.categoryPk, draft.subCategoryPk), ("home", "cleaning"));
-    expect(draft.walletPk, "card");
-
     await tap(tester, find.text("Send"));
     await waitFor(tester, find.text("Review Receipt"));
+    CompositeDraft entered = tester.widget<ReceiptReviewPage>(find.byType(ReceiptReviewPage)).draft;
+    expect((entered.categoryPk, entered.subCategoryPk), ("home", "cleaning"));
     // The typed amount wins over the receipt's 21.30.
     expect(find.text("Expected 50 RON"), findsOneWidget);
     expect(find.textContaining("28.70 RON not itemized"), findsOneWidget);
     await tap(tester, find.byKey(const ValueKey("receipt-use-items")));
+    CompositeDraft draft = draftOf(tester);
+    expect(draft.newItemTagPks, ["trip"]);
+    expect(draft.newItemPersonPks, ["dan"]);
     expect(draft.total, -50);
+    expect(draft.walletPk, "card");
     await save(tester);
     List<Transaction> rows =
         await dbRun(tester, () => db.select(db.transactions).get());
@@ -680,15 +670,20 @@ void main() {
     await closeAll(tester);
   });
 
-  testWidgets('a repeating transaction shows no scan button', (tester) async {
-    FinanceDatabase db = await openTestDatabase(tester);
-    await addShop(db, tester, "${attachPhoto()} ",
-        type: TransactionSpecialType.repetitive);
-    await openShop(tester, db);
-    expect(find.byType(LinkInNotes), findsNWidgets(2));
-    expect(find.byTooltip("Scan as Receipt"), findsNothing);
-    await closeAll(tester);
-  });
+  // A bill that repeats can have items, and a loan can't.
+  for ((TransactionSpecialType, bool) c in [
+    (TransactionSpecialType.repetitive, true),
+    (TransactionSpecialType.credit, false),
+  ]) {
+    testWidgets('a ${c.$1.name} transaction ${c.$2 ? "offers a" : "has no"} scan', (tester) async {
+      FinanceDatabase db = await openTestDatabase(tester);
+      await addShop(db, tester, "${attachPhoto()} ", type: c.$1);
+      await openShop(tester, db);
+      expect(find.byType(LinkInNotes), findsNWidgets(2));
+      expect(find.byTooltip("Scan as Receipt"), c.$2 ? findsOneWidget : findsNothing);
+      await closeAll(tester);
+    });
+  }
 
   // Opens the source sheet for a transaction with the note, and returns what the scan got from it.
   Future<ReceiptPhotoSet? Function()> openSheet(WidgetTester tester, String note,

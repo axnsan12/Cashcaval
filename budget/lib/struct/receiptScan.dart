@@ -1060,14 +1060,13 @@ void applyReceiptToDraft(
     );
   }
   double previousTotal = draft.keepTotal ? draft.total! : draft.itemsSum;
-  List<String> sharedTagPks = [
-    ...sharedTags(draft.items),
-    ...draft.newItemTagPks,
-  ];
-  List<String> sharedPersonPks = [
-    ...sharedPeople(draft.items),
-    ...draft.newItemPersonPks,
-  ];
+  List<String> sharedTagPks =
+      {...sharedTags(draft.items), ...draft.newItemTagPks}.toList();
+  List<String> sharedPersonPks =
+      {...sharedPeople(draft.items), ...draft.newItemPersonPks}.toList();
+  // What the receipt leaves not itemized has them too.
+  draft.newItemTagPks = sharedTagPks;
+  draft.newItemPersonPks = sharedPersonPks;
   draft.newItemGoalAndBudgets = goalAndBudgetsOfNewItem(draft);
   draft.items = [
     for (CompositeItemDraft item in items)

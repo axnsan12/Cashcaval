@@ -3908,5 +3908,11 @@
   "changelog-import-choices": "Choose What to Import",
   "changelog-import-choices-description": "Uncheck rows of a statement or an app scan before you import them, and keep transactions that the import would delete.",
   "balance-earlier": "Before {}",
-  "balance-earlier-description": "No statement for that time"
+  "balance-earlier-description": "No statement for that time",
+  "scan": "Scan",
+  "undo-split": "Undo Split",
+  "show-n-more": "Show {} More",
+  "changelog-items-on-page": "Items on the Transaction Page",
+  "changelog-items-on-page-description": "Split a transaction into items while adding or editing it. Budgets, goals, tags and people go on all items, or on single ones.",
+  "item-needs-name": "An item needs a name"
 }

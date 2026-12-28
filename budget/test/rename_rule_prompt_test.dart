@@ -459,13 +459,13 @@ void main() {
       );
       await offerRenameRuleForTransaction(
         context,
-        transactionPk: "groceries",
+        entry: const CashcavalEntryRef(transactionPk: "groceries"),
         oldTitle: "Groceries",
         newTitle: "Food shop",
       );
       await offerRenameRuleForTransaction(
         context,
-        transactionPk: "cashew",
+        entry: const CashcavalEntryRef(transactionPk: "cashew"),
         oldTitle: "Zipride*trip",
         newTitle: "ZipRide",
       );
@@ -495,7 +495,7 @@ void main() {
       tester,
       (context) => offerRenameRuleForTransaction(
         context,
-        transactionPk: "old1",
+        entry: const CashcavalEntryRef(transactionPk: "old1"),
         oldTitle: "Zipride*trip",
         newTitle: "ZipRide",
         categoryPk: "food",
@@ -590,7 +590,7 @@ void main() {
       tester,
       (context) => offerRenameRuleForTransaction(
         context,
-        transactionPk: "old1",
+        entry: const CashcavalEntryRef(transactionPk: "old1"),
         oldTitle: "Zipride*trip",
         newTitle: "ZipRide",
         oldCategoryPk: oldCategory,

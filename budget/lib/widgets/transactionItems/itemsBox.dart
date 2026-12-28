@@ -7,6 +7,7 @@ import 'package:budget/struct/transactionItems.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionItems/itemRows.dart';
+import 'package:budget/widgets/viewAllTransactionsButton.dart' show LowKeyButton;
 import 'package:budget/widgets/watchAllWallets.dart' show allLinksOf;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -22,7 +23,9 @@ class TransactionItemsBox extends StatelessWidget {
     required this.onPickRestCategory,
     required this.onScan,
     this.linkTargets = const {},
-    this.unsavedTags = const [],
+    this.budgets = const {},
+    this.goals = const {},
+    this.unsavedLabels = const [],
     this.photosToAttach = 0,
     super.key,
   });
@@ -36,8 +39,11 @@ class TransactionItemsBox extends StatelessWidget {
   final VoidCallback onScan;
   // The main transactions of the linked items, by key.
   final Map<String, Transaction> linkTargets;
-  // The tags made on the page, which the list of all tags lacks until the transaction is saved.
-  final List<Label> unsavedTags;
+  // The budgets that transactions are added to and the goals, by key.
+  final Map<String, Budget> budgets;
+  final Map<String, Objective> goals;
+  // The tags and people made on the page, which the lists of all lack until the transaction is saved.
+  final List<Label> unsavedLabels;
   // How many receipt photos upload after the save.
   final int photosToAttach;
 
@@ -52,6 +58,11 @@ class TransactionItemsBox extends StatelessWidget {
     TransactionCategory? restCategory = categories[draft.restCategory?.categoryPk];
     CompositeItemDraft? rest = items.rest;
     double notItemized = draft.notItemized;
+    // What all items have shows on the page alone.
+    List<String> shared = [...items.tagPks, ...items.personPks];
+    String? budgetPk = items.budget.pk;
+    String? goalPk = items.goal.pk;
+    int hidden = draft.items.length - items.shownCount;
     return Container(
       margin: const EdgeInsetsDirectional.symmetric(horizontal: 13),
       decoration: BoxDecoration(
@@ -101,12 +112,20 @@ class TransactionItemsBox extends StatelessWidget {
             buildDefaultDragHandles: false,
             onReorderItem: items.move,
             children: [
-              for (int i = 0; i < draft.items.length; i++)
+              for (int i = 0; i < items.shownCount; i++)
                 TransactionItemRow(
                   key: ValueKey("item-$i-${draft.items[i].transactionPk}"),
                   index: i,
                   item: draft.items[i],
-                  unsavedTags: unsavedTags,
+                  labels: ownLabels(context,
+                      [...draft.items[i].tagPks, ...draft.items[i].personPks],
+                      shared: shared, unsaved: unsavedLabels),
+                  budget: draft.items[i].manualBudgetFk == budgetPk
+                      ? null
+                      : budgets[draft.items[i].manualBudgetFk],
+                  goal: draft.items[i].objectiveFk == goalPk
+                      ? null
+                      : goals[draft.items[i].objectiveFk],
                   category: categories[
                       draft.items[i].categoryPk ?? balanceCorrectionCategoryPk],
                   mainCategoryPk: mainCategoryPk,
@@ -121,42 +140,61 @@ class TransactionItemsBox extends StatelessWidget {
                 ),
             ],
           ),
+          if (hidden > 0)
+            Center(
+              child: LowKeyButton(
+                key: const ValueKey("show-more-items"),
+                onTap: items.unfold,
+                text: "show-n-more".tr(args: [hidden.toString()]),
+              ),
+            ),
           if (notItemized != 0)
             NotItemizedRow(
               amount: notItemized,
               exceeds: draft.itemsExceedTotal,
               category: restCategory,
+              chips: [
+                ...countChips(
+                  context,
+                  budget: items.openGoalAndBudgets.manualBudgetFk == budgetPk
+                      ? null
+                      : budgets[items.openGoalAndBudgets.manualBudgetFk],
+                  goal: items.openGoalAndBudgets.objectiveFk == goalPk
+                      ? null
+                      : goals[items.openGoalAndBudgets.objectiveFk],
+                ),
+                ...labelChips(ownLabels(context,
+                    [...draft.newItemTagPks, ...draft.newItemPersonPks],
+                    shared: shared, unsaved: unsavedLabels)),
+              ],
               currency: currency,
               decimals: decimals,
               onTap: () => onPickRestCategory(restCategory),
             ),
           Padding(
             padding: const EdgeInsetsDirectional.only(start: 10, end: 10, top: 6),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
+            child: Row(
               children: [
-                Button(
-                  key: const ValueKey("add-item"),
-                  label: "add-item".tr(),
-                  icon: appStateSettings["outlinedIcons"]
-                      ? Icons.add_outlined
-                      : Icons.add_rounded,
-                  flexibleLayout: true,
-                  color: Theme.of(context).colorScheme.secondaryContainer,
-                  textColor: Theme.of(context).colorScheme.onSecondaryContainer,
-                  onTap: () => onEdit(null),
+                Expanded(
+                  child: _BoxButton(
+                    key: const ValueKey("add-item"),
+                    label: "add".tr(),
+                    icon: appStateSettings["outlinedIcons"]
+                        ? Icons.add_outlined
+                        : Icons.add_rounded,
+                    onTap: () => onEdit(null),
+                  ),
                 ),
-                Button(
-                  key: const ValueKey("scan-receipt"),
-                  label: "scan-receipt".tr(),
-                  icon: appStateSettings["outlinedIcons"]
-                      ? Icons.document_scanner_outlined
-                      : Icons.document_scanner_rounded,
-                  flexibleLayout: true,
-                  color: Theme.of(context).colorScheme.secondaryContainer,
-                  textColor: Theme.of(context).colorScheme.onSecondaryContainer,
-                  onTap: onScan,
+                SizedBox(width: 8),
+                Expanded(
+                  child: _BoxButton(
+                    key: const ValueKey("scan-receipt"),
+                    label: "scan".tr(),
+                    icon: appStateSettings["outlinedIcons"]
+                        ? Icons.document_scanner_outlined
+                        : Icons.document_scanner_rounded,
+                    onTap: onScan,
+                  ),
                 ),
               ],
             ),
@@ -198,4 +236,44 @@ class TransactionItemsBox extends StatelessWidget {
             : "n-transfers".tr(args: [draft.transferCount.toString()]),
     ];
   }
+}
+
+class _BoxButton extends StatelessWidget {
+  const _BoxButton({
+    required this.label,
+    required this.icon,
+    required this.onTap,
+    super.key,
+  });
+  final String label;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Button(
+        label: label,
+        icon: icon,
+        flexibleLayout: true,
+        color: Theme.of(context).colorScheme.secondaryContainer,
+        textColor: Theme.of(context).colorScheme.onSecondaryContainer,
+        onTap: onTap,
+      );
+}
+
+// The tags and people with the keys `pks`, without the ones in `shared`, which all items have.
+List<Label> ownLabels(BuildContext context, List<String> pks,
+    {required List<String> shared, required List<Label> unsaved}) {
+  List<String> own = [
+    for (String pk in pks)
+      if (!shared.contains(pk)) pk
+  ];
+  if (own.isEmpty) return const [];
+  return [
+    for (Tag tag in Provider.of<AllTags>(context).list)
+      if (own.contains(tag.tagPk)) TagLabel(tag),
+    for (Person person in Provider.of<AllPeople>(context).list)
+      if (own.contains(person.personPk)) PersonLabel(person),
+    for (Label label in unsaved)
+      if (own.contains(label.pk)) label,
+  ];
 }

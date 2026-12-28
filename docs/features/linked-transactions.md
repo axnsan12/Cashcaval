@@ -146,7 +146,7 @@ On the add page in edit mode, for a transaction that has linked rows, a card und
   - the purchase's category, subcategory, account and budget exclusions;
   - the purchase's title, today's date, and the link set (kind Refund, changeable).
 
-For a transaction with no linked rows, the card is replaced by an "Add Refund" row in More Options.
+For a transaction with no linked rows, the card is replaced by "Add Refund" in the ⋮ menu of the edit page.
 It is hidden for transfers (category "0"), loans, credit/debt, and for linked rows themselves.
 
 The transaction's long-press menu gains "Add Refund" too.
@@ -192,7 +192,7 @@ A link names one row, so money back for several items of one receipt is a receip
 item per returned item, each linked to the item it pays back. Two ways lead there:
 
 - **From the money back.** "Refund 2 Items" in the picker closes the add page and opens the
-  receipt editor on the row, as "Split into Items" does. The row keeps its amount as the total; each
+  receipt editor on the row. The row keeps its amount as the total; each
   item starts with what has not come back for its purchase item yet, and "Not itemized" takes any
   difference and keeps the row's own link, if it had one. A row without an amount yet takes the items'
   total. Nothing is saved until the editor saves.

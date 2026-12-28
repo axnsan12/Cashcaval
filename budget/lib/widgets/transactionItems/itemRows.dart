@@ -13,6 +13,26 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+// The chips of the budget and the goal that an amount counts toward.
+List<Widget> countChips(BuildContext context, {Budget? budget, Objective? goal}) => [
+      for ((String?, String) of in [
+        if (budget != null) (budget.colour, budget.name),
+        if (goal != null) (goal.colour, goal.name),
+      ])
+        TransactionTag(
+          color: HexColor(of.$1,
+              defaultColor: Theme.of(context).colorScheme.primary),
+          name: of.$2,
+        ),
+    ];
+
+List<Widget> labelChips(List<Label> labels) => [
+      for (Label label in labels)
+        label is PersonLabel
+            ? UserPersonChip(person: label.person)
+            : UserTagChip(tag: (label as TagLabel).tag),
+    ];
+
 // One item in the box: drag handle, icon, name and chips, and amount.
 class TransactionItemRow extends StatelessWidget {
   const TransactionItemRow({
@@ -25,7 +45,9 @@ class TransactionItemRow extends StatelessWidget {
     required this.currency,
     required this.decimals,
     required this.onTap,
-    this.unsavedTags = const [],
+    this.labels = const [],
+    this.budget,
+    this.goal,
     this.linkTarget,
     this.back,
     super.key,
@@ -36,8 +58,10 @@ class TransactionItemRow extends StatelessWidget {
   // The money that came back for the item, when rows are linked to it.
   final MoneyBack? back;
   final CompositeItemDraft item;
-  // The tags made on the page, which the list of all tags lacks until the transaction is saved.
-  final List<Label> unsavedTags;
+  // The tags and people, the budget and the goal of the item that the page doesn't show for all items.
+  final List<Label> labels;
+  final Budget? budget;
+  final Objective? goal;
   final TransactionCategory? category;
   final String? mainCategoryPk;
   final bool isRest;
@@ -107,13 +131,8 @@ class TransactionItemRow extends StatelessWidget {
                   addCurrencyName: false,
                   allDecimals: true),
         ),
-      for (Tag tag in Provider.of<AllTags>(context)
-          .list
-          .where((t) => item.tagPks.contains(t.tagPk)))
-        UserTagChip(tag: tag),
-      for (Label label in unsavedTags)
-        if (item.tagPks.contains(label.pk))
-          UserTagChip(tag: (label as TagLabel).tag),
+      ...countChips(context, budget: budget, goal: goal),
+      ...labelChips(labels),
     ];
     // Starts at the edge of the chips below it, which have a margin of 3.
     Widget name = Padding(
@@ -194,6 +213,7 @@ class NotItemizedRow extends StatelessWidget {
     required this.currency,
     required this.decimals,
     required this.onTap,
+    this.chips = const [],
   });
   final double amount;
   final bool exceeds;
@@ -201,6 +221,8 @@ class NotItemizedRow extends StatelessWidget {
   final String? currency;
   final int decimals;
   final VoidCallback onTap;
+  // What the amount has that the page doesn't show for all items.
+  final List<Widget> chips;
 
   @override
   Widget build(BuildContext context) {
@@ -260,6 +282,15 @@ class NotItemizedRow extends StatelessWidget {
                             "tap-to-change".tr(),
                         fontSize: 12,
                         textColor: getColor(context, "textLight"),
+                      ),
+                    if (chips.isNotEmpty)
+                      // The chips have a margin of 3, and the text starts at the edge.
+                      Transform.translate(
+                        offset: const Offset(-3, 0).withDirectionality(context),
+                        child: Padding(
+                          padding: const EdgeInsetsDirectional.only(top: 3),
+                          child: Wrap(runSpacing: 2, children: chips),
+                        ),
                       ),
                   ],
                 ),

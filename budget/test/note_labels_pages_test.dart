@@ -1006,11 +1006,9 @@ void main() {
         ["t-fuel", "t-road", pk],
         ["t-fuel", pk],
       ]);
-      // The chips of the two item rows.
-      expect(
-        find.descendant(of: find.byType(UserTagChip), matching: find.text("#kfc")),
-        findsNWidgets(2),
-      );
+      // What every item has shows on the page, and not on the rows of the items.
+      expect(inRow(LabelKind.tag, "#kfc"), findsOneWidget);
+      expect(find.descendant(of: find.byType(UserTagChip), matching: find.text("#kfc")), findsNothing);
       expect(await dbRun(tester, () => db.select(db.tags).get()), hasLength(3));
       Finder save = find.byKey(const ValueKey("composite-save"));
       await tester.ensureVisible(save);

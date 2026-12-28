@@ -233,6 +233,12 @@ class CompositeItemDraft {
       (budgetFksExclude ?? const [])
           .any((pk) => !(shared.budgetFksExclude ?? const []).contains(pk));
 
+  GoalAndBudgets get goalAndBudgets => (
+        objectiveFk: objectiveFk,
+        manualBudgetFk: manualBudgetFk,
+        budgetFksExclude: budgetFksExclude,
+      );
+
   void takeGoalAndBudgets(GoalAndBudgets from) {
     objectiveFk = from.objectiveFk;
     manualBudgetFk = from.manualBudgetFk;
@@ -281,6 +287,7 @@ List<Object?> itemSignature(CompositeItemDraft item) => [
       [...item.tagPks]..sort(),
       [...item.personPks]..sort(),
       item.objectiveFk,
+      item.manualBudgetFk,
       [...?item.budgetFksExclude]..sort(),
       item.quantity,
       item.quantityUnit,
@@ -807,22 +814,43 @@ List<String> sharedTags(List<CompositeItemDraft> items) {
   ];
 }
 
-// Sets the tags every item of a draft shares: a tag added goes on every item, and a removed one comes
-// off every item. Tags of single items stay. Without items, the tags wait for the first item.
-void setSharedTagsOf(CompositeDraft draft, List<String> tagPks) {
-  List<String> before = sharedTags(draft.items);
-  bool kept(String tagPk) => !before.contains(tagPk) || tagPks.contains(tagPk);
-  for (CompositeItemDraft item in draft.items) {
-    item.tagPks = [
-      ...item.tagPks.where(kept),
-      ...tagPks.where((t) => !item.tagPks.contains(t)),
+// Whether part of a kept total is not itemized yet, or there is no item yet. That part counts like an item with the
+// tags, people, goal and budgets that wait for the next one.
+bool hasOpenAmount(CompositeDraft draft) => draft.items.isEmpty || draft.notItemized != 0;
+
+// The tags and the people that every item of a draft has, and the Not itemized amount too.
+List<String> sharedTagsOf(CompositeDraft draft) => _inAll([
+      if (hasOpenAmount(draft)) draft.newItemTagPks,
+      for (CompositeItemDraft item in draft.items) item.tagPks,
+    ]);
+List<String> sharedPeopleOf(CompositeDraft draft) => _inAll([
+      if (hasOpenAmount(draft)) draft.newItemPersonPks,
+      for (CompositeItemDraft item in draft.items) item.personPks,
+    ]);
+
+// Returns what all of the lists hold, in the order of the first one.
+List<String> _inAll(List<List<String>> lists) => [
+      for (String pk in lists.firstOrNull ?? const [])
+        if (lists.every((list) => list.contains(pk))) pk
     ];
+
+// Returns `own` after what all lists share changed from `before` to `now`: what is new in it comes in, and what left
+// it goes. The rest of `own` stays.
+List<String> withSharedChange(List<String> own, List<String> before, List<String> now) => [
+      for (String pk in own)
+        if (!before.contains(pk) || now.contains(pk)) pk,
+      for (String pk in now)
+        if (!own.contains(pk)) pk,
+    ];
+
+// Sets the tags that every item of a draft has: a tag that is added goes on every item, and a removed one comes off
+// every item. The Not itemized amount and the next item get them too. Tags of single items stay.
+void setSharedTagsOf(CompositeDraft draft, List<String> tagPks) {
+  List<String> before = sharedTagsOf(draft);
+  for (CompositeItemDraft item in draft.items) {
+    item.tagPks = withSharedChange(item.tagPks, before, tagPks);
   }
-  if (draft.items.isEmpty) {
-    draft.newItemTagPks = [...tagPks];
-  } else {
-    draft.newItemTagPks = draft.newItemTagPks.where(kept).toList();
-  }
+  draft.newItemTagPks = withSharedChange(draft.newItemTagPks, before, tagPks);
 }
 
 // The people every item carries, which the editor shows as the composite's people.
@@ -838,21 +866,13 @@ List<String> sharedPeople(List<CompositeItemDraft> items) {
   ];
 }
 
-// Sets the people every item of a draft shares, the way `setSharedTagsOf` sets tags.
+// Sets the people that every item of a draft has, the way `setSharedTagsOf` sets tags.
 void setSharedPeopleOf(CompositeDraft draft, List<String> personPks) {
-  List<String> before = sharedPeople(draft.items);
-  bool kept(String pk) => !before.contains(pk) || personPks.contains(pk);
+  List<String> before = sharedPeopleOf(draft);
   for (CompositeItemDraft item in draft.items) {
-    item.personPks = [
-      ...item.personPks.where(kept),
-      ...personPks.where((t) => !item.personPks.contains(t)),
-    ];
+    item.personPks = withSharedChange(item.personPks, before, personPks);
   }
-  if (draft.items.isEmpty) {
-    draft.newItemPersonPks = [...personPks];
-  } else {
-    draft.newItemPersonPks = draft.newItemPersonPks.where(kept).toList();
-  }
+  draft.newItemPersonPks = withSharedChange(draft.newItemPersonPks, before, personPks);
 }
 
 bool itemHasLabel(CompositeItemDraft item, String pk) =>
@@ -1314,9 +1334,11 @@ class CompositeError implements Exception {
 // legs. A Not itemized difference becomes an unnamed item in the rest category. With fewer than two
 // items the composite dissolves into a plain transaction. Returns the composite's key, or null when
 // it dissolved. `modifiedAt` replaces the current time as the rows' modification time. With `keepEmptyRest`, a
-// rest that nothing is left for stays as an item of 0, so that a payment never takes an item off its composite.
+// rest that nothing is left for stays as an item of 0, so that a payment never takes an item off its composite. With
+// `keepTitle`, the plain transaction that a composite dissolves into has the composite's name, and the name of its item
+// goes to the note. Otherwise the item's name comes first.
 Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
-    {DateTime? modifiedAt, bool keepEmptyRest = false}) async {
+    {DateTime? modifiedAt, bool keepEmptyRest = false, bool keepTitle = false}) async {
   String? blocker = saveBlocker(draft);
   if (blocker != null) throw CompositeError(blocker);
   List<CompositeItemDraft> items = [...draft.items];
@@ -1485,8 +1507,10 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
       String name = item.name.trim();
       String note = item.note.trim();
       if (dissolve) {
-        if (name == "") name = draft.name.trim();
-        note = [draft.note.trim(), note].where((n) => n != "").join("\n");
+        String title = draft.name.trim();
+        bool moveName = keepTitle && title != "" && name != title;
+        note = [draft.note.trim(), if (moveName) name, note].where((n) => n != "").join("\n");
+        if (moveName || name == "") name = title;
       }
       bool hasQuantity = !dissolve && !item.isTransfer && item.quantity != null;
       Transaction row = Transaction(

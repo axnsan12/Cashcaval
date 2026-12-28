@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart' show pushRoute;
 import 'package:budget/pages/addTransactionPage.dart';
-import 'package:budget/pages/compositeTransactionPage.dart';
+import 'package:budget/widgets/transactionItems/itemsBox.dart';
 import 'package:budget/widgets/accountAndBackup.dart' show googleConnectionCheck;
 import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
 import 'package:budget/struct/attachedReceipts.dart';
@@ -198,23 +198,30 @@ void main() {
     expect(await transactions(tester, db), isEmpty);
   });
 
+  // The names of the files that a scan reads, once it has prepared them.
+  Future<List<String>> scannedFiles(WidgetTester tester) async {
+    await settleIo(tester, until: () async => keptReceiptPhotos != null);
+    return [for (PickedReceiptFile f in keptReceiptPhotos!.files) f.name];
+  }
+
   testWidgets('a scan from the page reads the shared files', (tester) async {
     await openPage(tester, [photo, invoice]);
     await tester.tap(find.byKey(const ValueKey("add-page-scan-receipt")));
-    await settleIo(tester, until: appears(find.byType(CompositeTransactionPage)));
-    CompositeTransactionPage editor = tester.widget(find.byType(CompositeTransactionPage));
-    expect([for (PickedReceiptFile f in editor.scanPhotos!.files) f.name],
-        ["boiler.png", "invoice.pdf"]);
+    expect(await scannedFiles(tester), ["boiler.png", "invoice.pdf"]);
     // They wait until a review has read them.
-    expect([for (SharedFile f in editor.filesToAttach!.files) f.name], ["boiler.png", "invoice.pdf"]);
+    expect(find.text("Uploads on save"), findsNWidgets(2));
   });
 
-  testWidgets('the items of a scan of the shared files take the goal and the budget', (tester) async {
+  testWidgets('the items take the goal and the budget of the page', (tester) async {
     await openPage(tester, [invoice], withGoalAndBudget: true);
-    await tester.tap(find.byKey(const ValueKey("add-page-scan-receipt")));
-    await settleIo(tester, until: appears(find.byType(CompositeTransactionPage)));
-    CompositeTransactionPage editor = tester.widget(find.byType(CompositeTransactionPage));
-    GoalAndBudgets entered = goalAndBudgetsOfNewItem(editor.draft);
+    await tester.ensureVisible(find.text("More Options"));
+    await tester.tap(find.text("More Options"));
+    await settle(tester);
+    await tester.ensureVisible(find.byKey(const ValueKey("split-into-items")));
+    await tester.tap(find.byKey(const ValueKey("split-into-items")));
+    await settle(tester);
+    TransactionItemsBox box = tester.widget(find.byType(TransactionItemsBox));
+    GoalAndBudgets entered = goalAndBudgetsOfNewItem(box.items.draft);
     expect((entered.objectiveFk, entered.manualBudgetFk), ("repairs", "house"));
   });
 
@@ -228,7 +235,7 @@ void main() {
     expect(opacity(), lessThan(1));
     await tester.tap(scan);
     await settleIo(tester, until: appears(find.text("Up to 3 photos")));
-    expect(find.byType(CompositeTransactionPage), findsNothing);
+    expect(keptReceiptPhotos, isNull);
     expect(find.text("Uploads on save"), findsNWidgets(4));
     await dismissSnackbars(tester);
 
@@ -236,10 +243,7 @@ void main() {
     await settle(tester);
     expect(opacity(), 1);
     await tester.tap(scan);
-    await settleIo(tester, until: appears(find.byType(CompositeTransactionPage)));
-    CompositeTransactionPage editor = tester.widget(find.byType(CompositeTransactionPage));
-    expect([for (PickedReceiptFile f in editor.scanPhotos!.files) f.name],
-        ["page-1.png", "page-3.png", "page-4.png"]);
+    expect(await scannedFiles(tester), ["page-1.png", "page-3.png", "page-4.png"]);
   });
 
   testWidgets('a scan of an attached receipt leaves the shared files to attach', (tester) async {
@@ -250,11 +254,9 @@ void main() {
     String link = "https://drive.google.com/file/d/$id/view";
     await openPage(tester, [invoice], note: "$link ");
     await tester.tap(find.byKey(ValueKey("scan-attachment-" + link)));
-    await settleIo(tester, until: appears(find.byType(CompositeTransactionPage)));
-    CompositeTransactionPage editor = tester.widget(find.byType(CompositeTransactionPage));
-    expect([for (PickedReceiptFile f in editor.scanPhotos!.files) f.name], ["receipt.png"]);
-    expect([for (SharedFile f in editor.filesToAttach!.files) f.name], ["invoice.pdf"]);
+    expect(await scannedFiles(tester), ["receipt.png"]);
     expect(find.text("invoice.pdf"), findsOneWidget);
+    expect(find.text("Uploads on save"), findsOneWidget);
   });
 
   for (double textScale in [1.0, 1.5]) {

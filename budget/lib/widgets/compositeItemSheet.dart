@@ -52,7 +52,7 @@ class CompositeItemSheetResult {
 
 // Opens the sheet for one item of `draft`. Returns null when the user closes it without Done, which Back, a swipe
 // and a tap outside ask about once something was changed. Without `canDelete`, as for the Not itemized amount, the
-// sheet has Cancel in place of Delete Item.
+// sheet has Cancel in place of Delete Item, and needs no name.
 Future<CompositeItemSheetResult?> openCompositeItemSheet(
   BuildContext context, {
   required CompositeItemDraft item,
@@ -176,7 +176,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
   void initState() {
     super.initState();
     openedItem;
-    nameController.addListener(checkForChanges);
+    nameController.addListener(nameChanged);
     noteController.addListener(checkForChanges);
     loadCategories();
     // The row of subcategories opens after the sheet took its height.
@@ -188,6 +188,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
     noteLabels.dispose();
     noteController.dispose();
     nameController.dispose();
+    nameFocus.dispose();
     super.dispose();
   }
 
@@ -500,6 +501,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
           TitleInput(
             labelText: "name".tr(),
             titleInputController: nameController,
+            focusNode: nameFocus,
             padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
             alsoSearchCategories: !item.isTransfer,
             resizePopupWhenChanged: true,
@@ -572,6 +574,12 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
           SizedBox(height: 4),
           NoteLabelRow(labels: noteLabels, kind: LabelKind.person),
           if (!item.isTransfer) ...[
+            SelectAddedBudget(
+              setSelectedBudget: (Budget? budget, {bool isSharedBudget = false}) =>
+                  setState(() => item.manualBudgetFk = budget?.budgetPk),
+              selectedBudgetPk: item.manualBudgetFk,
+              horizontalBreak: true,
+            ),
             SelectObjective(
               setSelectedObjective: (pk) =>
                   setState(() => item.objectiveFk = pk),
@@ -628,10 +636,20 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
                 SizedBox(width: 13),
                 Expanded(
                   child: Button(
-                    label: blocker == null ? "done".tr() : blocker.tr(),
+                    label: (blocker ?? (nameMissing ? "enter-name" : "done")).tr(),
                     expandedLayout: true,
                     disabled: blocker != null,
+                    color: blocker == null && nameMissing
+                        ? Theme.of(context).colorScheme.tertiaryContainer
+                        : null,
+                    textColor: blocker == null && nameMissing
+                        ? Theme.of(context).colorScheme.onTertiaryContainer
+                        : null,
                     onTap: () {
+                      if (nameMissing) {
+                        nameFocus.requestFocus();
+                        return;
+                      }
                       item.name = nameController.text.trim();
                       // A tap on a chip writes in the note without `onChanged`.
                       item.note = noteController.text;
@@ -659,6 +677,21 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
       return "item-needs-category";
     }
     return null;
+  }
+
+  // Whether the name is empty. An item that is saved without one holds the Not itemized amount, which can't be deleted,
+  // so the user's own items need a name. A transfer is called after its account.
+  bool get nameMissing =>
+      !item.isTransfer && widget.canDelete && nameController.text.trim() == "";
+  late bool shownNameMissing = nameMissing;
+  final FocusNode nameFocus = FocusNode();
+
+  // Enter Name takes the place of Done until the name has a letter.
+  void nameChanged() {
+    checkForChanges();
+    if (nameMissing == shownNameMissing) return;
+    shownNameMissing = nameMissing;
+    setState(() {});
   }
 
   List<Widget> expenseFields(AllWallets wallets) {

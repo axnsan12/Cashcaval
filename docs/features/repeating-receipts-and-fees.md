@@ -344,7 +344,7 @@ When it is due:
 - The type chips and the repeat block of the add page stand between the date and the accounts, as on the add page. A
   due receipt also has the "Pay?" button beside "Save Changes".
 - "Include Amount" is hidden while a receipt is scheduled, as on the add page.
-- "Split into Items" shows for upcoming, subscription and repetitive transactions too, in all its three places. Lent
+- "Split into Items" shows for upcoming, subscription and repetitive transactions too, wherever it is. Lent
   and borrowed ones still have none, and neither has a transfer.
 - The card of the linked transactions stands under the card "Items" (RT-19). It is the card of §4.8, for the whole
   transaction and its items together. A row for an item names it: "Refund · Board game · Dec 26".
@@ -393,7 +393,7 @@ cards, above More Options, in the style of the card "Refunds and Returns":
   side has fees, a line of text adds their number and sum. A tap opens the page of that side, and nothing on the card
   can be edited.
 
-A side without fees has "Add Fee" in More Options, where a purchase has "Add Refund" (RT-08).
+A side without fees has "Add Fee" in the ⋮ menu of its page, where a purchase has "Add Refund" (RT-08).
 
 **Saving** asks "Update Both Balance Transfers?" as today (RT-13), and then about linked transactions, when the
 change concerns them (RT-14). The exchange rate of one transfer changes as today: a new amount with "Only Current".
@@ -406,7 +406,7 @@ Transfers?" (RT-12). Cancel in either question keeps both sides.
 - It has a row for each one, by date, as today: "Fee · Dec 26", the account when it differs, and the amount. Its
   title is "Refunds and Returns" as today, "Fees" when it has only fees, and "Fees and Refunds" when it has both.
 - The line of text adds up what there is: "Paid 480.00 · fees 2.40 · back 64.80 · net 417.60".
-- It has the button of each group that it shows, "Add Fee" and "Add Refund". The other one is in More Options, and
+- It has the button of each group that it shows, "Add Fee" and "Add Refund". The other one is in the ⋮ menu, and
   both are there when nothing is linked yet. The long-press menu of a transaction gets "Add Fee" too.
 
 ### 4.9 The page of a fee (RT-15)

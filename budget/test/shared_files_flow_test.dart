@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:budget/database/tables.dart';
-import 'package:budget/pages/compositeTransactionPage.dart';
 import 'package:budget/pages/receiptReviewPage.dart' show receiptScanAttachPhotoSetting;
 import 'package:budget/pages/sharedFiles/sharedFilesFlow.dart';
 import 'package:budget/struct/ai/aiProviders.dart';
@@ -15,6 +14,7 @@ import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart' show appStateSettings;
 import 'package:budget/struct/sharedFiles/sharedFile.dart';
 import 'package:budget/widgets/button.dart';
+import 'package:budget/pages/addTransactionPage.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -174,13 +174,13 @@ void main() {
     expect(find.text("2 files"), findsOneWidget);
 
     await tester.tap(key("shared-scan-receipt"));
-    await settleIo(tester, until: appears(find.byType(CompositeTransactionPage)));
-    CompositeTransactionPage editor = tester.widget(find.byType(CompositeTransactionPage));
-    expect(editor.startWithScan, isTrue);
-    expect([for (PickedReceiptFile f in editor.scanPhotos!.files) f.name], ["one.jpg", "two.jpg"]);
+    await settleIo(tester, until: appears(find.byType(AddTransactionPage)));
+    AddTransactionPage page = tester.widget(find.byType(AddTransactionPage));
+    expect(page.startWithItems!.scan, isTrue);
+    expect([for (PickedReceiptFile f in page.startWithItems!.photos!.files) f.name], ["one.jpg", "two.jpg"]);
     // A scan that is closed offers the photos again, and a save attaches them.
-    expect(keptReceiptPhotos, same(editor.scanPhotos));
-    expect([for (SharedFile f in editor.filesToAttach!.files) f.name], ["one.jpg", "two.jpg"]);
+    expect(keptReceiptPhotos, same(page.startWithItems!.photos));
+    expect([for (SharedFile f in page.sharedFiles) f.name], ["one.jpg", "two.jpg"]);
   });
 
   testWidgets('a scan with a model that may train on the photo waits for the permission', (tester) async {
@@ -222,9 +222,8 @@ void main() {
     appStateSettings[receiptScanAttachPhotoSetting] = false;
     await share(tester, [photo("one.jpg")], until: find.text("Shared Photo"));
     await tester.tap(key("shared-scan-receipt"));
-    await waitFor(tester, find.byType(CompositeTransactionPage));
-    CompositeTransactionPage editor = tester.widget(find.byType(CompositeTransactionPage));
-    expect(editor.filesToAttach, isNull);
+    await waitFor(tester, find.byType(AddTransactionPage));
+    expect(tester.widget<AddTransactionPage>(find.byType(AddTransactionPage)).sharedFiles, isEmpty);
   });
 
   testWidgets('a photo that cannot be read for a scan brings the sheet back', (tester) async {
@@ -253,7 +252,7 @@ void main() {
     await tester.tap(key("shared-scan-receipt"));
     await settle(tester);
     expect(key("shared-scan-receipt"), findsOneWidget);
-    expect(find.byType(CompositeTransactionPage), findsNothing);
+    expect(find.byType(AddTransactionPage), findsNothing);
   });
 
   testWidgets('a PDF in no known format asks what it is (SH-02)', (tester) async {

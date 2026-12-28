@@ -3908,5 +3908,11 @@
   "changelog-import-choices": "Alegi ce imporți",
   "changelog-import-choices-description": "Debifează rânduri dintr-un extras sau dintr-o scanare a aplicației înainte de import și păstrează tranzacțiile pe care importul le-ar șterge.",
   "balance-earlier": "Înainte de {}",
-  "balance-earlier-description": "Niciun extras pentru acea perioadă"
+  "balance-earlier-description": "Niciun extras pentru acea perioadă",
+  "scan": "Scanează",
+  "undo-split": "Anulează împărțirea",
+  "show-n-more": "Arată încă {}",
+  "changelog-items-on-page": "Articole pe pagina tranzacției",
+  "changelog-items-on-page-description": "Împarte o tranzacție în articole în timp ce o adaugi sau o editezi. Bugetele, obiectivele, etichetele și persoanele se pun pe toate articolele sau doar pe unele.",
+  "item-needs-name": "Un articol nu are nume"
 }

@@ -2,7 +2,8 @@ import 'package:budget/database/searchFunctions.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
-import 'package:budget/pages/compositeTransactionPage.dart';
+import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/widgets/transactionItems/itemsBox.dart';
 import 'package:budget/widgets/transactionEntries.dart';
 import 'package:budget/widgets/transactionEntry/compositeRows.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
@@ -342,11 +343,11 @@ void main() {
     await tester.drag(coffee, const Offset(70, 0));
     await tester.pumpAndSettle();
     expect(find.text("Split"), findsNothing);
-    // A swipe past half the row's width opens the editor.
+    // A swipe past half the row's width opens the page with the box of the items.
     await tester.drag(coffee, const Offset(-320, 0));
     await settle(tester);
-    expect(find.byType(CompositeTransactionPage), findsOneWidget);
-    expect(find.text("Split into Items"), findsOneWidget);
+    expect(find.byType(AddTransactionPage), findsOneWidget);
+    expect(find.byType(TransactionItemsBox), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

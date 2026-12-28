@@ -28,6 +28,10 @@ import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/receiptScanFlow.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart' show TransactionTag;
+import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/widgets/transactionItems/itemsBox.dart';
+import 'package:budget/widgets/transactionItems/pageItems.dart';
+import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -269,8 +273,9 @@ void main() {
         tester, (context) => openSplitEditor(context, shop, scan: true),
         settings: {"receiptScanAttachPhoto": false});
 
-    // The editor opens with the source sheet over it.
-    expect(find.text("Split into Items"), findsOneWidget);
+    // The page opens with the source sheet over it, and without the box.
+    expect(find.byType(AddTransactionPage), findsOneWidget);
+    expect(find.byType(TransactionItemsBox), findsNothing);
     await tester.tap(find.byKey(const ValueKey("receipt-source-file")));
     await settle(tester);
 
@@ -315,9 +320,9 @@ void main() {
     expect((await tester.runAsync<Transaction?>(() => row("shop")))!.compositeFk,
         isNull);
 
-    await tester.tap(find.byKey(const ValueKey("composite-save")));
+    await tester.tap(find.byKey(const ValueKey("save-transaction")));
     await settle(tester);
-    expect(find.byType(CompositeTransactionPage), findsNothing);
+    expect(find.byType(AddTransactionPage), findsNothing);
     Transaction adopted = (await tester.runAsync<Transaction?>(() => row("shop")))!;
     expect(adopted.compositeFk, isNotNull);
     List<Transaction> items =
@@ -363,7 +368,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.byKey(const ValueKey("receipt-use-items")));
     await settle(tester);
-    await tester.tap(find.byKey(const ValueKey("composite-save")));
+    await tester.tap(find.byKey(const ValueKey("save-transaction")));
     await settle(tester);
 
     (Set<String>, Map<String, List<String>>, Map<String, List<String>>) saved =
@@ -384,16 +389,17 @@ void main() {
     await dismissSnackbars(tester);
   });
 
-  // Opens a new composite that starts with a scan, and picks the file on the source sheet.
+  // Opens the add page with a scan, and picks the file on the source sheet.
   Future<void> openScan(WidgetTester tester,
       {Map<String, dynamic> settings = const {}, void Function()? beforePicking}) async {
     await pumpAndOpen(
       tester,
       (context) => pushRoute(
         context,
-        CompositeTransactionPage(
-          draft: CompositeDraft(walletPk: "card", date: when),
-          startWithScan: true,
+        AddTransactionPage(
+          selectedDate: when,
+          startWithItems: const StartWithItems(scan: true),
+          routesToPopAfterDelete: RoutesToPopAfterDelete.None,
         ),
       ),
       settings: {
@@ -439,8 +445,9 @@ void main() {
     await tester.tap(find.text("Cancel").last);
     await settle(tester);
     expect(sent, hasLength(1), reason: "Cancel on the sheet sends nothing");
-    expect(find.text("Add Transaction"), findsOneWidget);
-    expect(find.text("0 items"), findsOneWidget);
+    // The add page is as it was, without the box.
+    expect(find.byType(AddTransactionPage), findsOneWidget);
+    expect(find.byType(TransactionItemsBox), findsNothing);
   });
 
   testWidgets("a screenshot of this phone goes out and is kept without the phone's bars",
@@ -577,7 +584,7 @@ void main() {
     expect(find.text("Ask AI"), findsNothing);
     expect(sent, isEmpty);
 
-    await tester.tap(find.text("Scan Receipt"));
+    await tester.tap(find.byKey(const ValueKey("add-page-scan-receipt")));
     await settle(tester);
     expect(find.text("Use the Last Photo"), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey("receipt-source-kept")));
@@ -602,9 +609,6 @@ void main() {
         http.Response(geminiBody(receiptAnswer(total: total)), 200);
     answerWith([receipt(84.20), receipt(90), receipt(95)]);
     await openScan(tester, settings: {"receiptScanAttachPhoto": false});
-    CompositeDraft draft = tester
-        .widget<CompositeTransactionPage>(find.byType(CompositeTransactionPage))
-        .draft;
     Future<void> useScan() async {
       await tester.tap(find.text("Send"));
       await settle(tester);
@@ -623,11 +627,13 @@ void main() {
     }
 
     await useScan();
+    CompositeDraft draft =
+        tester.widget<TransactionItemsBox>(find.byType(TransactionItemsBox)).items.draft;
     expect(draft.total, -84.20);
     await scanAgain();
     expect(draft.total, -90);
 
-    await tester.tap(find.byKey(const ValueKey("composite-total")));
+    await tester.tap(find.byKey(const ValueKey("transaction-amount")));
     await settle(tester);
     // The keypad opens with the amount as it is.
     await tester.tap(find.text("9").last);
@@ -653,7 +659,7 @@ void main() {
     await settle(tester);
 
     // A second scan replaces the items' photo and is closed before Send.
-    await tester.tap(find.text("Scan Receipt"));
+    await tester.tap(find.byKey(const ValueKey("scan-receipt")));
     await settle(tester);
     await tester.tap(find.text("Replace"));
     await settle(tester);
@@ -663,9 +669,9 @@ void main() {
     await settle(tester);
     expect(keptReceiptPhotos, isNotNull);
 
-    await tester.tap(find.byKey(const ValueKey("composite-save")));
+    await tester.tap(find.byKey(const ValueKey("save-transaction")));
     await settle(tester);
-    expect(find.byType(CompositeTransactionPage), findsNothing);
+    expect(find.byType(AddTransactionPage), findsNothing);
     expect(keptReceiptPhotos, isNull);
     await dismissSnackbars(tester);
   });
@@ -711,7 +717,7 @@ void main() {
     expect(find.text("Your receipt photo is still here"), findsOneWidget);
     await tester.tap(find.text("Your receipt photo is still here"));
     await settle(tester);
-    expect(find.byType(CompositeTransactionPage), findsOneWidget);
+    expect(find.byType(AddTransactionPage), findsOneWidget);
     expect(find.text("Use the Last Photo"), findsOneWidget);
     await tester.tapAt(const Offset(250, 20));
     await settle(tester);
@@ -796,7 +802,7 @@ void main() {
         scanAnswer(tester, receiptAnswer(date: date), attach: attach);
 
     Future<void> tapSave(WidgetTester tester) async {
-      await tester.tap(find.byKey(const ValueKey("composite-save")));
+      await tester.tap(find.byKey(const ValueKey("save-transaction")));
       await settle(tester);
     }
 
@@ -807,7 +813,7 @@ void main() {
       await seed(tester);
       await scanDated(tester, DateTime.now());
       await tapSave(tester);
-      await settleIo(tester, until: disappears(find.byType(CompositeTransactionPage)));
+      await settleIo(tester, until: disappears(find.byType(AddTransactionPage)));
       CompositeTransaction saved = (await composites(tester)).single;
       expect(saved.note, link);
       expect((await tester.runAsync(() => itemsOf(db, saved.compositePk)))!, hasLength(5));
@@ -824,7 +830,7 @@ void main() {
       await seed(tester);
       await scanDated(tester, DateTime.now());
       await tapSave(tester);
-      await settleIo(tester, until: disappears(find.byType(CompositeTransactionPage)));
+      await settleIo(tester, until: disappears(find.byType(AddTransactionPage)));
       expect((await composites(tester)).single.note, link);
       expect(files.local.waitingFiles.values, [pdf]);
       expect(find.text("The receipt photo wasn't attached"), findsNothing);
@@ -838,7 +844,7 @@ void main() {
       await tapSave(tester);
       expect(find.text("For attachments, sync and backups"), findsOneWidget);
       await tester.tapAt(const Offset(180, 10));
-      await settleIo(tester, until: disappears(find.byType(CompositeTransactionPage)));
+      await settleIo(tester, until: disappears(find.byType(AddTransactionPage)));
       expect((await composites(tester)).single.note, "");
       expect(find.text("Added"), findsOneWidget);
       expect(find.text("The receipt photo wasn't attached"), findsOneWidget);
@@ -852,7 +858,7 @@ void main() {
         await scanAnswer(tester, voucherAnswer(date: DateTime.now()), attach: attach);
         expect(find.byKey(const ValueKey("not-itemized")), findsNothing);
         await tapSave(tester);
-        await settleIo(tester, until: disappears(find.byType(CompositeTransactionPage)));
+        await settleIo(tester, until: disappears(find.byType(AddTransactionPage)));
         CompositeTransaction saved = (await composites(tester)).single;
         expect(saved.note, attach ? link : "");
         List<Transaction> items =
@@ -871,19 +877,18 @@ void main() {
           "CREATE TRIGGER invented_failure BEFORE INSERT ON transactions "
           "BEGIN SELECT RAISE(ABORT, 'invented failure'); END"));
       await tapSave(tester);
-      expect(find.text("Couldn't Save the Transaction"), findsOneWidget);
+      expect(find.text("Cannot Create Transaction"), findsOneWidget);
       expect(find.textContaining("invented failure"), findsOneWidget);
       expect(logService.getLogs().first, contains("invented failure"));
       expect(await composites(tester), isEmpty);
-      await tester.tap(find.text("OK"));
-      await settle(tester);
-      expect(find.byType(CompositeTransactionPage), findsOneWidget);
+      await dismissSnackbars(tester);
+      expect(find.byType(AddTransactionPage), findsOneWidget);
       expect(find.text("MILK 1.5% 1L"), findsOneWidget);
 
       await tester.runAsync(
           () => db.customStatement("DROP TRIGGER invented_failure"));
       await tapSave(tester);
-      expect(find.byType(CompositeTransactionPage), findsNothing);
+      expect(find.byType(AddTransactionPage), findsNothing);
       CompositeTransaction saved = (await composites(tester)).single;
       expect(
           (await tester.runAsync(() => itemsOf(db, saved.compositePk)))!,
@@ -907,7 +912,7 @@ void main() {
       await tapSave(tester);
       await tester.tap(find.text("Save"));
       await settle(tester);
-      expect(find.byType(CompositeTransactionPage), findsNothing);
+      expect(find.byType(AddTransactionPage), findsNothing);
       expect((await composites(tester)).single.dateCreated,
           DateTime(2020, 12, 28, 18, 12));
       expect(find.text("Added on Dec 28, 2020"), findsOneWidget);
@@ -929,7 +934,7 @@ void main() {
           .pop(DateTime(2020, 1, 2));
       await settle(tester);
       expect(await composites(tester), isEmpty);
-      expect(find.byType(CompositeTransactionPage), findsOneWidget);
+      expect(find.byType(AddTransactionPage), findsOneWidget);
 
       await tapSave(tester);
       expect(find.text("Check the Date"), findsNothing);

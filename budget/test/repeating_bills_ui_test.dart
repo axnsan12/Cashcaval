@@ -19,6 +19,7 @@ import 'package:budget/widgets/repeatBlock.dart';
 import 'package:budget/widgets/textWidgets.dart' show TextFont;
 import 'package:budget/widgets/transactionEntry/transactionEntryTypeButton.dart';
 import 'package:budget/widgets/transactionLinksSection.dart';
+import 'package:budget/widgets/transactionItems/itemsBox.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart' hide Table;
@@ -681,12 +682,13 @@ void main() {
       (db) => addRow(db, "plan", -45, category: "phone"),
       (context, db) => openRow(context, db, "plan"),
     );
-    await tapText(tester, "More Options");
+    await tester.tap(find.byIcon(Icons.more_vert_rounded));
+    await settle(tester);
     await tapText(tester, "Split into Items");
-    expect(find.byType(AddTransactionPage), findsNothing);
-    CompositeTransactionPage page = tester.widget(find.byType(CompositeTransactionPage));
-    expect((page.splitting, page.draft.schedule.type, page.draft.schedule.reoccurrence, page.draft.date, page.draft.paid),
-        (true, TransactionSpecialType.repetitive, BudgetReoccurence.monthly, dueDay, false));
+    CompositeDraft draft =
+        tester.widget<TransactionItemsBox>(find.byType(TransactionItemsBox)).items.draft;
+    expect((draft.schedule.type, draft.schedule.reoccurrence, draft.date, draft.paid),
+        (TransactionSpecialType.repetitive, BudgetReoccurence.monthly, dueDay, false));
     expect((await dbRun(tester, () => db.getTransactionFromPk("plan"))).type, TransactionSpecialType.repetitive);
     expect(tester.takeException(), isNull);
   });

@@ -107,8 +107,8 @@ leaves no file in the storage. Photos have the Compress box ([attachment-compres
 waiting files. With more than three it is greyed, as in SH-01, and a tap says "Up to 3 photos". The Transfer tab is
 hidden, because a transfer has no attachments.
 
-A scan turns the page into a composite, and so does a refund of several items. The waiting files move along: their
-rows show under the composite's note, and they are attached on its save. A review that read them takes them off, because
+A scan opens the box of the items on the page, and a refund of several items opens the page of itemized transactions. The
+waiting files stay under the note of either page, and they are attached on its save. A review that read them takes them off, because
 its "Attach the photo" switch decides about them. A scan that is cancelled or fails leaves them there. The same holds
 for a scan from SH-01, unless "Attach Receipt Photos" is off in the AI settings.
 

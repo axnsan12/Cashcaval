@@ -50,6 +50,8 @@ import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionExchangeRate.dart';
 import 'package:budget/widgets/transactionItems/itemActions.dart';
 import 'package:budget/widgets/transactionItems/itemsBox.dart';
+import 'package:budget/widgets/transactionItems/itemsSection.dart' show unsavedLabelsOf;
+import 'package:budget/widgets/transactionItems/pageItems.dart' show StartWithItems;
 import 'package:budget/widgets/transactionLinksSection.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTypeButton.dart';
 import 'package:budget/widgets/repeatBlock.dart';
@@ -98,28 +100,18 @@ Future<void> openStoredTransaction(BuildContext context, Transaction t) async {
   );
 }
 
-// Opens the editor on a transaction to split it into items. Nothing is saved until the user saves.
-// Without a context the page opens on the app's navigator. With `scan`, the editor starts a receipt
-// scan as it opens, from `scanPhotos` when they are given.
+// Opens the edit page of a transaction with the box of the items, to split it. Nothing is saved until the user saves.
+// Without a context the page opens on the app's navigator. With `scan`, the page starts a receipt scan as it opens, from
+// `scanPhotos` when they are given.
 Future<void> openSplitEditor(BuildContext? context, Transaction transaction,
     {bool scan = false, ReceiptPhotoSet? scanPhotos}) async {
   if (!canSplit(transaction)) return;
-  Map<String, List<String>> tags =
-      await database.getTagPksOfTransactions([transaction.transactionPk]);
-  Map<String, List<String>> people =
-      await database.getPersonPksOfTransactions([transaction.transactionPk]);
-  int decimals = (await database.getWalletInstanceOrNull(transaction.walletFk))?.decimals ?? 2;
-  if (context != null && !context.mounted) return;
   await pushRoute(
     context,
-    CompositeTransactionPage(
-      draft: draftFromTransaction(transaction,
-          tagPks: tags[transaction.transactionPk],
-          personPks: people[transaction.transactionPk],
-          decimals: decimals),
-      splitting: true,
-      startWithScan: scan,
-      scanPhotos: scanPhotos,
+    AddTransactionPage(
+      transaction: transaction,
+      startWithItems: StartWithItems(scan: scan, photos: scanPhotos),
+      routesToPopAfterDelete: RoutesToPopAfterDelete.One,
     ),
   );
 }
@@ -131,10 +123,7 @@ class CompositeTransactionPage extends StatefulWidget {
     required this.draft,
     this.openItemPk,
     this.splitting = false,
-    this.startWithScan = false,
     this.showAdded = true,
-    this.scanPhotos,
-    this.unsavedEdits = false,
     this.filesToAttach,
     super.key,
   });
@@ -143,15 +132,8 @@ class CompositeTransactionPage extends StatefulWidget {
   final String? openItemPk;
   // Whether the page splits a plain transaction: nothing is saved yet.
   final bool splitting;
-  // Whether the page starts a receipt scan as it opens.
-  final bool startWithScan;
   // Whether a snackbar says that a new composite was added. False when the opener says so itself.
   final bool showAdded;
-  // The photos that scan reads. Null to ask the user for them.
-  final ReceiptPhotoSet? scanPhotos;
-  // Whether the draft holds what the user typed on the add page and saved nowhere. Leaving then asks
-  // first, even when nothing changed on this page.
-  final bool unsavedEdits;
   // Shared files (SH-05) that no scan has read. They upload after the save.
   final FilesToAttach? filesToAttach;
 
@@ -300,7 +282,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
   @override
   void initState() {
     super.initState();
-    savedSignature = widget.unsavedEdits ? "" : draftSignature(draft);
+    savedSignature = draftSignature(draft);
     items.addListener(itemsChanged);
     draft.unsavedLabels.addListener(unsavedLabelsChanged);
     draft.unsavedLabels.addHolder(labelHolder);
@@ -313,10 +295,6 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
             draft.items.indexWhere((i) => i.transactionPk == widget.openItemPk);
         if (index >= 0) editItem(index);
       });
-    }
-    if (widget.startWithScan) {
-      WidgetsBinding.instance.addPostFrameCallback(
-          (_) => scanReceipt(photos: widget.scanPhotos));
     }
   }
 
@@ -583,6 +561,16 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
     }
   }
 
+  Future<void> pickNotItemizedCategory(TransactionCategory? current) async {
+    MainAndSubcategory? selected = await pickRestCategory(context,
+        income: draft.notItemized > 0, current: current);
+    if (selected == null) return;
+    items.setRestCategory((
+      categoryPk: selected.main!.categoryPk,
+      subCategoryPk: selected.sub?.categoryPk,
+    ));
+  }
+
   // Saves the composite, then uploads the receipt photos and closes the page. The photos come second, so
   // an upload that fails or never ends can't keep the transaction from being saved.
   // Saves the draft and closes the page. Returns whether it did.
@@ -663,30 +651,14 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
   }
 
   // Fills the items from a receipt scan. Items already there are replaced once the user agrees. The scan
-  // reads `photos` or the file attached with `link` when one is given, and asks for photos otherwise.
-  Future<void> scanReceipt({ReceiptPhotoSet? photos, String? link}) async {
+  // reads the file attached with `link` when one is given, and asks for photos otherwise.
+  Future<void> scanReceipt({String? link}) async {
+    ReceiptPhotoSet? photos;
     draft.name = titleController.text.trim();
     draft.note = noteController.text;
-    if (draft.items.isNotEmpty) {
-      bool replace = false;
-      await openPopup(
-        context,
-        icon: appStateSettings["outlinedIcons"]
-            ? Icons.document_scanner_outlined
-            : Icons.document_scanner_rounded,
-        title: "replace-items-question"
-            .tr(args: [draft.items.length.toString()]),
-        description: "replace-items-description".tr(),
-        onSubmitLabel: "replace".tr(),
-        onSubmit: () {
-          replace = true;
-          popRoute(context);
-        },
-        onCancelLabel: "cancel".tr(),
-        onCancel: () => popRoute(context),
-      );
-      if (!replace || !mounted) return;
-    }
+    if (draft.items.isNotEmpty &&
+        !await confirmReplaceItems(context, draft.items.length)) return;
+    if (!mounted) return;
     if (link != null) {
       photos = await loadAttachedReceipts(context, [link]);
       if (photos == null || !mounted) return;
@@ -1080,14 +1052,10 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
                 items: items,
                 categories: categories,
                 onEdit: editItem,
-                onPickRestCategory: (current) =>
-                    pickRestCategory(context, items, current: current),
+                onPickRestCategory: pickNotItemizedCategory,
                 onScan: scanReceipt,
                 linkTargets: linkTargets,
-                unsavedTags: [
-                  for (Label label in draft.unsavedLabels.of(LabelKind.tag))
-                    if (noteLabels.isUnsaved(LabelKind.tag, label.pk)) label,
-                ],
+                unsavedLabels: unsavedLabelsOf(noteLabels),
                 photosToAttach: receiptPhotos.length,
               ),
               if (linkedRows.isNotEmpty && savedMain != null)

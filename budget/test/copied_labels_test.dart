@@ -4,12 +4,15 @@ import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/upcomingTransactionsFunctions.dart';
 import 'package:budget/widgets/selectedTransactionsAppBar.dart';
+import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/widgets/transactionItems/itemsBox.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart' show ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/settle_io.dart';
 import 'helpers/external_pages_harness.dart';
 import 'helpers/widget_harness.dart';
 
@@ -109,7 +112,7 @@ void main() {
     await pumpAndOpen(tester, (context) => openSplitEditor(context, lunch));
     await settle(tester);
     CompositeDraft draft =
-        tester.widget<CompositeTransactionPage>(find.byType(CompositeTransactionPage)).draft;
+        tester.widget<TransactionItemsBox>(find.byType(TransactionItemsBox)).items.draft;
     expect(draft.newItemPersonPks, ["ana"]);
     draft.items.add(CompositeItemDraft(
       name: "Tea",
@@ -117,8 +120,8 @@ void main() {
       kind: CompositeItemKind.expense,
       categoryPk: "food",
     ));
-    await tester.tap(find.byKey(const ValueKey("composite-save")));
-    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey("save-transaction")));
+    await settleIo(tester, until: disappears(find.byType(AddTransactionPage)));
     await dbRun(tester, () async {
       expect(await db.select(db.transactions).get(), hasLength(2));
       expect(await db.getTagPksOfTransaction("lunch"), ["trip"]);

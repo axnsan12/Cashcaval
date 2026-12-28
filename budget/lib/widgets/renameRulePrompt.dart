@@ -87,7 +87,7 @@ Future<void> offerRenameRule(
 // choose them, so the prompt doesn't offer them.
 Future<void> offerRenameRuleForTransaction(
   BuildContext context, {
-  required String transactionPk,
+  required CashcavalEntryRef entry,
   required String oldTitle,
   required String newTitle,
   String? oldCategoryPk,
@@ -98,7 +98,7 @@ Future<void> offerRenameRuleForTransaction(
   if (oldTitle.trim() == newTitle.trim()) return;
   String? externalTransactionPk = await externalTransactionLinkedTo(
     database,
-    CashcavalEntryRef(transactionPk: transactionPk),
+    entry,
   );
   if (externalTransactionPk == null) return;
   bool filledIn =

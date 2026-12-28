@@ -191,14 +191,14 @@ void main() {
     await seed(tester);
     Transaction shop = (await tester.runAsync<Transaction?>(() => row("shop")))!;
     await pumpAndOpen(tester, (context) => openSplitEditor(context, shop));
-    expect(find.text("Split into Items"), findsOneWidget);
+    expect(find.text("Edit Transaction"), findsWidgets);
     expect(find.text("Not itemized"), findsOneWidget);
     expect(find.textContaining("Food · tap to change"), findsOneWidget);
     expect(find.text("Save Changes"), findsOneWidget);
-    // Add Item and Scan Receipt take a line each, with a gap between them.
+    // Add and Scan share a line, with a gap between them.
     Rect addItem = tester.getRect(find.byKey(const ValueKey("add-item")));
     Rect scanReceipt = tester.getRect(find.byKey(const ValueKey("scan-receipt")));
-    expect(scanReceipt.top - addItem.bottom, greaterThanOrEqualTo(8));
+    expect(scanReceipt.left - addItem.right, greaterThanOrEqualTo(8));
 
     // Adds "Dish soap", 6.90 in Home, through the item sheet.
     await tester.tap(find.byKey(const ValueKey("add-item")));
@@ -229,9 +229,8 @@ void main() {
     expect(find.text("1 item · 1 category"), findsOneWidget);
     expect(find.text("Not itemized"), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey("composite-save")));
-    await settle(tester);
-    expect(find.byType(CompositeTransactionPage), findsNothing);
+    await tester.tap(find.byKey(const ValueKey("save-transaction")));
+    await settleIo(tester, until: disappears(find.byType(AddTransactionPage)));
 
     // The split transaction is the rest and keeps its key; the soap is a new row.
     Transaction rest = (await tester.runAsync<Transaction?>(() => row("shop")))!;
@@ -325,7 +324,7 @@ void main() {
       await tester.tap(find.text("Discard"));
       await settle(tester);
       expect(sheet, findsNothing);
-      expect(find.byType(CompositeTransactionPage), findsOneWidget);
+      expect(find.byType(AddTransactionPage), findsOneWidget);
       expect(find.text("Soap"), findsNothing);
       expect(tester.takeException(), isNull);
     });
@@ -374,14 +373,16 @@ void main() {
     await tester.tap(find.text("Set Amount"));
     await settle(tester);
     // A transfer has neither, and an item that stops being one starts with them again.
-    await tester.tap(find.text("Transfer"));
+    Finder kind(String text) =>
+        find.descendant(of: find.byType(CompositeItemSheet), matching: find.text(text));
+    await tester.tap(kind("Transfer"));
     await settle(tester);
-    await tester.tap(find.text("Expense"));
+    await tester.tap(kind("Expense"));
     await settle(tester);
     await tester.tap(find.text("Done"));
     await settle(tester);
-    await tester.tap(find.byKey(const ValueKey("composite-save")));
-    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey("save-transaction")));
+    await settleIo(tester, until: disappears(find.byType(AddTransactionPage)));
 
     Transaction rest = (await tester.runAsync<Transaction?>(() => row("shop")))!;
     List<Transaction> items = (await tester.runAsync(() => itemsOf(db, rest.compositeFk!)))!;

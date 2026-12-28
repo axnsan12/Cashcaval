@@ -293,14 +293,16 @@ Top to bottom:
      name either, because the app can't tell which of them the user made.
    - One row per item: drag handle, icon, name (or category name in grey when unnamed), then a meta
      line with the category chip when it differs from the receipt's, the quantity ("2 × 3.20") when
-     set, and tag chips; the amount at the right. A transfer item's meta line shows
+     set, and chips for its tags and people that not every item has; the amount at the right. A transfer item's meta line shows
      "→ Pending reimbursements".
-   - The Rest item carries a small "rest" chip. When Keep Total is on and the items do not add up, a
+   - The Rest of a saved composite carries a small "rest" chip, until composites open on the page of every transaction
+     ([transaction-editor.md](transaction-editor.md) §5.6). When Keep Total is on and the items do not add up, a
      "Not itemized" line shows the difference with its category; a tap picks another one. Amber when negative ("Items are
      0.50 more than the total").
-   - Under the rows: "+ Add Item", "Scan Receipt".
-6. Tags (shared): adding a tag here adds it to every item; removing removes it from every item. An
-   item can carry extra tags of its own, set in its sheet. The card shows the tags that every item has.
+   - With more than six items, five show, and "Show 13 More" shows the others.
+   - Under the rows: "Add" and "Scan".
+6. Tags (shared): adding a tag here adds it to every item, the Not itemized amount included; removing
+   removes it from every item. An item can carry extra tags of its own, set in its sheet.
 7. Note (shared, stored on the composite), with the attachment button. An attachment link goes into
    the composite's note.
 8. "More Options" opens a section with the "Include Amount" switch.
@@ -350,8 +352,9 @@ transfer item's heading reads "Transfer" and has no picker.
     amount that a rate gave is a suggestion, so the first digit replaces it, as in a new item.
   - Item note and item tags. A transfer item has no category, quantity, goal, budget exclusions or
     link: it is a Balance Correction row, which Summary and budgets leave out.
-- Buttons: "Delete Item" and "Done". A new item, and the Rest while the total is kept, have "Cancel" in
-  place of "Delete Item". Done with Keep Total on shows the Rest's new amount in a snackbar line ("Rest:
+- Buttons: "Delete Item" and "Done". An expense or income item needs a name and a category. "Enter Name" or
+  the reason is in place of "Done" until it has both. A new item, and the Rest while the total is kept, have "Cancel" in
+  place of "Delete Item", and the Rest needs no name. Done with Keep Total on shows the Rest's new amount in a snackbar line ("Rest:
   −72.20").
 - A new item starts with the amount that the total still lacks. It is a suggestion, so on the number pad
   the first digit replaces it, while an operator goes on with it ("42 + 3"). An amount that the user typed
@@ -360,22 +363,21 @@ transfer item's heading reads "Transfer" and has no picker.
 
 ### Splitting an existing transaction (screens 5, 6, 16, 17)
 
-- "Split into Items" lives in three places, all calling the same `canSplit(t)`:
-  - the add page (edit mode), as a button in the More Options section next to the attachments button
-    (screen 5);
+- A transaction is split on the add and edit page, which gets a box for the items
+  ([transaction-editor.md](transaction-editor.md) §3 has its screens and rules). "Split into Items" is
+  - under More Options while adding, and in the ⋮ menu while editing;
+  - "Split" beside the button that saves, on the amount step of "+";
   - a swipe action on the transaction's row (screen 16);
-  - the selection bar's ⋮ menu after a long-press, when exactly one splittable transaction is selected
+  - in the selection bar's ⋮ menu after a long-press, when exactly one splittable transaction is selected
     (screen 17).
-- `canSplit` refuses transfers (category "0"), loans and credit/debt, and
-  transactions that are already items. The (+) sheet makes new transactions and has no Split; its
-  "Scan Receipt" chip starts a new composite.
-- Split saves nothing yet. It opens the composite editor with:
+- `canSplit` refuses transfers (category "0"), loans and credit/debt, and transactions that are already items.
+- Split saves nothing yet. The box starts with:
   - total = the transaction's amount, Keep Total on;
-  - title, note, date, account, include-amount and tags taken from the transaction;
-  - the transaction's category as the receipt's;
-  - the transaction's goal, manual budget and budget exclusions for every new item, the rest included, so
-    a split changes none of their totals. Each item can drop its goal and exclusions;
-  - no items, and a "Not itemized" line for the full amount, which follows that category (screen 6).
+  - the transaction's goal, manual budget, budget exclusions, tags and people for every new item, the rest
+    included, so a split changes none of their totals. Each item can have others;
+  - no items, and a "Not itemized" line for the full amount, which follows the transaction's category (screen 6).
+- With one item and nothing "Not itemized", saving gives a plain transaction in the item's category. It keeps the
+  title of the page, and the item's name goes to its note.
 - Adding "Dish soap −6.90 Household" leaves "Not itemized −77.30 Groceries".
 - On save, the original transaction row becomes the Rest item: it keeps its primary key (so tag
   links, pins, external mappings and links from refunds stay valid), its name moves to the composite,
@@ -453,14 +455,13 @@ starts when the user taps a scan button, and nothing is sent in the background. 
 because its servers are overloaded is sent again by itself, up to five times
 ([ai-providers.md](ai-providers.md) §5.3). Any other failed request waits for the user. Each user brings their own Gemini key.
 
-Entry points: "Scan Receipt" in the composite editor's Items card, on the add page (a scan icon at the
-end of the "Add attachment" row), and in the (+) sheet (a scan icon in the Transaction row's header,
-next to the pin). From a new add page and the (+) sheet it starts a new composite, which takes over the
-title, amount, category, note, tags and people entered on the page; leaving it unsaved asks first. From
-the add page of a transaction that can be split, it saves the page and splits the transaction, and the
-scan fills its items. In the editor, a scan replaces the items already there once the user agrees.
+Entry points: "Scan" in the box of the items, a scan icon at the end of the "Add attachment" row of the add and
+edit page, and one in the (+) sheet (in the Transaction row's header, next to the pin), which opens the add page.
+The page stays open, and nothing is saved. Once the user takes over the reviewed receipt, the box opens with its
+items. A new transaction then takes the receipt's title and date where the page has none, and one that is saved
+already keeps its date and its total. A scan replaces the items that are there once the user agrees.
 
-A photo or a PDF that another app shares with Cashcaval opens a sheet with Scan Receipt, which starts a new composite
+A photo or a PDF that another app shares with Cashcaval opens a sheet with Scan Receipt, which opens the add page
 with it ([share-target.md](share-target.md)).
 
 A receipt that is attached already can be scanned too. On the same pages, the row of each attachment under
@@ -1156,8 +1157,9 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
    `unit_price`, which the receipt scan fills. Item price statistics over time are future work.
 9. **Receipt photos.** **Decided:** attached through the existing attachment flow (upload, link
    in the note); "Attach the photo" defaults to on and remembers the last choice.
-10. **Where Split lives.** **Decided:** in the add page's More Options, the selection menu after a
-    long-press, and a swipe action on a transaction row.
+10. **Where Split lives.** **Decided:** on the add and edit page
+    ([transaction-editor.md](transaction-editor.md) §3.1), in the selection menu after a long-press, and as a swipe
+    action on a transaction row.
 11. **A category on the header.** **Decided:** the header has a category for display and defaults, and the
     items stay the only rows that count. Existing composites follow their items until a category is
     chosen, and nothing is filled in by the migration.

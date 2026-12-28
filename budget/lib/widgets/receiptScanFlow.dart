@@ -2,7 +2,7 @@ import 'package:budget/struct/depositsCategory.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart' show addAssociatedTitles;
-import 'package:budget/pages/compositeTransactionPage.dart';
+import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/receiptReviewPage.dart';
 import 'package:budget/pages/sharedFiles/filesToAttach.dart';
 import 'package:budget/struct/attachedReceipts.dart';
@@ -25,6 +25,7 @@ import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/outlinedButtonStacked.dart';
+import 'package:budget/widgets/transactionItems/pageItems.dart' show StartWithItems;
 import 'package:drift/drift.dart' hide Column;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
@@ -196,20 +197,16 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
   return null;
 }
 
-// Opens a new composite in the selected account and starts a receipt scan in it, from `photos` when they are
-// given. `filesToAttach` are attached when no review reads them.
+// Opens the add page and starts a receipt scan for its items, from `photos` when they are given. `filesToAttach` are
+// attached when no review reads them.
 Future<void> openReceiptScanEditor(
     {ReceiptPhotoSet? photos, FilesToAttach? filesToAttach}) async {
   await pushRoute(
     null,
-    CompositeTransactionPage(
-      draft: CompositeDraft(
-        walletPk: appStateSettings["selectedWalletPk"],
-        date: DateTime.now(),
-      ),
-      startWithScan: true,
-      scanPhotos: photos,
-      filesToAttach: filesToAttach,
+    AddTransactionPage(
+      sharedFiles: filesToAttach?.files ?? const [],
+      startWithItems: StartWithItems(scan: true, photos: photos),
+      routesToPopAfterDelete: RoutesToPopAfterDelete.None,
     ),
   );
 }

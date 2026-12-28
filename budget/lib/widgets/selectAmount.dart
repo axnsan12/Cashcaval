@@ -84,6 +84,9 @@ class SelectAmount extends StatefulWidget {
     this.next,
     this.popWithAmount = false,
     this.nextLabel,
+    this.secondLabel,
+    this.secondIcon,
+    this.onSecond,
     this.currencyKey,
     this.walletPkForCurrency,
     this.onlyShowCurrencyIcon = false,
@@ -118,6 +121,10 @@ class SelectAmount extends StatefulWidget {
   final VoidCallback? next;
   final bool popWithAmount;
   final String? nextLabel;
+  // A second button before the one of `next`, shown when `onSecond` is given.
+  final String? secondLabel;
+  final IconData? secondIcon;
+  final VoidCallback? onSecond;
   final String? currencyKey;
   final String? walletPkForCurrency;
   final bool onlyShowCurrencyIcon;
@@ -1056,6 +1063,24 @@ class _SelectAmountState extends State<SelectAmount> {
                               )
                             : SizedBox.shrink(key: ValueKey(2)),
                       ),
+                      if (widget.onSecond != null)
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(end: 10),
+                          child: Button(
+                            key: const ValueKey("amount-second"),
+                            label: widget.secondLabel ?? "",
+                            icon: widget.secondIcon,
+                            // The same size as in the button beside it.
+                            fullSizeLabel: true,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .secondaryContainer,
+                            textColor: Theme.of(context)
+                                .colorScheme
+                                .onSecondaryContainer,
+                            onTap: widget.onSecond!,
+                          ),
+                        ),
                       Expanded(
                         child: AnimatedSwitcher(
                     duration: Duration(milliseconds: 500),
