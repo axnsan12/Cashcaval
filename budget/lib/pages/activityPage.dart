@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart' hide AppSettings;
 import 'package:budget/pages/addTransactionPage.dart';
-import 'package:budget/pages/compositeTransactionPage.dart' show openStoredTransaction;
+import 'package:budget/pages/openTransaction.dart' show openStoredTransaction;
 import 'package:budget/struct/compositeTransactions.dart' 
     show balanceCorrectionCategoryPk, restoreDeletedTransaction;
 import 'package:budget/struct/databaseGlobal.dart';

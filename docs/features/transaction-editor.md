@@ -1,7 +1,6 @@
 # One editor for plain and itemized transactions
 
-Status: agreed with the maintainer. TE1 and TE2 (§8) are built: the add and edit page has the box of the items. A saved
-itemized transaction still opens on a page of its own. TE3, which removes that page, is a design.
+Status: built.
 
 Mockups: [mockups/transaction-editor.html](mockups/transaction-editor.html), screens TE-01 to TE-12. They follow
 screenshots of the pages on `main` at schema 1017. A page changes only where a caption or this document says so.
@@ -14,8 +13,7 @@ invented.
 ## 1. Goal and user stories
 
 A transaction with items is a transaction with one thing more: its amount is divided. The add and edit page gets a box
-for the items, and everything else on the page stays where it is. The page of its own that itemized transactions have
-goes away.
+for the items, and everything else on the page stays where it is. Itemized transactions have no page of their own.
 
 1. A user adds a supermarket bill of 84.20 and taps "Split into Items" on the page that is open. They take out the dish
    soap and the shampoo, and save once. Or they scan the receipt from the note, and the items fill in on the same page.
@@ -29,8 +27,8 @@ goes away.
 
 ### Without the feature
 
-There are two pages. `pages/addTransactionPage.dart` edits plain transactions, and `pages/compositeTransactionPage.dart`
-edits itemized ones. "Split into Items" exists only for a saved transaction. It saves the page, closes it and opens the
+There are two pages. `pages/addTransactionPage.dart` edits plain transactions, and a page of their own edits itemized
+ones. "Split into Items" exists only for a saved transaction. It saves the page, closes it and opens the
 other one, so the edits are saved even when the user then leaves the split. A new itemized transaction can start only
 from a receipt scan.
 
@@ -91,23 +89,22 @@ stay on the page and set all items at once. Nothing else moves.
 
 ### 3.1 Where "Split into Items" is (TE-01, TE-05)
 
-The header, the fields and their order stay as they are today.
+The header, the fields and their order are the same with and without items.
 
 - **While adding**, it is a button under More Options (TE-01). The ⋮ of the add page keeps its settings.
 - **While editing**, it is in a new ⋮ menu (TE-05). The bin stays beside the ⋮, outside the menu.
 - **A receipt scan splits too**, in both cases and without that button: the scan icon at the note, or the one of an
   attachment. The box opens with the items once the user takes over the reviewed receipt.
 
-The ⋮ menu of the edit page also takes the actions that make a new transaction, for plain and itemized ones alike. They
-leave More Options:
+The ⋮ menu of the edit page also has the actions that make a new transaction, for plain and itemized ones alike:
 
 | | Plain | With items |
 |---|---|---|
 | Items | Split into Items | Merge Items, Refund Items |
 | Both | Add Refund, Add Fee, Duplicate and Edit | The same |
 
-- Each entry shows when it applies, as today: "Add Refund" for an expense that isn't linked itself, and "Refund Items"
-  while an item can get a refund. A long press on "Duplicate and Edit" still gives the copy the current time.
+- Each entry shows when it applies: "Add Refund" for an expense that isn't linked itself, and "Refund Items"
+  while an item can get a refund. A long press on "Duplicate and Edit" gives the copy the current time.
 - "Add Refund" and "Add Fee" are for the whole transaction. The sheet of an item has both for the item.
 - The cards of linked transactions keep their own "Add Refund" and "Add Fee".
 
@@ -117,7 +114,7 @@ loan, and one that `canSplit` refuses.
 ### 3.2 The amount step of the "+" button (TE-02)
 
 By default the "+" button asks for title, category and amount, and "Add Transaction" on the last step saves at once. The
-page never shows. The amount step therefore gets a second button beside "Add Transaction": "Split", the word of the swipe
+page never shows. The amount step therefore has a second button beside "Add Transaction": "Split", the word of the swipe
 on a row. It ends the steps and opens the page with the box.
 
 It shows only on the step whose main button saves. On an earlier step the page still comes.
@@ -127,15 +124,14 @@ It shows only on the step whose main button saves. On an earlier step the page s
 The box opens **between the title and the note**. Everything above it stays, and the note, the tags and the people move
 down. The page scrolls until the box is in view. Nothing is saved.
 
-- The box is the Items card of today: the counts, Keep Total, a row for each item with its handle, and the "Not
-  itemized" line.
+- The box has the counts, Keep Total, a row for each item with its handle, and the "Not itemized" line.
 - With an amount, it starts with Keep Total on and the whole amount as "Not itemized", in the transaction's category
   (TE-03). Without an amount, Keep Total is off and the total follows the items.
 - **"Not itemized" is the only place for what is left of a kept total**, before and after a save. No item changes its
   amount because another one is added or edited.
 - Its two buttons read "Add" and "Scan" and stand side by side.
-- An item shows a chip for a budget, a goal, a tag or a person that the page doesn't show (TE-09), as it does for a
-  category. What all items have shows on the page alone. The "Not itemized" line shows the same chips.
+- An item shows a chip for a budget, a goal, a tag, a person or a link that the page doesn't show (TE-09), as it does
+  for a category. What all items have shows on the page alone. The "Not itemized" line shows the same chips.
 - **A long list folds.** With more than six items, the box shows five and "Show 13 More" (TE-08). It unfolds with a tap,
   and by itself when an item is added.
 
@@ -146,23 +142,24 @@ down. The page scrolls until the box is in view. Nothing is saved.
 - **Expense and Income** show the direction of the total. A tap on the other one turns every item around: §5.2.
 - **More Options** has "Linked To", "Include Amount" and the excluded budgets, as for a plain transaction. While adding,
   "Merge Items" takes the place of "Split into Items".
-- **The button at the bottom** gives the reason when the items can't be saved, as today: "An item needs a category".
+- **The button at the bottom** gives the reason when the items can't be saved: "An item needs a category".
   With items, the page needs no category of its own.
 
 ### 3.5 Editing an itemized transaction (TE-06, TE-07)
 
 - The page opens at its top, like any other transaction. How much of the box is in view depends on the rows above it.
-- A tap on an item in a list opens the item's sheet over the page, as today.
+- A tap on an item in a list opens the item's sheet over the page.
 - An item that is a transfer keeps its chip and its sheet (TE-06).
 - What was not itemized at the save is the "Not itemized" line again, not an item (§5.6).
 - A due bill has the type chips and the repeat block under the date, and "Pay?" beside "Save Changes" (TE-07), as every
   due transaction.
-- The bin deletes the whole transaction and asks as today: "Delete transaction with 6 items?"
+- The bin deletes the whole transaction and asks first: "Delete transaction with 6 items?"
+- A category that is deleted while the page is open leaves the page. The transaction then follows its items again.
 
 ### 3.6 The sheet of an item (TE-09)
 
-The sheet of today, with the row of budgets above the goals. It is the row of the page, and it shows only when there is
-a budget that transactions are added to.
+[composite-transactions.md](composite-transactions.md) describes the sheet. Its row of budgets, above the goals, is the
+row of the page, and it shows only when there is a budget that transactions are added to.
 
 An expense or income item needs a name. Until it has one, "Enter Name" is in place of "Done" and goes to the field. A
 transfer needs none, because it is called after its account.
@@ -193,23 +190,22 @@ The left column has the header, the title, the box and the note. The right colum
 
 ## 4. Entry points
 
-| Where | Today | With one page |
-|---|---|---|
-| "+", app links, home screen widgets, quick actions, pinned transactions, the pages of a budget, goal, account or day | Add page | The same. "Split into Items" is under More Options |
-| "Scan Receipt" beside "+", a receipt shared from another app | Itemized page, with a scan | The add page, with a scan. The box opens when the review returns items |
-| Scan icon at the note, or on an attachment | Closes the page, saves it first when editing, and opens the itemized one | Stays on the page and saves nothing. The review fills the box |
-| Swipe on a row, "Split into Items" in the selection menu | Itemized page | The edit page, with the box open |
-| A tap on an itemized transaction or an item: lists, Scheduled, activity log, reminders, links, bank rows | Itemized page | The edit page, with the item's sheet when an item was tapped |
-| The other side of a transfer item | Itemized page, with the item's sheet | The edit page, with the item's sheet |
-| "Split…" and the shared bill on a bank row | Itemized page, without a banner | The add page with the banner (§3.8) |
-| "Refund Several Items", "Refund Items" | Itemized page | The add page, with one linked item each |
-| Paying a due bill, with another amount too | Popup and sheet (RT-05) | The same |
-| Bills that repeat by themselves, sync, imports | No page | The same |
+| Where | What opens |
+|---|---|
+| "+", app links, home screen widgets, quick actions, pinned transactions, the pages of a budget, goal, account or day | The add page. "Split into Items" is under More Options |
+| "Scan Receipt" beside "+", a receipt shared from another app | The add page, with a scan. The box opens when the review returns items |
+| Scan icon at the note, or on an attachment | The scan, over the page. It saves nothing, and the review fills the box |
+| Swipe on a row, "Split into Items" in the selection menu | The edit page, with the box open |
+| A tap on an itemized transaction or an item: lists, Scheduled, activity log, reminders, links, bank rows | The edit page, with the item's sheet when an item was tapped |
+| The other side of a transfer item | The edit page, with the item's sheet |
+| "Split…" and the shared bill on a bank row | The add page with the banner (§3.8) |
+| "Refund Several Items", "Refund Items" | The add page, with one linked item each |
+| Paying a due bill, with another amount too | The popup and the sheet of RT-05, without the page |
 
 Everything that opens a stored transaction goes through `openStoredTransaction` or `openCompositeEditor`, and everything
-that splits one through `openSplitEditor`. They keep their names and open the one page, so their callers don't change.
+that splits one through `openSplitEditor`. All three are in `pages/openTransaction.dart`.
 
-**Existing itemized transactions**, repeating ones included, open on the new page as they are. Nothing is converted.
+**Itemized transactions from before the one page**, repeating ones included, open on it as they are. Nothing is converted.
 
 ## 5. Rules
 
@@ -230,6 +226,8 @@ One rule holds for all of them: **the page sets every item, and an item's sheet 
   that item.
 - A new item starts with what the page shows.
 - Transfer items have tags and people, but no budget and no goal.
+- "Linked To" on the page is the link that all of them share, what is not itemized included. When their links differ,
+  the page has none, and each item keeps its own. Choosing a transaction on the page then links the items without one.
 
 | Items before | Row shows | The user does | Items after |
 |---|---|---|---|
@@ -246,7 +244,7 @@ One rule holds for all of them: **the page sets every item, and an item's sheet 
 - The tab follows the total. An item that turns the total around turns the tab.
 - A tap on the other tab turns every item around, transfers too. A discount on a bill becomes a charge on the refund. A
   second tap gives the first state back.
-- With a refund linked to the transaction or to an item, the tap is refused, as today: "Unlink the refunds first".
+- With a refund linked to the transaction or to an item, the tap is refused: "Unlink the refunds first".
 
 | | Bread | Discount | Total |
 |---|---|---|---|
@@ -256,11 +254,11 @@ One rule holds for all of them: **the page sets every item, and an item's sheet 
 ### 5.3 Splitting
 
 - The box starts from what the page shows, saved or not. A saved transaction becomes what is not itemized and
-  keeps its key, as today.
+  keeps its key.
 - Every new item starts with the page's category, budget, goal, excluded budgets, tags and people. The totals of a
   budget and a goal don't change by a split.
 - With one item left and nothing "Not itemized", saving gives a plain transaction in that item's category. It keeps the
-  page's title, and the item's name goes to the note. Today the item's name replaces the title.
+  page's title, and the item's name goes to the note.
 
 ### 5.4 Merging
 
@@ -271,7 +269,7 @@ The merged transaction is the page with one amount:
 - **Category**: the one picked in the sheet.
 - **Title, date, type, repetition, account, currency and note**: the page's. Tags and people of all items stay.
 - **Budget and goal**: the one that all items share. When they differ, none.
-- **Links**: refunds and fees of the items belong to the transaction, as today. A link that the items share stays. When
+- **Links**: refunds and fees of the items belong to the transaction. A link that the items share stays. When
   items are linked to different purchases, no link stays, and the sheet says so.
 - **The list in the note** stops where the note is full, at 500 characters. The sheet then says how many items don't fit.
 
@@ -283,8 +281,8 @@ The merged transaction is the page with one amount:
 
 ### 5.5 Saving
 
-- The page saves a transaction with items with `saveComposite`, and a plain one with `createOrUpdateTransaction`, as
-  today. Each save is one database transaction. A save after a merge runs `mergeComposite` and writes the page's fields
+- The page saves a transaction with items with `saveComposite`, and a plain one with `createOrUpdateTransaction`. Each
+  save is one database transaction. A save after a merge runs `mergeComposite` and writes the page's fields
   in the same one.
 - What follows a save is the same for both: the reminders, the rename rule, the questions about linked transactions, the
   snackbar, the attachments and the record of a bank row.
@@ -298,8 +296,11 @@ The merged transaction is the page with one amount:
 - With a kept total, opening the transaction finds that item by what it lacks: the first expense or income item without a
   name, a quantity and a link becomes the "Not itemized" line. Its category, budget, goal, tags, people and key stay with
   the line. As every new item has a name, no other item is taken for it.
-- Older transactions can have more items without a name. Those stay items called after their category, and they can be
-  saved as they are. Editing one asks for its name.
+- The line holds what is missing to the total, so only an amount that goes the way of the total becomes the line. A
+  discount without a name in a purchase stays an item, because the other items come to more than the total without it. An
+  item of 0 stays one too, so that its note shows.
+- Older transactions can have more items without a name. Those stay items called after their category, with their
+  amounts, and they can be saved as they are. Editing one asks for its name.
 - The shared bill of a bank row starts with the transfer of the other half. The user's own half is what is not itemized.
 
 ## 6. Data model
@@ -308,26 +309,26 @@ The merged transaction is the page with one amount:
 shows for an item has a column on the item's row, the budget (`shared_reference_budget_pk`) and the goal included.
 `composite_transactions` stays as it is, and so do sync, backups, CSV and Export to Cashew.
 
-A device that still has the two pages reads what the one page saves, and the other way round.
+A device with a version of the app that has the two pages reads what the one page saves, and the other way round.
 
 ## 7. How the code is divided
 
-`addTransactionPage.dart` comes from Cashew and has 6,500 lines. It gets as few edits as possible, and the items live in
-files of their own.
+`addTransactionPage.dart` comes from Cashew and has more than 6,500 lines. The items live in files of their own, so that
+it has as few edits as possible.
 
-- `struct/transactionItems.dart` (TE1): `TransactionItems`, the items that a page edits. It holds the `CompositeDraft` that
+- `struct/transactionItems.dart`: `TransactionItems`, the items that a page edits. It holds the `CompositeDraft` that
   `saveComposite` takes, with the items, Keep Total and what is not itemized. The sheet of an item, the receipt scan
-  and the check before a save read the same draft. It has the rules of §5, and TE3 adds the items of an undone merge. It
-  needs no widgets, so its tests are quick.
+  and the check before a save read the same draft. It has the rules of §5, and what the items come to as one transaction
+  (`merged`). It needs no widgets, so its tests are quick.
 - `widgets/transactionItems/`: `itemsBox.dart` with the box, `itemRows.dart` with an item's row and the "Not itemized"
-  line, and `itemActions.dart`, which opens the sheets and takes over their results (TE1). `pageItems.dart` has the mixin
+  line, and `itemActions.dart`, which opens the sheets and takes over their results. `pageItems.dart` has the mixin
   `PageItems` with what the page does with its items, `itemsSection.dart` reads what the box names, and
-  `transactionMenu.dart` is the ⋮ menu (TE2). The sheet of §3.7 comes with TE3.
-- `widgets/compositeItemSheet.dart` stays, with the row of budgets.
-- `pages/compositeTransactionPage.dart` goes. The functions that open a transaction move to
-  `pages/openTransaction.dart`.
+  `transactionMenu.dart` is the ⋮ menu. `mergeItemsSheet.dart` is the sheet of §3.7, and `deleteItemized.dart` asks
+  before the bin deletes a transaction with its items.
+- `widgets/compositeItemSheet.dart` is the sheet of an item.
+- `pages/openTransaction.dart` has the functions that open a stored transaction or split it.
 
-**One owner for each value.** The page owns what holds for the whole transaction, in the fields it has today. The items
+**One owner for each value.** The page owns what holds for the whole transaction, in its own fields. The items
 own the rest. `pageToItems` copies the page's fields to the draft on every build, so a sheet and the save find them
 there. While there are items, the page's amount and direction are copies of what the items come to, updated only in
 `showItems`. The header, the rate line, the link picker, the snackbars and the bottom buttons read the same fields as for
@@ -337,54 +338,47 @@ An itemized transaction already has the shape of a plain one: `wholeComposite` r
 total, category, date, schedule and rate. The page opens on that row, and its `initState` fills the fields as for any
 other. Only budget, goal, tags and people come from the items.
 
-What changes in `addTransactionPage.dart`:
+What `addTransactionPage.dart` has for the items:
 
-| Place | Change |
+| Place | What it does |
 |---|---|
-| Constructor | One parameter, `startWithItems` |
-| `setSelectedAmount`, `setSelectedIncome`, budget, goal and excluded budgets | One line each, which passes the value to the items |
-| `transactionTextInput`, which both layouts use | The box, between the title and the note |
-| App bar | The ⋮ menu beside the bin. Its entries are built in a file of their own |
-| More Options | "Duplicate and Edit", "Add Fee" and "Add Refund" go. "Split into Items" shows while adding |
+| Constructor | `startWithItems` opens the page with the box, with the items of a draft, or with a scan |
+| `setSelectedAmount`, `setSelectedIncome`, budget, goal and excluded budgets | Pass the value to the items |
+| `transactionTextInput`, which both layouts use | Shows the box, between the title and the note |
 | Loan row, type chips, Transfer tab | Hidden or shorter with items |
-| `writeInOneStep` | One branch where the row is written |
+| `writeInOneStep` | Writes the items, the merged transaction or the plain one |
 | `hasUnsavedChanges`, the bin, `duplicateAndEdit`, the bottom button | One branch each |
-| `splitIntoItems`, `scanReceipt`, `refundSeveralItems` | Go, or get shorter |
 
-The changes in this file add about as many lines as they remove.
+## 8. Code and parts
 
-## 8. Parts
-
-Each part is one pull request and leaves `main` ready to release.
-
-| Part | Content | What a user sees |
+| Part | Content | Code |
 |---|---|---|
-| TE1 | The box, its rows and the item rules move out of `compositeTransactionPage.dart` into the files of §7. The itemized page uses them | Nothing |
-| TE2 | The box on the add and edit page: More Options, the ⋮ menu with the actions that move there, the amount step, scanning, budgets, goals, tags and people for all items, saving, and "Undo Split" (§3.1 to §3.4, §3.6 and §3.9). "Add as New" on a bank row has the box too. Swipe and selection menu open the page | Adding with items works. A saved itemized transaction still opens on the itemized page |
-| TE3 | Every itemized transaction opens on the page: §3.5, "Merge Items" (§3.7), bank rows (§3.8), "Refund Items", reminders, "Duplicate and Edit" for items, and the "Not itemized" line of a saved transaction (§5.6). The itemized page is removed. The sections about it in [composite-transactions.md](composite-transactions.md), [repeating-receipts-and-fees.md](repeating-receipts-and-fees.md), [linked-transactions.md](linked-transactions.md) and [tags-and-people.md](tags-and-people.md) change | One page everywhere |
-
-TE2 can be released alone, but a bill then looks different after its first save. TE2 and TE3 should be in the same
-release.
+| TE1 | The box, its rows and the item rules in files of their own | `struct/transactionItems.dart`, `itemsBox.dart`, `itemRows.dart` and `itemActions.dart` in `widgets/transactionItems/` |
+| TE2 | The box on the add and edit page: More Options, the ⋮ menu, the amount step, scanning, budgets, goals, tags and people for all items, saving, and "Undo Split" (§3.1 to §3.4, §3.6 and §3.9) | `pages/addTransactionPage.dart`, `pageItems.dart`, `itemsSection.dart` and `transactionMenu.dart` in `widgets/transactionItems/` |
+| TE3 | Every itemized transaction on that page: §3.5, "Merge Items" (§3.7), bank rows (§3.8), "Refund Items", reminders, "Duplicate and Edit" for items, and the "Not itemized" line of a saved transaction (§5.6) | `pages/openTransaction.dart`, `pages/external/reviewActions.dart`, `mergeItemsSheet.dart` and `deleteItemized.dart` in `widgets/transactionItems/` |
 
 ## 9. Tests
 
-- `test/transaction_items_test.dart`: the total, the rest, new items, shared tags and links (TE1). TE2 and TE3 add the
-  tables of §5, splitting and merging back without a save, merging twice, and the note that is full.
-- `test/transaction_items_box_test.dart`: the box alone, on 360 dp at text scale 1.0 and 1.5, and dragging an item (TE1).
-- `test/transaction_items_page_test.dart`: adding with items, a repeating one, a budget and a tag for all items, the order of the
-  fields with and without items, scanning on the page, and leaving without saving. Text scale 1.0 and 1.5 on 360 dp.
-- `test/composite_editor_test.dart` moves to the new page. What it checks today still has to hold.
-- The tests of the entry points in §4 open the new page: `composite_list_test.dart`, `receipt_scan_flow_test.dart`,
+- `test/transaction_items_test.dart`: the total, what is not itemized, new items, the tables of §5, merging, and the note
+  that is full.
+- `test/transaction_items_box_test.dart`: the box alone, on 360 dp at text scale 1.0 and 1.5, and dragging an item.
+- `test/transaction_items_page_test.dart`: adding with items, a repeating one, a budget and a tag for all items, the order
+  of the fields with and without items, scanning on the page, and leaving without saving.
+- `test/itemized_page_test.dart`: a saved transaction with items, merging and undoing it, paying, copying, deleting and
+  refunding.
+- `test/composite_editor_test.dart`: the sheet of an item, the category of the whole, and deleting part of a transaction.
+- The tests of the entry points in §4: `composite_list_test.dart`, `receipt_scan_flow_test.dart`,
   `bank_row_receipt_scan_test.dart`, `repeating_bills_ui_test.dart` and `linked_composites_test.dart`.
+- `test/helpers/itemized_page.dart` opens the page on a draft and reads the items that it shows.
 
 ## 10. Risks
 
-- **The page everyone uses.** A mistake in TE2 can break adding a plain transaction. Without items, the page takes the
-  same path as today in every branch, and the existing tests of the page stay unchanged as proof.
+- **The page everyone uses.** A mistake with the items can break adding a plain transaction. Without items, no branch of
+  the page changes what it does, and the tests of the plain page prove it.
 - **Two copies of the total.** The page's amount follows the items. A place that sets one without the other shows a
   wrong total. Only the callback of the items writes the page's copy while there are items.
-- **Changes of a transaction that is open.** The itemized page reacts to a category or a tag that is deleted while it is
-  open. The box has to do the same.
+- **Changes of a transaction that is open.** A category or a tag can be deleted while the page is open. The page takes it
+  off the transaction and its items, and leaving doesn't ask about it.
 - **The loans design** adds a card and a row to the same page. It leaves items alone, because a loan has none.
 
 ## 11. Decisions

@@ -1,6 +1,6 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/addTransactionPage.dart';
-import 'package:budget/pages/compositeTransactionPage.dart' show openCompositeEditor;
+import 'package:budget/pages/openTransaction.dart' show openCompositeEditor;
 import 'package:budget/pages/subscriptionsPage.dart'
     show SelectedSubscriptionsType, UpcomingTransactionDateHeader;
 import 'package:budget/struct/databaseGlobal.dart';

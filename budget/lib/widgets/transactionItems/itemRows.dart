@@ -40,7 +40,6 @@ class TransactionItemRow extends StatelessWidget {
     required this.item,
     required this.category,
     required this.mainCategoryPk,
-    required this.isRest,
     required this.account,
     required this.currency,
     required this.decimals,
@@ -64,7 +63,6 @@ class TransactionItemRow extends StatelessWidget {
   final Objective? goal;
   final TransactionCategory? category;
   final String? mainCategoryPk;
-  final bool isRest;
   final TransactionWallet? account;
   // The currency of the item's amount, and the decimals it shows.
   final String? currency;
@@ -86,11 +84,6 @@ class TransactionItemRow extends StatelessWidget {
                     .tr(args: [transferAccount]))
             : category?.name ?? "";
     List<Widget> chips = [
-      if (isRest)
-        TransactionTag(
-          color: Theme.of(context).colorScheme.tertiary,
-          name: "rest".tr(),
-        ),
       if (item.isTransfer && transferAccount != null && !unnamed)
         TransactionTag(
           color: Theme.of(context).colorScheme.secondary,
@@ -214,10 +207,13 @@ class NotItemizedRow extends StatelessWidget {
     required this.decimals,
     required this.onTap,
     this.chips = const [],
+    this.categoryLoading = false,
   });
   final double amount;
   final bool exceeds;
   final TransactionCategory? category;
+  // Whether the amount has a category that is still being read.
+  final bool categoryLoading;
   final String? currency;
   final int decimals;
   final VoidCallback onTap;
@@ -277,9 +273,10 @@ class NotItemizedRow extends StatelessWidget {
                     ),
                     if (!exceeds)
                       TextFont(
-                        text: (category?.name ?? "select-category".tr()) +
-                            " · " +
-                            "tap-to-change".tr(),
+                        text: [
+                          if (!categoryLoading) category?.name ?? "select-category".tr(),
+                          "tap-to-change".tr(),
+                        ].join(" · "),
                         fontSize: 12,
                         textColor: getColor(context, "textLight"),
                       ),

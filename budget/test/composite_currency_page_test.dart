@@ -1,7 +1,5 @@
 import 'package:budget/database/tables.dart';
-import 'package:budget/functions.dart' show pushRoute;
-import 'package:budget/pages/addTransactionPage.dart' show DateButton;
-import 'package:budget/pages/compositeTransactionPage.dart';
+import 'package:budget/pages/addTransactionPage.dart' show AddTransactionPage, DateButton;
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/datedRates.dart';
@@ -15,6 +13,7 @@ import 'package:flutter/material.dart' hide Table;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/itemized_page.dart';
 import 'helpers/external_pages_harness.dart';
 import 'helpers/widget_harness.dart';
 
@@ -90,7 +89,7 @@ void main() {
     );
     await pumpAndOpen(
       tester,
-      (context) => pushRoute(context, CompositeTransactionPage(draft: draft)),
+      (context) => openDraft(context, draft),
       textScale: textScale,
       allWallets: threeWallets,
     );
@@ -108,9 +107,9 @@ void main() {
       ];
 
   Future<List<Transaction>> save(WidgetTester tester, FinanceDatabase db) async {
-    await tapAndSettle(tester, find.byKey(const ValueKey("composite-save")));
+    await tapAndSettle(tester, find.byKey(const ValueKey("save-transaction")));
     await settle(tester);
-    expect(find.byType(CompositeTransactionPage), findsNothing);
+    expect(find.byType(AddTransactionPage), findsNothing);
     List<Transaction> items = await dbRun(
         tester,
         () => (db.select(db.transactions)
@@ -122,11 +121,11 @@ void main() {
   }
 
   for (double textScale in [1.0, 1.5]) {
-    testWidgets("the editor works in euros and says what the account pays (text scale $textScale)",
+    testWidgets("the page works in euros and says what the account pays (text scale $textScale)",
         (tester) async {
       FinanceDatabase db = await open(tester, textScale: textScale);
       List<String> texts = shown(tester);
-      expect(texts, containsAll(["−47.20 EUR", "≈ 234.58 RON", "−24.50 EUR", "−14.70 EUR", "−8 EUR"]));
+      expect(texts, containsAll(["47.20 EUR", "≈ 234.58 RON", "−24.50 EUR", "−14.70 EUR", "−8 EUR"]));
       expect(texts, anyElement(startsWith("1 EUR = 4.9700 RON on")));
       expect(find.byKey(const ValueKey("not-itemized")), findsNothing);
       expect(tester.takeException(), isNull);
@@ -146,15 +145,15 @@ void main() {
 
   testWidgets("the pad picks the currency, and the numbers stay", (tester) async {
     FinanceDatabase db = await open(tester, euros: false);
-    expect(shown(tester), containsAll(["−47.20 RON", "−24.50 RON"]));
-    await tapAndSettle(tester, find.byKey(const ValueKey("composite-total")));
+    expect(shown(tester), containsAll(["47.20 RON", "−24.50 RON"]));
+    await tapAndSettle(tester, find.byKey(const ValueKey("transaction-amount")));
     await tapAndSettle(tester, find.byKey(const ValueKey("amount-currency")));
     expect(find.byType(SelectCurrencySheet), findsOneWidget);
     await tapAndSettle(
         tester, find.descendant(of: find.byType(SelectCurrencySheet), matching: find.text("EUR")).first);
     expect(find.text("≈ 234.58 RON"), findsWidgets);
     await tapAndSettle(tester, find.text("Set Amount"));
-    expect(shown(tester), containsAll(["−47.20 EUR", "≈ 234.58 RON", "−24.50 EUR"]));
+    expect(shown(tester), containsAll(["47.20 EUR", "≈ 234.58 RON", "−24.50 EUR"]));
     List<Transaction> items = await save(tester, db);
     expect(items.map((t) => t.originalCurrency).toSet(), {"eur"});
   });
@@ -163,14 +162,14 @@ void main() {
     await open(tester,
         euros: false,
         payment: TransactionCurrency.atRate(originalAmount: -4.93, originalCurrency: "eur", rate: 4.97));
-    await tapAndSettle(tester, find.byKey(const ValueKey("composite-total")));
+    await tapAndSettle(tester, find.byKey(const ValueKey("transaction-amount")));
     await tapAndSettle(tester, find.byKey(const ValueKey("amount-currency")));
     await tapAndSettle(
         tester, find.descendant(of: find.byType(SelectCurrencySheet), matching: find.text("EUR")).first);
     await tapAndSettle(tester, find.text("Set Amount"));
     tester.widget<DateButton>(find.byType(DateButton).last).setSelectedDate(DateTime(2026, 11, 11, 20));
     await settle(tester);
-    expect(shown(tester), containsAll(["−47.20 EUR", "≈ 234.11 RON", "−24.50 EUR"]));
+    expect(shown(tester), containsAll(["47.20 EUR", "≈ 234.11 RON", "−24.50 EUR"]));
   });
 
   testWidgets("another account pays by its currency, and another day at its rate", (tester) async {
@@ -180,7 +179,7 @@ void main() {
     expect(shown(tester), contains("≈ 234.11 RON"));
     await tapAndSettle(tester, find.text("Cash EUR").first);
     expect(find.byKey(const ValueKey("payment-rate-line")), findsNothing);
-    expect(shown(tester), containsAll(["−47.20 EUR", "Food"]));
+    expect(shown(tester), contains("47.20 EUR"));
     List<Transaction> items = await save(tester, db);
     expect(items.map((t) => (t.amount, t.originalAmount)), [(-24.5, null), (-14.7, null), (-8, null)]);
   });
@@ -188,13 +187,13 @@ void main() {
   testWidgets("without a rate it asks before it saves", (tester) async {
     currentDatedRates = DatedRates.empty();
     await open(tester, euros: false);
-    await tapAndSettle(tester, find.byKey(const ValueKey("composite-total")));
+    await tapAndSettle(tester, find.byKey(const ValueKey("transaction-amount")));
     await tapAndSettle(tester, find.byKey(const ValueKey("amount-currency")));
     await tapAndSettle(
         tester, find.descendant(of: find.byType(SelectCurrencySheet), matching: find.text("EUR")).first);
     await tapAndSettle(tester, find.text("Set Amount"));
-    await tapAndSettle(tester, find.byKey(const ValueKey("composite-save")));
+    await tapAndSettle(tester, find.byKey(const ValueKey("save-transaction")));
     expect(find.byKey(const ValueKey("payment-rate-input")), findsOneWidget);
-    expect(find.byType(CompositeTransactionPage), findsOneWidget);
+    expect(find.byType(AddTransactionPage), findsOneWidget);
   });
 }

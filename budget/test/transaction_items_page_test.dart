@@ -1,7 +1,7 @@
 import 'package:budget/database/searchFunctions.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/addTransactionPage.dart';
-import 'package:budget/pages/compositeTransactionPage.dart' show openSplitEditor;
+import 'package:budget/pages/openTransaction.dart' show openSplitEditor;
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/settings.dart';

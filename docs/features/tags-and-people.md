@@ -76,8 +76,8 @@ The starting point of the design in §4. File and widget names are those of that
   sheet has six tiles and none for tags.
 - **Picker** (`TagPicker` in the same file): a `SelectChips` row of every non-archived tag, plus the
   selected archived ones, with an add button at its end that opens `EditTagPopup` and selects the new tag.
-  It sits under the notes box in `addTransactionPage.dart`, in the composite editor
-  (`compositeTransactionPage.dart`, shared tags) and in the item sheet.
+  It sits under the notes box in `addTransactionPage.dart`, where the tags of a composite are the ones that
+  every item has, and in the item sheet.
 - **Notes** (`TransactionNotesTextInput`): a three-line text field, an Add attachment row, and chips
   for links found in the text (`extractLinks`). The text is a plain string in `transactions.note`
   (`NOTE_LIMIT` 500). Nothing reads `#`.
@@ -97,7 +97,7 @@ The starting point of the design in §4. File and widget names are those of that
   (`SyncLog.tagPks`, replaced when the transaction is newer; the transaction must be saved, which updates
   its `date_time_modified`).
 - **Export to Cashew**: tags and links are tables of Cashew's file format, so they export as they are.
-- **Composites**: an item is a transaction row with its own tags and note. The composite editor shows
+- **Composites**: an item is a transaction row with its own tags and note. The page shows
   the tags every item has (`sharedTags`) and applies a change to all items (`setSharedTagsOf`).
 
 ### Where the horizontal chip lists are
@@ -162,7 +162,7 @@ labels the rows: the icon in the box says which is which, and the chips of a per
 
 In the build, the suggestion bar of §4.3 sits below the attachments of the note instead of above the keyboard. While
 it shows, the page scrolls so that the bar and the line that is being typed stay above the keyboard; when both
-don't fit, the line does. The people row has no switch yet (§12, question 8). The composite editor shows the same two rows for the
+don't fit, the line does. The people row has no switch yet (§12, question 8). For a composite, the page shows the same two rows for the
 tags and people that every item shares, with the composite's note parsed like a transaction's note. The
 item sheet has a note of its own and its own rows: the words select for that item only. A tag or person
 that one item drops stops being shared, and the composite's note that names it counts as dismissed, so the
@@ -293,7 +293,7 @@ as spelled, from a tap. The UI has no text about case.
 | Source of a note | Parses? |
 |---|---|
 | The add and edit page, typed | yes, live |
-| The composite editor's note | yes: tags found become shared tags of every item (TP-24) |
+| The note of a composite, on the same page | yes: tags found become shared tags of every item (TP-24) |
 | An item's own note in its sheet | yes, for that item only |
 | CSV import | a switch on the column screen (TP-31), linking existing tags and people only |
 | Bank rows, statements, notifications, app scan, PSD2 (external accounts) | never; the text is machine text |
@@ -932,7 +932,7 @@ abstract class LabelStore {
 ```
 
 The code is in `struct/labels.dart`. `UnsavedLabels` there holds the new tags and people of a page (§4.1).
-`NoteLabels` has one, and `CompositeDraft.unsavedLabels` is the one that a composite's editor, its item
+`NoteLabels` has one, and `CompositeDraft.unsavedLabels` is the one that a composite's page, its item
 sheets and the receipt review share. A page that keeps item drafts of its own adds a `LabelHolder` to it, which
 says which labels the drafts have and takes a label off them when it is gone. The widgets take a `LabelKind`: `NoteLabelRow`, `LabelFilterRow`,
 `EditLabelsPage`, `EditLabelPopup`, and the entry chips (`UserTagChip` for tags, the same drawing with `@`
@@ -955,7 +955,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | TP2 Tables, migration, sync, export | `database/tables.dart`, `struct/sharedSync.dart`, `struct/cashewExport.dart` | `test/migration_test.dart`, `test/people_sync_test.dart`, `test/copied_labels_test.dart`, `test/cashew_export_test.dart` |
 | TP3 Shared label layer, the tags and people pages | `struct/labels.dart`, `pages/editLabelsPage.dart`, `pages/editTagsPage.dart`, `pages/editPeoplePage.dart` | `test/labels_pages_test.dart`, `test/tags_test.dart` |
 | TP4 Browsable lists | `widgets/browsableChips.dart`, `widgets/itemPickerSheet.dart`, `widgets/accountPicker.dart`, `widgets/selectCategory.dart`, `widgets/selectChips.dart` | `test/browsable_chips_test.dart`, `test/account_picker_test.dart`, `test/chip_highlight_test.dart` |
-| TP5 Transaction page | `struct/noteLabels.dart`, `widgets/noteLabelWidgets.dart`, `pages/addTransactionPage.dart`, `pages/compositeTransactionPage.dart` | `test/note_labels_test.dart`, `test/note_labels_pages_test.dart`, `test/receipt_review_labels_test.dart` |
+| TP5 Transaction page | `struct/noteLabels.dart`, `widgets/noteLabelWidgets.dart`, `pages/addTransactionPage.dart` | `test/note_labels_test.dart`, `test/note_labels_pages_test.dart`, `test/receipt_review_labels_test.dart` |
 | TP6 Old notes, the CSV switch | `struct/tagsFromNotes.dart`, `pages/tagsFromNotesPage.dart`, `struct/csvNoteLabels.dart`, `widgets/importCSVNoteLabels.dart` | `test/tags_from_notes_test.dart`, `test/tags_from_notes_pages_test.dart` |
 | TP7 Filters, chips in lists | `pages/transactionFilters.dart`, `widgets/transactionEntry/transactionEntryTag.dart`, `widgets/transactionEntry/chipLine.dart`, `widgets/transactionsListLayoutSheet.dart` | `test/people_filters_test.dart`, `test/chip_line_test.dart`, `test/label_line_test.dart` |
 

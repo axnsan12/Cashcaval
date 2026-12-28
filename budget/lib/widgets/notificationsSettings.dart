@@ -4,7 +4,7 @@ import 'dart:math';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
-import 'package:budget/pages/compositeTransactionPage.dart' show openStoredTransaction;
+import 'package:budget/pages/openTransaction.dart' show openStoredTransaction;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/initializeNotifications.dart';
 import 'package:budget/struct/notificationPlans.dart';

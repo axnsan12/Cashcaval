@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:budget/database/tables.dart';
-import 'package:budget/pages/compositeTransactionPage.dart';
+import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/external/reviewActions.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/ai/geminiClient.dart';
@@ -15,6 +15,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'fakes/memory_secret_store.dart';
+import 'helpers/itemized_page.dart';
 import 'helpers/matching_fixture.dart';
 import 'helpers/review_harness.dart';
 import 'helpers/settle_io.dart';
@@ -80,9 +81,7 @@ void main() {
     ExternalTransaction bankRow = await dbWork(tester, () => f.external("CORNER MARKET"));
     await pumpAndRun(
         tester, (context) async => await reviewSplit(context, bankRow, f.account));
-    CompositeDraft draft = tester
-        .widget<CompositeTransactionPage>(find.byType(CompositeTransactionPage))
-        .draft;
+    CompositeDraft draft = draftOnPage(tester);
     expect(draft.total, -50);
 
     await tapKey(tester, "scan-receipt");
@@ -95,8 +94,8 @@ void main() {
     await tapKey(tester, "receipt-use-items");
     expect(draft.total, -50);
 
-    await tapKey(tester, "composite-save");
-    await settleIo(tester, until: disappears(find.byType(CompositeTransactionPage)));
+    await tapKey(tester, "save-transaction");
+    await settleIo(tester, until: disappears(find.byType(AddTransactionPage)));
     List<Transaction> saved =
         await dbWork(tester, () => f.db.select(f.db.transactions).get());
     expect(saved.map((t) => t.amount), unorderedEquals([-6.40, -14.90, -28.70]));

@@ -2,16 +2,12 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/struct/compositeTransactions.dart';
-import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionItems.dart';
 import 'package:budget/widgets/compositeItemSheet.dart';
-import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/openPopup.dart';
-import 'package:budget/widgets/openSnackbar.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
 // These take the context of the page. The box of the items can scroll out of view behind a sheet, and the change would
 // then be lost.
@@ -22,14 +18,13 @@ Future<bool> editTransactionItem(
     BuildContext context, TransactionItems items, int? index) async {
   CompositeDraft draft = items.draft;
   CompositeItemDraft item =
-      index == null ? await items.newItem(database) : draft.items[index];
+      index == null ? items.newItem() : draft.items[index];
   if (!context.mounted) return false;
   CompositeItemSheetResult? result = await openCompositeItemSheet(
     context,
     item: item,
     draft: draft,
     isNew: index == null,
-    canDelete: index == null || index != draft.notItemizedIndex,
   );
   if (!context.mounted) return false;
   if (result == null) {
@@ -45,18 +40,6 @@ Future<bool> editTransactionItem(
     items.add(result.item!);
   } else {
     items.replace(index, result.item!);
-  }
-  if (items.rest case CompositeItemDraft rest) {
-    AllWallets wallets = Provider.of<AllWallets>(context, listen: false);
-    openSnackbar(SnackbarMessage(
-      title: "rest-amount".tr(args: [
-        convertToMoney(wallets, rest.amount,
-            currencyKey: draft.currencyIn(wallets.indexedByPk[draft.walletPk]))
-      ]),
-      icon: appStateSettings["outlinedIcons"]
-          ? Icons.receipt_long_outlined
-          : Icons.receipt_long_rounded,
-    ));
   }
   return true;
 }

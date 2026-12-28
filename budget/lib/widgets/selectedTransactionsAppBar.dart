@@ -34,7 +34,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:budget/widgets/countNumber.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
-import 'package:budget/pages/compositeTransactionPage.dart';
+import 'package:budget/pages/openTransaction.dart';
 import 'package:budget/struct/compositeSelection.dart';
 import 'package:budget/struct/compositeTransactions.dart'
     show canSplit, repairComposites;

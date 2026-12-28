@@ -5,7 +5,7 @@ import 'dart:typed_data';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart' show pushRoute;
-import 'package:budget/pages/compositeTransactionPage.dart';
+import 'package:budget/pages/openTransaction.dart';
 import 'package:budget/pages/receiptReviewPage.dart';
 import 'package:budget/struct/attachmentCompression.dart';
 import 'package:budget/struct/compositeTransactions.dart';
@@ -46,6 +46,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers/category_picker.dart';
 import 'helpers/file_storage.dart';
+import 'helpers/itemized_page.dart';
 import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
 
@@ -682,27 +683,25 @@ void main() {
     keptReceiptPhotos = kept;
     await pumpAndOpen(
       tester,
-      (context) => pushRoute(
+      (context) => openDraft(
         context,
-        CompositeTransactionPage(
-          draft: CompositeDraft(walletPk: "card", date: when, items: [
-            CompositeItemDraft(
-                name: "Bread",
-                amount: -9.50,
-                kind: CompositeItemKind.expense,
-                categoryPk: "food"),
-            CompositeItemDraft(
-                name: "Milk",
-                amount: -6.40,
-                kind: CompositeItemKind.expense,
-                categoryPk: "food"),
-          ]),
-        ),
+        CompositeDraft(walletPk: "card", date: when, items: [
+          CompositeItemDraft(
+              name: "Bread",
+              amount: -9.50,
+              kind: CompositeItemKind.expense,
+              categoryPk: "food"),
+          CompositeItemDraft(
+              name: "Milk",
+              amount: -6.40,
+              kind: CompositeItemKind.expense,
+              categoryPk: "food"),
+        ]),
       ),
     );
-    await tester.tap(find.byKey(const ValueKey("composite-save")));
+    await tester.tap(find.byKey(const ValueKey("save-transaction")));
     await settle(tester);
-    expect(find.byType(CompositeTransactionPage), findsNothing);
+    expect(find.byType(AddTransactionPage), findsNothing);
     expect(keptReceiptPhotos, same(kept));
     await dismissSnackbars(tester);
   });

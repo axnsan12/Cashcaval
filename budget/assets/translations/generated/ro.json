@@ -1596,8 +1596,6 @@
   "one-category": "1 categorie",
   "one-item": "1 articol",
   "quantity": "Cantitate",
-  "rest": "rest",
-  "rest-amount": "Rest: {}",
   "split-into-items": "Împarte în articole",
   "tap-to-change": "atinge pentru a schimba",
   "transfer-from": "De la",
@@ -3261,8 +3259,6 @@
   "transaction-added-on": "Adăugată pe {}",
   "receipt-photo-not-attached": "Fotografia bonului nu a fost atașată",
   "try-again": "Încearcă din nou",
-  "couldnt-save-transaction": "Tranzacția nu a putut fi salvată",
-  "couldnt-save-transaction-description": "Tot ce ai introdus este încă aici, așa că poți încerca din nou.",
   "changelog-unusual-dates": "Datele neobișnuite ies în evidență",
   "changelog-unusual-dates-description": "O dată de acum mai mult de o lună sau din viitor are un calendar portocaliu. Dacă a fost citită de pe bon, salvarea îți cere să o confirmi. Un mesaj arată ziua unei tranzacții noi când nu este azi.",
   "changelog-receipt-upload": "Bonurile se salvează întâi",
@@ -3915,5 +3911,13 @@
   "show-n-more": "Arată încă {}",
   "changelog-items-on-page": "Articole pe pagina tranzacției",
   "changelog-items-on-page-description": "Împarte o tranzacție în articole în timp ce o adaugi sau o editezi. Bugetele, obiectivele, etichetele și persoanele se pun pe toate articolele sau doar pe unele.",
-  "item-needs-name": "Un articol nu are nume"
+  "item-needs-name": "Un articol nu are nume",
+  "merge-item-question": "Unești articolul?",
+  "merge-list-items": "Listează articolele în notă",
+  "merge-one-line": "1 rând",
+  "merge-n-lines": "{} rânduri",
+  "merge-lines-fit": "Încap {} din {} rânduri",
+  "merge-budgets-differ": "Articolele au bugete diferite. Nu se păstrează niciunul.",
+  "merge-goals-differ": "Articolele au obiective diferite. Nu se păstrează niciunul.",
+  "merge-links-differ": "Articolele sunt legate de tranzacții diferite. Nu se păstrează nicio legătură."
 }

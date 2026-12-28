@@ -14,7 +14,7 @@ import 'package:budget/widgets/transactionEntry/incomeAmountArrow.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
 import 'package:budget/widgets/viewAllTransactionsButton.dart';
 import 'package:budget/struct/compositeTransactions.dart';
-import 'package:budget/pages/compositeTransactionPage.dart';
+import 'package:budget/pages/openTransaction.dart';
 import 'package:budget/struct/listGrouping.dart';
 import 'package:budget/widgets/transactionEntry/compositeRows.dart';
 import 'package:budget/widgets/transactionEntry/connectorLine.dart';

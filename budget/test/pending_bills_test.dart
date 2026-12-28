@@ -1,5 +1,5 @@
 import 'package:budget/database/tables.dart';
-import 'package:budget/pages/compositeTransactionPage.dart';
+import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/external/reviewActions.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/struct/compositeTransactions.dart';
@@ -21,6 +21,7 @@ import 'package:flutter/material.dart' hide Table;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/itemized_page.dart';
 import 'helpers/matching_fixture.dart';
 import 'helpers/review_harness.dart';
 import 'helpers/widget_harness.dart';
@@ -315,14 +316,14 @@ void main() {
       draft = (await loadCompositeDraft(f.db, bill))!;
     });
     ExternalTransaction row = await dbWork(tester, () => f.external("PAYPOINT"));
-    await pumpAndPush(tester, CompositeTransactionPage(draft: draft), size: const Size(400, 2600));
+    await pumpAndRun(tester, (context) => openDraft(context, draft), size: const Size(400, 2600));
     await tester.enterText(find.widgetWithText(TextFormField, "Voltmobile").first, "Phone");
     await tester.pump();
     await tapKey(tester, "external-transaction-ghost-chip");
     expect(find.textContaining("Linking marks the transaction paid."), findsOneWidget);
     await tapKey(tester, "external-pick-row-" + row.externalTransactionPk);
     await tapKey(tester, "external-pick-link");
-    expect(find.byType(CompositeTransactionPage), findsNothing);
+    expect(find.byType(AddTransactionPage), findsNothing);
     expect(await amounts(tester, f, bill), [-45, -20, -25]);
     expect(await paid(tester, f, bill), everyElement(isTrue));
     expect((await dbWork(tester, () => mainTransaction(f.db, wholeCompositeKey(bill))))!.name, "Phone");

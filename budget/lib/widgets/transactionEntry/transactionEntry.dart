@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/currencyFunctions.dart';
-import 'package:budget/pages/compositeTransactionPage.dart' show openStoredTransaction;
+import 'package:budget/pages/openTransaction.dart' show openStoredTransaction;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/slateKeys.dart' show isSlateCorrection;
 import 'package:budget/struct/listenableSelector.dart';

@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart' show popPage, pushRoute;
 import 'package:budget/pages/addTransactionPage.dart';
-import 'package:budget/pages/compositeTransactionPage.dart';
+import 'package:budget/pages/openTransaction.dart';
 import 'package:budget/pages/correctBalancePage.dart';
 import 'package:budget/pages/transferBalancePage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
@@ -155,7 +155,7 @@ void main() {
         if (context.mounted) openCompositeEditor(context, bill);
       });
       await saveAndTap(tester, db, "Save Changes", again ? button("Save Changes") : find.text("Plan"));
-      expect(find.byType(CompositeTransactionPage), findsNothing);
+      expect(find.byType(AddTransactionPage), findsNothing);
       expect(find.byType(CompositeItemSheet), findsNothing);
       expect(await amounts(tester, db), [-45, -20]);
     });

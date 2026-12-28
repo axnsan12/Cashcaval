@@ -198,8 +198,8 @@ raw text stays as the bank wrote it.
 
 ### 3.5 Receipts, transfers, subscriptions, refunds, search (TC-11 to TC-14)
 
-- **Receipt** (TC-11): the editor works in the receipt's currency. Items, unit prices, Keep Total and "not
-  itemized" are in EUR. The header shows "≈ lei234.58" in the place of the category's name, as the add page does, and
+- **Receipt** (TC-11): the page works in the receipt's currency. Items, unit prices, Keep Total and "not
+  itemized" are in EUR. The header shows "≈ lei234.58" in the place of the category's name, as for every transaction, and
   the rate line.
 - **Transfer** (TC-12): the user types 100 on the EUR side. The only new thing on the page is the "≈" before the lei497
   of the other side.
@@ -529,5 +529,5 @@ Decided within the design, because they follow from what exists:
 | TC1 Columns and showing | `struct/transactionCurrency.dart` (the writer and the repair), `database/datedRatesSql.dart`, `struct/currencyFunctions.dart`, `struct/syncRegistry.dart`, `widgets/transactionEntry/transactionEntryAmount.dart`, `widgets/totalConversionSheet.dart` | `test/transaction_currency_test.dart`, `test/dated_rates_sql_test.dart`, `test/shared_sync_test.dart`, `test/migration_test.dart` |
 | TC2 Entering | `pages/addTransactionPage.dart`, `widgets/selectAmount.dart`, `widgets/selectCurrencySheet.dart`, `widgets/paymentRateSheet.dart`, `struct/bulkEdit.dart`, `struct/upcomingTransactionsFunctions.dart`, `struct/appLinkRoutes.dart` | `test/payment_currency_page_test.dart`, `test/payment_currency_edits_test.dart` |
 | TC3 The bank | `struct/external/settlement.dart` (§5.3), `matching.dart`, `matchRunner.dart`, `merge.dart`, `decisions.dart` and `enableBanking/psd2Rows.dart` beside it, `widgets/externalMatchCard.dart`, `pages/external/reviewQueuePage.dart` | `test/external_settlement_test.dart`, `test/external_settlement_page_test.dart`, `test/external_settlement_sync_test.dart`, `test/cancelled_pairs_currency_test.dart`, `test/psd2_rows_test.dart` |
-| TC4 Receipts | `struct/compositeCurrency.dart` (the split), `struct/compositeTransactions.dart`, `pages/compositeTransactionPage.dart`, `struct/receiptScan.dart`, `pages/receiptReviewPage.dart` | `test/composite_currency_test.dart`, `test/composite_currency_page_test.dart`, `test/receipt_scan_flow_test.dart` |
+| TC4 Receipts | `struct/compositeCurrency.dart` (the split), `struct/compositeTransactions.dart`, `pages/addTransactionPage.dart`, `struct/receiptScan.dart`, `pages/receiptReviewPage.dart` | `test/composite_currency_test.dart`, `test/composite_currency_page_test.dart`, `test/receipt_scan_flow_test.dart` |
 | TC5 Transfers, refunds, goals and loans | `struct/balanceTransfer.dart` (`TransferAmounts`, `followingLeg`), `pages/transferBalancePage.dart`, `struct/transactionLinks.dart` (`MoneyBack`), `widgets/transactionLinksSection.dart`, `database/datedRatesSql.dart` (`amountTowardObjective`), `struct/loansPage.dart` | `test/transfer_currency_test.dart`, `test/refund_currency_test.dart` |

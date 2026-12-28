@@ -1,6 +1,5 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/addTransactionPage.dart';
-import 'package:budget/pages/compositeTransactionPage.dart';
 import 'package:budget/pages/external/externalTransactionPage.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/external/decisions.dart';
@@ -10,6 +9,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'helpers/itemized_page.dart';
 import 'helpers/matching_fixture.dart';
 import 'helpers/review_harness.dart';
 import 'helpers/statement_harness.dart' show setUpStatementTests;
@@ -147,7 +147,7 @@ void main() {
 
     await tester.pumpWidget(Container());
     CompositeDraft loaded = (await dbWork(tester, () => loadCompositeDraft(f.db, compositePk)))!;
-    await pumpAndPush(tester, CompositeTransactionPage(draft: loaded), size: const Size(400, 2400));
+    await pumpAndRun(tester, (context) => openDraft(context, loaded), size: const Size(400, 2400));
     expect(chip(), findsOneWidget);
     expect(find.descendant(of: chip(), matching: find.text("Seen by Northbank card")),
         findsOneWidget);

@@ -341,12 +341,13 @@ When it is due:
 
 ### 4.4 The composite editor (RT-07) and splitting
 
-- The type chips and the repeat block of the add page stand between the date and the accounts, as on the add page. A
-  due receipt also has the "Pay?" button beside "Save Changes".
-- "Include Amount" is hidden while a receipt is scheduled, as on the add page.
+- A receipt is edited on the add and edit page ([transaction-editor.md](transaction-editor.md)), so it has the type chips
+  and the repeat block of every transaction, but for Lent and Borrowed. A due receipt also has the "Pay?" button beside
+  "Save Changes".
+- "Include Amount" is hidden while a receipt is scheduled, as for every transaction.
 - "Split into Items" shows for upcoming, subscription and repetitive transactions too, wherever it is. Lent
   and borrowed ones still have none, and neither has a transfer.
-- The card of the linked transactions stands under the card "Items" (RT-19). It is the card of §4.8, for the whole
+- The card of the linked transactions stands where it is for every transaction (§4.8). It is one card for the whole
   transaction and its items together. A row for an item names it: "Refund · Board game · Dec 26".
 - "Add Refund", "Add Fee" and "Link To…" are in the menu of the page, for the whole transaction. The sheet of an
   item has them as buttons, for the item.
@@ -607,7 +608,7 @@ one (§5.2).
 | `struct/upcomingTransactionsFunctions.dart` | `markAsPaid`, `markAsSkipped`, `undoPayment`, `removePayment`, `markSubscriptionsAsPaid`, `markUpcomingAsPaid` and `openPayPopup` work on an entry: a transaction, a transfer or a composite, with the linked ones that go along. The popups of lent and borrowed transactions stay as they are |
 | `struct/transactionLinks.dart` | Rules by kind, what goes along, the repair |
 | `widgets/transactionLinksSection.dart`, `widgets/linkPickerSheet.dart` | The cards "Fees" and "Other Side", the two questions about linked transactions, the kind Fee |
-| `pages/addTransactionPage.dart` | The type chips and the repeat block move to a widget of their own, which the composite editor and the Transfer page share. The conditions of "Split into Items". The new cards and questions |
+| `pages/addTransactionPage.dart` | The type chips and the repeat block move to a widget of their own, which the Transfer page shares. The conditions of "Split into Items". The new cards and questions |
 | `widgets/selectedTransactionsAppBar.dart` | The question about linked transactions for a selection; copies that keep their links to each other |
 | `pages/transferBalancePage.dart`, `struct/balanceTransfer.dart` | Fees, the type chips and the repeat block |
 | `struct/compositeTransactions.dart` | The shared columns, `canSplit`, `repairComposites`, links to a whole composite when it is split, merged or dissolved |

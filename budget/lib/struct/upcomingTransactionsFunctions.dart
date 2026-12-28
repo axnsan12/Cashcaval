@@ -12,7 +12,7 @@ import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/struct/initializeNotifications.dart';
 import 'package:budget/struct/linkedFollow.dart';
 import 'package:budget/struct/transactionLinks.dart';
-import 'package:budget/pages/compositeTransactionPage.dart' show openStoredTransaction;
+import 'package:budget/pages/openTransaction.dart' show openStoredTransaction;
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/paidAmountsSheet.dart';

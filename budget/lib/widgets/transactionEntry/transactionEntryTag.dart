@@ -1,6 +1,6 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
-import 'package:budget/pages/compositeTransactionPage.dart' show openStoredTransaction;
+import 'package:budget/pages/openTransaction.dart' show openStoredTransaction;
 import 'package:budget/pages/objectivesListPage.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
 import 'package:budget/struct/defaultPreferences.dart' show labelLineLayoutType;

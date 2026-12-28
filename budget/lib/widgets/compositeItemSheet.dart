@@ -51,14 +51,12 @@ class CompositeItemSheetResult {
 }
 
 // Opens the sheet for one item of `draft`. Returns null when the user closes it without Done, which Back, a swipe
-// and a tap outside ask about once something was changed. Without `canDelete`, as for the Not itemized amount, the
-// sheet has Cancel in place of Delete Item, and needs no name.
+// and a tap outside ask about once something was changed.
 Future<CompositeItemSheetResult?> openCompositeItemSheet(
   BuildContext context, {
   required CompositeItemDraft item,
   required CompositeDraft draft,
   required bool isNew,
-  bool canDelete = true,
 }) async {
   // Loaded before the sheet opens, so its heading starts in the category's colour.
   TransactionCategory? category = await _categoryOrNull(item.categoryPk);
@@ -75,7 +73,6 @@ Future<CompositeItemSheetResult?> openCompositeItemSheet(
       item: item.copy(),
       draft: draft,
       isNew: isNew,
-      canDelete: canDelete,
       category: category,
       subCategory: subCategory,
     ),
@@ -95,7 +92,6 @@ class CompositeItemSheet extends StatefulWidget {
     required this.item,
     required this.draft,
     required this.isNew,
-    this.canDelete = true,
     this.category,
     this.subCategory,
     super.key,
@@ -103,7 +99,6 @@ class CompositeItemSheet extends StatefulWidget {
   final CompositeItemDraft item;
   final CompositeDraft draft;
   final bool isNew;
-  final bool canDelete;
   // The item's category and subcategory as the sheet opens.
   final TransactionCategory? category;
   final TransactionCategory? subCategory;
@@ -617,7 +612,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
               children: [
                 Expanded(
                   child: Button(
-                    label: widget.isNew || !widget.canDelete
+                    label: widget.isNew
                         ? "cancel".tr()
                         : "delete-item".tr(),
                     expandedLayout: true,
@@ -625,7 +620,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
                     textColor: Theme.of(context)
                         .colorScheme
                         .onSecondaryContainer,
-                    onTap: () => widget.isNew || !widget.canDelete
+                    onTap: () => widget.isNew
                         ? popRoute(context)
                         : popRoute(
                             context,
@@ -679,10 +674,9 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
     return null;
   }
 
-  // Whether the name is empty. An item that is saved without one holds the Not itemized amount, which can't be deleted,
-  // so the user's own items need a name. A transfer is called after its account.
-  bool get nameMissing =>
-      !item.isTransfer && widget.canDelete && nameController.text.trim() == "";
+  // Whether the name is empty. An item that is saved without one holds the Not itemized amount, so the user's own items
+  // need a name. A transfer is called after its account.
+  bool get nameMissing => !item.isTransfer && nameController.text.trim() == "";
   late bool shownNameMissing = nameMissing;
   final FocusNode nameFocus = FocusNode();
 

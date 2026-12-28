@@ -3,6 +3,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/struct/balanceTransfer.dart' show roundToDecimals;
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/currencyFunctions.dart' show amountRatioFromToCurrency;
+import 'package:budget/struct/repeatDay.dart';
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/struct/upcomingTransactionsFunctions.dart' show updatePredictableKey;
@@ -76,7 +77,7 @@ class MainChange {
               now.type != TransactionSpecialType.upcoming &&
               (was.reoccurrence != now.reoccurrence ||
                   was.periodLength != now.periodLength ||
-                  was.repeatDay != now.repeatDay ||
+                  repeatDayOf(before) != repeatDayOf(after) ||
                   was.endDate != now.endDate)),
       account: before.walletFk != after.walletFk,
     );

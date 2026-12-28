@@ -52,7 +52,7 @@ void main() {
   late List<Object?> calls;
 
   Future<TransactionItems> pumpBox(WidgetTester tester, CompositeDraft draft,
-      {double textScale = 1, int photos = 0}) async {
+      {double textScale = 1, int photos = 0, bool loading = false}) async {
     await loadTestSettings({"selectedWalletPk": "card"});
     tester.view.physicalSize = const Size(360, 1400);
     tester.view.devicePixelRatio = 1;
@@ -64,8 +64,9 @@ void main() {
     addTearDown(items.dispose);
     List<TransactionWallet> accounts = [wallet("card", "Card"), wallet("savings", "Savings")];
     Map<String, TransactionCategory> categories = {
-      for (TransactionCategory c in [category("food", "Food"), category("home", "Home")])
-        c.categoryPk: c
+      if (!loading)
+        for (TransactionCategory c in [category("food", "Food"), category("home", "Home")])
+          c.categoryPk: c
     };
     await tester.pumpWidget(EasyLocalization(
       supportedLocales: const [Locale("en")],
@@ -144,6 +145,16 @@ void main() {
     await tester.tap(find.byKey(const ValueKey("not-itemized")));
     await tester.tap(find.byKey(const ValueKey("scan-receipt")));
     expect(calls, [1, null, "Food", "scan"]);
+  });
+
+  testWidgets('the open amount asks for a category only when it has none', (tester) async {
+    await pumpBox(tester, bill(total: -50, list: []), loading: true);
+    expect(find.text("Not itemized"), findsOneWidget);
+    expect(find.textContaining("Select Category"), findsNothing);
+    expect(find.text("tap to change"), findsOneWidget);
+
+    await pumpBox(tester, bill(total: -50, list: [])..categoryPk = null);
+    expect(find.text("Select Category · tap to change"), findsOneWidget);
   });
 
   testWidgets('more than the total offers no category', (tester) async {

@@ -18,6 +18,7 @@ class TransactionItemsSection extends StatefulWidget {
     required this.onEdit,
     required this.onPickRestCategory,
     required this.onScan,
+    required this.onCategoriesDeleted,
     this.photosToAttach = 0,
     super.key,
   });
@@ -26,6 +27,8 @@ class TransactionItemsSection extends StatefulWidget {
   final void Function(int? index) onEdit;
   final void Function(TransactionCategory? current) onPickRestCategory;
   final VoidCallback onScan;
+  // Called when a main category is deleted while the box shows, with the keys of the ones that are left.
+  final void Function(Set<String> mains) onCategoriesDeleted;
   final int photosToAttach;
 
   @override
@@ -44,9 +47,13 @@ class _TransactionItemsSectionState extends State<TransactionItemsSection> {
   void initState() {
     super.initState();
     subscriptions = [
-      database.watchAllCategories().listen((all) => setState(() {
-            categories = {for (TransactionCategory c in all) c.categoryPk: c};
-          })),
+      database.watchAllCategories().listen((all) {
+        Iterable<String> before = categories.keys;
+        setState(() => categories = {for (TransactionCategory c in all) c.categoryPk: c});
+        if (!before.every(categories.containsKey)) {
+          widget.onCategoriesDeleted(categories.keys.toSet());
+        }
+      }),
       database.watchAllAddableBudgets().listen((all) => setState(() {
             budgets = {for (Budget b in all) b.budgetPk: b};
           })),
@@ -80,9 +87,6 @@ class _TransactionItemsSectionState extends State<TransactionItemsSection> {
   @override
   Widget build(BuildContext context) {
     loadLinkTargets();
-    if (categories.isNotEmpty) {
-      widget.items.dropDeletedCategories(categories.keys.toSet());
-    }
     return TransactionItemsBox(
       items: widget.items,
       categories: categories,

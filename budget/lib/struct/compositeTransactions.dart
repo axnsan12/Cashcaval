@@ -645,38 +645,6 @@ bool takeItemsOff(CompositeDraft draft, Set<String> pks, {bool lowerTotal = fals
   return false;
 }
 
-// A total that a draft no longer keeps, with the item that held its Not itemized amount and the place the
-// item had, or null when no item held it.
-typedef KeptTotal = ({double total, (CompositeItemDraft, int)? held});
-
-// Stops keeping the total of a draft, whose Not itemized amount goes with it. Returns what keepTotalOf
-// needs to bring both back, or null when no amount went. The item that held it stays when it can be one
-// that the user made: when it has a note, or a goal or a budget that the other items don't have, or when
-// another item has no name either. It also stays when it is the only one.
-KeptTotal? stopKeepingTotal(CompositeDraft draft) {
-  double total = draft.total!;
-  bool hadLine = draft.notItemized != 0;
-  int? held = draft.notItemizedIndex;
-  draft.total = null;
-  if (hadLine) return (total: total, held: null);
-  if (held == null ||
-      draft.items.length == 1 ||
-      draft.items[held].hasOwnDetails(goalAndBudgetsOfNewItem(draft)) ||
-      draft.items.where((item) => item.canBeRest).length > 1) return null;
-  return (total: total, held: (draft.items.removeAt(held), held));
-}
-
-// Keeps the total of a draft from now on: the one of `before`, whose Not itemized amount comes back with
-// what the items lack to it, or else the sum of the items. When the items come to more than the total of
-// `before`, their sum is kept too.
-void keepTotalOf(CompositeDraft draft, {KeptTotal? before}) {
-  draft.total = before?.total ?? draft.itemsSum;
-  if (before?.held case (CompositeItemDraft item, int place)) {
-    draft.items.insert(place.clamp(0, draft.items.length), item..amount = 0);
-  }
-  if (!_moveToRest(draft)) draft.total = draft.itemsSum;
-}
-
 // Puts a deleted item back into the draft of its composite, at the place `order`. `holder` is the item of
 // the draft that took up the amount when the item was deleted. It gives the amount back, and the total
 // grows by what it lacks. Without a holder the deletion changed the total, so a kept total grows by the

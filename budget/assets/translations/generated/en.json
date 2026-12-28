@@ -1596,8 +1596,6 @@
   "one-category": "1 category",
   "one-item": "1 item",
   "quantity": "Quantity",
-  "rest": "rest",
-  "rest-amount": "Rest: {}",
   "split-into-items": "Split into Items",
   "tap-to-change": "tap to change",
   "transfer-from": "From",
@@ -3261,8 +3259,6 @@
   "transaction-added-on": "Added on {}",
   "receipt-photo-not-attached": "The receipt photo wasn't attached",
   "try-again": "Try Again",
-  "couldnt-save-transaction": "Couldn't Save the Transaction",
-  "couldnt-save-transaction-description": "Everything you entered is still here, so you can try again.",
   "changelog-unusual-dates": "Unusual Dates Stand Out",
   "changelog-unusual-dates-description": "A date more than a month ago or in the future has an orange calendar. If it was read from a receipt, saving asks you to confirm it. A message names the day of a new transaction when it isn't today.",
   "changelog-receipt-upload": "Receipts Are Saved First",
@@ -3915,5 +3911,13 @@
   "show-n-more": "Show {} More",
   "changelog-items-on-page": "Items on the Transaction Page",
   "changelog-items-on-page-description": "Split a transaction into items while adding or editing it. Budgets, goals, tags and people go on all items, or on single ones.",
-  "item-needs-name": "An item needs a name"
+  "item-needs-name": "An item needs a name",
+  "merge-item-question": "Merge the item?",
+  "merge-list-items": "List Items in the Note",
+  "merge-one-line": "1 line",
+  "merge-n-lines": "{} lines",
+  "merge-lines-fit": "{} of {} lines fit",
+  "merge-budgets-differ": "Items have different budgets. None is kept.",
+  "merge-goals-differ": "Items have different goals. None is kept.",
+  "merge-links-differ": "Items are linked to different transactions. No link is kept."
 }

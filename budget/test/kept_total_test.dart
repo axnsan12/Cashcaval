@@ -253,68 +253,6 @@ void main() {
       await loadRecentlyDeletedTransactions();
       expect(await db.watchAllTransactionDeleteActivityLog().first, isEmpty);
     });
-
-    test('goes with Keep Total and comes back with it', () async {
-      String pk = await receipt([...market(), item("", -8, "home")], total: -30);
-      CompositeDraft draft = (await loadCompositeDraft(db, pk))!;
-      KeptTotal before = stopKeepingTotal(draft)!;
-      CompositeItemDraft held = before.held!.$1;
-      expect([draft.total, draft.itemsSum, draft.items.length], [null, -22, 3]);
-      // The cheese costs 1.00 more before Keep Total is on again.
-      draft.items[1].amount = -13;
-      keepTotalOf(draft, before: before);
-      expect([draft.total, draft.itemsSum, held.amount], [-30, -30, -7]);
-      expect(draft.items.last, held);
-      // Items that come to more than the total set a new one.
-      before = stopKeepingTotal(draft)!;
-      draft.items[1].amount = -40;
-      keepTotalOf(draft, before: before);
-      expect([draft.total, held.amount, saveBlocker(draft)], [-50, 0, null]);
-      await saveComposite(db, draft);
-      expect(await itemsIn(pk), [("Bread", -4), ("Cheese", -40), ("Soap", -6)]);
-    });
-
-    CompositeDraft draftOf(double total, List<CompositeItemDraft> items) => CompositeDraft(
-        walletPk: "card", date: march3, total: total, items: items, categoryPk: "food");
-
-    test('that no item holds yet comes back with Keep Total too', () {
-      CompositeDraft draft = draftOf(-30, market());
-      KeptTotal before = stopKeepingTotal(draft)!;
-      expect([draft.total, draft.notItemized], [null, 0]);
-      keepTotalOf(draft, before: before);
-      expect([draft.total, draft.notItemized], [-30, -8]);
-    });
-
-    test('of nothing brings no old total back', () {
-      CompositeDraft draft = draftOf(-15, [item("Bread", -10, "food"), item("Soap", -5, "home")]);
-      expect(stopKeepingTotal(draft), isNull);
-      draft.items.first.amount = -8;
-      keepTotalOf(draft);
-      expect([draft.total, draft.notItemized], [-13, 0]);
-    });
-
-    for ((String, CompositeItemDraft Function()) own in [
-      ("a note", () => item("", -5, "home")..note = "for the party"),
-      ("a goal", () => item("", -5, "home")..objectiveFk = "goal"),
-      ("a budget exclusion", () => item("", -5, "home")..budgetFksExclude = ["budget"]),
-    ]) {
-      test('stays without Keep Total and at nothing when it has ${own.$1}', () async {
-        CompositeDraft draft = draftOf(-15, [item("Bread", -10, "food"), own.$2()]);
-        expect(stopKeepingTotal(draft), isNull);
-        expect(draft.items, hasLength(2));
-        keepTotalOf(draft);
-        draft.items.first.amount = -15;
-        applyKeepTotal(draft, 0);
-        String pk = (await saveComposite(db, draft))!;
-        expect(await itemsIn(pk), [("Bread", -15), ("", 0)]);
-      });
-    }
-
-    test('stays without Keep Total when another item has no name either', () {
-      CompositeDraft draft = draftOf(-13, [item("", -8, "food"), item("", -5, "home")]);
-      expect(stopKeepingTotal(draft), isNull);
-      expect(draft.items, hasLength(2));
-    });
   });
 
   group('restoring an item', () {
@@ -401,7 +339,7 @@ void main() {
       var (Transaction cheese, _) = await delete("Cheese");
       CompositeDraft draft = (await loadCompositeDraft(db, pk))!;
       draft.items[2].quantity = null;
-      expect(stopKeepingTotal(draft), isNull);
+      draft.total = null;
       await saveComposite(db, draft);
       expect((await itemsIn(pk)).last, ("", -12));
       await restoreDeletedTransaction(db, cheese);

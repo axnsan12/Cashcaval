@@ -1,6 +1,6 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart' show pushRoute;
-import 'package:budget/pages/compositeTransactionPage.dart' show openStoredTransaction;
+import 'package:budget/pages/openTransaction.dart' show openStoredTransaction;
 import 'package:budget/pages/external/balanceHistoryPage.dart';
 import 'package:budget/pages/external/balanceLineRow.dart';
 import 'package:budget/pages/external/cleanSlateSheet.dart';

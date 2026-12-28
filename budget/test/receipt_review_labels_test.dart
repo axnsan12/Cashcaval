@@ -2,9 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:budget/database/tables.dart';
-import 'package:budget/functions.dart' show pushRoute;
-import 'package:budget/pages/addTransactionPage.dart' show TransactionNotesTextInput;
-import 'package:budget/pages/compositeTransactionPage.dart';
+import 'package:budget/pages/addTransactionPage.dart' show AddTransactionPage, TransactionNotesTextInput;
 import 'package:budget/pages/editLabelsPage.dart' show EditLabelPopup;
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
@@ -24,6 +22,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/memory_secret_store.dart';
+import 'helpers/itemized_page.dart';
 import 'helpers/external_pages_harness.dart';
 import 'helpers/file_storage.dart';
 import 'helpers/settle_io.dart' show disappears, settleIo;
@@ -118,7 +117,7 @@ void main() {
     await pumpAndOpen(
       tester,
       (context) =>
-          pushRoute(context, CompositeTransactionPage(draft: draft)),
+          openDraft(context, draft),
     );
     await settle(tester);
     await tap(tester, find.byKey(const ValueKey("scan-receipt")));
@@ -155,8 +154,8 @@ void main() {
 
   Future<void> useItemsAndSave(WidgetTester tester) async {
     await tap(tester, find.byKey(const ValueKey("receipt-use-items")));
-    await tap(tester, find.byKey(const ValueKey("composite-save")));
-    expect(find.byType(CompositeTransactionPage), findsNothing);
+    await tap(tester, find.byKey(const ValueKey("save-transaction")));
+    expect(find.byType(AddTransactionPage), findsNothing);
     await dismissSnackbars(tester);
   }
 
@@ -297,7 +296,7 @@ void main() {
     await settle(tester);
     await tap(tester, find.text("+ #weekly"));
     await tap(tester, find.text("+ @ana"));
-    await tap(tester, find.byKey(const ValueKey("composite-save")));
+    await tap(tester, find.byKey(const ValueKey("save-transaction")));
 
     // The labels of each item by name, and the names of all labels.
     Future<List<Object>> labels() => dbRun(tester, () async {
@@ -331,7 +330,7 @@ void main() {
       },
     ];
 
-    await settleIo(tester, until: disappears(find.byType(CompositeTransactionPage)));
+    await settleIo(tester, until: disappears(find.byType(AddTransactionPage)));
     String filePk = (await dbRun(tester, () => db.select(db.namedFiles).get())).single.filePk;
     expect(await savedNote(), "Groceries #weekly @ana\n${fileLinkOf(filePk)}");
     expect(await labels(), expected);

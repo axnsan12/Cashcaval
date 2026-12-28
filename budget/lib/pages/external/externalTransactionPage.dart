@@ -12,7 +12,7 @@ import 'package:budget/pages/external/pairActions.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart' show ExternalRowSuggestion;
 import 'package:budget/pages/external/reviewActions.dart';
 import 'package:budget/pages/external/typedTransactionSheet.dart' show openEditTypedTransaction;
-import 'package:budget/pages/compositeTransactionPage.dart'
+import 'package:budget/pages/openTransaction.dart'
     show openCompositeEditor, openStoredTransaction;
 import 'package:budget/pages/renameRules/editRenameRulePage.dart';
 import 'package:budget/pages/renameRules/renameRuleLabels.dart';

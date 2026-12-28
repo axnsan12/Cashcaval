@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/addTransactionPage.dart';
-import 'package:budget/pages/compositeTransactionPage.dart';
 import 'package:budget/pages/editLabelsPage.dart' show EditLabelPopup;
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
@@ -23,6 +22,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/itemized_page.dart';
 import 'helpers/external_pages_harness.dart';
 import 'helpers/widget_harness.dart';
 
@@ -869,7 +869,7 @@ void main() {
       phoneScreen(tester, height: 2400);
       await pumpAndOpen(
         tester,
-        (context) => pushRoute(context, CompositeTransactionPage(draft: draft)),
+        (context) => openDraft(context, draft),
       );
       await settle(tester);
       Finder note = find.descendant(
@@ -888,7 +888,7 @@ void main() {
         ["p-dan"],
         ["p-dan"],
       ]);
-      Finder save = find.byKey(const ValueKey("composite-save"));
+      Finder save = find.byKey(const ValueKey("save-transaction"));
       await tester.ensureVisible(save);
       await settle(tester);
       await tester.tap(save);
@@ -914,7 +914,7 @@ void main() {
       phoneScreen(tester, height: 2400);
       await pumpAndOpen(
         tester,
-        (context) => pushRoute(context, CompositeTransactionPage(draft: draft)),
+        (context) => openDraft(context, draft),
       );
       await settle(tester);
       Finder note = find.descendant(
@@ -962,13 +962,7 @@ void main() {
       phoneScreen(tester, height: 2400);
       await pumpAndOpen(
         tester,
-        (context) => pushRoute(
-          context,
-          CompositeTransactionPage(
-            draft: draft,
-            openItemPk: sheet ? draft.items.first.transactionPk : null,
-          ),
-        ),
+        (context) => openDraft(context, draft, openItemPk: sheet ? draft.items.first.transactionPk : null),
       );
       await settle(tester);
       return draft;
@@ -986,7 +980,7 @@ void main() {
       // The deletion is saved already, so leaving asks nothing.
       await tester.binding.handlePopRoute();
       await settle(tester);
-      expect(find.byType(CompositeTransactionPage), findsNothing);
+      expect(find.byType(AddTransactionPage), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -1010,7 +1004,7 @@ void main() {
       expect(inRow(LabelKind.tag, "#kfc"), findsOneWidget);
       expect(find.descendant(of: find.byType(UserTagChip), matching: find.text("#kfc")), findsNothing);
       expect(await dbRun(tester, () => db.select(db.tags).get()), hasLength(3));
-      Finder save = find.byKey(const ValueKey("composite-save"));
+      Finder save = find.byKey(const ValueKey("save-transaction"));
       await tester.ensureVisible(save);
       await settle(tester);
       await tester.tap(save);
@@ -1044,20 +1038,19 @@ void main() {
         () => db.customStatement("CREATE TRIGGER invented_failure BEFORE INSERT ON transaction_to_tag_links "
             "BEGIN SELECT RAISE(ABORT, 'invented failure'); END"),
       );
-      Finder save = find.byKey(const ValueKey("composite-save"));
+      Finder save = find.byKey(const ValueKey("save-transaction"));
       await tester.ensureVisible(save);
       await settle(tester);
       await tester.tap(save);
       await settle(tester);
-      expect(find.text("Couldn't Save the Transaction"), findsOneWidget);
+      expect(find.text("Cannot Create Transaction"), findsOneWidget);
       expect(await stored(), isEmpty);
-      await tester.tap(find.text("OK"));
-      await settle(tester);
+      await dismissSnackbars(tester);
       expect(inRow(LabelKind.tag, "#kfc"), findsWidgets);
       await dbRun(tester, () => db.customStatement("DROP TRIGGER invented_failure"));
       await tester.tap(save);
       await settle(tester);
-      expect(find.byType(CompositeTransactionPage), findsNothing);
+      expect(find.byType(AddTransactionPage), findsNothing);
       expect(await stored(), [pk]);
       expect((await dbRun(tester, tagStore.usageCounts))[pk], 2);
       expect(tester.takeException(), isNull);
@@ -1077,7 +1070,7 @@ void main() {
       late Label synced;
       unawaited(tagStore.create("KFC").then((label) => synced = label));
       await settle(tester);
-      Finder save = find.byKey(const ValueKey("composite-save"));
+      Finder save = find.byKey(const ValueKey("save-transaction"));
       await tester.ensureVisible(save);
       await settle(tester);
       await tester.tap(save);
@@ -1150,7 +1143,7 @@ void main() {
       String pk = draft.unsavedLabels.of(LabelKind.tag).single.pk;
       expect(draft.items.map((i) => i.tagPks.contains(pk)), [true, false]);
       expect(await dbRun(tester, () => db.select(db.tags).get()), hasLength(3));
-      Finder save = find.byKey(const ValueKey("composite-save"));
+      Finder save = find.byKey(const ValueKey("save-transaction"));
       await tester.ensureVisible(save);
       await settle(tester);
       await tester.tap(save);
@@ -1210,10 +1203,7 @@ void main() {
       phoneScreen(tester, height: 2400);
       await pumpAndOpen(
         tester,
-        (context) => pushRoute(
-          context,
-          CompositeTransactionPage(draft: draft, openItemPk: draft.items.first.transactionPk),
-        ),
+        (context) => openDraft(context, draft, openItemPk: draft.items.first.transactionPk),
       );
       await settle(tester);
       Finder note = find.widgetWithText(TextField, "Notes");

@@ -9,6 +9,8 @@ class TransactionMenu extends StatelessWidget {
   const TransactionMenu({
     this.onSplit,
     this.onUndoSplit,
+    this.onMerge,
+    this.onRefundItems,
     this.onAddRefund,
     this.onAddFee,
     this.onDuplicate,
@@ -17,6 +19,8 @@ class TransactionMenu extends StatelessWidget {
   });
   final VoidCallback? onSplit;
   final VoidCallback? onUndoSplit;
+  final VoidCallback? onMerge;
+  final VoidCallback? onRefundItems;
   final VoidCallback? onAddRefund;
   final VoidCallback? onAddFee;
   final VoidCallback? onDuplicate;
@@ -40,6 +44,20 @@ class TransactionMenu extends StatelessWidget {
           label: "undo-split".tr(),
           icon: outlined ? Icons.merge_outlined : Icons.merge_rounded,
           action: onUndoSplit!,
+        ),
+      if (onMerge != null)
+        DropdownItemMenu(
+          id: "merge-items",
+          label: "merge-items".tr(),
+          icon: outlined ? Icons.merge_outlined : Icons.merge_rounded,
+          action: onMerge!,
+        ),
+      if (onRefundItems != null)
+        DropdownItemMenu(
+          id: "refund-items",
+          label: "refund-items".tr(),
+          icon: outlined ? Icons.undo_outlined : Icons.undo_rounded,
+          action: onRefundItems!,
         ),
       if (onAddRefund != null)
         DropdownItemMenu(

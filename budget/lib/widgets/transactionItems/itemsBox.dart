@@ -56,12 +56,12 @@ class TransactionItemsBox extends StatelessWidget {
     int decimals = draft.decimalsIn(account);
     String? mainCategoryPk = draft.rootCategory?.categoryPk;
     TransactionCategory? restCategory = categories[draft.restCategory?.categoryPk];
-    CompositeItemDraft? rest = items.rest;
     double notItemized = draft.notItemized;
     // What all items have shows on the page alone.
     List<String> shared = [...items.tagPks, ...items.personPks];
     String? budgetPk = items.budget.pk;
     String? goalPk = items.goal.pk;
+    String? sharedMainKey = items.sharedMainKey;
     int hidden = draft.items.length - items.shownCount;
     return Container(
       margin: const EdgeInsetsDirectional.symmetric(horizontal: 13),
@@ -129,11 +129,12 @@ class TransactionItemsBox extends StatelessWidget {
                   category: categories[
                       draft.items[i].categoryPk ?? balanceCorrectionCategoryPk],
                   mainCategoryPk: mainCategoryPk,
-                  isRest: identical(draft.items[i], rest),
                   account: account,
                   currency: currency,
                   decimals: decimals,
-                  linkTarget: linkTargets[draft.items[i].mainKey],
+                  linkTarget: draft.items[i].mainKey == sharedMainKey
+                      ? null
+                      : linkTargets[draft.items[i].mainKey],
                   back: allLinksOf(context)
                       .backByTarget[draft.items[i].transactionPk],
                   onTap: () => onEdit(i),
@@ -153,6 +154,7 @@ class TransactionItemsBox extends StatelessWidget {
               amount: notItemized,
               exceeds: draft.itemsExceedTotal,
               category: restCategory,
+              categoryLoading: categories.isEmpty && draft.restCategory != null,
               chips: [
                 ...countChips(
                   context,

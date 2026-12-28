@@ -65,12 +65,13 @@ void main() {
       [for (CompositeItemDraft i in items.draft.items) (i.name, i.amount)];
 
   group('the total', () {
-    test('keeps its direction when another amount is typed, and the rest takes the difference', () {
-      CompositeDraft draft = edit([item("Milk", -6.4), item("", -77.8)], total: -84.2);
+    test('keeps its direction when another amount is typed, and what is not itemized takes the difference', () {
+      CompositeDraft draft = edit([item("Milk", -6.4)], total: -84.2);
       items.setTotal(90);
       expect(items.total, -90);
       expect(draft.ownTotal, -90);
-      expect(amounts(), [("Milk", -6.4), ("", -83.6)]);
+      expect(amounts(), [("Milk", -6.4)]);
+      expect(draft.notItemized, -83.6);
       expect(changes, 1);
     });
 
@@ -81,21 +82,29 @@ void main() {
       expect(items.draft.notItemized, 20);
     });
 
-    test('follows the items without Keep Total, and comes back with the rest at its place', () {
-      edit([item("Milk", -6.4), item("", -70.9), item("Soap", -6.9)], total: -84.2);
+    test('follows the items without Keep Total, and comes back with it', () {
+      edit([item("Milk", -6.4), item("Soap", -6.9)], total: -84.2);
       items.setKeepTotal(false);
       expect(items.total, closeTo(-13.3, 1e-9));
       expect(amounts(), [("Milk", -6.4), ("Soap", -6.9)]);
 
       items.add(item("Bread", -10));
       expect(items.total, closeTo(-23.3, 1e-9));
-      expect(items.rest, isNull);
 
       items.setKeepTotal(true);
       expect(items.total, -84.2);
-      expect(amounts(), [("Milk", -6.4), ("", -60.9), ("Soap", -6.9), ("Bread", -10.0)]);
-      expect(items.rest!.amount, -60.9);
+      expect(amounts(), [("Milk", -6.4), ("Soap", -6.9), ("Bread", -10.0)]);
+      expect(items.draft.notItemized, -60.9);
       expect(changes, 3);
+    });
+
+    test('is what the items come to when they pass the one from before', () {
+      edit([item("Milk", -6.4)], total: -20);
+      items
+        ..setKeepTotal(false)
+        ..add(item("Bread", -30))
+        ..setKeepTotal(true);
+      expect((items.total, items.draft.notItemized, items.blocker), (-36.4, 0, null));
     });
 
     test('is what the items come to when Keep Total is turned on without an open amount before', () {
@@ -110,14 +119,17 @@ void main() {
   });
 
   group('changes of the list', () {
-    test('the rest takes up an item that is added, changed or removed', () {
-      edit([item("", -84.2)], total: -84.2);
+    test('changes what is not itemized, and no other item', () {
+      CompositeDraft draft = edit([item("", -20)], total: -84.2);
       items.add(item("Milk", -6.4));
-      expect(amounts(), [("", -77.8), ("Milk", -6.4)]);
+      expect(amounts(), [("", -20.0), ("Milk", -6.4)]);
+      expect(draft.notItemized, -57.8);
       items.replace(1, item("Milk", -4.2));
-      expect(amounts(), [("", -80.0), ("Milk", -4.2)]);
+      expect(amounts(), [("", -20.0), ("Milk", -4.2)]);
+      expect(draft.notItemized, -60);
       items.removeAt(1);
-      expect(amounts(), [("", -84.2)]);
+      expect(amounts(), [("", -20.0)]);
+      expect(draft.notItemized, -64.2);
       expect(changes, 3);
     });
 
@@ -140,23 +152,13 @@ void main() {
   });
 
   group('a new item', () {
-    late FinanceDatabase db;
-    setUp(() async {
-      db = FinanceDatabase(NativeDatabase.memory());
-      for ((String, bool) c in [("food", false), ("salary", true)]) {
-        await db.into(db.categories).insert(CategoriesCompanion.insert(
-            categoryPk: Value(c.$1), name: c.$1, order: 0, income: Value(c.$2)));
-      }
-    });
-    tearDown(() => db.close());
-
-    test('starts with what the total lacks, and with what all items share', () async {
+    test('starts with what the total lacks, and with what all items share', () {
       edit([
         item("Milk", -6.4, goal: "trip", tags: ["weekly", "gift"]),
         item("Soap", -6.9, goal: "trip", tags: ["weekly"]),
       ], total: -84.2)
           .newItemTagPks = ["weekly", "own of the open amount"];
-      CompositeItemDraft added = await items.newItem(db);
+      CompositeItemDraft added = items.newItem();
       expect(added.amount, closeTo(-70.9, 1e-9));
       expect(added.kind, CompositeItemKind.expense);
       expect(added.categoryPk, "food");
@@ -167,19 +169,17 @@ void main() {
       expect(changes, 0);
     });
 
-    test('takes its kind from the category when the total lacks nothing', () async {
-      edit([], category: "salary");
-      expect((await items.newItem(db)).kind, CompositeItemKind.income);
-      edit([], category: "food");
-      expect((await items.newItem(db)).kind, CompositeItemKind.expense);
+    test('goes the way of the transaction when the total lacks nothing', () {
+      edit([item("Salary", 100)]);
+      expect(items.newItem().kind, CompositeItemKind.income);
       edit([]);
-      CompositeItemDraft bare = await items.newItem(db);
+      CompositeItemDraft bare = items.newItem();
       expect((bare.kind, bare.categoryPk, bare.amount), (CompositeItemKind.expense, null, 0));
     });
 
-    test('is income when the total lacks income, also in an expense category', () async {
+    test('is income when the total lacks income, also in an expense category', () {
       edit([], total: 50, category: "food");
-      CompositeItemDraft added = await items.newItem(db);
+      CompositeItemDraft added = items.newItem();
       expect((added.kind, added.amount), (CompositeItemKind.income, 50));
     });
   });
@@ -237,9 +237,20 @@ void main() {
       expect(draft.items.map((i) => i.mainKey), ["other", "one"]);
       expect(items.sharedMainKey, isNull);
     });
+
+    test('what is not itemized counts like an item', () {
+      CompositeDraft draft = edit([item("a", 10, link: "one")], total: 30);
+      expect(items.sharedMainKey, isNull);
+      draft.restLinkedTransactionFk = "one";
+      expect(items.sharedMainKey, "one");
+      edit([], total: 30)
+        ..restLinkedTransactionFk = "one"
+        ..restLinkType = TransactionLinkType.cashback;
+      expect((items.sharedMainKey, items.sharedLinkType), ("one", TransactionLinkType.cashback));
+    });
   });
 
-  test('categories that are gone leave the draft without telling the page, which is building', () {
+  test('categories that are gone leave the draft', () {
     CompositeDraft draft = edit([item("Milk", -6.4, category: "food")], total: -84.2, category: "gone");
     items.setRestCategory((categoryPk: "home", subCategoryPk: "garden"));
     expect((draft.restCategoryPk, draft.restSubCategoryPk), ("home", "garden"));
@@ -253,7 +264,7 @@ void main() {
     items.dropDeletedCategories({"food"});
     expect((draft.restCategoryPk, draft.restSubCategoryPk), (null, null));
     expect(draft.rootCategory?.categoryPk, "food");
-    expect(changes, 1);
+    expect(changes, 3);
   });
 
   // The tables of docs/features/transaction-editor.md §5.
@@ -285,9 +296,9 @@ void main() {
 
     test('a new item has no budget while they differ', () async {
       edit([milk(), skis(budget: "ski")]);
-      expect((await items.newItem(db)).manualBudgetFk, isNull);
+      expect(items.newItem().manualBudgetFk, isNull);
       edit([milk(budget: "ski"), skis(budget: "ski")]);
-      expect((await items.newItem(db)).manualBudgetFk, "ski");
+      expect(items.newItem().manualBudgetFk, "ski");
     });
 
     test('No Budget and another budget replace what items have', () {
@@ -382,14 +393,14 @@ void main() {
     });
 
     test('a kept total and a transfer turn too, and so does a total that Keep Total brings back', () {
-      CompositeDraft draft = edit([item("", -45), transfer(-135)], total: -180);
+      CompositeDraft draft = edit([transfer(-135)], total: -180, category: "food");
       items
         ..setKeepTotal(false)
         ..turnAround();
       expect(draft.items.map((i) => i.amount), [135]);
       items.setKeepTotal(true);
-      expect(items.total, 180);
-      expect(draft.items.map((i) => i.amount), [45, 135]);
+      expect((items.total, draft.notItemized), (180, 45));
+      expect(draft.items.map((i) => i.amount), [135]);
       items.turnAround();
       expect((items.total, draft.items.last.amount), (-180, -135));
     });
@@ -445,13 +456,11 @@ void main() {
       expect(items.blocker, isNull);
     });
 
-    test('without an amount the total follows the items, in the direction of the page', () async {
-      FinanceDatabase db = FinanceDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
+    test('without an amount the total follows the items, in the direction of the page', () {
       items = TransactionItems.split(entered(pk: "-1", amount: 0, income: true));
       expect(items.draft.keepTotal, isFalse);
       expect(items.income, isTrue);
-      expect((await items.newItem(db)).kind, CompositeItemKind.income);
+      expect(items.newItem().kind, CompositeItemKind.income);
       items.setTotal(20);
       expect(items.total, 20);
     });
@@ -529,6 +538,14 @@ void main() {
       expect((saved.name, saved.amount, saved.categoryFk), ("FreshMart", -84.2, "food"));
     });
 
+    test('leaves the items on the page as they are', () async {
+      edit([item("Milk", -6.4), item("Soap", -6.9, category: "home")], total: -84.2, category: "food");
+      List<Object?> shown = [for (CompositeItemDraft i in items.draft.items) itemSignature(i)];
+      await items.save(db);
+      expect([for (CompositeItemDraft i in items.draft.items) itemSignature(i)], shown);
+      expect((items.shownCount, items.draft.notItemized), (2, -70.9));
+    });
+
     test('a single item leaves a plain transaction with the title of the page', () async {
       edit([item("Milk", -6.4, category: "home")..note = "2 l"], category: "food")
         ..name = "FreshMart"
@@ -571,7 +588,7 @@ void main() {
         ..name = "FreshMart"
         ..newItemTagPks = ["weekly"];
       String pk = (await saveComposite(db, draft))!;
-      return (pk, TransactionItems.saved((await loadCompositeDraft(db, pk))!));
+      return (pk, TransactionItems.opened((await loadCompositeDraft(db, pk))!));
     }
 
     Future<List<(String, double, String?)>> rowsOf(String pk) async =>
@@ -655,7 +672,7 @@ void main() {
   group('merging', () {
     test('a saved transfer comes off the total, and an unsaved one goes back in', () {
       CompositeItemDraft share = item("My share", -45);
-      edit([share, transfer(-135)..transactionPk = "leg"], total: -180);
+      edit([share, transfer(-135)..legPk = "leg"], total: -180);
       expect((items.merged.amount, items.merged.transfers.length), (-45, 1));
       edit([share, transfer(-135)], total: -180);
       expect((items.merged.amount, items.merged.transfers.length), (-180, 0));

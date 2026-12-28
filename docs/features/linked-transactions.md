@@ -191,22 +191,22 @@ afterwards.
 A link names one row, so money back for several items of one receipt is a receipt itself: one income
 item per returned item, each linked to the item it pays back. Two ways lead there:
 
-- **From the money back.** "Refund 2 Items" in the picker closes the add page and opens the
-  receipt editor on the row. The row keeps its amount as the total; each
+- **From the money back.** "Refund 2 Items" in the picker opens the box of the items on the same page.
+  The row keeps its amount as the total; each
   item starts with what has not come back for its purchase item yet, and "Not itemized" takes any
   difference and keeps the row's own link, if it had one. A row without an amount yet takes the items'
-  total. Nothing is saved until the editor saves.
-- **From the purchase.** The receipt editor's menu has "Refund Items" while the receipt has an expense
+  total. Nothing is saved until the user saves the page.
+- **From the purchase.** The ⋮ menu of a receipt has "Refund Items" while the receipt has an expense
   item without a link. It opens a sheet "Refund Items", "Choose the items that came back. Each gets a
   linked refund item.", with the items that can get a refund, what came back for each, and check
-  boxes. One item opens "Add Refund" for it; more open a new receipt named like the purchase, dated
+  boxes. One item opens "Add Refund" for it; more open the add page with a new receipt named like the purchase, dated
   today, with one linked item each ("Refund 2 Items").
 
-In the receipt editor a linked item shows a green chip "↩ Mar 3", or "↩ Jacket, Mar 3" when its name
+In the box of the items a linked item shows a green chip "↩ Mar 3", or "↩ Jacket, Mar 3" when its name
 differs from its purchase item's; its sheet shows "Refund · Jacket, Mar 3" in place of "Counts against
 the receipt". Saving keeps every item's link, and drops one whose purchase item is gone or whose sign
-now matches it. "Merge Items" leaves linked items as they are, and merging a purchase receipt into
-one row moves its items' refunds to that row.
+now matches it. "Merge Items" keeps the link that all items share, and none when they differ. Merging a purchase
+receipt into one row moves its items' refunds to that row.
 
 Saving an income transaction in an expense category without a link shows, when there is a good
 candidate, a snackbar "Refund for Running shoes, Mar 28?" with a "Link" action (L6). It stays

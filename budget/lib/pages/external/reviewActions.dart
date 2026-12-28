@@ -9,7 +9,8 @@ import 'package:budget/pages/addTransactionPage.dart'
         addAssociatedTitles,
         deleteTransactionPopup,
         selectCategorySequence;
-import 'package:budget/pages/compositeTransactionPage.dart';
+import 'package:budget/pages/addTransactionPage.dart' show AddTransactionPage;
+import 'package:budget/widgets/transactionItems/pageItems.dart' show StartWithItems;
 import 'package:budget/pages/editWalletsPage.dart' show selectWalletPopup;
 import 'package:budget/pages/external/deleteExternalSheet.dart';
 import 'package:budget/pages/external/addFromExternal.dart';
@@ -1015,14 +1016,7 @@ Future<bool> reviewSplit(
     items: pending == null
         ? []
         : [
-            CompositeItemDraft(
-              amount: mine,
-              kind: total < 0
-                  ? CompositeItemKind.expense
-                  : CompositeItemKind.income,
-              categoryPk: draft.categoryPk,
-              subCategoryPk: draft.subCategoryPk,
-            ),
+            // The user's own half is what is not itemized.
             CompositeItemDraft(
               amount: roundToDecimals(total - mine, decimals),
               kind: CompositeItemKind.transfer,
@@ -1033,20 +1027,25 @@ Future<bool> reviewSplit(
   return _openCompositeFor(context, x, composite);
 }
 
-// Opens the composite editor on `draft`, whose total is the bank amount, and records the decision `created`
-// with what it saved. A receipt scan in the editor keeps that total.
+// Opens the add page on a bank row with the items of `draft`, whose total is the bank amount (TE-12). The page records
+// the decision `created` with what it saved. A receipt scan there keeps that total.
 Future<bool> _openCompositeFor(
   BuildContext context,
   ExternalTransaction x,
   CompositeDraft draft,
 ) async {
+  ExternalAddSource? source =
+      await loadExternalAddSource(database, x.externalTransactionPk);
+  if (source == null || !context.mounted) return false;
   draft.ownTotal = draft.total;
-  dynamic saved = await pushRoute(
+  await pushRoute(
     context,
-    CompositeTransactionPage(draft: draft, showAdded: false),
+    AddTransactionPage.fromExternal(source,
+        startWithItems: StartWithItems(draft: draft)),
   );
-  if (saved is! CashcavalEntryRef) return false;
-  await recordCreated(database, x.externalTransactionPk, saved);
+  ExternalMatchDecision? decision =
+      await database.externalAccountsDao.decisionOf(x.externalTransactionPk);
+  if (decision?.kind != ExternalDecisionKind.created) return false;
   reviewSnackbar(
     "review-added".tr(),
     description: draft.name,

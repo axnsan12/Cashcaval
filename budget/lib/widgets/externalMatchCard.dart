@@ -3,7 +3,7 @@ import 'dart:math';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
-import 'package:budget/pages/compositeTransactionPage.dart'
+import 'package:budget/pages/openTransaction.dart'
     show openCompositeEditor, openStoredTransaction;
 import 'package:budget/pages/external/deleteExternalSheet.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';

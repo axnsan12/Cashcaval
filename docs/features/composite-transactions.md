@@ -111,13 +111,14 @@ transfer item's paired leg must follow its item (see [Invariants](#invariants)).
   Cashcaval account; its *paired leg* is the row in that account.
 - *Quantity* and *unit price*: "2 × 3.20" on a receipt line, stored as numbers on the item.
 - *Rest*: the item that takes up the difference when the total is kept fixed. It is the first expense
-  or income item without a name and without a quantity, or a "Not itemized" line until it is saved.
+  or income item without a name and without a quantity. The page shows it as the "Not itemized" line
+  and not as an item ([transaction-editor.md](transaction-editor.md) §5.6).
   - With Keep Total on, the app makes and changes it on its own, and nobody deletes it. It is there
     whenever the other items don't make up the total, and goes when they do (`notItemizedIndex`).
   - With Keep Total off there is none: an item without a name is an ordinary item then.
-  - The app takes it out on its own only while it holds nothing that a user adds. With a note, or with a
-    goal or a budget that the other items don't have, it stays, without Keep Total too, and at an amount
-    of 0.
+  - The app takes it out on its own only while it holds nothing that a user adds. With a note it stays, at an
+    amount of 0. A payment or a change from a list also keeps one with a goal or a budget that the other items
+    don't have.
 - The list row of a composite is its *header*; the items are *item rows* under it.
 - The *receipt's category* is the category of the composite as a whole, next to the ones of its items.
 
@@ -227,18 +228,18 @@ mockups pixel by pixel. For composites in particular:
   chip "🧾 Bistro · Card" that names the composite and its account, and the amount. In a list that
   shows both accounts it sits directly under its composite's group; it is not a nested row, because it
   moves another account's balance and is not part of the composite's total. A tap on it opens the
-  composite editor with the transfer item's sheet open, so the item and its leg are edited in one place.
+  composite with the transfer item's sheet open, so the item and its leg are edited in one place.
 - A list layout setting chooses the default: "Receipt items: Collapsed / Expanded"
   (`compositeItemsExpanded`, default false), in the List Layout sheet. A chevron tap overrides it
   for that composite until the list is rebuilt.
-- **Taps.** The header opens the composite editor. An item row opens the composite editor with that
+- **Taps.** The header opens the edit page of the composite. An item row opens that page with the
   item's sheet open.
 - **Long-press.** On the header, it selects every item of the composite that the list shows. On an
   item row, it selects that item. On a plain row it selects the row, as today; with exactly one
   splittable transaction selected, the selection bar's ⋮ menu offers "Split into Items" (screen 17).
 - **Swipe** (screen 16). Swiping a plain row towards its start edge (right to left in left-to-right
   languages) reveals a "Split" action at the row's end. A tap on the action, or a swipe past half the
-  row's width, opens the split editor (screen 6). Only rows that `canSplit` accepts move. The swipe
+  row's width, opens the edit page with the box of the items (screen 6). Only rows that `canSplit` accepts move. The swipe
   starts only on a mostly horizontal drag, so vertical scrolling, the back gesture from the screen edge
   and swipe-to-select after a long-press keep working.
 - **Day totals** do not change: they already sum the rows, and a transfer item and its leg count as the
@@ -259,65 +260,44 @@ its receipt chip.
 
 ### Composite editor (screen 3)
 
-A page of its own, `CompositeTransactionPage`, so that the 5,600-line add page stays as it is. It
-uses the same building blocks as the add page: `PageFramework`, the amount header, the date
-button, the account chips, tags, note, and the flush bottom button.
+A composite is edited on the add and edit page, like any other transaction. The page has a box for the items, between
+the title and the note. [transaction-editor.md](transaction-editor.md) has its screens, what the page sets for all items,
+and what each item has of its own. Screen 3 shows a page of its own, with another order of the fields.
 
-Top to bottom:
+What is particular to a composite:
 
-1. App bar: back, title "Edit Transaction" (or "Add Transaction" for a new one), ⋮ with "Merge
-   Items", "Duplicate", "Exclude All Items from Budget…" and "Delete".
-2. The header, laid out as on the add page and in the colour of the receipt's category: the category's
-   icon at the start, the **total** at the end with the category's name under it, and the chips of its
-   subcategories below. A tap on the icon opens the category picker of the add page. A tap on the total
-   opens Enter Amount and switches Keep Total on. The mockup has a receipt icon and no category here.
-   Under it, the rate line of the historical exchange rates plan, shown once for the whole composite
-   and only where that plan shows it (an account in another currency, or a fixed rate): "≈ 495.00 RON ·
-   1 EUR = 4.9500 RON on Mar 3, 2025" converts the total. A tap opens that plan's Exchange Rate sheet;
-   Set and Use Rate of the Day write the rate to every item, because the rate is a shared field.
-3. Title field (the composite's name, for example the merchant), with the same title suggestions as
-   the add page. Merchant rename rules apply here.
-4. Date and time chips and the account chips, shared by all items. The "Include Amount" switch, shared
-   too, is under More Options at the end of the page, as on the add page. A composite that opens with
-   its amount left out shows the switch here instead. The calendar of the date is orange when the day
-   stands out: more than one month in the past, or in the future (`struct/unusualDate.dart`). The add
-   page and the transfer and balance pages mark such a day too, except a future day of a scheduled
-   payment.
-5. **Items** card:
+1. The header has the colour of the receipt's category, or of the one that the items have while none is chosen. A tap on
+   the icon picks the receipt's category. Under the header, the rate line of the historical exchange rates plan shows
+   once for the whole composite and only where that plan shows it (an account in another currency, or a fixed rate):
+   "≈ 495.00 RON · 1 EUR = 4.9500 RON on Mar 3, 2025" converts the total. Set and Use Rate of the Day write the rate to
+   every item, because the rate is a shared field.
+2. The title is the composite's name, for example the merchant. Merchant rename rules apply to it.
+3. The date, the time, the account and the "Include Amount" switch are shared by all items.
+4. The box of the items:
    - A header line: "Items", the counts under it ("7 items · 3 categories", plus "· 1 transfer" when
      there is one), and the "Keep Total" switch at the right (`total` is stored when on; see
-     [Data model](#data-model)). When on, editing an item changes the Rest; when off, the total follows
-     the items. Turning it off takes the Rest out, so the total becomes the sum of the other items. Turning
-     it on again before saving brings back the total and the Rest. When nothing was left to itemize, there
-     is nothing to bring back, so it keeps the sum of the items. The item stays when another one has no
-     name either, because the app can't tell which of them the user made.
+     [Data model](#data-model)). When on, editing an item changes what is not itemized; when off, the total follows
+     the items. Turning it off takes the Not itemized amount out, so the total becomes the sum of the items. Turning
+     it on again before saving brings back the total and the Not itemized amount. When nothing was left to itemize, there
+     is nothing to bring back, so it keeps the sum of the items.
    - One row per item: drag handle, icon, name (or category name in grey when unnamed), then a meta
      line with the category chip when it differs from the receipt's, the quantity ("2 × 3.20") when
      set, and chips for its tags and people that not every item has; the amount at the right. A transfer item's meta line shows
      "→ Pending reimbursements".
-   - The Rest of a saved composite carries a small "rest" chip, until composites open on the page of every transaction
-     ([transaction-editor.md](transaction-editor.md) §5.6). When Keep Total is on and the items do not add up, a
+   - When Keep Total is on and the items do not add up, a
      "Not itemized" line shows the difference with its category; a tap picks another one. Amber when negative ("Items are
      0.50 more than the total").
    - With more than six items, five show, and "Show 13 More" shows the others.
    - Under the rows: "Add" and "Scan".
-6. Tags (shared): adding a tag here adds it to every item, the Not itemized amount included; removing
-   removes it from every item. An item can carry extra tags of its own, set in its sheet.
-7. Note (shared, stored on the composite), with the attachment button. An attachment link goes into
-   the composite's note.
-8. "More Options" opens a section with the "Include Amount" switch.
-9. Bottom button: "Save Changes" / "Add Transaction". It is disabled with a reason while an expense or
+5. The note is the composite's, and so are the links to attachments in it.
+6. The bottom button is disabled with a reason while an expense or
    income item has no category, while a transfer item has no account or names the composite's own
    account ("A transfer item can't go to the receipt's own account"), or while Keep Total is on and the
-   difference is negative. After a new composite is saved, a snackbar says "Added", or "Added on Dec 28,
-   2020" when the day isn't today; the year shows when it isn't the current one. When the save fails, a
-   popup shows the error, and the page stays open with everything in it.
-
-Back with unsaved changes shows the existing discard popup.
+   difference is negative.
 
 ### Item sheet (screens 4, 15)
 
-A bottom sheet over the editor. Its heading takes the colour of the item's category: "Edit Item" or "Add
+A bottom sheet over the page. Its heading takes the colour of the item's category: "Edit Item" or "Add
 Item" at the start with the category's name under it, the category's icon at the end, and the chips of
 its subcategories below. A tap on the heading opens the category picker of the add page: the grid of
 categories, then the subcategories. The mockup has rows of chips in the body of the sheet instead. A
@@ -333,10 +313,8 @@ transfer item's heading reads "Transfer" and has no picker.
     account's decimals. Editing Amount while a quantity is set keeps the quantity and sets Unit price to
     amount ÷ quantity. Clearing Quantity clears Unit price, and the row shows Amount alone. Tapping
     Amount opens Enter Amount with the keypad.
-  - With Keep Total on, the Rest absorbs whatever the item's amount changes by. Keep Total never
-    changes a quantity or a unit price, and the Rest item shows no quantity fields: setting one on it
-    makes it an ordinary item, and the next unnamed item without a quantity, or a Not itemized line,
-    becomes the Rest.
+  - With Keep Total on, the Not itemized amount takes up whatever the item's amount changes by. Keep Total never
+    changes a quantity or a unit price.
   - Picking a category of the other kind turns an expense into an income and back. Between two
     categories of one kind the item keeps its kind, so a discount stays a discount.
   - Item note, item tags, goal, "Exclude from Budgets" (per item), and the "Linked To" row of linked
@@ -353,9 +331,7 @@ transfer item's heading reads "Transfer" and has no picker.
   - Item note and item tags. A transfer item has no category, quantity, goal, budget exclusions or
     link: it is a Balance Correction row, which Summary and budgets leave out.
 - Buttons: "Delete Item" and "Done". An expense or income item needs a name and a category. "Enter Name" or
-  the reason is in place of "Done" until it has both. A new item, and the Rest while the total is kept, have "Cancel" in
-  place of "Delete Item", and the Rest needs no name. Done with Keep Total on shows the Rest's new amount in a snackbar line ("Rest:
-  −72.20").
+  the reason is in place of "Done" until it has both. A new item has "Cancel" in place of "Delete Item".
 - A new item starts with the amount that the total still lacks. It is a suggestion, so on the number pad
   the first digit replaces it, while an operator goes on with it ("42 + 3"). An amount that the user typed
   or saved before stays, and digits go behind it.
@@ -390,8 +366,8 @@ transfer item's heading reads "Transfer" and has no picker.
 
 ### Merging items back
 
-⋮ → "Merge Items" asks "Merge 6 items into one transaction?" with a row that names the resulting
-category, preset to the receipt's category and subcategory; a tap on it opens the category picker. The Rest item, or else the first expense or income item,
+⋮ → "Merge Items" turns the items into one amount on the page, and nothing is stored before the user saves
+([transaction-editor.md](transaction-editor.md) §3.7 and §5.4). At the save, the Rest item, or else the first expense or income item,
 survives: it takes the sum of the expense and income items, the composite's name and note, and the
 chosen category; its quantity and unit price are cleared. The other expense and income items and the
 composite row are deleted with delete logs. Tags of all items are kept on the surviving row.
@@ -403,12 +379,12 @@ transfer items has no Merge Items.
 
 ### Deleting
 
-- Delete on the editor: "Delete transaction with 6 items?" Deletes all items, the paired legs of
+- The bin of the page: "Delete transaction with 6 items?" Deletes all items, the paired legs of
   transfer items, and the composite. The popup names each leg it deletes ("and +135.00 in Pending
   reimbursements").
 - Delete from the list or the selection bar with only some items of a composite selected
   (`takeItemsOff`). A selected transfer item takes its paired leg with it.
-  - **Keep Total on:** the total stays, as in the editor, because it is what was paid. The deleted amount
+  - **Keep Total on:** the total stays, as on the page, because it is what was paid. The deleted amount
     goes to the Rest, or becomes a new one in the category that the composite had before the deletion, with
     the tags and people that every item shares. The popup says "2 items of Supermarket: its total stays
     −84.20, and 18.30 becomes not itemized". Its extra button "Lower the Total" makes the total the sum
@@ -547,7 +523,7 @@ Flow:
      a photo that is attached already: its link stays in the note, and nothing is uploaded.
    - Buttons: "Rescan" and "Use Items". Rescan opens the source sheet again, with the same photos or
      attachments offered.
-5. "Use Items" returns to the composite editor with the items filled in. Nothing is saved until the
+5. "Use Items" returns to the add or edit page with the items filled in. Nothing is saved until the
    user saves the editor. Every item gets the tags, people, goal and budgets that the transaction has, or
    that all the items it replaces share.
 6. On that save:
@@ -598,9 +574,9 @@ shows for images and PDFs. An attachment from before version 1017 is a link to a
 says nothing about the file. So the icon shows on every such link, and Drive is asked for the name and the type when the
 user starts a scan. Other links, Google Docs among them, get no icon.
 
-- **From the attachment's row**, the file is read first. The add page stays open and unsaved until that
-  worked, then the scan goes on as in step 2: the add page saves and splits an existing transaction, or
-  hands a new one to the composite editor.
+- **From the attachment's row**, the file is read first, then the scan goes on as in step 2. The page stays open and
+  unsaved, and the review fills the box of its items. When there are items already, the page asks before it reads the
+  file whether to replace them.
 - **From "Scan Receipt"**, the source sheet offers the attachments above the camera, the gallery and the
   file picker. One attachment is a button, "Use the Attachment". Several are a list with a box each, for a
   long receipt photographed in parts: up to three can be ticked, they go in the order of the note, and
@@ -694,8 +670,7 @@ that linked transactions creates, or a category named Deposits).
   items grouped under their receipt's header: "Supermarket · 2 of 7 items", the subtotal of those
   items, and "receipt −84.20" in the meta line (screen 10).
 - Category limits, budget totals, "Added to Manual Budgets", goals: per item, unchanged.
-- "Exclude from budget" is per item. The editor's ⋮ has "Exclude All Items from Budget…" for the
-  common case.
+- "Exclude from budget" is per item. The excluded budgets on the page are the ones of every item.
 
 ### Selection and bulk edit (screen 11)
 
@@ -1099,7 +1074,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | C2 Drafts, saving, merging, deleting, `repairComposites`, the interface for external accounts | `struct/compositeTransactions.dart`; `struct/exchangeRateHistory.dart` writes a rate to every item | `test/composite_transactions_test.dart` |
 | C3 Sync | `struct/syncRegistry.dart`, `struct/sharedSync.dart` | `test/shared_sync_test.dart` |
 | C4, C9 Lists: the header, item and leg rows, the swipe | `struct/listGrouping.dart`, `widgets/transactionEntries.dart`, `widgets/transactionEntry/compositeRows.dart`, `widgets/transactionEntry/swipeToSplit.dart` | `test/list_grouping_test.dart`, `test/composite_list_test.dart` |
-| C5 Editor and item sheet | `pages/compositeTransactionPage.dart`, `struct/transactionItems.dart`, `widgets/transactionItems/`, `widgets/compositeItemSheet.dart`, `widgets/categoryHeading.dart` | `test/composite_editor_test.dart`, `test/transaction_items_test.dart`, `test/transaction_items_box_test.dart`, `test/category_heading_test.dart` |
+| C5 Editor and item sheet | `pages/addTransactionPage.dart`, `pages/openTransaction.dart`, `struct/transactionItems.dart`, `widgets/transactionItems/`, `widgets/compositeItemSheet.dart`, `widgets/categoryHeading.dart` | `test/composite_editor_test.dart`, `test/itemized_page_test.dart`, `test/transaction_items_test.dart`, `test/transaction_items_box_test.dart`, `test/category_heading_test.dart` |
 | C6 Selection, bulk edit, duplicate, delete | `struct/compositeSelection.dart`, `struct/bulkEdit.dart`, `widgets/selectedTransactionsAppBar.dart` | `test/composite_selection_test.dart`, `test/kept_total_test.dart`, `test/bulk_edit_test.dart` |
 | C7 CSV and Export to Cashew | `struct/compositeExport.dart`, `widgets/exportCSV.dart`, `widgets/importCSV.dart` | `test/composite_export_test.dart` |
 | C8 Receipt scan | `struct/receiptScan.dart`, `struct/receiptDate.dart`, `struct/receiptPhotos.dart`, `widgets/receiptScanFlow.dart`, `pages/receiptReviewPage.dart` | `test/receipt_scan_test.dart`, `test/receipt_date_test.dart`, `test/receipt_scan_flow_test.dart` |
@@ -1117,7 +1092,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
   outside `compositeTransactions.dart`.
 - **Paired legs edited as plain transfers.** The add page's "Update both transfers?" path
   (`updateCloselyRelatedBalanceTransfer`) would copy a leg's date onto one item only. Mitigation: every
-  tap on a leg opens the composite editor, delete and bulk edit route legs through the composite logic,
+  tap on a leg opens its composite, delete and bulk edit route legs through the composite logic,
   and `repairComposites` restores the leg from its item.
 - **Balance Correction seconds.** `createOrUpdateTransaction` moves category "0" rows to second :30 or
   :31. A transfer item written through it would leave its composite's shared date. The composite logic

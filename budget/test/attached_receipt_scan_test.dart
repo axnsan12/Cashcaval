@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart' show pushRoute;
 import 'package:budget/pages/addTransactionPage.dart';
-import 'package:budget/pages/compositeTransactionPage.dart';
 import 'package:budget/widgets/transactionItems/itemsBox.dart';
 import 'package:budget/pages/receiptReviewPage.dart';
 import 'package:budget/struct/attachedReceipts.dart';
@@ -36,6 +35,7 @@ import 'fakes/fake_drive_files.dart';
 import 'fakes/memory_secret_store.dart';
 import 'helpers/external_pages_harness.dart';
 import 'helpers/file_storage.dart';
+import 'helpers/itemized_page.dart';
 import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
 
@@ -176,27 +176,25 @@ void main() {
     await settle(tester);
   }
 
-  // Opens the composite editor on a draft with one item.
+  // Opens the add page on a draft with one item.
   Future<void> openEditor(WidgetTester tester, String note,
       {double textScale = 1, double width = 400}) async {
     phoneScreen(tester, width: width, height: 2400);
     await pumpAndOpen(
       tester,
-      (context) => pushRoute(
+      (context) => openDraft(
         context,
-        CompositeTransactionPage(
-          draft: CompositeDraft(
-            walletPk: "card",
-            date: DateTime(2026, 3, 4, 9, 30),
-            note: note,
-            items: [
-              CompositeItemDraft(
-                  name: "Bread",
-                  amount: -9.50,
-                  kind: CompositeItemKind.expense,
-                  categoryPk: "food"),
-            ],
-          ),
+        CompositeDraft(
+          walletPk: "card",
+          date: DateTime(2026, 3, 4, 9, 30),
+          note: note,
+          items: [
+            CompositeItemDraft(
+                name: "Bread",
+                amount: -9.50,
+                kind: CompositeItemKind.expense,
+                categoryPk: "food"),
+          ],
         ),
       ),
       textScale: textScale,
@@ -639,7 +637,7 @@ void main() {
     await closeAll(tester);
   });
 
-  testWidgets('the composite editor asks before it replaces items, then scans',
+  testWidgets('the page asks before it replaces items, then scans',
       (tester) async {
     await openTestDatabase(tester);
     String link = attachPhoto();
@@ -874,7 +872,7 @@ void main() {
       expect(find.textContaining(message), findsOneWidget);
       expect(find.text(button), findsOneWidget);
       expect(find.byType(AddTransactionPage), findsOneWidget);
-      expect(find.byType(CompositeTransactionPage), findsNothing);
+      expect(find.byType(TransactionItemsBox), findsNothing);
       expect(sent, isEmpty);
     }
 

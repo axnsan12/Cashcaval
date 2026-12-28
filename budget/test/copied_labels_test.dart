@@ -1,5 +1,5 @@
 import 'package:budget/database/tables.dart';
-import 'package:budget/pages/compositeTransactionPage.dart';
+import 'package:budget/pages/openTransaction.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/upcomingTransactionsFunctions.dart';

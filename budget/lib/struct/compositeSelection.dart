@@ -2,7 +2,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/transactionCurrency.dart';
-import 'package:budget/struct/transactionLinks.dart' show wholeCompositeKey;
+import 'package:budget/struct/transactionLinks.dart' show wholeCompositeKey, mainTransaction;
 import 'package:drift/drift.dart';
 
 // What a selection of rows holds: plain rows, items of composites, and legs of transfer items.
@@ -249,6 +249,16 @@ Future<void> changeAmountOfSelection(
     }
     await saveComposite(db, draft);
   }
+}
+
+// Copies a whole composite, dated on `date` when it is given, and returns the key of the copy. The links of the original
+// stay with it.
+Future<String?> duplicateWholeComposite(FinanceDatabase db, String compositePk, {DateTime? date}) async {
+  var result = await duplicateCompositesOfSelection(
+      db, await readSelection(db, await itemsOf(db, compositePk)),
+      date: date);
+  String? copy = result.copies[wholeCompositeKey(compositePk)];
+  return copy == null ? null : (await mainTransaction(db, copy))?.compositeFk;
 }
 
 // Copies the composites that a selection reaches through its items: all items of a composite copy

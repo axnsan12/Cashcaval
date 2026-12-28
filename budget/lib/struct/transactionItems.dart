@@ -5,6 +5,7 @@ import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/labels.dart' show UnsavedLabels;
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionLinks.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart';
 
 // The budget or the goal that all items have, or null when they have none. `mixed` when they have different ones.
@@ -14,7 +15,7 @@ typedef SharedChoice = ({String? pk, bool mixed});
 //
 // `draft` holds the items and the kept total, and is what `saveComposite` takes. The page sets its fields for the whole
 // transaction, such as the account and the date (`takePage`). The methods that change items tell the listeners.
-// `takePage` and `dropDeletedCategories` don't, because they run while the page builds.
+// `takePage` doesn't, because it runs while the page builds.
 class TransactionItems extends ChangeNotifier {
   TransactionItems(this.draft) {
     if (total != 0) _direction = total > 0;
@@ -37,15 +38,14 @@ class TransactionItems extends ChangeNotifier {
     }
     if (entered.transactionPk == unsavedTransactionPk) draft.source = CompositeSource.manual;
     if (unsavedLabels != null) draft.unsavedLabels = unsavedLabels;
-    return TransactionItems(draft)
-      .._onPage = true
-      .._direction = entered.income;
+    return TransactionItems(draft).._direction = entered.income;
   }
 
-  // Shows the items of a saved transaction. What is not itemized is a line, as before the save.
-  factory TransactionItems.saved(CompositeDraft draft) {
+  // Shows the items of a saved transaction, or ones that another page prepared. What is not itemized is a line, as before
+  // a save.
+  factory TransactionItems.opened(CompositeDraft draft) {
     takeOpenItemOut(draft);
-    return TransactionItems(draft).._onPage = true;
+    return TransactionItems(draft);
   }
 
   final CompositeDraft draft;
@@ -61,7 +61,8 @@ class TransactionItems extends ChangeNotifier {
       ..date = entered.dateCreated
       ..paid = entered.paid
       ..skipPaid = entered.skipPaid
-      ..schedule = CompositeSchedule.of(entered)
+      // The page always has a period, which only a type that is due uses.
+      ..schedule = isScheduledType(entered.type) ? CompositeSchedule.of(entered) : const CompositeSchedule()
       ..currency = currency
       ..exchangeRate = currency == null ? entered.exchangeRate : null
       ..exchangeRateCurrency = currency == null ? entered.exchangeRateCurrency : null
@@ -70,12 +71,9 @@ class TransactionItems extends ChangeNotifier {
       ..restLinkedCompositeFk = linkedCompositeOf(entered)
       ..restLinkType = entered.linkType
       ..setRootCategory(category);
-    _onPage = true;
     _direction = entered.income;
   }
 
-  // Whether the items belong to a page with the choice of Expense and Income.
-  bool _onPage = false;
   // The last direction that the transaction had. It stays while the total is 0. Null before the first change.
   bool? _direction;
 
@@ -86,7 +84,7 @@ class TransactionItems extends ChangeNotifier {
   }
 
   // The total whose Not itemized amount went when Keep Total was turned off. Turning it on again brings both back.
-  KeptTotal? _totalBeforeOff;
+  double? _totalBeforeOff;
 
   // What the transaction comes to: the kept total, or else the sum of the items.
   double get total => draft.total ?? draft.itemsSum;
@@ -96,7 +94,7 @@ class TransactionItems extends ChangeNotifier {
 
   // The amount that the transaction has without its box, which has no items.
   double get amountWithoutItems =>
-      total == 0 ? _totalBeforeOff?.total ?? 0 : total;
+      total == 0 ? _totalBeforeOff ?? 0 : total;
 
   // Keeps `amount` as the total from now on, in the direction that the transaction has.
   void setTotal(double amount) {
@@ -104,16 +102,21 @@ class TransactionItems extends ChangeNotifier {
     _direction = income;
     draft.total = _direction! ? amount.abs() : -amount.abs();
     draft.ownTotal = draft.total;
-    applyKeepTotal(draft, null);
     notifyListeners();
   }
 
+  // Keeps the total from now on, or lets it follow the items. The total from before comes back, unless the items come to
+  // more, or nothing says which category the difference is in.
   void setKeepTotal(bool on) {
     if (on) {
-      keepTotalOf(draft, before: _totalBeforeOff);
+      draft.total = _totalBeforeOff ?? draft.itemsSum;
       _totalBeforeOff = null;
+      if (draft.itemsExceedTotal || draft.notItemized != 0 && draft.restCategory == null) {
+        draft.total = draft.itemsSum;
+      }
     } else {
-      _totalBeforeOff = stopKeepingTotal(draft);
+      _totalBeforeOff = draft.notItemized == 0 ? null : draft.total;
+      draft.total = null;
     }
     notifyListeners();
   }
@@ -125,10 +128,7 @@ class TransactionItems extends ChangeNotifier {
     draft.items.forEach(_turn);
     if (draft.total case double total) draft.total = _negated(total);
     if (draft.ownTotal case double total) draft.ownTotal = _negated(total);
-    if (_totalBeforeOff case KeptTotal before) {
-      if (before.held case (CompositeItemDraft item, _)) _turn(item);
-      _totalBeforeOff = (total: _negated(before.total), held: before.held);
-    }
+    if (_totalBeforeOff case double before) _totalBeforeOff = _negated(before);
     notifyListeners();
   }
 
@@ -146,12 +146,6 @@ class TransactionItems extends ChangeNotifier {
       ..payment = item.payment?.negated;
   }
 
-  // The item that takes up what the others lack to a kept total, or null.
-  CompositeItemDraft? get rest {
-    int? index = draft.keepTotal ? draft.restIndex : null;
-    return index == null ? null : draft.items[index];
-  }
-
   // Why the transaction can't be saved with these items, as a translation key, or null when it can. A new item needs a
   // name, because an item that is saved without one holds the Not itemized amount.
   String? get blocker {
@@ -162,18 +156,18 @@ class TransactionItems extends ChangeNotifier {
     return unnamed ? "item-needs-name" : null;
   }
 
+  // Whether there is an expense or an income to merge. Transfers alone have nothing to become.
+  bool get canMerge => _flows.isNotEmpty || draft.notItemized != 0;
+
+  // Whether money can come back for a saved item: an expense that isn't linked itself.
+  bool get canRefundItems =>
+      _flows.any((item) => item.transactionPk != null && item.amount < 0 && !item.isLinked);
+
   // Returns the item that "Add" starts with. It isn't in the list yet. It has the category of the whole transaction, what
-  // every item shares, and the amount that the total lacks. Its kind follows that amount, or else the page, or on a page
-  // without the choice the category.
-  Future<CompositeItemDraft> newItem(FinanceDatabase db) async {
+  // every item shares, and the amount that the total lacks. Its kind follows that amount, or else the transaction.
+  CompositeItemDraft newItem() {
     CategoryChoice? root = draft.rootCategory;
-    bool itemIncome = draft.notItemized > 0;
-    if (draft.notItemized == 0) {
-      TransactionCategory? category = _onPage || root == null
-          ? null
-          : await db.getCategoryInstanceOrNull(root.categoryPk);
-      itemIncome = _onPage ? income : category?.income == true;
-    }
+    bool itemIncome = draft.notItemized != 0 ? draft.notItemized > 0 : income;
     return CompositeItemDraft(
       amount: draft.notItemized != 0 ? draft.notItemized : 0,
       kind: itemIncome ? CompositeItemKind.income : CompositeItemKind.expense,
@@ -184,12 +178,11 @@ class TransactionItems extends ChangeNotifier {
     )..takeGoalAndBudgets(_shown);
   }
 
-  // Each change of the list lets the rest take up the difference to a kept total.
+  // A change of the list changes no other item. The Not itemized amount takes up the difference to a kept total.
 
   void add(CompositeItemDraft item) {
     _shareWithOpenAmount();
     draft.items.add(item);
-    applyKeepTotal(draft, draft.items.length - 1);
     _unfolded = true;
     notifyListeners();
   }
@@ -197,14 +190,12 @@ class TransactionItems extends ChangeNotifier {
   void replace(int index, CompositeItemDraft item) {
     _shareWithOpenAmount();
     draft.items[index] = item;
-    applyKeepTotal(draft, index);
     notifyListeners();
   }
 
   void removeAt(int index) {
     _shareWithOpenAmount();
     draft.items.removeAt(index);
-    applyKeepTotal(draft, null);
     notifyListeners();
   }
 
@@ -326,15 +317,26 @@ class TransactionItems extends ChangeNotifier {
     draft.newItemPersonPks = personPks;
   }
 
+  // The key of the main transaction that the Not itemized amount is linked to, or null.
+  String? get _openMainKey =>
+      draft.restLinkedTransactionFk ??
+      (draft.restLinkedCompositeFk == null ? null : wholeCompositeKey(draft.restLinkedCompositeFk!));
+
+  // The keys of the main transactions of the expense and income items and of the Not itemized amount.
+  Set<String?> get _mainKeys => {
+        for (CompositeItemDraft item in _flows) item.mainKey,
+        if (draft.notItemized != 0) _openMainKey,
+      };
+
   // The key of the main transaction that all items share, except transfers: the transaction is then linked as a whole.
   // Null when the items are linked to different ones, or to none.
   String? get sharedMainKey {
-    Set<String?> keys = {for (CompositeItemDraft item in _flows) item.mainKey};
+    Set<String?> keys = _mainKeys;
     return keys.length == 1 ? keys.single : null;
   }
 
   TransactionLinkType? get sharedLinkType =>
-      sharedMainKey == null ? null : _flows.first.linkType;
+      sharedMainKey == null ? null : _flows.firstOrNull?.linkType ?? draft.restLinkType;
 
   // Links the whole transaction to `main`, or takes its link off when that is null. Items with a link of their own keep it.
   void linkAll(Transaction? main, TransactionLinkType? type) {
@@ -351,15 +353,9 @@ class TransactionItems extends ChangeNotifier {
   MergedItems get merged {
     List<CompositeItemDraft> transfers = [
       for (CompositeItemDraft item in draft.items)
-        if (item.isTransfer && item.transactionPk != null) item
+        if (item.isTransfer && item.legPk != null) item
     ];
     bool open = hasOpenAmount(draft);
-    Set<String?> links = {
-      for (CompositeItemDraft item in _flows) item.mainKey,
-      if (draft.notItemized != 0)
-        draft.restLinkedTransactionFk ??
-            (draft.restLinkedCompositeFk == null ? null : wholeCompositeKey(draft.restLinkedCompositeFk!)),
-    };
     return MergedItems(
       amount: sumOf([total, for (CompositeItemDraft item in transfers) -item.amount]),
       transfers: transfers,
@@ -374,9 +370,39 @@ class TransactionItems extends ChangeNotifier {
       budget: budget,
       goal: goal,
       excludedBudgetPks: excludedBudgetPks,
-      linksDiffer: links.length > 1,
+      linksDiffer: _mainKeys.length > 1,
     );
   }
+
+  // Saves the transaction as a plain one, after its items were merged on the page. `created` is that transaction, and the
+  // rows are the ones that were saved. The saved transfers stay transfers, as the page left them. Returns the plain
+  // transaction.
+  Future<Transaction> saveMerged(FinanceDatabase db, Transaction created) => db.transaction(() async {
+        CompositeDraft stored = (await loadCompositeDraft(db, draft.compositePk!))!;
+        Map<String, CompositeItemDraft> transfers = {
+          for (CompositeItemDraft item in merged.transfers) item.transactionPk!: item
+        };
+        String? pk;
+        String before = draftSignature(stored);
+        stored.items = [
+          for (CompositeItemDraft item in stored.items)
+            if (!item.isTransfer) item else ?transfers[item.transactionPk],
+        ];
+        bool dissolves = stored.items.length == 1;
+        if (draftSignature(stored) != before) {
+          // The stored items keep their amounts, and `created` has the one that the page shows.
+          stored.total = null;
+          await saveComposite(db, stored);
+          if (dissolves) pk = stored.items.single.transactionPk;
+        }
+        pk ??= await mergeComposite(db, draft.compositePk!, created.categoryFk,
+            subCategoryPk: Value(created.subCategoryFk));
+        Transaction row = await db.getTransactionFromPk(pk!);
+        await db.createOrUpdateTransaction(
+            created.copyWith(transactionPk: pk, compositeFk: const Value(null)),
+            originalTransaction: row);
+        return db.getTransactionFromPk(pk);
+      });
 
   // Takes categories that are gone off the draft. The transaction then follows its items again, as it does in the
   // database, and so does the Not itemized amount. `mains` holds the keys of every main category.
@@ -388,15 +414,25 @@ class TransactionItems extends ChangeNotifier {
       draft.restCategoryPk = null;
       draft.restSubCategoryPk = null;
     }
+    notifyListeners();
   }
 
   // Saves the transaction with its items. Returns it as one transaction (`wholeComposite`), or the plain transaction that
-  // a single item leaves.
+  // a single item leaves. The save works on copies, because the page shows the items until it has closed.
   Future<Transaction> save(FinanceDatabase db) async {
-    String? compositePk = await saveComposite(db, draft, keepTitle: true);
+    List<CompositeItemDraft> shown = draft.items;
+    draft.items = [for (CompositeItemDraft item in shown) item.copy()];
+    late String? compositePk;
+    late List<CompositeItemDraft> saved;
+    try {
+      compositePk = await saveComposite(db, draft, keepTitle: true);
+      saved = draft.items;
+    } finally {
+      draft.items = shown;
+    }
     String key = compositePk != null
         ? wholeCompositeKey(compositePk)
-        : draft.items
+        : saved
             .map((item) => item.transactionPk)
             .nonNulls
             .singleWhere((pk) => !draft.emptiedPks.contains(pk));

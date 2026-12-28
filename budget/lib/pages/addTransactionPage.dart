@@ -7,7 +7,6 @@ import 'package:budget/widgets/unusualDatePopup.dart';
 import 'package:budget/struct/attachedReceipts.dart';
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/sharedFiles/sharedFile.dart';
-import 'package:budget/widgets/attachedReceiptSources.dart';
 import 'package:budget/widgets/receiptScanFlow.dart' show prepareReceiptPhotos;
 import 'package:budget/widgets/platformDecodedPhoto.dart';
 import 'package:budget/pages/transferBalancePage.dart';
@@ -23,18 +22,19 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/addBudgetPage.dart';
 import 'package:budget/pages/addCategoryPage.dart';
 import 'package:budget/pages/addObjectivePage.dart';
-import 'package:budget/pages/compositeTransactionPage.dart';
+import 'package:budget/pages/openTransaction.dart';
 import 'package:budget/struct/compositeSelection.dart';
 import 'package:budget/struct/compositeCategory.dart' show CategoryChoice;
 import 'package:budget/struct/compositeTransactions.dart'
     show
         CompositeDraft,
         CompositeError,
-        CashcavalEntryRef,
+        CompositeItemDraft,
         canSplit,
         entryRefOf,
         isScheduledType;
 import 'package:budget/struct/transactionItems.dart';
+import 'package:budget/widgets/transactionItems/deleteItemized.dart';
 import 'package:budget/widgets/transactionItems/pageItems.dart';
 import 'package:budget/widgets/transactionItems/transactionMenu.dart';
 import 'package:budget/struct/linkedFollow.dart' show watchOtherSide;
@@ -182,8 +182,10 @@ class AddTransactionPage extends StatefulWidget {
 
   // Cashcaval: the add page on a bank row (EA-26), prefilled from the row's draft and dated on its event
   // day.
-  factory AddTransactionPage.fromExternal(ExternalAddSource source) =>
+  factory AddTransactionPage.fromExternal(ExternalAddSource source,
+          {StartWithItems? startWithItems}) =>
       AddTransactionPage(
+        startWithItems: startWithItems,
         templateTransaction: source.template,
         selectedDate: source.draft.date,
         fromExternalTransaction: source,
@@ -347,6 +349,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       if (selectedCategory != category) selectedSubCategory = null;
       selectedCategory = category;
       receiptCategoryPk = null;
+      loadingCategory = null;
     });
     return;
   }
@@ -756,7 +759,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       Transaction createdTransaction = await createTransaction();
       Transaction? otherSideToUpdate;
 
-      if (widget.transaction != null) {
+      if (widget.transaction != null && !isItemized) {
         // Only ask if changes were made that will affect other balance correction
         // set in the logic of updateCloselyRelatedBalanceTransfer
 
@@ -837,6 +840,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       if (transactionJustAdded != null) {
         print("Transaction just added:");
         print(transactionJustAdded);
+        lastSaved = transactionJustAdded;
         await afterTargetSaved(transactionJustAdded);
         bool photosAttached =
             await attachReceipt(entryRefOf(transactionJustAdded));
@@ -844,7 +848,10 @@ class _AddTransactionPageState extends State<AddTransactionPage>
           offerLinkSuggestion(transactionJustAdded);
           // Cashcaval: names the day of a transaction that the lists of today don't show.
           // A scan can start outside the lists, and its photos can fail to attach.
-          if (receiptScanned ||
+          if (widget.fromExternalTransaction != null &&
+              widget.startWithItems != null) {
+            // The review queue says it.
+          } else if (receiptScanned ||
               transactionJustAdded.dateCreated.justDay() !=
                   DateTime.now().justDay()) {
             showAddedSnackbar(transactionJustAdded.dateCreated,
@@ -959,6 +966,11 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         pageToItems();
         return items!.save(database);
       }
+      if (mergedToSave case TransactionItems merged) {
+        Transaction saved = await merged.saveMerged(database, created);
+        await noteLabels.save(saved.transactionPk);
+        return saved;
+      }
       if (otherSide != null) {
         await database.updateCloselyRelatedBalanceTransfer(
           allWallets,
@@ -995,7 +1007,13 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       selectedObjectiveLoanPk == null &&
       isAddedToLoanObjective == false &&
       selectedCategory?.categoryPk != "0" &&
-      (widget.transaction == null || canSplit(widget.transaction!));
+      (widget.transaction == null ||
+          isItemized ||
+          canSplit(widget.transaction!));
+
+  // Whether the page edits a saved transaction with items.
+  bool get isItemized =>
+      widget.transaction != null && isWholeComposite(widget.transaction!);
 
   // Scans a receipt into the items, from `photos` when they are given.
   Future<void> scanReceipt({ReceiptPhotoSet? photos}) async {
@@ -1018,24 +1036,22 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     await scanIntoItems(photos: photos);
   }
 
-  // Scans the file that is attached with `link`.
-  Future<void> scanAttachment(String link) async {
-    ReceiptPhotoSet? photos = await loadAttachedReceipts(context, [link]);
-    if (photos == null || !mounted) return;
-    await scanIntoItems(photos: photos);
-  }
-
   @override
   CategoryChoice? get chosenCategory => selectedCategory == null
-      ? null
+      ? loadingCategory
       : (
           categoryPk: selectedCategory!.categoryPk,
           subCategoryPk: selectedSubCategory?.categoryPk,
         );
 
+  // The chosen category of a transaction with items, until it is read.
+  CategoryChoice? loadingCategory;
+
   // The category that the page shows: the chosen one, or else the one that the items have.
+  @override
   TransactionCategory? get shownCategory =>
       selectedCategory ?? knownCategory(context, items?.draft.rootCategory?.categoryPk);
+  @override
   TransactionCategory? get shownSubCategory => selectedCategory != null
       ? selectedSubCategory
       : knownCategory(context, items?.draft.rootCategory?.subCategoryPk);
@@ -1050,6 +1066,13 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   }
 
   @override
+  void clearCategory() => setState(() {
+        loadingCategory = null;
+        selectedCategory = null;
+        selectedSubCategory = null;
+      });
+
+  @override
   void showItems(TransactionItems items) => setState(() {
         bool noAmount = items.draft.items.isEmpty && !items.draft.keepTotal;
         selectedAmount = noAmount ? null : items.total.abs();
@@ -1061,6 +1084,66 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         selectedObjectivePk = items.goal.pk;
         selectedExcludedBudgetPks = items.excludedBudgetPks;
       });
+
+  @override
+  TextEditingController get noteController => _noteInputController;
+
+  @override
+  void showMerged(MergedItems merged) => setState(() {
+        selectedAmount = merged.amount.abs();
+        selectedAmountCalculation = null;
+        if (merged.amount != 0) selectedIncome = merged.amount > 0;
+        selectedCurrency = selectedCurrency?.withOriginalAmount(selectedAmount!);
+        selectedBudgetPk = merged.budget.pk;
+        selectedObjectivePk = merged.goal.pk;
+        selectedExcludedBudgetPks = merged.excludedBudgetPks;
+        if (merged.linksDiffer) {
+          selectedLinkTargetPk = null;
+          selectedLinkTarget = null;
+        }
+      });
+
+  // Fills the page from the items that it opens with. A saved transaction has filled the fields that aren't about items.
+  void fillFromDraft(CompositeDraft draft) {
+    if (widget.transaction == null) {
+      selectedTitle = draft.name;
+      selectedWalletPk = draft.walletPk;
+      selectedDate = draft.date;
+      selectedPaid = draft.paid;
+      selectedCurrency = draft.payment?.unsigned;
+      selectedCurrencyDay = dayOf(draft.date);
+      selectedExchangeRate = draft.exchangeRate;
+      selectedExchangeRateCurrency = draft.exchangeRateCurrency;
+      selectedExchangeRateOrigin = draft.exchangeRateOrigin;
+    }
+    // Without a category of its own, the transaction follows its items.
+    selectedCategory = knownCategory(context, draft.categoryPk);
+    selectedSubCategory = knownCategory(context, draft.subCategoryPk);
+    if (selectedCategory == null && draft.categoryPk != null) {
+      loadingCategory =
+          (categoryPk: draft.categoryPk!, subCategoryPk: draft.subCategoryPk);
+      loadChosenCategory(loadingCategory!);
+    }
+    // Items that are linked to different transactions show their own links, and the page shows none.
+    selectedLinkTargetPk = items!.sharedMainKey;
+    selectedLinkType = items!.sharedLinkType ?? TransactionLinkType.refund;
+    showItems(items!);
+    itemsOpened(widget.startWithItems!.openItemPk);
+  }
+
+  Future<void> loadChosenCategory(CategoryChoice choice) async {
+    TransactionCategory? main =
+        await database.getCategoryInstanceOrNull(choice.categoryPk);
+    TransactionCategory? sub = choice.subCategoryPk == null
+        ? null
+        : await database.getCategoryInstanceOrNull(choice.subCategoryPk!);
+    if (!mounted || loadingCategory != choice) return;
+    setState(() {
+      loadingCategory = null;
+      selectedCategory = main;
+      selectedSubCategory = main == null ? null : sub;
+    });
+  }
 
   @override
   Future<void> showReceipt(CompositeDraft draft,
@@ -1096,9 +1179,16 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   Future<void> duplicateAndEdit({required bool useCurrentDate}) async {
     bool result = await addTransaction();
     if (result == false) return;
+    if (lastSaved case Transaction saved when isWholeComposite(saved)) {
+      String? copyPk = await duplicateWholeComposite(database, saved.compositeFk!,
+          date: useCurrentDate ? DateTime.now() : null);
+      if (mounted) popPage(context);
+      if (copyPk != null) await openCompositeEditor(null, copyPk);
+      return;
+    }
     Transaction? copy = await duplicateTransaction(
       context,
-      widget.transaction!.transactionPk,
+      lastSaved?.transactionPk ?? widget.transaction!.transactionPk,
       showDuplicatedMessage: false,
       useCurrentDate: useCurrentDate,
     );
@@ -1226,8 +1316,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       canHaveLink && (selectedLinkTargetPk != null || showMoreOptions);
 
   // Makes this transaction a receipt of money back for several items of one purchase, with a linked
-  // item for each, and opens the receipt editor in place of this page. Without an amount the receipt
-  // takes the items' total. Nothing is saved until the editor saves.
+  // item for each, in the box of this page. Without an amount it takes the items' total. Nothing is saved.
   Future<void> refundSeveralItems(
       List<Transaction> items, TransactionLinkType type) async {
     Transaction first = items.first;
@@ -1250,15 +1339,18 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         tagPks: noteLabels.selectedPks(LabelKind.tag),
         personPks: noteLabels.selectedPks(LabelKind.person))
       ..unsavedLabels = noteLabels.unsaved;
+    TransactionCategory? main =
+        await database.getCategoryInstanceOrNull(draft.categoryPk ?? "");
+    TransactionCategory? sub =
+        await database.getCategoryInstanceOrNull(draft.subCategoryPk ?? "");
     if (!mounted) return;
-    bool splitting = widget.transaction != null;
-    popRoute(context);
-    await pushRoute(
-        null,
-        CompositeTransactionPage(
-            draft: draft,
-            splitting: splitting,
-            filesToAttach: filesToAttach));
+    setSelectedTitle(draft.name);
+    setState(() {
+      selectedCategory = main;
+      selectedSubCategory = sub;
+      selectedIncome = !first.income;
+    });
+    openPrepared(draft);
   }
 
   // Opens the link picker. Choosing a transaction links to it and copies its category, subcategory
@@ -1277,6 +1369,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         selectedLinkTargetPk = null;
         selectedLinkTarget = null;
       });
+      if (hasItems) items!.linkAll(null, null);
       return;
     }
     if (pick.items.isNotEmpty) {
@@ -1291,6 +1384,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         selectedLinkTarget = target;
         selectedLinkType = pick.type ?? TransactionLinkType.refund;
       });
+      items!.linkAll(target, selectedLinkType);
       return;
     }
     if (pick.type == TransactionLinkType.fee) {
@@ -1446,10 +1540,13 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   }
 
   Transaction? transactionInitial;
+  // The transaction as this page saved it last.
+  Transaction? lastSaved;
 
   // Whether leaving the page would lose a change. The tags and people are not part of the
   // transaction, so they are compared on their own.
   Future<bool> hasUnsavedChanges() async {
+    if (openedItemsChanged case bool changed) return changed;
     if (noteLabels.selectionChanged || hasItems) return true;
     Transaction? before = widget.transaction == null
         ? transactionInitial
@@ -1538,9 +1635,11 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       }
 
       _titleInputController = new TextEditingController(
-          text: widget.templateTransaction?.name);
-      _noteInputController =
-          new LinkHighlighter(initialText: widget.templateTransaction?.note);
+          text: widget.startWithItems?.draft?.name ??
+              widget.templateTransaction?.name);
+      _noteInputController = new LinkHighlighter(
+          initialText: widget.startWithItems?.draft?.note ??
+              widget.templateTransaction?.note);
 
       Future.delayed(Duration(milliseconds: 0), () async {
         if (widget.startInitialAddTransactionSequence == false ||
@@ -1549,11 +1648,18 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         runInitialPrompts();
       });
     }
-    String? labelSourcePk = widget.transaction?.transactionPk ??
-        widget.templateTransaction?.transactionPk;
+    CompositeDraft? openedDraft = widget.startWithItems?.draft;
+    if (openedDraft != null) openWithItems(openedDraft);
+    String? labelSourcePk = openedDraft != null
+        ? null
+        : widget.transaction?.transactionPk ??
+            widget.templateTransaction?.transactionPk;
     noteLabels = NoteLabels(
       noteController: _noteInputController,
       loaded: labelSourcePk == null,
+      tagPks: items?.tagPks ?? const [],
+      personPks: items?.personPks ?? const [],
+      unsaved: openedDraft?.unsavedLabels,
       onSelectionChanged: labelsChanged,
       follower: itemLabels,
     );
@@ -1561,7 +1667,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     Future<void> labelsLoaded = labelSourcePk == null
         ? Future.value()
         : loadNoteLabels(noteLabels, labelSourcePk);
-    if (widget.startWithItems != null) {
+    if (widget.startWithItems != null && openedDraft == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => startWithItems(
           widget.startWithItems!,
           labelsLoaded: labelsLoaded));
@@ -1616,7 +1722,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
             selectedCurrency?.withAccountAmount(widget.selectedAccountAmount!);
       }
     }
-    if (widget.templateTransaction != null) {
+    if (widget.templateTransaction != null && openedDraft == null) {
       fillFromTemplate(widget.templateTransaction!);
     }
     if (widget.transaction != null && isLinked(widget.transaction!)) {
@@ -1627,6 +1733,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       selectedLinkTarget = widget.linkTarget;
       selectedLinkType = widget.linkType;
     }
+    if (openedDraft != null) fillFromDraft(openedDraft);
     if (selectedLinkTargetPk != null && selectedLinkTarget == null) {
       mainTransaction(database, selectedLinkTargetPk).then((target) {
         if (mounted) setState(() => selectedLinkTarget = target);
@@ -1743,7 +1850,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   }
 
   updateInitial() async {
-    if (widget.transaction != null) {
+    if (widget.transaction != null && widget.startWithItems?.draft == null) {
       TransactionCategory? getSelectedCategory =
           await database.getCategoryInstance(widget.transaction!.categoryFk);
 
@@ -2155,15 +2262,22 @@ class _AddTransactionPageState extends State<AddTransactionPage>
 
   // The add page has the button under More Options, and the edit page has a menu.
   bool get showSplitButton =>
-      widget.transaction == null && (items == null ? canHaveItems : !hasItems);
+      widget.transaction == null &&
+      (items == null ? canHaveItems : !hasItems || items!.canMerge);
 
-  // The actions of a saved transaction. Items that aren't saved yet have none.
+  // The actions of a saved transaction. One whose items aren't saved yet can only be merged again.
   Widget transactionMenu() {
-    if (hasItems) return SizedBox.shrink();
+    if (hasItems && !isItemized) {
+      return TransactionMenu(onMerge: items!.canMerge ? mergeItems : null);
+    }
     Transaction saved = widget.transaction!;
     return TransactionMenu(
       onSplit: items == null && canHaveItems ? splitIntoItems : null,
-      onUndoSplit: items == null ? null : undoSplit,
+      onUndoSplit: items == null || hasItems ? null : undoSplit,
+      onMerge: hasItems && items!.canMerge ? mergeItems : null,
+      onRefundItems: isItemized && hasItems && items!.canRefundItems
+          ? refundItems
+          : null,
       onAddRefund: linkedRows.every(isFee) &&
               selectedLinkTargetPk == null &&
               selectedType == null &&
@@ -2177,6 +2291,28 @@ class _AddTransactionPageState extends State<AddTransactionPage>
           : null,
       onDuplicate: () => duplicateAndEdit(useCurrentDate: false),
       onDuplicateNow: () => duplicateAndEdit(useCurrentDate: true),
+    );
+  }
+
+  // Asks which items came back and opens the refund for them: a transaction for one item, and one with a
+  // linked item each for more.
+  Future<void> refundItems() async {
+    List<Transaction>? chosen =
+        await openRefundItemsSheet(context, widget.transaction!.compositeFk!);
+    if (chosen == null || chosen.isEmpty || !mounted) return;
+    if (chosen.length == 1) {
+      await openAddRefund(context, chosen.first);
+      return;
+    }
+    CompositeDraft refund = await refundItemsDraft(database, chosen,
+        name: (selectedTitle ?? "").trim());
+    if (!mounted) return;
+    await pushRoute(
+      context,
+      AddTransactionPage(
+        startWithItems: StartWithItems(draft: refund),
+        routesToPopAfterDelete: RoutesToPopAfterDelete.None,
+      ),
     );
   }
 
@@ -2215,7 +2351,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
             setSelectedNoteController: setSelectedNoteController,
             onScanReceipt: canHaveItems ? scanReceipt : null,
             scanGreyed: filesToAttach.tooManyToScan,
-            onScanAttachment: canHaveItems ? scanAttachment : null,
+            onScanAttachment:
+                canHaveItems ? (link) => scanIntoItems(attachment: link) : null,
             labels: noteLabels,
             filesToAttach: filesToAttach.files.isEmpty
                 ? null
@@ -2519,18 +2656,24 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                 ),
               ),
               if (widget.transaction != null && linkedRows.isNotEmpty)
-                LinkedCard(target: widget.transaction!, linked: linkedRows),
+                LinkedCard(
+                  target: widget.transaction!,
+                  linked: linkedRows,
+                  itemNames: {
+                    for (CompositeItemDraft item in items?.draft.items ?? const [])
+                      if (item.transactionPk != null) item.transactionPk!: item.name
+                  },
+                ),
               if (otherSide != null)
                 OtherSideCard(side: otherSide!.$1, fees: otherSide!.$2),
               // Cashcaval: the bank rows that saw the transaction (EA-30). A composite's items leave it to
               // the composite's editor.
               // Cashcaval: nor does it show beside unsaved items, whose save makes another entry of the transaction.
               if (widget.transaction != null &&
-                  widget.transaction!.compositeFk == null &&
-                  !hasItems)
+                  (isItemized ||
+                      widget.transaction!.compositeFk == null && !hasItems))
                 ExternalTransactionChip(
-                  entry: CashcavalEntryRef(
-                      transactionPk: widget.transaction!.transactionPk),
+                  entry: entryRefOf(widget.transaction!),
                   beforePaying: () async {
                     if (!await addTransaction()) return false;
                     if (context.mounted) popPage(context);
@@ -3021,6 +3164,15 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                       padding: EdgeInsetsDirectional.all(15),
                       tooltip: "delete-transaction".tr(),
                       onPressed: () async {
+                        if (isItemized) {
+                          await deleteItemizedPopup(
+                            context,
+                            widget.transaction!,
+                            linked: linkedRows,
+                            routesToPopAfterDelete: widget.routesToPopAfterDelete,
+                          );
+                          return;
+                        }
                         deleteTransactionPopup(
                           context,
                           transaction: widget.transaction!,
@@ -3115,8 +3267,16 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                           if (result && context.mounted) popPage(context);
                         },
                       ),
-            side: widget.transaction != null && selectedType != null && !hasItems
+            side: widget.transaction != null &&
+                    selectedType != null &&
+                    (!hasItems || isItemized)
                 ? BottomButton(
+                    key: const ValueKey("transaction-action"),
+                    // With one item left, saving turns it into a plain transaction.
+                    disabled: hasItems &&
+                        (items!.blocker != null ||
+                            items!.draft.items.length < 2 &&
+                                items!.draft.notItemized == 0),
                     color: isTransactionActionDealtWith(createTransaction())
                         ? Theme.of(context).colorScheme.tertiaryContainer
                         : null,
@@ -3129,7 +3289,9 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                       if (widget.transaction != null && selectedType != null) {
                         await openTransactionActionFromType(
                           context,
-                          createTransaction(),
+                          createTransaction().copyWith(
+                              compositeFk:
+                                  Value(widget.transaction!.compositeFk)),
                           runBefore: () async {
                             if (!await addTransaction()) return false;
                             if (context.mounted) popPage(context);

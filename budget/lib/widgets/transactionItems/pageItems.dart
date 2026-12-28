@@ -10,20 +10,29 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionItems.dart';
 import 'package:budget/struct/uploadAttachment.dart';
+import 'package:budget/widgets/attachedReceiptSources.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/receiptScanFlow.dart';
 import 'package:budget/widgets/transactionItems/itemActions.dart';
 import 'package:budget/widgets/transactionItems/itemsSection.dart';
+import 'package:budget/widgets/transactionItems/mergeItemsSheet.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
 // Opens the add or edit page with the box of the items. With `scan`, the page starts a receipt scan instead, from
 // `photos` when they are given, and the box opens when its review returns items.
 class StartWithItems {
-  const StartWithItems({this.scan = false, this.photos});
+  const StartWithItems({this.scan = false, this.photos, this.draft, this.openItemPk});
   final bool scan;
   final ReceiptPhotoSet? photos;
+  // The items that the page opens with: the ones of a saved transaction, or ones that another page prepared.
+  final CompositeDraft? draft;
+  // The item whose sheet opens with the page.
+  final String? openItemPk;
 }
+
+// The items that were merged on the page, for bringing them back, and the note before and after that.
+typedef _Merged = ({TransactionItems items, String noteBefore, String noteAfter});
 
 // The items on the add and edit page (docs/features/transaction-editor.md).
 //
@@ -48,6 +57,11 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
   bool _labelsFromNote = false;
   final GlobalKey _boxKey = GlobalKey();
 
+  // The state of the items as the page opened with them, for telling whether there is anything to discard. Null when the
+  // page opened without items.
+  String? _openedItems;
+  _Merged? _merged;
+
   // The transaction as the page would save it.
   Transaction createTransaction();
   // The category that the user chose for the whole transaction.
@@ -63,13 +77,24 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
   Future<void> showReceipt(CompositeDraft draft, {required bool dateFromReceipt});
   // Sets the category of the whole transaction.
   void setCategory(TransactionCategory main, TransactionCategory? sub);
+  // Takes the category off the whole transaction, which then follows its items.
+  void clearCategory();
+  // The category that the page shows, and the text of its note.
+  TransactionCategory? get shownCategory;
+  TransactionCategory? get shownSubCategory;
+  TextEditingController get noteController;
+  // Takes the fields of the transaction that the items leave when they are merged, but for the note.
+  void showMerged(MergedItems merged);
 
   // The items have the labels of the note, as long as there is a box.
   late final LabelHolder itemLabels = LabelHolder(
     has: (pk) => items != null && draftHasLabel(items!.draft, pk),
     drop: (pk) {
       if (items == null || !mounted) return;
+      // A deletion already took it off the saved items, so leaving doesn't ask about it.
+      bool unchanged = draftSignature(items!.draft) == _openedItems;
       setState(() => dropDeletedLabel(items!.draft, pk));
+      if (unchanged) _openedItems = draftSignature(items!.draft);
     },
   );
 
@@ -90,6 +115,20 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
     if (_labelsFromNote) return;
     noteLabels.showSelection(tagPks: items!.tagPks, personPks: items!.personPks);
     noteLabels.unsaved.dropUnheld();
+  }
+
+  // The category picker can delete a category while the page is open. The transaction then follows its items again, as it
+  // does in the database, and so does the Not itemized line. The user didn't change the transaction, so leaving doesn't
+  // ask about it.
+  void _categoriesDeleted(Set<String> mains) {
+    if (items == null || !mounted) return;
+    bool unchanged = openedItemsChanged == false;
+    if (chosenCategory case CategoryChoice chosen when !mains.contains(chosen.categoryPk)) {
+      clearCategory();
+    }
+    items!.dropDeletedCategories(mains);
+    pageToItems();
+    if (unchanged) _openedItems = draftSignature(items!.draft);
   }
 
   void pageToItems() {
@@ -114,9 +153,73 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
     return split;
   }
 
-  // Opens the box and scrolls to it. Nothing is saved.
+  // Puts the items of `draft` on the page while it starts. The page takes its fields from the draft afterwards, and calls
+  // `itemsOpened`.
+  void openWithItems(CompositeDraft draft) =>
+      items = TransactionItems.opened(draft)..addListener(_itemsChanged);
+
+  void itemsOpened(String? openItemPk) {
+    pageToItems();
+    _openedItems = draftSignature(items!.draft);
+    if (openItemPk == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      int index = items?.draft.items.indexWhere((item) => item.transactionPk == openItemPk) ?? -1;
+      if (index >= 0) editItem(index);
+    });
+  }
+
+  // Whether leaving would lose a change of the items or of what the page has for all of them. Null for a page that opened
+  // without items, which compares its own fields.
+  bool? get openedItemsChanged {
+    if (_openedItems == null) return null;
+    if (items == null) return true;
+    pageToItems();
+    return draftSignature(items!.draft) != _openedItems;
+  }
+
+  // Opens the box and scrolls to it, with the items that were merged on this page when there are any. Nothing is saved.
   void splitIntoItems() {
-    if (items == null) _open(_split());
+    if (items != null) return;
+    _Merged? merged = _merged;
+    if (merged == null) {
+      _open(_split());
+      return;
+    }
+    _merged = null;
+    if (noteController.text == merged.noteAfter) noteController.text = merged.noteBefore;
+    _open(merged.items);
+    _itemsChanged();
+  }
+
+  // Puts items that the user chose elsewhere in the box, such as the refunds of several items.
+  void openPrepared(CompositeDraft draft) {
+    _open(TransactionItems.opened(draft));
+    _itemsChanged();
+  }
+
+  // Asks how to merge the items, and turns the page into the one of a plain transaction. Nothing is saved.
+  Future<void> mergeItems() async {
+    pageToItems();
+    TransactionItems merging = items!;
+    String note = noteController.text;
+    MergeChoice? choice = await openMergeItemsSheet(context, merging,
+        category: shownCategory, subCategory: shownSubCategory, note: note);
+    if (choice == null || !mounted) return;
+    MergedItems merged = merging.merged;
+    merging.removeListener(_itemsChanged);
+    setState(() => items = null);
+    setCategory(choice.category, choice.subCategory);
+    showMerged(merged);
+    noteController.text = choice.note;
+    noteLabels.showSelection(tagPks: merged.tagPks, personPks: merged.personPks);
+    _merged = (items: merging, noteBefore: note, noteAfter: choice.note);
+  }
+
+  // The items of a saved transaction that has none on the page anymore. The next save turns their rows into a plain one.
+  TransactionItems? get mergedToSave {
+    if (hasItems) return null;
+    TransactionItems? saved = items ?? _merged?.items;
+    return saved?.draft.compositePk == null ? null : saved;
   }
 
   void _open(TransactionItems opened) {
@@ -137,7 +240,13 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
     if (closed == null || hasItems) return;
     if (closed.total == 0 && closed.amountWithoutItems != 0) closed.setTotal(closed.amountWithoutItems);
     setState(() => items = null);
-    closed.dispose();
+    if (closed.draft.compositePk == null) {
+      closed.dispose();
+    } else {
+      // The next save still has the rows of the saved items to merge.
+      closed.removeListener(_itemsChanged);
+      _merged = (items: closed, noteBefore: noteController.text, noteAfter: noteController.text);
+    }
   }
 
   // Runs once after the page opened with `start`.
@@ -152,10 +261,14 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
   }
 
   // Scans a receipt, and opens the box with its items once the user takes them over. Items that are there already are
-  // replaced when the user agrees. The scan reads `photos`, or asks for them.
-  Future<void> scanIntoItems({ReceiptPhotoSet? photos}) async {
+  // replaced when the user agrees. The scan reads `photos` or the file that the link `attachment` names, or asks for photos.
+  Future<void> scanIntoItems({ReceiptPhotoSet? photos, String? attachment}) async {
     if (hasItems && !await confirmReplaceItems(context, items!.draft.items.length)) return;
     if (!mounted) return;
+    if (attachment != null) {
+      photos = await loadAttachedReceipts(context, [attachment]);
+      if (photos == null || !mounted) return;
+    }
     pageToItems();
     TransactionItems target = items ?? _split();
     _scanning = true;
@@ -207,18 +320,21 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
     }
   }
 
+  Future<void> editItem(int? index) async {
+    pageToItems();
+    await editTransactionItem(context, items!, index);
+  }
+
   Widget itemsBox() => Padding(
         key: _boxKey,
         padding: const EdgeInsetsDirectional.only(top: 14),
         child: TransactionItemsSection(
           items: items!,
           noteLabels: noteLabels,
-          onEdit: (index) {
-            pageToItems();
-            editTransactionItem(context, items!, index);
-          },
+          onEdit: editItem,
           onPickRestCategory: _pickRestCategory,
           onScan: scanIntoItems,
+          onCategoriesDeleted: _categoriesDeleted,
           photosToAttach: _receipt?.photos.length ?? 0,
         ),
       );
@@ -226,16 +342,25 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
   // The button under More Options of the add page.
   Widget splitButton() {
     bool outlined = appStateSettings["outlinedIcons"] == true;
+    String action = items == null
+        ? "split-into-items"
+        : hasItems
+            ? "merge-items"
+            : "undo-split";
     return Padding(
       padding: const EdgeInsetsDirectional.only(start: 22, end: 22, bottom: 8, top: 5),
       child: Button(
-        key: ValueKey(items == null ? "split-into-items" : "undo-split"),
+        key: ValueKey(action),
         flexibleLayout: true,
         icon: items == null
             ? (outlined ? Icons.call_split_outlined : Icons.call_split_rounded)
             : (outlined ? Icons.merge_outlined : Icons.merge_rounded),
-        label: (items == null ? "split-into-items" : "undo-split").tr(),
-        onTap: items == null ? splitIntoItems : undoSplit,
+        label: action.tr(),
+        onTap: items == null
+            ? splitIntoItems
+            : hasItems
+                ? mergeItems
+                : undoSplit,
         color: Theme.of(context).colorScheme.secondaryContainer,
         textColor: Theme.of(context).colorScheme.onSecondaryContainer,
       ),
@@ -245,6 +370,7 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
   @override
   void dispose() {
     items?.dispose();
+    _merged?.items.dispose();
     super.dispose();
   }
 }

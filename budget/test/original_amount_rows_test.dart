@@ -1,7 +1,6 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/addTransactionPage.dart';
-import 'package:budget/pages/compositeTransactionPage.dart';
 import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/pages/external/reviewActions.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart';
@@ -24,6 +23,7 @@ import 'package:flutter/material.dart' hide Table;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/itemized_page.dart';
 import 'helpers/matching_fixture.dart';
 import 'helpers/review_harness.dart';
 import 'helpers/widget_harness.dart';
@@ -214,9 +214,7 @@ void main() {
       await settleLong(tester);
     }
     await tapKey(tester, "refund-items-confirm");
-    CompositeDraft draft = tester
-        .widget<CompositeTransactionPage>(find.byType(CompositeTransactionPage))
-        .draft;
+    CompositeDraft draft = draftOnPage(tester);
     expect([draft.total, draft.ownTotal], [40, 40]);
   });
 

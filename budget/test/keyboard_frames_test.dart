@@ -6,7 +6,7 @@ import 'package:budget/pages/addBudgetPage.dart';
 import 'package:budget/pages/addCategoryPage.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/addWalletPage.dart';
-import 'package:budget/pages/compositeTransactionPage.dart';
+import 'package:budget/widgets/transactionItems/pageItems.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
@@ -249,15 +249,18 @@ void main() {
       "budget": () => AddBudgetPage(routesToPopAfterDelete: RoutesToPopAfterDelete.None),
       "account": () => AddWalletPage(routesToPopAfterDelete: RoutesToPopAfterDelete.None),
       "category": () => AddCategoryPage(routesToPopAfterDelete: RoutesToPopAfterDelete.None),
-      "composite": () => CompositeTransactionPage(
-            draft: CompositeDraft(
-              name: "Market",
-              walletPk: "card",
-              date: DateTime(2026, 11, 3),
-              items: [
-                CompositeItemDraft(
-                    name: "Bread", amount: -4, kind: CompositeItemKind.expense, categoryPk: "food"),
-              ],
+      "itemized transaction": () => AddTransactionPage(
+            routesToPopAfterDelete: RoutesToPopAfterDelete.None,
+            startWithItems: StartWithItems(
+              draft: CompositeDraft(
+                name: "Market",
+                walletPk: "card",
+                date: DateTime(2026, 11, 3),
+                items: [
+                  CompositeItemDraft(
+                      name: "Bread", amount: -4, kind: CompositeItemKind.expense, categoryPk: "food"),
+                ],
+              ),
             ),
           ),
     };

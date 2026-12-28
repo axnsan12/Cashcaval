@@ -842,7 +842,7 @@ A list per external account, grouped by day like the transactions list:
 
 **Transaction page chip** (EA-30): "Seen by Northbank card · Bank · Notif". A tap opens the external
 transaction. When several external transactions map to one Cashcaval entry, the chip reads "2 bank
-rows". A composite shows the chip in its editor, not on each item. A paid entry that no external
+rows". A composite shows the chip on its page, not on each item. A paid entry that no external
 transaction maps to, dated after the clean slate of an account with an external account, shows an
 outline instead, "No bank row linked · Tap to pick". Both have the shape of the "Linked To" chip
 ([linked-transactions.md](linked-transactions.md)), so the chips of the page line up (`linkChip.dart`).
@@ -3550,9 +3550,9 @@ external accounts use from them.
      `confirmed` with the ref. A transfer leg among them becomes a transfer item with its pair, which
      is the common case of a shared bill: the user's share as an expense item plus the friends'
      share as a transfer item to the pending reimbursements account.
-   - `openCompositeEditor(total, walletPk, date, title)`: for "Split…" on an unmatched row. It returns
-     the new ref once the user saves, and the decision becomes `created`. The composite gets
-     `source = external` and the bank amount as its locked total.
+   - "Split…" on an unmatched row opens the add page with the box of the items
+     ([transaction-editor.md](transaction-editor.md) §3.8). Once the user saves, the decision becomes `created`. The
+     composite gets `source = external` and the bank amount as its locked total.
 3. **Transfer items and paired legs are mappable.** A transfer item belongs to its composite, so a
    bank row in the composite's account maps to the composite. Its paired leg is a plain transaction
    in the other account (no `composite_fk`), so an external account that mirrors that account, such

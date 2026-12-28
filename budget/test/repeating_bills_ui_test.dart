@@ -1,7 +1,7 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart' show pushRoute;
 import 'package:budget/pages/addTransactionPage.dart';
-import 'package:budget/pages/compositeTransactionPage.dart';
+import 'package:budget/pages/openTransaction.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/datedRates.dart';
@@ -15,7 +15,6 @@ import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/compositeItemSheet.dart';
 import 'package:budget/widgets/navigationFramework.dart' show navigatorKey;
 import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
-import 'package:budget/widgets/repeatBlock.dart';
 import 'package:budget/widgets/textWidgets.dart' show TextFont;
 import 'package:budget/widgets/transactionEntry/transactionEntryTypeButton.dart';
 import 'package:budget/widgets/transactionLinksSection.dart';
@@ -119,19 +118,19 @@ void main() {
         },
         (context, db) => openCompositeEditor(context, bill),
       );
-      expect(find.byType(ScheduleTypeChips), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, "Subscription"), findsOneWidget);
       expect(find.text("Repeat every"), findsOneWidget);
       expect(find.text("on day 28"), findsOneWidget);
       expect(find.text("Fees"), findsOneWidget);
       expect(find.text("Include Amount").hitTestable(), findsNothing);
       expect(tester.takeException(), isNull);
 
-      await tester.tap(find.byKey(const ValueKey("composite-action")));
+      await tester.tap(find.byKey(const ValueKey("transaction-action")));
       await settle(tester);
       expect(find.text("Pay?"), findsWidgets);
       await tester.tap(find.text("Pay").last);
       await settle(tester);
-      expect(find.byType(CompositeTransactionPage), findsNothing);
+      expect(find.byType(AddTransactionPage), findsNothing);
       List<Transaction> items = await dbRun(tester, () => itemsOf(db, bill));
       await enter(tester, find.byKey(ValueKey("paid-item-" + items.last.transactionPk)), "21.2");
       expect(find.textContaining("Scheduled"), findsOneWidget);
@@ -157,7 +156,7 @@ void main() {
           bill = await addBill(db, items: [billItem("Plan", -45, "phone"), billItem("Discount", 5, "phone")]),
       (context, db) => openCompositeEditor(context, bill),
     );
-    await tester.tap(find.byKey(const ValueKey("composite-action")));
+    await tester.tap(find.byKey(const ValueKey("transaction-action")));
     await settle(tester);
     await tester.tap(find.text("Pay").last);
     await settle(tester);
@@ -185,7 +184,7 @@ void main() {
       (db) async => bill = await addBill(db, items: items, total: total),
       (context, db) => openCompositeEditor(context, bill),
     );
-    await tester.tap(find.byKey(const ValueKey("composite-action")));
+    await tester.tap(find.byKey(const ValueKey("transaction-action")));
     await settle(tester);
     await tester.tap(find.text("Pay").last);
     await settle(tester);
@@ -302,7 +301,7 @@ void main() {
         (context, db) => openCompositeEditor(context, bill),
       );
       addTearDown(() => currentDatedRates = DatedRates.empty());
-      await tester.tap(find.byKey(const ValueKey("composite-action")));
+      await tester.tap(find.byKey(const ValueKey("transaction-action")));
       await settle(tester);
       await tester.tap(find.text("Pay").last);
       await settle(tester);
@@ -341,11 +340,11 @@ void main() {
         );
         // Another device deleted the category in the meantime.
         await dbRun(tester, () => db.customStatement("DELETE FROM categories WHERE category_pk = 'tv'"));
-        await tester.tap(itemized ? find.byKey(const ValueKey("composite-action")) : find.text("Pay?"));
+        await tester.tap(itemized ? find.byKey(const ValueKey("transaction-action")) : find.text("Pay?"));
         await settle(tester);
         await tester.tap(find.text(action).last);
         await settle(tester);
-        expect(find.byType(itemized ? CompositeTransactionPage : AddTransactionPage), findsOneWidget);
+        expect(find.byType(AddTransactionPage), findsOneWidget);
         expect(find.text("Pay?").hitTestable(), findsOneWidget);
         await dbRun(tester, () async {
           for (Transaction t in await db.select(db.transactions).get()) {
@@ -370,7 +369,7 @@ void main() {
     );
     await tapText(tester, "Upcoming");
     expect(find.text("Repeat every").hitTestable(), findsNothing);
-    await tester.tap(find.byKey(const ValueKey("composite-save")));
+    await tester.tap(find.byKey(const ValueKey("save-transaction")));
     await settle(tester);
     expect(find.text("Update Linked Transactions?"), findsOneWidget);
     await tester.tap(find.text("Update All"));
@@ -380,7 +379,7 @@ void main() {
         expect((t.type, t.paid), (TransactionSpecialType.upcoming, false), reason: t.name);
       }
     });
-    expect(find.byType(CompositeTransactionPage), findsNothing);
+    expect(find.byType(AddTransactionPage), findsNothing);
     expect(tester.takeException(), isNull);
     await dismissSnackbars(tester);
   });

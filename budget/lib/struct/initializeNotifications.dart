@@ -1,7 +1,7 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
-import 'package:budget/pages/compositeTransactionPage.dart' show openStoredTransaction;
+import 'package:budget/pages/openTransaction.dart' show openStoredTransaction;
 import 'package:budget/pages/external/addFromExternal.dart';
 import 'package:budget/pages/external/bankSourcePage.dart';
 import 'package:budget/pages/upcomingOverdueTransactionsPage.dart';

@@ -2,7 +2,7 @@ import 'package:budget/database/searchFunctions.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/activityPage.dart';
 import 'package:budget/pages/addTransactionPage.dart';
-import 'package:budget/pages/compositeTransactionPage.dart';
+import 'package:budget/pages/openTransaction.dart';
 import 'package:budget/pages/external/addFromExternal.dart' show openSettledRow;
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
@@ -28,6 +28,7 @@ import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
 import 'package:budget/widgets/transactionEntries.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart' show TransactionEntry;
 import 'package:budget/widgets/transactionLinksSection.dart';
+import 'package:budget/widgets/transactionItems/itemsBox.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -601,8 +602,7 @@ void main() {
             .getSingle()))!;
 
     void expectReceipt(String item) {
-      expect(find.byType(CompositeTransactionPage), findsOneWidget);
-      expect(find.byType(AddTransactionPage), findsNothing);
+      expect(find.byType(TransactionItemsBox), findsOneWidget);
       expect(
           find.descendant(of: find.byType(CompositeItemSheet), matching: find.text(item)),
           findsOneWidget);
@@ -716,7 +716,7 @@ void main() {
       await tester.pumpWidget(Container());
       await pumpAndOpen(tester, (context) => openStoredTransaction(context, plain));
       expect(find.byType(AddTransactionPage), findsOneWidget);
-      expect(find.byType(CompositeTransactionPage), findsNothing);
+      expect(find.byType(TransactionItemsBox), findsNothing);
       expect(tester.takeException(), isNull);
     });
   });
@@ -856,13 +856,11 @@ void main() {
       await chooseBoth(tester, jacket, snack);
       await tester.tap(find.byKey(const ValueKey("link-confirm")));
       await settle(tester);
-      expect(find.byType(AddTransactionPage), findsNothing);
-      expect(find.byType(CompositeTransactionPage), findsOneWidget);
-      expect(find.text("Split into Items"), findsOneWidget);
+      expect(find.byType(TransactionItemsBox), findsOneWidget);
       expect(find.byKey(const ValueKey("item-link-chip")), findsNWidgets(2));
-      await tester.ensureVisible(find.byKey(const ValueKey("composite-save")));
+      await tester.ensureVisible(find.byKey(const ValueKey("save-transaction")));
       await settle(tester);
-      await tester.tap(find.byKey(const ValueKey("composite-save")));
+      await tester.tap(find.byKey(const ValueKey("save-transaction")));
       await settle(tester);
       String receiptPk = (await load(tester, "back"))!.compositeFk!;
       List<Transaction> items = (await tester.runAsync(() => itemsOf(db, receiptPk)))!;
@@ -900,7 +898,7 @@ void main() {
       await chooseBoth(
           tester, await itemNamed(tester, "Jacket"), await itemNamed(tester, "Snack"));
       await tester.tap(find.byKey(const ValueKey("link-confirm")));
-      await settleIo(tester, until: appears(find.byType(CompositeTransactionPage)));
+      await settleIo(tester, until: appears(find.byType(AddTransactionPage)));
       expect(find.text("Uploads on save"), findsNWidgets(2));
       Finder remove = find.byKey(const ValueKey("shared-file-remove-other.pdf"));
       await tester.ensureVisible(remove);
@@ -910,10 +908,10 @@ void main() {
       expect(find.text("Uploads on save"), findsOneWidget);
       expect(files.local.waitingFiles, isEmpty);
 
-      await tester.ensureVisible(find.byKey(const ValueKey("composite-save")));
+      await tester.ensureVisible(find.byKey(const ValueKey("save-transaction")));
       await settle(tester);
-      await tester.tap(find.byKey(const ValueKey("composite-save")));
-      await settleIo(tester, until: disappears(find.byType(CompositeTransactionPage)));
+      await tester.tap(find.byKey(const ValueKey("save-transaction")));
+      await settleIo(tester, until: disappears(find.byType(AddTransactionPage)));
       NamedFile attached = (await tester.runAsync(() => db.select(db.namedFiles).getSingle()))!;
       expect(pickedNameOf(attached.path), "return.pdf");
       List<CompositeTransaction> saved =
@@ -944,9 +942,9 @@ void main() {
       await settle(tester);
       await settle(tester);
       expect(find.byKey(const ValueKey("refund-items-confirm")), findsNothing);
-      expect(find.byType(CompositeTransactionPage, skipOffstage: false), findsNWidgets(2));
+      expect(find.byType(AddTransactionPage, skipOffstage: false), findsNWidgets(2));
       expect(find.byKey(const ValueKey("item-link-chip")), findsNWidgets(2));
-      await tester.tap(find.byKey(const ValueKey("composite-save")).last);
+      await tester.tap(find.byKey(const ValueKey("save-transaction")).last);
       await settle(tester);
       List<Transaction> refunds = (await tester.runAsync(() =>
           (db.select(db.transactions)..where((t) => t.linkedTransactionFk.isNotNull())).get()))!;
