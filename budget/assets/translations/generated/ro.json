@@ -4016,5 +4016,7 @@
   "gemini-kind-cancelled": "Plată anulată",
   "gemini-yes-no-questions": "Întrebări cu da sau nu",
   "gemini-reconcile-questions-only": "Modelul de text nu a răspuns. Aceste sugestii vin din întrebările cu da sau nu.",
-  "diagnostics-nothing-automatic-save": "Nimic nu se trimite automat. „Trimite prin e-mail” salvează fișierul criptat și începe un e-mail. Atașează fișierul la el și apasă acolo Trimite. „Salvează fișierul criptat” doar salvează fișierul."
+  "diagnostics-nothing-automatic-save": "Nimic nu se trimite automat. „Trimite prin e-mail” salvează fișierul criptat și începe un e-mail. Atașează fișierul la el și apasă acolo Trimite. „Salvează fișierul criptat” doar salvează fișierul.",
+  "changelog-scan-progress": "Vezi când scanarea a citit ecranul",
+  "changelog-scan-progress-description": "Un cerc din bara scanării se umple cât timp ecranul este citit, iar scanarea unește plățile pe care conexiunea cu banca le arată sub alt nume."
 }

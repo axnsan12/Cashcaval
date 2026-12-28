@@ -4016,5 +4016,7 @@
   "gemini-kind-cancelled": "Cancelled payment",
   "gemini-yes-no-questions": "Yes/no questions",
   "gemini-reconcile-questions-only": "The text model didn't answer. These suggestions come from the yes/no questions.",
-  "diagnostics-nothing-automatic-save": "Nothing is sent automatically. “Send by Email” saves the encrypted file and starts an email. Attach the file to it and press Send there. “Save Encrypted File” only saves the file."
+  "diagnostics-nothing-automatic-save": "Nothing is sent automatically. “Send by Email” saves the encrypted file and starts an email. Attach the file to it and press Send there. “Save Encrypted File” only saves the file.",
+  "changelog-scan-progress": "See when a scan has read the screen",
+  "changelog-scan-progress-description": "A circle in the scan's bar fills while the screen is read, and a scan joins payments that the bank connection lists under another name."
 }

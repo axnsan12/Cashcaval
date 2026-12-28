@@ -625,7 +625,11 @@ performs an action; the disclosure above says so in the app's own words and expl
 
 **Scan** (EA-19): "Start scan" opens the chosen app. An overlay (`TYPE_ACCESSIBILITY_OVERLAY`, no
 overlay permission needed) shows "Cashcaval · reading · 27 rows" and "Done". The user scrolls the list
-down and back up. Then:
+down and back up. A ring in the overlay tells when a screen was read: it fills in about the time that a
+reading takes, starts over whenever the app scrolls or changes, and turns into a disc with a check mark once
+the screen is read. The service reads on a thread of its own, so the ring keeps moving meanwhile. It also reads a
+list that never quite stops, at the latest 0.4 s after the previous reading, and gives a reading up when the list
+moves on too fast for it. The number of rows then goes up while the user scrolls. Then:
 
 1. **Is this a transaction list?** Decided per screen, not per app, since one app also shows share
    sheets and watchlists: a screen counts when most of its rows parse into a known currency and a
