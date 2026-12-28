@@ -383,6 +383,26 @@ void main() {
       expect((items.total, draft.items.last.amount), (-180, -135));
     });
 
+    // An income with a deduction, and an expense with a discount: the first item goes the other way.
+    for ((double, double) c in [(5000, -500), (-5000, 500)]) {
+      test('a total of 0 keeps the direction, from ${c.$1}', () {
+        edit([item("Other way", c.$2)], total: c.$1);
+        for (double amount in [500, 50, 5, 0, 6, 60, 600, 6000]) {
+          items.setTotal(amount);
+          expect(items.income, c.$1 > 0, reason: "after $amount");
+        }
+        expect(items.total, c.$1.sign * 6000);
+      });
+    }
+
+    test('items that add up to 0 keep the direction', () {
+      edit([item("Bread", -10)]);
+      items.add(item("Refund", 10));
+      expect((items.total, items.income), (0, false));
+      items.turnAround();
+      expect((items.total, items.income), (0, true));
+    });
+
     test('an item that turns the total around turns the direction', () {
       edit([item("Bread", -10)]);
       items.add(item("Refund", 25));

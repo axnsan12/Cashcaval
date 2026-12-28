@@ -16,7 +16,9 @@ typedef SharedChoice = ({String? pk, bool mixed});
 // transaction, such as the account and the date (`takePage`). The methods that change items tell the listeners.
 // `takePage` and `dropDeletedCategories` don't, because they run while the page builds.
 class TransactionItems extends ChangeNotifier {
-  TransactionItems(this.draft);
+  TransactionItems(this.draft) {
+    if (total != 0) _direction = total > 0;
+  }
 
   // Starts to split `entered`, the transaction as the page has it, saved or not. There are no items yet, and its whole
   // amount is not itemized. Without an amount, the total follows the items.
@@ -35,7 +37,9 @@ class TransactionItems extends ChangeNotifier {
     }
     if (entered.transactionPk == unsavedTransactionPk) draft.source = CompositeSource.manual;
     if (unsavedLabels != null) draft.unsavedLabels = unsavedLabels;
-    return TransactionItems(draft).._pageIncome = entered.income;
+    return TransactionItems(draft)
+      .._onPage = true
+      .._direction = entered.income;
   }
 
   final CompositeDraft draft;
@@ -60,12 +64,20 @@ class TransactionItems extends ChangeNotifier {
       ..restLinkedCompositeFk = linkedCompositeOf(entered)
       ..restLinkType = entered.linkType
       ..setRootCategory(category);
-    _pageIncome = entered.income;
+    _onPage = true;
+    _direction = entered.income;
   }
 
-  // Whether the page is on Income. It decides the direction of a transaction whose items come to nothing yet. Null on a
-  // page without the choice.
-  bool? _pageIncome;
+  // Whether the items belong to a page with the choice of Expense and Income.
+  bool _onPage = false;
+  // The last direction that the transaction had. It stays while the total is 0. Null before the first change.
+  bool? _direction;
+
+  @override
+  void notifyListeners() {
+    _direction = income;
+    super.notifyListeners();
+  }
 
   // The total whose Not itemized amount went when Keep Total was turned off. Turning it on again brings both back.
   KeptTotal? _totalBeforeOff;
@@ -73,12 +85,8 @@ class TransactionItems extends ChangeNotifier {
   // What the transaction comes to: the kept total, or else the sum of the items.
   double get total => draft.total ?? draft.itemsSum;
 
-  // Whether the transaction is income as a whole.
-  bool get income => total != 0
-      ? total > 0
-      : draft.items.isEmpty
-          ? _pageIncome ?? false
-          : draft.income;
+  // Whether the transaction is income as a whole. A total of 0, such as while an amount is cleared, changes nothing.
+  bool get income => total != 0 ? total > 0 : _direction ?? draft.income;
 
   // The amount that the transaction has without its box, which has no items.
   double get amountWithoutItems =>
@@ -87,7 +95,8 @@ class TransactionItems extends ChangeNotifier {
   // Keeps `amount` as the total from now on, in the direction that the transaction has.
   void setTotal(double amount) {
     _shareWithOpenAmount();
-    draft.total = income ? amount.abs() : -amount.abs();
+    _direction = income;
+    draft.total = _direction! ? amount.abs() : -amount.abs();
     draft.ownTotal = draft.total;
     applyKeepTotal(draft, null);
     notifyListeners();
@@ -106,7 +115,7 @@ class TransactionItems extends ChangeNotifier {
   // Turns every item around, and the total with them: what was paid comes in, and what came in is paid. Doing it twice
   // changes nothing.
   void turnAround() {
-    _pageIncome = !income;
+    _direction = !income;
     draft.items.forEach(_turn);
     if (draft.total case double total) draft.total = _negated(total);
     if (draft.ownTotal case double total) draft.ownTotal = _negated(total);
@@ -154,10 +163,10 @@ class TransactionItems extends ChangeNotifier {
     CategoryChoice? root = draft.rootCategory;
     bool itemIncome = draft.notItemized > 0;
     if (draft.notItemized == 0) {
-      TransactionCategory? category = _pageIncome != null || root == null
+      TransactionCategory? category = _onPage || root == null
           ? null
           : await db.getCategoryInstanceOrNull(root.categoryPk);
-      itemIncome = _pageIncome != null ? income : category?.income == true;
+      itemIncome = _onPage ? income : category?.income == true;
     }
     return CompositeItemDraft(
       amount: draft.notItemized != 0 ? draft.notItemized : 0,

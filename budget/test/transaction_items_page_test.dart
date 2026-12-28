@@ -475,6 +475,53 @@ void main() {
     expect(await rows(tester), hasLength(1));
   });
 
+  testWidgets('clearing the amount of an income keeps it an income', (tester) async {
+    await seed(tester);
+    Transaction before = await shop(tester);
+    await pumpAndOpen(tester, (context) => openSplitEditor(context, before));
+    await tapAndSettle(
+        tester, find.descendant(of: find.byType(IncomeExpenseTabSelector), matching: find.text("Income")));
+    TransactionItems items = tester.widget<TransactionItemsBox>(find.byType(TransactionItemsBox)).items;
+    items.draft.items.add(CompositeItemDraft(
+        name: "Tax", amount: -5, kind: CompositeItemKind.expense, categoryPk: "food"));
+    items.tookReceipt();
+    await settle(tester);
+    await tapAndSettle(tester, key("transaction-amount"));
+    for (int i = 0; i < 6; i++) {
+      await tester.tap(find.byIcon(Icons.backspace_rounded));
+      await tester.pump();
+    }
+    await keypad(tester, "600");
+    await tapAndSettle(tester, find.text("Set Amount"));
+    expect((items.total, items.income), (600, true));
+    expect(tester.widget<IncomeExpenseTabSelector>(find.byType(IncomeExpenseTabSelector)).initialTabIsIncome,
+        isTrue);
+    expect(amountOf("not-itemized", "605"), findsOneWidget);
+  });
+
+  testWidgets('an amount that passes the sum of the items while it is typed changes nothing else', (tester) async {
+    await seed(tester);
+    Transaction before = await shop(tester);
+    await pumpAndOpen(tester, (context) => openSplitEditor(context, before));
+    await addItem(tester, "Milk", "4.2");
+    TransactionItems items = tester.widget<TransactionItemsBox>(find.byType(TransactionItemsBox)).items;
+    // The amount that is not itemized is in a budget of its own.
+    items.draft.newItemGoalAndBudgets = (objectiveFk: null, manualBudgetFk: "ski", budgetFksExclude: null);
+    items.draft.newItemTagPks = ["own"];
+    items.tookReceipt();
+    await settle(tester);
+    await tapAndSettle(tester, key("transaction-amount"));
+    for (int i = 0; i < 5; i++) {
+      await tester.tap(find.byIcon(Icons.backspace_rounded));
+      await tester.pump();
+    }
+    await keypad(tester, "4.25");
+    await tapAndSettle(tester, find.text("Set Amount"));
+    expect(items.total, -4.25);
+    expect(items.draft.newItemGoalAndBudgets?.manualBudgetFk, "ski");
+    expect(items.draft.newItemTagPks, ["own"]);
+  });
+
   testWidgets('a scan asks before it replaces items', (tester) async {
     await seed(tester);
     Transaction before = await shop(tester);

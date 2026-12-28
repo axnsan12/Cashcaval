@@ -2026,6 +2026,9 @@ class _AddTransactionPageState extends State<AddTransactionPage>
 
   selectAmountPopup(
       {VoidCallback? next, String? nextLabel, VoidCallback? onSplit}) async {
+    // The items take the amount once the pad has closed. Each key would pass through a total of its own, which moves
+    // the amount that is not itemized.
+    (double, String)? typed;
     await openBottomSheet(
       context,
       fullSnap: true,
@@ -2048,14 +2051,18 @@ class _AddTransactionPageState extends State<AddTransactionPage>
           amountPassed: (selectedAmount ?? "0").toString(),
           amountIsSuggested: amountIsSuggested,
           onSuggestionChanged: () => amountIsSuggested = false,
-          setSelectedAmount: setSelectedAmount,
+          setSelectedAmount: items == null
+              ? setSelectedAmount
+              : (amount, calculation) => typed = (amount, calculation),
           originalCurrency: selectedCurrency?.originalCurrency,
           onCurrencySelected: setSelectedOriginalCurrency,
           accountAmountText: () => selectedCurrency == null
               ? null
               : accountAmountLine(
                   Provider.of<AllWallets>(context, listen: false),
-                  selectedCurrency!,
+                  typed == null
+                      ? selectedCurrency!
+                      : selectedCurrency!.withOriginalAmount(typed!.$1.abs()),
                   getSelectedWallet(listen: false)?.currency,
                 ),
           next: next ??
@@ -2071,6 +2078,9 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         ),
       ),
     );
+    if (typed case (double amount, String calculation) when mounted) {
+      setSelectedAmount(amount, calculation);
+    }
   }
 
   // void initializeBalanceTransfer() async {
