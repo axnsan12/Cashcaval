@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:budget/database/tables.dart';
 import 'package:budget/main.dart' show App, pageNavigationFrameworkKey;
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/external/backgroundReads.dart' show backgroundRead;
 import 'package:budget/struct/languageMap.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
@@ -14,8 +17,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'helpers/external_pages_harness.dart';
 import 'helpers/widget_harness.dart';
 
-// Every row that a query returns becomes an object on the UI thread, so nothing in the app reads all transactions again
-// after a change. This opens the whole app, because parts of it listen without showing anything.
+// Every row that a query returns becomes an object on the UI thread, unless `runReads` asked for it. So nothing else in
+// the app reads all transactions again after a change. This opens the whole app, because parts of it listen without showing anything.
 
 /// The rows that the queries returned, by their text.
 class _Rows extends QueryInterceptor {
@@ -24,6 +27,8 @@ class _Rows extends QueryInterceptor {
   @override
   Future<List<Map<String, Object?>>> runSelect(QueryExecutor executor, String statement, List<Object?> args) async {
     List<Map<String, Object?>> rows = await executor.runSelect(statement, args);
+    // On a phone, these rows stay in another isolate.
+    if (Zone.current[backgroundRead] == true) return rows;
     if (rows.length > (most[statement] ?? 0)) most[statement] = rows.length;
     return rows;
   }
@@ -51,9 +56,6 @@ void main() {
       "locale": "System",
       "selectedWalletPk": "card",
       "notificationsUpcomingTransactions": false,
-      // The graph on Home computes its points from all rows of its time range.
-      "showSpendingGraph": false,
-      "showSpendingGraphFullScreen": false,
     });
     for (String channel in [
       "plugins.flutter.io/quick_actions",

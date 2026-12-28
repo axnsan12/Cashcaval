@@ -735,18 +735,11 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
               : TotalConversionInfoButton(
                   to: primaryCurrency(Provider.of<AllWallets>(context)) ?? "",
                   // The period's rows, with the filters of the net total.
-                  rows: database.getTransactionsInTimeRangeFromCategories(
-                    DateTime(1900),
-                    DateTime(3000),
-                    null,
-                    null,
-                    true,
-                    null,
-                    null,
-                    null,
+                  rows: TotalRows(
+                    start: DateTime(1900),
+                    end: DateTime(3000),
                     walletPks: walletPks,
                     followCustomPeriodCycle: true,
-                    cycleSettingsExtension: "",
                     searchFilters: searchFilters ?? SearchFilters(),
                     forcedDateTimeRange: selectedDateTimeRange,
                   ),

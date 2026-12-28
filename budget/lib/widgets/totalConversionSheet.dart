@@ -1,14 +1,19 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/pages/transactionFilters.dart';
 import 'package:budget/struct/currencyFunctions.dart';
+import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/datedRates.dart';
 import 'package:budget/struct/exchangeRateHistory.dart';
+import 'package:budget/struct/external/backgroundReads.dart';
+import 'package:budget/struct/external/recordedReads.dart';
 import 'package:budget/struct/settingsTables.dart';
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -269,6 +274,74 @@ class TotalConversionSheet extends StatelessWidget {
   }
 }
 
+// The rows of a total, as getTransactionsInTimeRangeFromCategories selects them. Holds plain data, because the rows are
+// read and added up in another isolate.
+class TotalRows {
+  const TotalRows({
+    required this.start,
+    required this.end,
+    this.categoryFks,
+    this.categoryFksExclude,
+    this.isIncome,
+    this.budgetTransactionFilters,
+    this.memberTransactionFilters,
+    this.member,
+    this.onlyShowTransactionsBelongingToBudgetPk,
+    this.budget,
+    this.walletPks,
+    this.followCustomPeriodCycle = false,
+    this.searchFilters,
+    this.forcedDateTimeRange,
+    this.withoutCorrections = false,
+  });
+  final DateTime start;
+  final DateTime end;
+  final List<String>? categoryFks;
+  final List<String>? categoryFksExclude;
+  final bool? isIncome;
+  final List<BudgetTransactionFilters>? budgetTransactionFilters;
+  final List<String>? memberTransactionFilters;
+  final String? member;
+  final String? onlyShowTransactionsBelongingToBudgetPk;
+  final Budget? budget;
+  final List<String>? walletPks;
+  final bool followCustomPeriodCycle;
+  final SearchFilters? searchFilters;
+  final DateTimeRange? forcedDateTimeRange;
+  // Leaves out balance corrections.
+  final bool withoutCorrections;
+
+  Future<List<Transaction>> read(FinanceDatabase db) async {
+    List<Transaction> rows = await db
+          .getTransactionsInTimeRangeFromCategories(
+            start, end, categoryFks, categoryFksExclude, true, isIncome,
+            budgetTransactionFilters, memberTransactionFilters,
+            member: member,
+            onlyShowTransactionsBelongingToBudgetPk: onlyShowTransactionsBelongingToBudgetPk,
+            budget: budget,
+            walletPks: walletPks,
+            followCustomPeriodCycle: followCustomPeriodCycle,
+            searchFilters: searchFilters,
+            forcedDateTimeRange: forcedDateTimeRange,
+          )
+          .first;
+    return [
+      for (Transaction row in rows)
+        if (!withoutCorrections || row.categoryFk != "0") row,
+    ];
+  }
+}
+
+// The breakdown of `rows`, for `watchReads`.
+Future<TotalBreakdown> Function(ReadSession session) totalBreakdownJob(
+  TotalRows rows,
+  AllWallets allWallets,
+  String to,
+  DatedRates rates,
+) =>
+    (session) async =>
+        totalBreakdown(await rows.read(session.db), allWallets: allWallets, to: to, rates: rates);
+
 // The ⓘ next to a total that holds amounts in other currencies or estimates, amber when a rate of another day was
 // used. Hidden when every amount is final and in the total's currency.
 class TotalConversionInfoButton extends StatelessWidget {
@@ -279,7 +352,7 @@ class TotalConversionInfoButton extends StatelessWidget {
     this.polarity = 1,
     super.key,
   });
-  final Stream<List<Transaction>> rows;
+  final TotalRows rows;
   final String to;
   final double? limit;
   final int polarity;
@@ -289,13 +362,16 @@ class TotalConversionInfoButton extends StatelessWidget {
     if (!exchangeRatesByDateOn()) return SizedBox.shrink();
     DatedRates rates = watchDatedRatesOf(context);
     AllWallets allWallets = Provider.of<AllWallets>(context);
-    return StreamBuilder<List<Transaction>>(
-      stream: rows,
+    return TabStreamBuilder<TotalBreakdown>(
+      stream: watchReads(
+        database,
+        tablesOfTransactionQueries(database),
+        totalBreakdownJob(rows, allWallets, to, rates),
+      ),
       builder: (context, snapshot) {
-        if (snapshot.hasData == false) return SizedBox.shrink();
-        TotalBreakdown breakdown = totalBreakdown(snapshot.data!,
-            allWallets: allWallets, to: to, rates: rates);
-        if (!breakdown.hasDetails) return SizedBox.shrink();
+        TotalBreakdown? breakdown = snapshot.data;
+        // watchReads has logged an error.
+        if (snapshot.hasError || breakdown == null || !breakdown.hasDetails) return SizedBox.shrink();
         return IconButton(
           tooltip: "how-total-converted".tr(),
           padding: EdgeInsets.zero,

@@ -343,28 +343,21 @@ class _BudgetPageContentState extends State<_BudgetPageContent> {
                     limit: budget.amount,
                     polarity: determineBudgetPolarity(budget),
                     // The budget's rows, without balance corrections, as its total counts them.
-                    rows: database
-                        .getTransactionsInTimeRangeFromCategories(
-                          budgetRange.start,
-                          budgetRange.end,
-                          budget.categoryFks,
-                          budget.categoryFksExclude,
-                          true,
-                          null,
-                          budget.budgetTransactionFilters,
-                          budget.memberTransactionFilters,
-                          member: selectedMember,
-                          onlyShowTransactionsBelongingToBudgetPk:
-                              budget.sharedKey != null ||
-                                      budget.addedTransactionsOnly ==
-                                          true
-                                  ? budget.budgetPk
-                                  : null,
-                          budget: budget,
-                        )
-                        .map((rows) => rows
-                            .where((row) => row.categoryFk != "0")
-                            .toList()),
+                    rows: TotalRows(
+                      start: budgetRange.start,
+                      end: budgetRange.end,
+                      categoryFks: budget.categoryFks,
+                      categoryFksExclude: budget.categoryFksExclude,
+                      budgetTransactionFilters: budget.budgetTransactionFilters,
+                      memberTransactionFilters: budget.memberTransactionFilters,
+                      member: selectedMember,
+                      onlyShowTransactionsBelongingToBudgetPk:
+                          budget.sharedKey != null || budget.addedTransactionsOnly == true
+                              ? budget.budgetPk
+                              : null,
+                      budget: budget,
+                      withoutCorrections: true,
+                    ),
                   ),
                 ],
               );

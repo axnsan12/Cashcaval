@@ -5,6 +5,8 @@ import 'package:budget/pages/budgetPage.dart';
 import 'package:budget/pages/transactionFilters.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/backgroundReads.dart';
+import 'package:budget/struct/external/recordedReads.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/globalLoadingProgress.dart';
 import 'package:budget/widgets/periodCyclePicker.dart';
@@ -180,124 +182,46 @@ class PastSpendingGraph extends StatelessWidget {
         appStateSettings["ignorePastAmountSpent"] != true &&
         isIncome == null;
     DatedRates rates = watchDatedRatesOf(context);
-    Stream<Map<String, double>?> balancesBeforeStart = netWorthMode
-        ? database.watchBalancesBeforeDateByCurrency(
-            customStartDateChecked,
-            [],
-            true,
-            true,
-            isIncome,
-            null,
-            null,
-            walletPks: walletPks,
-            allWallets: Provider.of<AllWallets>(context),
-            followCustomPeriodCycle: followCustomPeriodCycle,
-            cycleSettingsExtension: cycleSettingsExtension,
-            searchFilters: searchFilters,
-            forcedDateTimeRange: forcedDateTimeRange,
-          )
-        : Stream.value(null);
-
-    return TabStreamBuilder<double?>(
-      stream: database.getTotalBeforeStartDateInTimeRangeFromCategories(
-        customStartDateChecked,
-        [],
-        true,
-        true,
-        isIncome,
-        null,
-        null,
-        walletPks: walletPks,
-        allWallets: Provider.of<AllWallets>(context),
-        followCustomPeriodCycle: followCustomPeriodCycle,
-        cycleSettingsExtension: cycleSettingsExtension,
-        searchFilters: searchFilters,
-        forcedDateTimeRange: forcedDateTimeRange,
-        toCurrency: account?.currency,
+    return TabStreamBuilder<GraphPoints?>(
+      stream: watchGraphPoints(
+        database,
+        GraphPointsRequest(
+          startDate: customStartDateChecked,
+          endDate: customEndDateChecked,
+          isIncome: isIncome,
+          walletPks: walletPks,
+          allWallets: Provider.of<AllWallets>(context),
+          followCustomPeriodCycle: followCustomPeriodCycle,
+          cycleSettingsExtension: cycleSettingsExtension,
+          searchFilters: searchFilters,
+          forcedDateTimeRange: forcedDateTimeRange,
+          toCurrency: account?.currency,
+          netWorth: netWorthMode,
+          rates: rates,
+        ),
       ),
-      builder: (context, snapshotTotalSpentBefore) {
-        if (snapshotTotalSpentBefore.hasData) {
-          double totalSpentBefore = appStateSettings["ignorePastAmountSpent"]
-              ? 0
-              : snapshotTotalSpentBefore.data!;
-          return TabStreamBuilder<List<Transaction>>(
-            stream: database.getTransactionsInTimeRangeFromCategories(
-              customStartDateChecked,
-              customEndDateChecked,
-              null,
-              null,
-              true,
-              isIncome,
-              null,
-              null,
-              walletPks: walletPks,
-              followCustomPeriodCycle: followCustomPeriodCycle,
-              cycleSettingsExtension: cycleSettingsExtension,
-              searchFilters: searchFilters,
-              forcedDateTimeRange: forcedDateTimeRange,
-            ),
-            builder: (context, snapshot) {
-              if (snapshot.hasData) {
-                return TabStreamBuilder<Map<String, double>?>(
-                  stream: balancesBeforeStart,
-                  builder: (context, snapshotBalances) {
-                if (netWorthMode && snapshotBalances.hasData == false) {
-                  return SizedBox.shrink();
-                }
-                return FutureBuilder<List<Pair>>(
-                  future: compute(
-                    calculatePoints,
-                    CalculatePointsParams(
-                      transactions: snapshot.data ?? [],
-                      customStartDate: customStartDateChecked,
-                      customEndDate: customEndDateChecked,
-                      totalSpentBefore: totalSpentBefore,
-                      isIncome: isIncome,
-                      allWallets:
-                          Provider.of<AllWallets>(context, listen: false),
-                      showCumulativeSpending:
-                          appStateSettings["showCumulativeSpending"],
-                      appStateSettingsPassed: appStateSettings,
-                      rates: rates,
-                      toCurrency: account?.currency,
-                      balancesBeforeStart:
-                          netWorthMode ? snapshotBalances.data : null,
-                    ),
-                  ),
-                  builder: (context, snapshotPoints) {
-                    Widget lineChartWidget;
-                    if (snapshotPoints.hasData == false) {
-                      lineChartWidget = IndeterminateProgressBar();
-                    } else {
-                      List<Pair> points = snapshotPoints.data ?? [];
-                      if (points.length <= 1 && hideIfOnlyOneEntry == true) {
-                        return SizedBox.shrink();
-                      }
-                      lineChartWidget = LineChartWrapper(
-                        points: [points],
-                        isCurved: true,
-                        extraLeftPaddingIfSmall: extraLeftPaddingIfSmall,
-                        amountBefore: totalSpentBefore,
-                        endDate: customEndDateChecked,
-                        currencyKey: account?.currency,
-                        decimals: account?.decimals,
-                      );
-                    }
-                    if (builder != null) {
-                      return builder!(lineChartWidget);
-                    } else {
-                      return lineChartWidget;
-                    }
-                  },
-                );
-                  },
-                );
-              }
-              return SizedBox.shrink();
-            },
+      builder: (context, snapshot) {
+        // watchReads has logged the error. A loading bar would never end.
+        if (snapshot.hasError) return SizedBox.shrink();
+        GraphPoints? graph = snapshot.data;
+        Widget lineChartWidget;
+        if (graph == null) {
+          lineChartWidget = IndeterminateProgressBar();
+        } else {
+          if (graph.points.length <= 1 && hideIfOnlyOneEntry == true) {
+            return SizedBox.shrink();
+          }
+          lineChartWidget = LineChartWrapper(
+            points: [graph.points],
+            isCurved: true,
+            extraLeftPaddingIfSmall: extraLeftPaddingIfSmall,
+            amountBefore: graph.amountBefore,
+            endDate: customEndDateChecked,
+            currencyKey: account?.currency,
+            decimals: account?.decimals,
           );
         }
-        return SizedBox.shrink();
+        return builder == null ? lineChartWidget : builder!(lineChartWidget);
       },
     );
   }
@@ -321,6 +245,109 @@ class PastSpendingGraph extends StatelessWidget {
     return buildLineChart(context);
   }
 }
+
+// What PastSpendingGraph draws: its points, and the total before the first of them.
+class GraphPoints {
+  const GraphPoints({required this.points, required this.amountBefore});
+  final List<Pair> points;
+  final double amountBefore;
+}
+
+// Which points a PastSpendingGraph needs. Holds plain data, because the points are computed in another isolate.
+class GraphPointsRequest {
+  const GraphPointsRequest({
+    required this.startDate,
+    required this.endDate,
+    required this.isIncome,
+    required this.walletPks,
+    required this.allWallets,
+    required this.followCustomPeriodCycle,
+    required this.cycleSettingsExtension,
+    required this.searchFilters,
+    required this.forcedDateTimeRange,
+    required this.toCurrency,
+    required this.netWorth,
+    required this.rates,
+  });
+  final DateTime startDate;
+  final DateTime endDate;
+  final bool? isIncome;
+  final List<String>? walletPks;
+  final AllWallets allWallets;
+  final bool followCustomPeriodCycle;
+  final String cycleSettingsExtension;
+  final SearchFilters? searchFilters;
+  final DateTimeRange? forcedDateTimeRange;
+  final String? toCurrency;
+  // Whether each point values the balances of its day, see CalculatePointsParams.balancesBeforeStart.
+  final bool netWorth;
+  final DatedRates rates;
+}
+
+// Emits the points of a graph, and again after a change. A graph can go back to the first transaction, so the rows are
+// read and added up away from the UI thread. Emits null when there is no account.
+Stream<GraphPoints?> watchGraphPoints(FinanceDatabase db, GraphPointsRequest request) =>
+    watchReads(db, tablesOfTransactionQueries(db), _graphPointsJob(request));
+
+Future<GraphPoints?> Function(ReadSession session) _graphPointsJob(GraphPointsRequest r) =>
+    (session) async {
+      if (r.allWallets.list.isEmpty) return null;
+      FinanceDatabase db = session.db;
+      double before = appStateSettings["ignorePastAmountSpent"] == true
+          ? 0
+          : await db
+                  .getTotalBeforeStartDateInTimeRangeFromCategories(
+                    r.startDate, [], true, true, r.isIncome, null, null,
+                    walletPks: r.walletPks,
+                    allWallets: r.allWallets,
+                    followCustomPeriodCycle: r.followCustomPeriodCycle,
+                    cycleSettingsExtension: r.cycleSettingsExtension,
+                    searchFilters: r.searchFilters,
+                    forcedDateTimeRange: r.forcedDateTimeRange,
+                    toCurrency: r.toCurrency,
+                  )
+                  .first ??
+              0;
+      Map<String, double>? balances = r.netWorth
+          ? await db
+              .watchBalancesBeforeDateByCurrency(
+                r.startDate, [], true, true, r.isIncome, null, null,
+                walletPks: r.walletPks,
+                allWallets: r.allWallets,
+                followCustomPeriodCycle: r.followCustomPeriodCycle,
+                cycleSettingsExtension: r.cycleSettingsExtension,
+                searchFilters: r.searchFilters,
+                forcedDateTimeRange: r.forcedDateTimeRange,
+              )
+              .first
+          : null;
+      List<Transaction> rows = await db
+          .getTransactionsInTimeRangeFromCategories(
+            r.startDate, r.endDate, null, null, true, r.isIncome, null, null,
+            walletPks: r.walletPks,
+            followCustomPeriodCycle: r.followCustomPeriodCycle,
+            cycleSettingsExtension: r.cycleSettingsExtension,
+            searchFilters: r.searchFilters,
+            forcedDateTimeRange: r.forcedDateTimeRange,
+          )
+          .first;
+      return GraphPoints(
+        amountBefore: before,
+        points: calculatePoints(CalculatePointsParams(
+          transactions: rows,
+          customStartDate: r.startDate,
+          customEndDate: r.endDate,
+          totalSpentBefore: before,
+          isIncome: r.isIncome,
+          allWallets: r.allWallets,
+          showCumulativeSpending: appStateSettings["showCumulativeSpending"],
+          appStateSettingsPassed: appStateSettings,
+          rates: r.rates,
+          toCurrency: r.toCurrency,
+          balancesBeforeStart: balances,
+        )),
+      );
+    };
 
 class CalculatePointsParams {
   final List<Transaction> transactions;
