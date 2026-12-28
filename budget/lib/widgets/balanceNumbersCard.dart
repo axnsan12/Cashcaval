@@ -351,6 +351,18 @@ class BalanceNumbersCard extends StatelessWidget {
         );
     Widget mark(IconData data, Color color) =>
         Icon(data, size: MediaQuery.textScalerOf(context).scale(20), color: color);
+    _NumberLine difference(String text, double amount, Color color) => _NumberLine(
+          label: label(text, color),
+          value: TextFont(
+            key: const ValueKey("balance-card-difference"),
+            text: balanceDifferenceMoney(context, data.account, amount),
+            fontSize: _labelSize,
+            maxLines: 2,
+            textAlign: TextAlign.end,
+            fontWeight: FontWeight.bold,
+            textColor: color,
+          ),
+        );
     if (stretch != null) {
       return check.allMatch
           ? [
@@ -371,6 +383,13 @@ class BalanceNumbersCard extends StatelessWidget {
             lines: [_NumberLine(label: label("external-home-no-balance".tr(), grey))],
           ),
         ];
+      // The account is right, so the amount says how far Transactions ± is off.
+      case BalanceCheckKind.ok when !check.transactionsMatch:
+        return [
+          _NumberRow(
+            lines: [difference("balance-transactions-difference".tr(), check.linesOffBy, amber)],
+          ),
+        ];
       case BalanceCheckKind.ok:
         return [
           _NumberRow(
@@ -384,21 +403,10 @@ class BalanceNumbersCard extends StatelessWidget {
         return [
           _NumberRow(
             lines: [
-              _NumberLine(
-                label: label("balance-difference".tr(), color),
-                value: TextFont(
-                  key: const ValueKey("balance-card-difference"),
-                  text: balanceDifferenceMoney(
-                    context,
-                    data.account,
-                    check.kind == BalanceCheckKind.difference ? check.differenceToExplain : check.difference,
-                  ),
-                  fontSize: _labelSize,
-                  maxLines: 2,
-                  textAlign: TextAlign.end,
-                  fontWeight: FontWeight.bold,
-                  textColor: color,
-                ),
+              difference(
+                "balance-difference".tr(),
+                check.kind == BalanceCheckKind.difference ? check.differenceToExplain : check.difference,
+                color,
               ),
               if (check.kind == BalanceCheckKind.timing)
                 _NumberLine(label: small("balance-card-waiting", balanceWaitingText(check)))

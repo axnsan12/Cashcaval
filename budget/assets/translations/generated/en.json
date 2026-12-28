@@ -2246,6 +2246,7 @@
   "balance-upload-statement": "Upload a Statement",
   "balance-expected-now": "Expected now",
   "balance-difference": "Difference",
+  "balance-transactions-difference": "Transactions difference",
   "balance-most-likely": "Most Likely",
   "balance-several": "Different changes explain the {} difference. Check these:",
   "balance-no-explanation": "No single change explains the {} difference.",

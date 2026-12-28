@@ -199,7 +199,11 @@ void main() {
         expect(textOf("balance-card-transactions", "≠ "), findsOneWidget);
         expect(textOf("balance-card-transactions", "1,294.10"), findsOneWidget);
         expect(colorOf(tester, "balance-card-account"), isNull);
-        expect(textOf("balance-card-result", "Balance matches"), findsOneWidget);
+        // The account matches, so the result is about the transactions: 1,294.10 instead of 1,284.60.
+        expect(textOf("balance-card-result", "Transactions difference"), findsOneWidget);
+        expect(textOf("balance-card-difference", "9.50"), findsOneWidget);
+        expect(colorOf(tester, "balance-card-difference"), balanceAmber(context));
+        expect(find.text("Balance matches"), findsNothing);
         expect(outline(tester), balanceAmber(context));
 
         // Two payments since the balance.

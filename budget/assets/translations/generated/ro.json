@@ -2246,6 +2246,7 @@
   "balance-upload-statement": "Încarcă un extras",
   "balance-expected-now": "Așteptat acum",
   "balance-difference": "Diferență",
+  "balance-transactions-difference": "Diferență la tranzacții",
   "balance-most-likely": "Cel mai probabil",
   "balance-several": "Diferența de {} se poate explica în mai multe feluri. Verifică:",
   "balance-no-explanation": "Nicio modificare simplă nu explică diferența de {}.",

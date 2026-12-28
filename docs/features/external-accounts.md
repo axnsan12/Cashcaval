@@ -1363,7 +1363,7 @@ every state:
 | Expected balance | The bank icon of the external accounts setting | "Expected balance" and the date of the last balance, with the time when it has one | The last balance, plus the external transactions seen since |
 | | | "in bank app", faded, only when an offset is configured (§5.7) | What the bank's app should show for that balance |
 | Transactions ± | The scale icon | "Transactions ±" | The clean slate's balance plus the external transactions since |
-| Result | ✓, or none | "Balance matches" or "Difference" | The difference between Account and Expected balance, without what the user entered since the last balance |
+| Result | ✓, or none | "Balance matches", "Difference" or "Transactions difference" | The difference between Account and Expected balance, without what the user entered since the last balance. When Account matches and Transactions ± doesn't, how far Transactions ± is off |
 
 - **One icon per row.** Expected balance and the faded lines under it are one row, with the bank icon centered
   over all its lines. The middle of the capitals is level with the middle of the icon.
