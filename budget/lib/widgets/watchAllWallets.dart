@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/transactionLinks.dart';
+import 'package:budget/widgets/util/tabStreamBuilder.dart';
 import 'package:provider/provider.dart';
 
 // Provider.of<AllWallets>(context).list
@@ -211,6 +212,8 @@ class WatchAllCategories extends StatelessWidget {
   Widget build(BuildContext context) {
     return StreamProvider<AllCategories>.value(
       initialData: const AllCategories({}),
+      // Loads them before the first list asks, which would otherwise query each category.
+      lazy: false,
       value: database.watchAllCategoriesIndexed().map(AllCategories.new),
       child: child,
     );
@@ -224,6 +227,32 @@ TransactionCategory? knownCategory(BuildContext context, String? pk) {
     return Provider.of<AllCategories>(context, listen: false).indexedByPk[pk];
   } on ProviderNotFoundException {
     return null;
+  }
+}
+
+/// Builds with the category [categoryPk], and builds again when that category changes. It takes the category from the ones
+/// in memory. A list can show many, so it asks the database only where they aren't there, as in tests that build a single
+/// widget.
+class CategoryBuilder extends StatelessWidget {
+  const CategoryBuilder({required this.categoryPk, required this.builder, super.key});
+  final String categoryPk;
+
+  /// Gets null while the category isn't known yet, or when there is none with this key.
+  final Widget Function(BuildContext context, TransactionCategory? category) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    TransactionCategory? known;
+    try {
+      known = context.select<AllCategories, TransactionCategory?>((all) => all.indexedByPk[categoryPk]);
+    } on ProviderNotFoundException {
+      known = null;
+    }
+    if (known != null) return builder(context, known);
+    return TabStreamBuilder<TransactionCategory>(
+      stream: database.getCategory(categoryPk).$1,
+      builder: (context, snapshot) => builder(context, snapshot.data),
+    );
   }
 }
 

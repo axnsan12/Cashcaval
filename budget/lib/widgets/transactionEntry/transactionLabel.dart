@@ -3,7 +3,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/textWidgets.dart';
-import 'package:budget/widgets/util/tabStreamBuilder.dart';
+import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:flutter/material.dart';
 
 class TransactionLabel extends StatelessWidget {
@@ -63,44 +63,23 @@ class TransactionCategoryNameLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return category == null
-        ? TabStreamBuilder<TransactionCategory>(
-            stream: database.getCategory(transaction.categoryFk).$1,
-            builder: (context, snapshot) {
-              if (snapshot.hasData) {
-                return TextFont(
-                  text: snapshot.data!.name,
-                  fontSize: fontSize,
-                  maxLines:
-                      appStateSettings["fadeTransactionNameOverflows"] == false
-                          ? null
-                          : 1,
-                  overflow:
-                      appStateSettings["fadeTransactionNameOverflows"] == false
-                          ? null
-                          : TextOverflow.fade,
-                  softWrap:
-                      appStateSettings["fadeTransactionNameOverflows"] == false
-                          ? null
-                          : false,
-                );
-              }
-              return SizedBox.shrink();
-            },
-          )
-        : TextFont(
-            text: category!.name,
-            fontSize: fontSize,
-            maxLines: appStateSettings["fadeTransactionNameOverflows"] == false
-                ? null
-                : 1,
-            overflow: appStateSettings["fadeTransactionNameOverflows"] == false
-                ? null
-                : TextOverflow.fade,
-            softWrap: appStateSettings["fadeTransactionNameOverflows"] == false
-                ? null
-                : false,
-          );
+    if (category != null) return _label(category!.name);
+    return CategoryBuilder(
+      categoryPk: transaction.categoryFk,
+      builder: (context, category) =>
+          category == null ? SizedBox.shrink() : _label(category.name),
+    );
+  }
+
+  Widget _label(String name) {
+    bool wraps = appStateSettings["fadeTransactionNameOverflows"] == false;
+    return TextFont(
+      text: name,
+      fontSize: fontSize,
+      maxLines: wraps ? null : 1,
+      overflow: wraps ? null : TextOverflow.fade,
+      softWrap: wraps ? null : false,
+    );
   }
 }
 

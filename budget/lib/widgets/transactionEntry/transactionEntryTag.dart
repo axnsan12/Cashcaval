@@ -146,15 +146,10 @@ class TransactionEntryTag extends StatelessWidget {
               if (subCategory != null) {
                 return SubCategoryTag(category: subCategory!);
               } else {
-                return TabStreamBuilder<TransactionCategory?>(
-                  stream: database.getCategory(transaction.subCategoryFk!).$1,
-                  builder: (context, snapshot) {
-                    if (snapshot.hasData) {
-                      TransactionCategory? category = snapshot.data!;
-                      return SubCategoryTag(category: category);
-                    }
-                    return SizedBox.shrink();
-                  },
+                return CategoryBuilder(
+                  categoryPk: transaction.subCategoryFk!,
+                  builder: (context, category) =>
+                      category == null ? SizedBox.shrink() : SubCategoryTag(category: category),
                 );
               }
             }),

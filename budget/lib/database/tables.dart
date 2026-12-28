@@ -45,6 +45,7 @@ import 'package:budget/database/datedRatesSql.dart';
 import 'package:budget/database/transferLinks.dart';
 import 'package:flutter/material.dart' show DateTimeRange;
 import 'package:budget/pages/activityPage.dart';
+import 'package:budget/struct/futureOnDemand.dart';
 import 'package:budget/struct/newestOfEach.dart';
 
 import 'package:flutter/material.dart' show RangeValues;
@@ -2414,7 +2415,7 @@ class FinanceDatabase extends _$FinanceDatabase {
       DateTime date) {
     final SimpleSelectStatement<$TransactionsTable, Transaction> query =
         select(transactions)..where((tbl) => tbl.dateCreated.equals(date));
-    return (query.watch(), query.get());
+    return (query.watch(), FutureOnDemand(query.get));
   }
 
   // get the net total of the list of transactions that would come before a start date (i.e. total net at that point in time)
@@ -3007,7 +3008,7 @@ class FinanceDatabase extends _$FinanceDatabase {
                 .equals(TransactionSpecialType.subscription.index) &
             transactions.skipPaid.equals(false),
       );
-    return (query.watch(), query.get());
+    return (query.watch(), FutureOnDemand(query.get));
   }
 
   // This gets all overdue upcoming transactions
@@ -3021,7 +3022,7 @@ class FinanceDatabase extends _$FinanceDatabase {
             transactions.type.equals(TransactionSpecialType.upcoming.index) &
             transactions.skipPaid.equals(false),
       );
-    return (query.watch(), query.get());
+    return (query.watch(), FutureOnDemand(query.get));
   }
 
   // This gets all overdue repetitive transactions
@@ -3035,7 +3036,7 @@ class FinanceDatabase extends _$FinanceDatabase {
             transactions.type.equals(TransactionSpecialType.repetitive.index) &
             transactions.skipPaid.equals(false),
       );
-    return (query.watch(), query.get());
+    return (query.watch(), FutureOnDemand(query.get));
   }
 
   // This only gets upcoming transactions that are past the current time
@@ -3344,7 +3345,7 @@ class FinanceDatabase extends _$FinanceDatabase {
       ..where((tbl) => tbl.homePageWidgetDisplay
           .contains(homePageWidgetDisplay.index.toString()))
       ..orderBy([(b) => OrderingTerm.asc(b.order)]));
-    return (query.watch(), query.get());
+    return (query.watch(), FutureOnDemand(query.get));
   }
 
   // watch all budgets that have been created that are pinned
@@ -3354,7 +3355,7 @@ class FinanceDatabase extends _$FinanceDatabase {
       ..where((tbl) => tbl.pinned.equals(true))
       ..orderBy([(b) => OrderingTerm.asc(b.order)])
       ..limit(limit ?? DEFAULT_LIMIT, offset: offset ?? DEFAULT_OFFSET));
-    return (query.watch(), query.get());
+    return (query.watch(), FutureOnDemand(query.get));
   }
 
   (Stream<List<Objective>>, Future<List<Objective>>) getAllPinnedObjectives(
@@ -3372,7 +3373,7 @@ class FinanceDatabase extends _$FinanceDatabase {
           tbl.pinned.equals(true))
       ..orderBy([(b) => OrderingTerm.asc(b.order)])
       ..limit(limit ?? DEFAULT_LIMIT, offset: offset ?? DEFAULT_OFFSET));
-    return (query.watch(), query.get());
+    return (query.watch(), FutureOnDemand(query.get));
   }
 
   Stream<Budget> getBudget(String budgetPk) {
@@ -4132,7 +4133,7 @@ class FinanceDatabase extends _$FinanceDatabase {
                   t.budgetFk.equals(budgetPk ?? "0"), budgetPk, true) &
               evaluateIfNull(
                   t.categoryFk.equals(categoryPk ?? "0"), categoryPk, true)));
-    return (query.watchSingleOrNull(), query.getSingleOrNull());
+    return (query.watchSingleOrNull(), FutureOnDemand(query.getSingleOrNull));
   }
 
   (Stream<CategoryBudgetLimit>, Future<CategoryBudgetLimit>)
@@ -4140,7 +4141,7 @@ class FinanceDatabase extends _$FinanceDatabase {
     final SimpleSelectStatement<$CategoryBudgetLimitsTable, CategoryBudgetLimit>
         query = (select(categoryBudgetLimits)
           ..where((t) => t.categoryLimitPk.equals(categoryLimitPk)));
-    return (query.watchSingle(), query.getSingle());
+    return (query.watchSingle(), FutureOnDemand(query.getSingle));
   }
 
   Stream<TransactionCategory> watchCategory(String categoryPk) {
@@ -4157,7 +4158,7 @@ class FinanceDatabase extends _$FinanceDatabase {
       String categoryPk) {
     final SimpleSelectStatement<$CategoriesTable, TransactionCategory> query =
         (select(categories)..where((c) => c.categoryPk.equals(categoryPk)));
-    return (query.watchSingle(), query.getSingle());
+    return (query.watchSingle(), FutureOnDemand(query.getSingle));
   }
 
   (Stream<TransactionAssociatedTitle>, Future<TransactionAssociatedTitle>)
@@ -4165,14 +4166,14 @@ class FinanceDatabase extends _$FinanceDatabase {
     final SimpleSelectStatement<$AssociatedTitlesTable,
         TransactionAssociatedTitle> query = (select(associatedTitles)
       ..where((t) => t.associatedTitlePk.equals(associatedTitlePk)));
-    return (query.watchSingle(), query.getSingle());
+    return (query.watchSingle(), FutureOnDemand(query.getSingle));
   }
 
   (Stream<List<CategoryBudgetLimit>>, Future<List<CategoryBudgetLimit>>)
       getCategoryLimits() {
     final SimpleSelectStatement<$CategoryBudgetLimitsTable, CategoryBudgetLimit>
         query = (select(categoryBudgetLimits));
-    return (query.watch(), query.get());
+    return (query.watch(), FutureOnDemand(query.get));
   }
 
   //create or update a new associatedTitle
@@ -6792,7 +6793,8 @@ class FinanceDatabase extends _$FinanceDatabase {
       return query.map((row) => row.read(totalAmt)).watchSingleOrNull();
     } else {
       List<Stream<double?>> mergedStreams = [];
-      for (TransactionWallet wallet in allWallets.list) {
+      for (MapEntry<String?, List<String>> accounts
+          in accountsByCurrency(allWallets.list, null).entries) {
         final totalAmt = categoryBudgetLimits.amount.sum();
         JoinedSelectStatement<$CategoryBudgetLimitsTable, CategoryBudgetLimit>
             query;
@@ -6805,7 +6807,7 @@ class FinanceDatabase extends _$FinanceDatabase {
                     .equalsExp(categoryBudgetLimits.categoryFk))
           ])
           ..addColumns([totalAmt])
-          ..where(categoryBudgetLimits.walletFk.equals(wallet.walletPk) &
+          ..where(categoryBudgetLimits.walletFk.isIn(accounts.value) &
               categories.mainCategoryPk.isNull() &
               categoryBudgetLimits.budgetFk.equals(budgetPk) &
               isInCategory(
@@ -6814,7 +6816,7 @@ class FinanceDatabase extends _$FinanceDatabase {
         mergedStreams.add(query
             .map(((row) =>
                 (row.read(totalAmt) ?? 0) *
-                (amountRatioToPrimaryCurrency(allWallets, wallet.currency,
+                (amountRatioToPrimaryCurrency(allWallets, accounts.key,
                     to: toCurrency))))
             .watchSingle());
       }
@@ -6851,7 +6853,8 @@ class FinanceDatabase extends _$FinanceDatabase {
       return query.map((row) => row.read(totalAmt)).watchSingleOrNull();
     } else {
       List<Stream<double?>> mergedStreams = [];
-      for (TransactionWallet wallet in allWallets.list) {
+      for (MapEntry<String?, List<String>> accounts
+          in accountsByCurrency(allWallets.list, null).entries) {
         final totalAmt = categoryBudgetLimits.amount.sum();
         JoinedSelectStatement<$CategoryBudgetLimitsTable, CategoryBudgetLimit>
             query;
@@ -6864,7 +6867,7 @@ class FinanceDatabase extends _$FinanceDatabase {
                     .equalsExp(categoryBudgetLimits.categoryFk))
           ])
           ..addColumns([totalAmt])
-          ..where(categoryBudgetLimits.walletFk.equals(wallet.walletPk) &
+          ..where(categoryBudgetLimits.walletFk.isIn(accounts.value) &
               categories.mainCategoryPk.equals(mainCategoryPk) &
               categoryBudgetLimits.budgetFk.equals(budgetPk) &
               isInCategory(
@@ -6873,7 +6876,7 @@ class FinanceDatabase extends _$FinanceDatabase {
         mergedStreams.add(query
             .map(((row) =>
                 (row.read(totalAmt) ?? 0) *
-                (amountRatioToPrimaryCurrency(allWallets, wallet.currency,
+                (amountRatioToPrimaryCurrency(allWallets, accounts.key,
                     to: toCurrency))))
             .watchSingle());
       }
@@ -6884,25 +6887,26 @@ class FinanceDatabase extends _$FinanceDatabase {
   Stream<double?> watchTotalAmountObjectiveLoan(
       AllWallets allWallets, Objective objective) {
     List<Stream<double?>> mergedStreams = [];
-    for (TransactionWallet wallet in allWallets.list) {
+    for (MapEntry<String?, List<String>> accounts
+        in accountsByCurrency(allWallets.list, null).entries) {
       // Cashcaval: a payment in the currency of the loan counts what was paid.
       final totalAmt = amountTowardObjective(
         transactions,
         objectiveCurrency: allWallets.indexedByPk[objective.walletFk]?.currency,
-        accountCurrency: wallet.currency,
+        accountCurrency: accounts.key,
       ).sum(filter: transactions.paid.equals(true));
       JoinedSelectStatement<$TransactionsTable, Transaction> query;
 
       query = selectOnly(transactions)
         ..addColumns([totalAmt])
         ..where(transactions.objectiveLoanFk.equals(objective.objectivePk) &
-            transactions.walletFk.equals(wallet.walletPk) &
+            transactions.walletFk.isIn(accounts.value) &
             transactions.income.equals(!objective.income));
 
       mergedStreams.add(query
           .map(((row) =>
               (row.read(totalAmt) ?? 0) *
-              (amountRatioToPrimaryCurrency(allWallets, wallet.currency))))
+              (amountRatioToPrimaryCurrency(allWallets, accounts.key))))
           .watchSingle());
     }
     return totalDoubleStream(mergedStreams);
@@ -6911,11 +6915,12 @@ class FinanceDatabase extends _$FinanceDatabase {
   Stream<double?> watchTotalTowardsObjective(
       AllWallets allWallets, Objective objective) {
     List<Stream<double?>> mergedStreams = [];
-    for (TransactionWallet wallet in allWallets.list) {
+    for (MapEntry<String?, List<String>> accounts
+        in accountsByCurrency(allWallets.list, null).entries) {
       final totalAmt = amountTowardObjective(
         transactions,
         objectiveCurrency: allWallets.indexedByPk[objective.walletFk]?.currency,
-        accountCurrency: wallet.currency,
+        accountCurrency: accounts.key,
       ).sum(filter: transactions.paid.equals(true));
       JoinedSelectStatement<$TransactionsTable, Transaction> query;
 
@@ -6924,12 +6929,12 @@ class FinanceDatabase extends _$FinanceDatabase {
         ..where((objective.type == ObjectiveType.loan
                 ? transactions.objectiveLoanFk.equals(objective.objectivePk)
                 : transactions.objectiveFk.equals(objective.objectivePk)) &
-            transactions.walletFk.equals(wallet.walletPk));
+            transactions.walletFk.isIn(accounts.value));
 
       mergedStreams.add(query
           .map(((row) =>
               (row.read(totalAmt) ?? 0) *
-              (amountRatioToPrimaryCurrency(allWallets, wallet.currency))))
+              (amountRatioToPrimaryCurrency(allWallets, accounts.key))))
           .watchSingle());
     }
     return totalDoubleStream(mergedStreams);
@@ -6941,11 +6946,12 @@ class FinanceDatabase extends _$FinanceDatabase {
       String objectivePk, ObjectiveType objectiveType,
       {bool? income, String? objectiveCurrency}) async {
     double totalAmount = 0;
-    for (TransactionWallet wallet in allWallets.list) {
+    for (MapEntry<String?, List<String>> accounts
+        in accountsByCurrency(allWallets.list, null).entries) {
       final totalAmt = amountTowardObjective(
         transactions,
         objectiveCurrency: objectiveCurrency,
-        accountCurrency: wallet.currency,
+        accountCurrency: accounts.key,
       ).sum(filter: transactions.paid.equals(true));
       JoinedSelectStatement<$TransactionsTable, Transaction> query;
 
@@ -6958,13 +6964,13 @@ class FinanceDatabase extends _$FinanceDatabase {
               (income == null
                   ? const Constant(true)
                   : transactions.income.equals(income)) &
-              transactions.walletFk.equals(wallet.walletPk),
+              transactions.walletFk.isIn(accounts.value),
         );
 
       totalAmount += await query
           .map(((row) =>
               (row.read(totalAmt) ?? 0) *
-              (amountRatioToPrimaryCurrency(allWallets, wallet.currency))))
+              (amountRatioToPrimaryCurrency(allWallets, accounts.key))))
           .getSingle();
     }
     return totalAmount;
@@ -6976,10 +6982,13 @@ class FinanceDatabase extends _$FinanceDatabase {
     // The currency of the total: an account's own currency on its page, else the primary currency.
     String? toCurrency,
   }) {
+    // The bar for selected transactions asks also while nothing is selected.
+    if (transactionPks.isEmpty) return Stream.value(0);
     List<Stream<double?>> mergedStreams = [];
-    for (TransactionWallet wallet in allWallets.list) {
+    for (MapEntry<String?, List<String>> accounts
+        in accountsByCurrency(allWallets.list, null).entries) {
       final flow = flowAmount(this, transactions,
-          accountCurrency: wallet.currency,
+          accountCurrency: accounts.key,
           to: toCurrency ?? primaryCurrency(allWallets));
       final totalAmt = flow.amount.sum();
       JoinedSelectStatement<$TransactionsTable, Transaction> query;
@@ -6988,7 +6997,7 @@ class FinanceDatabase extends _$FinanceDatabase {
         ..addColumns([totalAmt])
         ..where(
           transactions.transactionPk.isIn(transactionPks) &
-              transactions.walletFk.equals(wallet.walletPk),
+              transactions.walletFk.isIn(accounts.value),
         ));
       mergedStreams.add(query
           .map(((row) =>
@@ -7022,9 +7031,10 @@ class FinanceDatabase extends _$FinanceDatabase {
     DateTime startDate = start.justDay();
     DateTime endDate = end.justDay();
     List<Stream<double?>> mergedStreams = [];
-    for (TransactionWallet wallet in allWallets.list) {
+    for (MapEntry<String?, List<String>> accounts
+        in accountsByCurrency(allWallets.list, null).entries) {
       final flow = flowAmount(this, transactions,
-          accountCurrency: wallet.currency,
+          accountCurrency: accounts.key,
           to: toCurrency ?? primaryCurrency(allWallets),
           attributeLinked: attribute);
       final totalAmt =
@@ -7046,7 +7056,7 @@ class FinanceDatabase extends _$FinanceDatabase {
                       transactions, budget?.budgetPk) &
                   onlyShowIfCertainBudget(
                       transactions, onlyShowTransactionsBelongingToBudgetPk) &
-                  transactions.walletFk.equals(wallet.walletPk) &
+                  transactions.walletFk.isIn(accounts.value) &
                   onlyShowIfFollowsFilters(transactions,
                       budget: budget,
                       budgetTransactionFilters: budgetTransactionFilters,
@@ -7458,9 +7468,10 @@ class FinanceDatabase extends _$FinanceDatabase {
     DateTime endDate = end.justDay();
 
     List<Stream<double?>> mergedStreams = [];
-    for (TransactionWallet wallet in allWallets.list) {
+    for (MapEntry<String?, List<String>> accounts
+        in accountsByCurrency(allWallets.list, null).entries) {
       final flow = flowAmount(this, transactions,
-          accountCurrency: wallet.currency, to: toCurrency ?? primaryCurrency(allWallets));
+          accountCurrency: accounts.key, to: toCurrency ?? primaryCurrency(allWallets));
       final totalAmt =
           flow.amount.sum(filter: transactions.paid.equals(true));
       JoinedSelectStatement<$TransactionsTable, Transaction> query =
@@ -7468,7 +7479,7 @@ class FinanceDatabase extends _$FinanceDatabase {
             ..addColumns([totalAmt])
             ..where(
                 //transactions.income.equals(false) &
-                transactions.walletFk.equals(wallet.walletPk) &
+                transactions.walletFk.isIn(accounts.value) &
                     onlyShowBasedOnTimeRange(
                         transactions, startDate, endDate, null) &
                     onlyShowIfFollowsFilters(
@@ -7504,9 +7515,10 @@ class FinanceDatabase extends _$FinanceDatabase {
     DateTime startDate = start.justDay();
     DateTime endDate = end.justDay();
     List<Stream<double?>> mergedStreams = [];
-    for (TransactionWallet wallet in allWallets.list) {
+    for (MapEntry<String?, List<String>> accounts
+        in accountsByCurrency(allWallets.list, null).entries) {
       final flow = flowAmount(this, transactions,
-          accountCurrency: wallet.currency, to: toCurrency ?? primaryCurrency(allWallets));
+          accountCurrency: accounts.key, to: toCurrency ?? primaryCurrency(allWallets));
       final totalAmt =
           flow.amount.sum(filter: transactions.paid.equals(true));
       JoinedSelectStatement<$TransactionsTable, Transaction> query;
@@ -7518,7 +7530,7 @@ class FinanceDatabase extends _$FinanceDatabase {
                 : transactions.dateCreated
                     .isBetweenValues(startDate, endDate)) &
             //transactions.income.equals(false) &
-            transactions.walletFk.equals(wallet.walletPk) &
+            transactions.walletFk.isIn(accounts.value) &
             isInCategory(transactions, categoryFks, categoryFksExclude) &
             transactions.transactionOwnerEmail.equals(userEmail) &
             transactions.sharedReferenceBudgetPk
@@ -8500,15 +8512,19 @@ class FinanceDatabase extends _$FinanceDatabase {
     String? toCurrency,
   }) {
     List<Stream<TotalWithCount?>> mergedStreams = [];
-    for (TransactionWallet wallet in allWallets.list) {
+    for (MapEntry<String?, List<String>> accounts
+        in accountsByCurrency(allWallets.list, null).entries) {
       // Add the total offsets of objective amounts
-      Expression<double> totalAmtObjective = objectives.amount.sum();
-      Expression<bool> objectiveIncome = objectives.income;
+      // A lent loan counts against a borrowed one, also when both are in one currency.
+      Expression<double> totalAmtObjective = CaseWhenExpression<double>(
+        cases: [CaseWhen(objectives.income.equals(true), then: -objectives.amount.abs())],
+        orElse: objectives.amount.abs(),
+      ).sum();
       final queryTotalObjectiveAmountOffset = selectOnly(objectives)
-        ..addColumns([totalAmtObjective, objectiveIncome])
+        ..addColumns([totalAmtObjective])
         ..where(objectives.archived.equals(false) &
             objectives.type.equals(ObjectiveType.loan.index) &
-            objectives.walletFk.equals(wallet.walletPk) &
+            objectives.walletFk.isIn(accounts.value) &
             getIsDifferenceOnlyLoanFromTable(objectives).equals(false) &
             (selectedTab == 0 && searchString != null
                 ? Constant(false)
@@ -8528,9 +8544,8 @@ class FinanceDatabase extends _$FinanceDatabase {
       mergedStreams.add(queryTotalObjectiveAmountOffset.map((row) {
         // print(row.rawData.data);
         return TotalWithCount(
-            total: (row.read(totalAmtObjective) ?? 0).abs() *
-                ((row.read(objectiveIncome) ?? true) ? -1 : 1) *
-                (amountRatioToPrimaryCurrency(allWallets, wallet.currency,
+            total: (row.read(totalAmtObjective) ?? 0) *
+                (amountRatioToPrimaryCurrency(allWallets, accounts.key,
                     to: toCurrency)),
             count: 0);
       }).watchSingle());
@@ -8684,7 +8699,7 @@ class FinanceDatabase extends _$FinanceDatabase {
           transactions.objectiveLoanFk.equals(objectivePk))
       ..addColumns([totalCount]);
     final result = query.map((row) => row.read(totalCount));
-    return (result.watchSingle(), result.getSingle());
+    return (result.watchSingle(), FutureOnDemand(result.getSingle));
   }
 
   // get all transactions that occurred in a given time period that belong to categories
@@ -8836,8 +8851,10 @@ class FinanceDatabase extends _$FinanceDatabase {
     String? toCurrency,
   }) {
     return totalDoubleStream(_sumsBeforeStartDate(
-      accountsToTotal(
-          allWallets, walletPks?.isNotEmpty == true ? walletPks : searchFilters?.walletPks),
+      accountsByCurrency(
+          accountsToTotal(
+              allWallets, walletPks?.isNotEmpty == true ? walletPks : searchFilters?.walletPks),
+          null),
       start,
       categoryFks,
       allCategories,
@@ -8879,12 +8896,13 @@ class FinanceDatabase extends _$FinanceDatabase {
     SearchFilters? searchFilters,
     DateTimeRange? forcedDateTimeRange,
   }) {
-    List<TransactionWallet> wallets = [
-      ...accountsToTotal(
-          allWallets, walletPks?.isNotEmpty == true ? walletPks : searchFilters?.walletPks)
-    ];
+    Map<String?, List<String>> accounts = accountsByCurrency(
+        accountsToTotal(
+            allWallets, walletPks?.isNotEmpty == true ? walletPks : searchFilters?.walletPks),
+        null);
+    List<String?> currencies = accounts.keys.toList();
     List<Stream<double?>> sums = _sumsBeforeStartDate(
-      wallets,
+      accounts,
       start,
       categoryFks,
       allCategories,
@@ -8907,18 +8925,18 @@ class FinanceDatabase extends _$FinanceDatabase {
     if (sums.isEmpty) return Stream.value({});
     return newestOfEach(sums).map((totals) {
       Map<String, double> byCurrency = {};
-      for (int i = 0; i < wallets.length; i++) {
-        String currency = wallets[i].currency ?? "";
+      for (int i = 0; i < currencies.length; i++) {
+        String currency = currencies[i] ?? "";
         byCurrency[currency] = (byCurrency[currency] ?? 0) + (totals[i] ?? 0);
       }
       return byCurrency;
     });
   }
 
-  // One stream per account of `accounts`: the sum of its rows before `start` that match the graph's
-  // filters. With `flowTo`, rows convert to it as flows; without, the sums stay in each account's currency.
+  // One stream for each currency of `accountsByCurrency`: the sum of the rows of its accounts before `start` that match
+  // the graph's filters. With `flowTo`, rows convert to it as flows; without, the sums stay in the accounts' currency.
   List<Stream<double?>> _sumsBeforeStartDate(
-    Iterable<TransactionWallet> accounts,
+    Map<String?, List<String>> accountsByCurrency,
     DateTime start,
     List<String> categoryFks,
     bool allCategories,
@@ -8941,11 +8959,11 @@ class FinanceDatabase extends _$FinanceDatabase {
     // for onlyShowBasedOnTimeRange, but we don't want to include this day
     DateTime startDate = start.justDay(dayOffset: -1);
     List<Stream<double?>> mergedStreams = [];
-    for (TransactionWallet wallet in accounts) {
+    for (MapEntry<String?, List<String>> accounts in accountsByCurrency.entries) {
       final flow = flowTo == null
           ? (amount: transactions.amount, factor: 1.0)
           : flowAmount(this, transactions,
-              accountCurrency: wallet.currency, to: flowTo);
+              accountCurrency: accounts.key, to: flowTo);
       final totalAmt = flow.amount.sum(
           filter:
               evaluateIfNull(transactions.paid.equals(true), isPaidOnly, true));
@@ -8960,7 +8978,7 @@ class FinanceDatabase extends _$FinanceDatabase {
               joinedWithObjectives: false,
               joinedWithObjectiveLoans: null,
             ) &
-            transactions.walletFk.equals(wallet.walletPk) &
+            transactions.walletFk.isIn(accounts.value) &
             onlyShowIfFollowCustomPeriodCycle(
               transactions,
               followCustomPeriodCycle,
