@@ -8824,32 +8824,35 @@ class FinanceDatabase extends _$FinanceDatabase {
     return totalDoubleStream(mergedStreams);
   }
 
+  // Emits the dates of the first and the last transaction that match, again when one of them moves. The database finds
+  // them, because reading every transaction for it holds up the UI for a long time.
   Stream<EarliestLatestDateTime?> watchEarliestLatestTransactionDateTime({
     required SearchFilters? searchFilters,
     bool? paid = true,
   }) {
-    final query = select(transactions)
-      ..where((t) =>
-          (paid == null ? Constant(true) : t.paid.equals(paid)) &
+    final earliest = transactions.dateCreated.min();
+    final latest = transactions.dateCreated.max();
+    final query = selectOnly(transactions)
+      ..addColumns([earliest, latest])
+      ..where((paid == null
+              ? Constant(true)
+              : transactions.paid.equals(paid)) &
           onlyShowIfFollowsSearchFilters(
-            t,
+            transactions,
             searchFilters,
             joinedWithSubcategoriesTable: null,
             joinedWithCategories: false,
             joinedWithBudgets: false,
             joinedWithObjectives: false,
             joinedWithObjectiveLoans: null,
-          ))
-      ..orderBy([(t) => OrderingTerm.asc(t.dateCreated)]);
-
-    return query.watch().map((rows) {
-      if (rows.isNotEmpty) {
-        return EarliestLatestDateTime(
-            earliest: rows.first.dateCreated, latest: rows.last.dateCreated);
-      } else {
-        return null;
-      }
-    });
+          ));
+    return query.map((row) {
+      DateTime? first = row.read(earliest);
+      DateTime? last = row.read(latest);
+      return first == null || last == null
+          ? null
+          : EarliestLatestDateTime(earliest: first, latest: last);
+    }).watchSingle().distinct();
   }
 
   Stream<double?> getTotalBeforeStartDateInTimeRangeFromCategories(
@@ -9090,25 +9093,28 @@ class FinanceDatabase extends _$FinanceDatabase {
         .get();
   }
 
-  // when a change is made we can listen to it, debounce and sync after debounce timer
-  // this is handled in navigationFramework
-  Stream<dynamic> watchAllForAutoSync() {
-    StreamGroup streamGroup = StreamGroup<dynamic>();
-    streamGroup.add(select(transactions).watch());
-    streamGroup.add(select(categories).watch());
-    streamGroup.add(select(wallets).watch());
-    streamGroup.add(select(budgets).watch());
-    streamGroup.add(select(categoryBudgetLimits).watch());
-    streamGroup.add(select(budgetSpans).watch());
-    streamGroup.add(select(associatedTitles).watch());
-    streamGroup.add(select(objectives).watch());
-    streamGroup.add(select(scannerTemplates).watch());
-    streamGroup.add(select(tags).watch());
-    streamGroup.add(select(customCurrencies).watch());
-    streamGroup.add(select(customRates).watch());
-    streamGroup.add(select(pinnedTransactions).watch());
-    return streamGroup.stream;
-  }
+  // Emits once when it is listened to, for what the start of the app has just written, and again after each write to one
+  // of the tables. navigationFramework then syncs once the changes have come to an end. The event says only that
+  // something changed: watching the rows would read every table again after each write, and turn every transaction into
+  // an object on the UI thread.
+  Stream<void> watchAllForAutoSync() => StreamGroup.merge([
+        Stream.value(null),
+        tableUpdates(TableUpdateQuery.onAllTables([
+          transactions,
+          categories,
+          wallets,
+          budgets,
+          categoryBudgetLimits,
+          budgetSpans,
+          associatedTitles,
+          objectives,
+          scannerTemplates,
+          tags,
+          customCurrencies,
+          customRates,
+          pinnedTransactions,
+        ])),
+      ]);
 
   // Cashcaval: moves the rows whose main category is a subcategory under that category's own main
   // category, as createOrUpdateTransaction does when it saves one. deleteWanderingTransactions would
@@ -9394,6 +9400,15 @@ class EarliestLatestDateTime {
   final DateTime latest;
 
   EarliestLatestDateTime({required this.earliest, required this.latest});
+
+  @override
+  bool operator ==(Object other) =>
+      other is EarliestLatestDateTime &&
+      other.earliest == earliest &&
+      other.latest == latest;
+
+  @override
+  int get hashCode => Object.hash(earliest, latest);
 
   @override
   String toString() {
