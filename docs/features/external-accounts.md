@@ -422,8 +422,17 @@ store and signs in software; a key that Cashcaval made stays in the Keystore.
    rejected JWT sends them back to step 3.
 
 **Connect a bank** (EA-13): a searchable bank list from `GET /aspsps` (country from the locale,
-changeable; beta banks marked). Next: "You'll log in at Northbank in your browser. Cashcaval asks for
-read access for 180 days, the most Northbank allows." Continue opens a Custom Tab
+changeable; beta banks marked). Picking a bank opens a sheet with two steps, because an application that
+Enable Banking hasn't fully activated reads only the accounts linked to it in the Control Panel, and
+linking has a login of its own at the bank:
+
+1. Link Your Accounts: Open the Control Panel. The sheet stays open behind the browser.
+2. Log In: "You'll log in at Northbank in your browser. Cashcaval asks for read access for 180 days, the
+   most Northbank allows."
+
+The API doesn't tell which banks are linked, or whether an application is fully activated. The first step
+therefore shows for every bank picked from the list, and a user whose accounts are linked goes on with the
+second. A renewal has only the login. Continue opens a Custom Tab
 (`url_launcher`, `LaunchMode.inAppBrowserView`). The bank returns the user through the App Link
 `https://cashcaval.cvjd.me/eb/callback?code=…&state=…`. A bank that returns the user in another browser
 lands on the static page, which offers "Back to Cashcaval" with the same `code` and `state`. A login that ends with `error=server_error` shows "The bank login didn't finish. Try
@@ -432,7 +441,9 @@ again." and makes a new authorization link (links are single-use).
 **Accounts** (EA-14): `POST /sessions` returns the accounts. Each row shows the bank's account name,
 masked IBAN, currency and type, and the Cashcaval account it goes to, picked in the account picker
 ([tags-and-people.md](tags-and-people.md) §4.8), or "Don't link". A Cashcaval account without an external account gets one when it is linked. Accounts already known by `identification_hash` are preselected, which makes renewals and
-reconnects one tap. "Fetch history" runs at once with `strategy=longest`, inside the hour after the
+reconnects one tap. A login at a bank whose accounts aren't linked in the Control Panel succeeds, but returns
+no accounts. The page then says so, and Log In Again opens the sheet of EA-13 with both of its steps.
+"Fetch history" runs at once with `strategy=longest`, inside the hour after the
 consent in which banks allow a full history read, with progress per account.
 
 **Source detail** (EA-21): status; access valid until (date and days left); last update; next
@@ -1202,6 +1213,8 @@ the source; the rows below them go with the parent (§6.5).
 | `WRONG_TRANSACTIONS_PERIOD` | Source detail | "Northbank keeps 120 days of history. Upload statements for older rows." | Cashcaval narrows `date_from` and retries |
 | `ASPSP_ERROR` | Source detail | "Northbank didn't answer. Cashcaval will try again later." | Retry once without `date_to`, then back off |
 | HTTP 403 "Application is not active" | Setup test | "Link your accounts in the Enable Banking Control Panel first." | Back to setup step 4 |
+| Login returned no accounts | Accounts (EA-14) | "Northbank returned no accounts. Link them to your application in the Control Panel, then log in again." | Log In Again |
+| `NO_ACCOUNTS_ADDED` | Consent flow | "Link your accounts in the Enable Banking Control Panel first." | Back to the sheet of EA-13 |
 | Certificate rejected | The test | "Enable Banking didn't accept the key. Add the certificate to the application again, or forget the application below and start over." | Copy Certificate, Forget the Application |
 | Login returned `server_error` or `access_denied` | Consent flow | "The bank login didn't finish." | Try again (new link) |
 | IP echo unreachable | Silent; source detail | "Couldn't read this phone's address. The update counted as automatic." | None (§8.2) |
@@ -3648,7 +3661,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA5 The link in transaction lists | `linkState.dart` (`watchLinkedEntries`); `widgets/watchAllWallets.dart`, `widgets/transactionEntry/transactionEntryTag.dart` (`AccountTag`), `widgets/transactionEntry/compositeRows.dart` | `test/linked_icon_test.dart` |
 | EA6 Balance check, offsets and readings | `reconcile.dart`; `widgets/balanceCheckCard.dart`, `shownBalancePage.dart`, `recordBalanceSheet.dart`, `balanceHistoryPage.dart` | `test/reconcile_test.dart`, `test/record_balance_test.dart` |
 | EA7 Notifications | `notificationTemplate.dart`, `notificationSource.dart`, `notificationRuntime.dart`, `newRowAsks.dart`, `notificationFailures.dart`, `notificationDiagnostics.dart`, `struct/backgroundJobs.dart`; `notificationSetupPage.dart`, `notificationTemplatePage.dart`, `notificationSourcePage.dart`, `newRowPrompt.dart`; `CashcavalNotificationListener.kt`, `CashcavalNotifications.kt`, `NotificationDiagnostics.kt`, `CashcavalBackgroundWorker.kt` | `test/notification_template_test.dart`, `test/notification_source_test.dart`, `test/notification_pages_test.dart`, `test/new_row_prompt_test.dart` |
-| EA8 Enable Banking | `enableBanking/`; `enableBankingSetupPage.dart`, `bankConsentPage.dart`, `bankAccountsMappingPage.dart`, `bankAccountPicker.dart`, `bankSourcePage.dart`; `KeystoreSigner.kt`; the callback page and the IP echo in `server/cashcaval-site/` | `test/enable_banking_client_test.dart`, `test/enable_banking_fetch_test.dart`, `test/psd2_rows_test.dart`, `test/bank_pages_test.dart` |
+| EA8 Enable Banking | `enableBanking/`; `enableBankingSetupPage.dart`, `bankConsentPage.dart`, `bankAccountsMappingPage.dart`, `bankAccountPicker.dart`, `bankSourcePage.dart`; `KeystoreSigner.kt`; the callback page and the IP echo in `server/cashcaval-site/` | `test/enable_banking_client_test.dart`, `test/enable_banking_fetch_test.dart`, `test/psd2_rows_test.dart`, `test/bank_pages_test.dart`, `test/bank_login_test.dart` |
 | EA9a Gemini templates for PDF statements | `statementTextTemplate.dart`, `statementTemplateSession.dart`, `statementTemplateChecks.dart`, `printedDates.dart`, `patternSafety.dart`, `struct/ai/digitMask.dart`, `struct/ai/schemaValidator.dart`; `statementTemplateFlow.dart` | `test/statement_template_test.dart`, `test/statement_template_flow_test.dart`, `test/printed_dates_test.dart`, `test/pattern_safety_test.dart` |
 | EA9a Sending a file to the developers ([../diagnostics.md](../diagnostics.md)) | `struct/diagnostics/`, `widgets/diagnosticsSheet.dart`, `statementDiagnostics.dart` | `test/diagnostics_envelope_test.dart`, `test/diagnostics_sheet_test.dart` |
 | EA9b App scan | `scan/`, `scannedDays.dart`; `scanSourcePage.dart`, `scanPreviewPage.dart`, `scanTemplateFlow.dart`, `scanTemplateEditorPage.dart`, `scanTemplateEditing.dart` (the editor on a source's saved scans), `scanDiagnosticsPage.dart`, `scanScreensPage.dart`; `CashcavalScanService.kt`, `CashcavalScanBridge.kt` | `test/scan_classifier_test.dart`, `test/scan_aligner_test.dart`, `test/scan_run_test.dart`, `test/scan_import_test.dart`, `test/scan_pages_test.dart`, `test/scan_diagnostics_test.dart`, `test/scan_template_test.dart`, `test/scan_template_session_test.dart`, `test/scan_template_flow_test.dart`, `test/scan_template_editor_test.dart`, `test/scan_screen_tree_test.dart`, `test/scan_screens_page_test.dart`, `test/scan_statement_import_test.dart`, `test/scanned_days_test.dart` |

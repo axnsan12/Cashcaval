@@ -42,6 +42,8 @@ class EbPendingConsent {
         "aspspName": aspsp.name,
         "aspspCountry": aspsp.country,
         "requiredPsuHeaders": aspsp.requiredPsuHeaders,
+        if (aspsp.maximumConsentValidity != null)
+          "maximumConsentSeconds": aspsp.maximumConsentValidity!.inSeconds,
         "validUntil": validUntil.toUtc().toIso8601String(),
         "startedAt": startedAt.toUtc().toIso8601String(),
         if (accountPk != null) "accountPk": accountPk,
@@ -52,6 +54,7 @@ class EbPendingConsent {
     DateTime? validUntil = DateTime.tryParse(json["validUntil"]?.toString() ?? "");
     DateTime? startedAt = DateTime.tryParse(json["startedAt"]?.toString() ?? "");
     if (json["state"] == null || validUntil == null || startedAt == null) return null;
+    Object? maximum = json["maximumConsentSeconds"];
     return EbPendingConsent(
       state: json["state"].toString(),
       aspsp: EbAspsp(
@@ -60,6 +63,7 @@ class EbPendingConsent {
         requiredPsuHeaders: [
           for (Object? h in (json["requiredPsuHeaders"] as List? ?? const [])) h.toString(),
         ],
+        maximumConsentValidity: maximum is num ? Duration(seconds: maximum.toInt()) : null,
       ),
       validUntil: validUntil.toLocal(),
       startedAt: startedAt.toLocal(),

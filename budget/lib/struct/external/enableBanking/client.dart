@@ -315,6 +315,9 @@ class EbException implements Exception {
   // The redirect URL is not among the application's registered redirect URLs.
   bool get redirectNotAllowed => error == "REDIRECT_URI_NOT_ALLOWED";
 
+  // No account is linked to the application in the Control Panel.
+  bool get noAccountsLinked => error == "NO_ACCOUNTS_ADDED";
+
   // The application is registered but not activated: no account was linked in the Control Panel.
   bool get inactiveApplication =>
       status == 403 && (_text.contains("not active") || _text.contains("inactive"));

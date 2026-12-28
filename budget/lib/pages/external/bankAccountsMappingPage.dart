@@ -2,6 +2,7 @@ import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/bankAccountPicker.dart';
+import 'package:budget/pages/external/bankConsentPage.dart' show retryBankLogin;
 import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/struct/databaseGlobal.dart';
@@ -22,6 +23,8 @@ import 'package:flutter/material.dart';
 // it goes to, picked in Cashew's account picker, or Don't Link. Accounts that an external account
 // already reads are preselected by identification hash. "Link and Fetch History"
 // links them and fetches each one's history at once, inside the hour Enable Banking allows for it.
+// A login at a bank whose accounts aren't linked to the application returns no accounts. The page then
+// offers the login sheet again, which starts with the linking.
 
 class BankAccountsMappingPage extends StatefulWidget {
   const BankAccountsMappingPage({required this.result, super.key});
@@ -123,8 +126,35 @@ class _BankAccountsMappingPageState extends State<BankAccountsMappingPage> {
         : "eb-accounts-fetched".tr(args: [outcome.newRows.toString()]);
   }
 
+  List<Widget> _noAccounts(BuildContext context) {
+    EbAspsp bank = widget.result.pending.aspsp;
+    return [
+      ExternalCard(
+        key: const ValueKey("eb-accounts-none"),
+        child: TextFont(text: "eb-accounts-none".tr(args: [bank.name]), fontSize: 15, maxLines: 8),
+      ),
+      Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(18, 12, 18, 30),
+        child: Button(
+          key: const ValueKey("eb-accounts-retry"),
+          label: "eb-accounts-retry".tr(),
+          expandedLayout: true,
+          onTap: () => retryBankLogin(context, widget.result.pending),
+        ),
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (session.accounts.isEmpty) {
+      return PageFramework(
+        title: "eb-accounts-title".tr(),
+        dragDownToDismiss: true,
+        horizontalPaddingConstrained: true,
+        listWidgets: _noAccounts(context),
+      );
+    }
     DateTime? until = session.validUntil ?? widget.result.pending.validUntil;
     return PageFramework(
       title: "eb-accounts-title".tr(),
@@ -144,8 +174,6 @@ class _BankAccountsMappingPageState extends State<BankAccountsMappingPage> {
           ),
         ),
         for (EbAccount a in session.accounts) _accountCard(context, a),
-        if (session.accounts.isEmpty)
-          ExternalCard(child: TextFont(text: "eb-accounts-none".tr(), fontSize: 15, maxLines: 4)),
         Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(18, 12, 18, 30),
           child: done

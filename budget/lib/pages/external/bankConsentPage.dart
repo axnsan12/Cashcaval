@@ -25,13 +25,15 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 // Connecting a bank (EA-13, docs/features/external-accounts.md §5.4): a searchable list of the banks
-// Enable Banking reaches, by country, with their logos; then the login at the chosen bank in a
-// browser tab. The bank sends the user back through the App Link
-// `https://cashcaval.cvjd.me/eb/callback`, which `openBankCallback` handles. The callback closes the
-// bank list, so the accounts page returns to the page that opened the list.
+// Enable Banking reaches, by country, with their logos; then a sheet with two steps: linking the
+// accounts to the application in the Control Panel, and the login at the chosen bank in a browser
+// tab. The bank sends the user back through the App Link `https://cashcaval.cvjd.me/eb/callback`,
+// which `openBankCallback` handles. The callback closes the page that started the login, so the
+// accounts page returns to the page before it.
 
-// The route of the bank list while it is open.
-Route<dynamic>? _openBankList;
+// The page that started the last login at a new bank: the bank list, or the accounts page of a login
+// that returned no accounts. Null after a renewal, whose page stays open.
+Route<dynamic>? _loginPage;
 
 // Returns the flag emoji of an ISO 3166 two-letter code, or an empty string for any other text.
 String countryFlag(String code) {
@@ -80,7 +82,18 @@ Future<void> renewBankAccess(BuildContext context, ExternalAccount account, EbAs
     if (!await openEnableBankingSetup(context)) return;
   }
   if (!context.mounted) return;
-  await _confirmAndOpenLogin(context, account, aspsp);
+  await _confirmAndOpenLogin(context, account.externalAccountPk, aspsp, newBank: false);
+}
+
+// Another login at the bank of `pending`, after one that returned no accounts.
+Future<void> retryBankLogin(BuildContext context, EbPendingConsent pending) =>
+    _confirmAndOpenLogin(context, pending.accountPk, pending.aspsp, newBank: true);
+
+// Says what to do about a refusal of Enable Banking, or gives its own message.
+String _problemText(EbException e) {
+  if (e.redirectNotAllowed) return "eb-consent-redirect-not-allowed".tr();
+  if (e.inactiveApplication || e.noAccountsLinked) return "eb-setup-test-inactive".tr();
+  return e.message;
 }
 
 class BankListPage extends StatefulWidget {
@@ -97,7 +110,6 @@ class _BankListPageState extends State<BankListPage> {
   String? problem;
   String? country;
   final TextEditingController search = TextEditingController();
-  Route<dynamic>? route;
 
   @override
   void initState() {
@@ -106,15 +118,7 @@ class _BankListPageState extends State<BankListPage> {
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    route = ModalRoute.of(context);
-    _openBankList = route;
-  }
-
-  @override
   void dispose() {
-    if (_openBankList == route) _openBankList = null;
     search.dispose();
     super.dispose();
   }
@@ -139,13 +143,16 @@ class _BankListPageState extends State<BankListPage> {
             : (countries.toList()..sort()).firstOrNull;
       });
     } on EbException catch (e) {
-      if (mounted) setState(() => problem = e.message);
+      if (mounted) setState(() => problem = _problemText(e));
     } catch (e) {
       if (mounted) setState(() => problem = "eb-setup-test-network".tr());
     } finally {
       client.close();
     }
   }
+
+  void pick(EbAspsp bank) =>
+      _confirmAndOpenLogin(context, widget.account.externalAccountPk, bank, newBank: true);
 
   @override
   Widget build(BuildContext context) {
@@ -197,7 +204,7 @@ class _BankListPageState extends State<BankListPage> {
             _BankTile(
               bank: b,
               showCountry: false,
-              onTap: () => _confirmAndOpenLogin(context, widget.account, b),
+              onTap: () => pick(b),
             ),
           if (sections.local.isEmpty)
             Padding(
@@ -214,7 +221,7 @@ class _BankListPageState extends State<BankListPage> {
               _BankTile(
                 bank: b,
                 showCountry: true,
-                onTap: () => _confirmAndOpenLogin(context, widget.account, b),
+                onTap: () => pick(b),
               ),
           ],
         ],
@@ -320,12 +327,39 @@ extension on String {
   String? get nullIfEmpty => isEmpty ? null : this;
 }
 
+// The title of a numbered step in the login sheet.
+class _SheetStep extends StatelessWidget {
+  const _SheetStep({required this.number, required this.title});
+
+  final int number;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsetsDirectional.only(bottom: 6),
+        child: TextFont(
+          text: "$number. $title",
+          fontSize: 15,
+          fontWeight: FontWeight.bold,
+          maxLines: 2,
+          textColor: Theme.of(context).colorScheme.primary,
+        ),
+      );
+}
+
 // Says where the login happens and for how long Cashcaval asks, then opens the login in a browser tab.
+// An application that Enable Banking hasn't fully activated reads only the accounts linked to it in
+// the Control Panel, and a login at any other bank succeeds without accounts. The API doesn't tell
+// which banks are linked, so for a `newBank` the sheet always starts with the linking. The sheet stays
+// open behind the browser, and the login is its second step. The return from a new bank also closes
+// the page of `context`.
 Future<void> _confirmAndOpenLogin(
   BuildContext context,
-  ExternalAccount account,
-  EbAspsp aspsp,
-) async {
+  String? accountPk,
+  EbAspsp aspsp, {
+  required bool newBank,
+}) async {
+  Route<dynamic>? page = ModalRoute.of(context);
   int days = consentValidUntil(aspsp, DateTime.now()).difference(DateTime.now()).inDays + 1;
   dynamic go = await openBottomSheet(
     context,
@@ -335,12 +369,31 @@ Future<void> _confirmAndOpenLogin(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (newBank) ...[
+            _SheetStep(number: 1, title: "eb-setup-step-link".tr()),
+            TextFont(
+              text: "eb-consent-link-explain".tr(args: [aspsp.name]),
+              fontSize: 15,
+              maxLines: 8,
+            ),
+            SizedBox(height: 10),
+            Button(
+              key: const ValueKey("eb-consent-control-panel"),
+              label: "eb-setup-open-control-panel".tr(),
+              expandedLayout: true,
+              color: Theme.of(context).colorScheme.secondaryContainer,
+              textColor: Theme.of(context).colorScheme.onSecondaryContainer,
+              onTap: () => openUrl(ebControlPanelUrl),
+            ),
+            SizedBox(height: 20),
+            _SheetStep(number: 2, title: "eb-consent-step-login".tr()),
+          ],
           TextFont(
             text: "eb-consent-explain".tr(args: [aspsp.name, days.toString()]),
             fontSize: 15,
             maxLines: 8,
           ),
-          SizedBox(height: 16),
+          SizedBox(height: newBank ? 10 : 16),
           Button(
             key: const ValueKey("eb-consent-continue"),
             label: "eb-consent-continue".tr(),
@@ -359,14 +412,15 @@ Future<void> _confirmAndOpenLogin(
       client,
       aspsp,
       prefs: sharedPreferences,
-      accountPk: account.externalAccountPk,
+      accountPk: accountPk,
       language: context.locale.languageCode,
     );
+    _loginPage = newBank ? page : null;
     await launchUrl(link, mode: LaunchMode.inAppBrowserView);
   } on EbException catch (e) {
     openSnackbar(SnackbarMessage(
       title: "eb-consent-failed".tr(),
-      description: e.redirectNotAllowed ? "eb-consent-redirect-not-allowed".tr() : e.message,
+      description: _problemText(e),
       icon: Icons.warning_amber_outlined,
     ));
   } catch (e) {
@@ -406,7 +460,7 @@ Future<void> openBankCallback(BuildContext context, Map<String, String> query) a
   } on EbException catch (e) {
     openSnackbar(SnackbarMessage(
       title: "eb-consent-not-finished".tr(),
-      description: e.message,
+      description: _problemText(e),
       icon: Icons.warning_amber_outlined,
     ));
     return;
@@ -421,15 +475,16 @@ Future<void> openBankCallback(BuildContext context, Map<String, String> query) a
     client.close();
   }
   if (!context.mounted) return;
-  _closeBankList();
+  _closeLoginPage();
   await pushRoute(context, BankAccountsMappingPage(result: result));
 }
 
-// Closes the bank list that waits for the login, with any page above it.
-void _closeBankList() {
-  Route<dynamic>? list = _openBankList;
-  NavigatorState? navigator = list?.navigator;
-  if (list == null || navigator == null || !list.isActive) return;
-  navigator.popUntil((r) => r == list);
+// Closes the page that waits for the login, with any page above it.
+void _closeLoginPage() {
+  Route<dynamic>? page = _loginPage;
+  _loginPage = null;
+  NavigatorState? navigator = page?.navigator;
+  if (page == null || navigator == null || !page.isActive) return;
+  navigator.popUntil((r) => r == page);
   navigator.pop();
 }
