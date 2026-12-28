@@ -197,7 +197,7 @@ flutter test -j 4 <test files>
    dart run build_runner build --delete-conflicting-outputs
    dart run drift_dev schema dump lib/database/tables.dart drift_schemas/drift_schema_v<version>.json
    dart run drift_dev schema steps drift_schemas/ lib/database/schema_versions.dart
-   dart run drift_dev schema generate --data-classes --companions drift_schemas/ test/generated_migrations/
+   dart run drift_dev schema generate drift_schemas/ test/generated_migrations/
    ```
 
 4. Add a migration test, and register new synced tables for sync (`struct/sharedSync.dart`).
