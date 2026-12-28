@@ -12,7 +12,9 @@ import 'package:budget/struct/external/statementTemplateSession.dart'
 import 'package:budget/struct/ai/geminiClient.dart';
 import 'package:budget/struct/ai/aiSettings.dart';
 import 'package:budget/widgets/navigationFramework.dart' show navigatorKey;
+import 'package:budget/struct/recognizedLanguages.dart';
 import 'package:budget/struct/secureSecrets.dart';
+import 'package:budget/struct/settings.dart' show appStateSettings;
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -171,6 +173,35 @@ void main() {
       expect(delivery.saved, isEmpty);
     },
   );
+
+  testWidgets('the unknown layout sheet names the language of dates that are not read, until it is on', (tester) async {
+    tester.platformDispatcher.localesTestValue = const [Locale("en", "US")];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    addTearDown(() => appStateSettings[recognizedLanguagesKey] = null);
+    statementPdfReader = FakePdfReader(
+      auroraStatementLike(["Meridian Bank", "3. Dez. 2026  Cafe Luna  -9,50", "28. Mrz. 2026  Bakery  -12,40"]),
+    );
+    picks = [auroraFile()];
+    await upload(tester);
+    Finder hint = find.textContaining("Dates in Another Language: de");
+    expect(hint, findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey("statement-recognized-languages")));
+    await settle(tester);
+    // The missing language comes right after the one that is on.
+    Finder sheet = find.byKey(const ValueKey("recognized-languages"));
+    double top(String language) =>
+        tester.getTopLeft(find.descendant(of: sheet, matching: find.text(language))).dy;
+    expect(top("de"), lessThan(top("fr")));
+    await tester.tap(find.descendant(of: sheet, matching: find.text("de")));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.text("Cashcaval Can't Read This Statement Yet"), findsOneWidget);
+    expect(hint, findsNothing);
+    // Romanian comes from the account in lei.
+    expect(appStateSettings[recognizedLanguagesKey], ["en", "ro", "de"]);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'Gemini drafts a template that is previewed, stored on import, and reused',

@@ -1,24 +1,10 @@
 import 'dart:math' as math;
 
+import 'package:budget/struct/dateWords.dart';
+
 // Dates as banks print them (docs/features/external-accounts.md §7.8): how a numeric date orders its
 // day and month, and how to rewrite the dates of a text while the rest of it stays. The digit mask
 // rewrites them into other real dates, and the template checks move them to another month.
-
-// The month names a date can hold, from January to December, for each language and length.
-const List<List<String>> _monthNames = [
-  ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"],
-  ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"],
-  ["ianuarie", "februarie", "martie", "aprilie", "mai", "iunie", "iulie", "august", "septembrie", "octombrie", "noiembrie", "decembrie"],
-  ["ian", "feb", "mar", "apr", "mai", "iun", "iul", "aug", "sept", "oct", "noi", "dec"],
-];
-
-final String _knownMonth = () {
-  List<String> names = {for (List<String> list in _monthNames) ...list}.toList()
-    ..sort((a, b) => b.length.compareTo(a.length));
-  return names.join("|");
-}();
-
-const String _letters = r"[A-Za-z\u00C0-\u024F]";
 
 // Each pattern captures the whole date in consecutive groups, so a date can be rebuilt from them.
 final RegExp _yearFirst = RegExp(
@@ -27,17 +13,38 @@ final RegExp _yearFirst = RegExp(
 final RegExp _yearLast = RegExp(
   r"(?<![\d./-])(\d{1,2})([./-])(\d{1,2})(\2)(\d{4}|\d{2})(?![./-]?\d)",
 );
-// A month in another language counts when a year follows it.
-final RegExp _dayMonthName = RegExp(
-  "(?<!\\d)(\\d{1,2})((?:st|nd|rd|th)?[ .-]{1,2})"
-  "((?:$_knownMonth)(?!$_letters)|$_letters{3,12}(?=[ .,-]{1,2}(?:19|20)\\d{2}(?!\\d)))"
-  "([ .,-]{1,2})?((?:19|20)\\d{2}(?!\\d))?",
-  caseSensitive: false,
-);
-final RegExp _monthNameDay = RegExp(
-  "(?<!$_letters)($_knownMonth)([ .]{1,2})(\\d{1,2})(?![\\d:.,]\\d|\\d)(,? )?((?:19|20)\\d{2}(?!\\d))?",
-  caseSensitive: false,
-);
+const String _letters = r"[A-Za-z\u00C0-\u024F]";
+
+// The patterns of dates with a month name, for the languages of one text. They read it as printed, with its
+// diacritics.
+class _NamedDates {
+  _NamedDates._(DateWords words)
+      : this._names((({for (List<String> list in words.monthForms) ...list}).map(RegExp.escape).toList()
+              ..sort((a, b) => b.length.compareTo(a.length)))
+            .join("|"));
+
+  _NamedDates._names(String names)
+      // A month in another language counts when a year follows it.
+      : dayMonth = RegExp(
+          "(?<!\\d)(\\d{1,2})((?:st|nd|rd|th)?[ .-]{1,2}(?:de )?)"
+          "((?:${names.isEmpty ? "(?!)" : names})(?![\\p{L}\\p{M}])|$_letters{3,12}(?=[ .,-]{1,2}(?:19|20)\\d{2}(?!\\d)))"
+          "([ .,-]{1,2}(?:de )?)?((?:19|20)\\d{2}(?!\\d))?",
+          caseSensitive: false,
+          unicode: true,
+        ),
+        monthDay = RegExp(
+          "(?<![\\p{L}\\p{M}\\d])(${names.isEmpty ? "(?!)" : names})([ .]{0,2})(\\d{1,2})(?![\\d:.,]\\d|\\d)(,? )?((?:19|20)\\d{2}(?!\\d))?",
+          caseSensitive: false,
+          unicode: true,
+        );
+
+  factory _NamedDates.of(DateWords words) => _made[words] ??= _NamedDates._(words);
+  static final Map<DateWords, _NamedDates> _made = {};
+
+  final RegExp dayMonth;
+  final RegExp monthDay;
+}
+
 final RegExp _time = RegExp(r"(?<![\d:])(\d{1,2})(:)(\d{2})(?:(:)(\d{2}))?(?![:\d])");
 final RegExp _dayAndMonth = RegExp(r"(?<![\d./-])(\d{1,2})(/)(\d{1,2})(?![./-]?\d)");
 
@@ -129,10 +136,12 @@ abstract class PrintedDateRewriter {
 // by `other`. A text such as "4417.12.2026" or "31/2026" is no date and goes to `other`.
 String rewritePrintedDates(
   String text, {
+  required DateWords words,
   required PrintedDateOrder order,
   required PrintedDateRewriter rewriter,
   required String Function(String text) other,
 }) {
+  _NamedDates named = _NamedDates.of(words);
   List<(int, int, String)> dates = [];
   void add(RegExp pattern, String? Function(RegExpMatch m) rewrite) {
     for (RegExpMatch m in pattern.allMatches(text)) {
@@ -170,10 +179,10 @@ String rewritePrintedDates(
         },
     ].join(m[2]!);
   });
-  add(_dayMonthName, (m) => _isDay(m[1]!)
+  add(named.dayMonth, (m) => _isDay(m[1]!)
       ? "${rewriter.day(m[1]!)}${m[2]}${rewriter.monthName(m[3]!)}${m[4] ?? ""}${m[5] == null ? "" : rewriter.year(m[5]!)}"
       : null);
-  add(_monthNameDay, (m) => _isDay(m[3]!)
+  add(named.monthDay, (m) => _isDay(m[3]!)
       ? "${rewriter.monthName(m[1]!)}${m[2]}${rewriter.day(m[3]!)}${m[4] ?? ""}${m[5] == null ? "" : rewriter.year(m[5]!)}"
       : null);
   add(_time, (m) {
@@ -200,36 +209,40 @@ String rewritePrintedDates(
 }
 
 // Returns whether `text` holds a date or a year, which change from one document to the next.
-bool holdsPrintedDate(String text) =>
+bool holdsPrintedDate(String text, DateWords words) =>
     RegExp(r"(?<!\d)(?:19|20)\d{2}(?!\d)").hasMatch(text) ||
-    [_yearFirst, _yearLast, _dayMonthName, _monthNameDay].any((pattern) => pattern.hasMatch(text));
+    [_yearFirst, _yearLast, _NamedDates.of(words).dayMonth, _NamedDates.of(words).monthDay]
+        .any((pattern) => pattern.hasMatch(text));
 
 // Returns `text` with every date moved to the next month of the next year, as a later document of the
 // same layout would print it. A template that names the month or the year no longer reads it.
-String withLaterDates(String text, PrintedDateOrder order) =>
-    rewritePrintedDates(text, order: order, rewriter: const _LaterDates(), other: (text) => text);
+String withLaterDates(String text, PrintedDateOrder order, DateWords words) =>
+    rewritePrintedDates(text, words: words, order: order, rewriter: _LaterDates(words), other: (text) => text);
 
 final RegExp _mayWithDot = RegExp(r"(?<=\b(?:may|mai))\.(?= )", caseSensitive: false);
 
-// Returns `text` as the same list can print it in each of the next twelve months. A month name that two
-// languages share, such as "dec", continues in both. "May" and "mai" are whole names, so the dot of an
-// abbreviation goes.
-List<String> inLaterMonths(String text, PrintedDateOrder order) => [
+// Returns `text` as the same list can print it in each of the next twelve months. A month name that several
+// languages or forms share, such as "dec", continues in each of them. "May" and "mai" are whole names, so the
+// dot of an abbreviation goes.
+List<String> inLaterMonths(String text, PrintedDateOrder order, DateWords words) => [
       for (int months = 1; months <= 12; months++)
-        for (bool lastLanguage in [false, true])
+        for (List<String> names in words.monthForms.isEmpty ? const [<String>[]] : words.monthForms)
           rewritePrintedDates(
             text,
+            words: words,
             order: order,
-            rewriter: _LaterDates(months: months, lastLanguage: lastLanguage),
+            rewriter: _LaterDates(words, months: months, first: names),
             other: (text) => text,
           ).replaceAll(_mayWithDot, ""),
     ];
 
 class _LaterDates implements PrintedDateRewriter {
-  const _LaterDates({this.months = 1, this.lastLanguage = false});
+  const _LaterDates(this.words, {this.months = 1, this.first = const []});
 
+  final DateWords words;
   final int months;
-  final bool lastLanguage;
+  // The month names to go on in when they hold the one that the text prints.
+  final List<String> first;
 
   static String _padded(int value, String like) => value.toString().padLeft(like.length, "0");
 
@@ -250,8 +263,8 @@ class _LaterDates implements PrintedDateRewriter {
   String monthName(String name) {
     String lower = name.toLowerCase();
     // The other names of the text's language are not known here, so a name that two languages share
-    // continues in the first of them, or in the last with `lastLanguage`.
-    for (List<String> names in lastLanguage ? _monthNames.reversed : _monthNames) {
+    // continues in the first of them.
+    for (List<String> names in [first, ...words.monthForms]) {
       int i = names.indexOf(lower);
       if (i < 0) continue;
       String next = names[(i + months) % 12];

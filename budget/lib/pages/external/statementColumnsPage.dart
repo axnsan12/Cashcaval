@@ -3,6 +3,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/statementPreviewPage.dart';
 import 'package:budget/pages/external/statementUploadPage.dart';
+import 'package:budget/struct/dateWords.dart';
 import 'package:budget/struct/external/statementImport.dart';
 import 'package:budget/struct/external/statementTableParser.dart';
 import 'package:budget/struct/external/xlsxRows.dart';
@@ -12,6 +13,7 @@ import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/importCSVDateFormat.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/radioItems.dart';
+import 'package:budget/widgets/recognizedLanguagesSetting.dart';
 import 'package:budget/widgets/saveBottomButton.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -52,6 +54,7 @@ class _StatementColumnsPageState extends State<StatementColumnsPage> {
       values: dateTexts(),
       preferDayFirst: widget.flow.preferDayFirst,
       locale: widget.flow.locale,
+      words: widget.flow.words,
     );
     applyTemplateDateFormat();
     dateFormat.addListener(onDateFormatChanged);
@@ -85,6 +88,31 @@ class _StatementColumnsPageState extends State<StatementColumnsPage> {
     for (SheetCell cell in valuesOf(columns[StatementColumn.date]))
       if (cell.kind == SheetCellKind.text) cell.text,
   ];
+
+  // What `otherLanguages` found, and the sheet, the date column and the words that it looked at.
+  (int, int?, DateWords)? _checkedDates;
+  List<String> _otherLanguages = const [];
+
+  // The languages of dates that the recognized languages don't read, from the date column or, without one, from
+  // the first rows of the table.
+  List<String> get otherLanguages {
+    int? column = columns[StatementColumn.date];
+    (int, int?, DateWords) now = (setup.tableIndex, column, widget.flow.words);
+    if (now != _checkedDates) {
+      _checkedDates = now;
+      _otherLanguages = languagesOfUnreadDays(
+        column != null
+            ? dateTexts().take(200)
+            : [
+                for (List<SheetCell> row in table.rows.skip(headerRow + 1).take(20))
+                  for (SheetCell cell in row)
+                    if (cell.kind == SheetCellKind.text && cell.text.length <= 40) cell.text,
+              ],
+        widget.flow.words,
+      );
+    }
+    return _otherLanguages;
+  }
 
   // The header names, with "Column 3" for a column whose header cell is blank.
   List<String> get headerLabels {
@@ -154,18 +182,35 @@ class _StatementColumnsPageState extends State<StatementColumnsPage> {
   }
 
   void chooseSheet(int index) {
-    if (index == setup.tableIndex) return;
+    if (index != setup.tableIndex) suggestColumns(index);
+  }
+
+  // Reads the dates in other languages. Columns are suggested again when no column was taken for the date,
+  // because the languages before may be why.
+  void setLanguages(List<String> languages) {
+    widget.flow.words = DateWords.of(languages);
+    if (columns[StatementColumn.date] == null) {
+      suggestColumns(setup.tableIndex);
+    } else {
+      setState(() => dateFormat.setWords(widget.flow.words));
+    }
+  }
+
+  // Takes a sheet of the file for the statement, with the columns that it seems to have.
+  void suggestColumns(int index) {
     setState(() {
       setup.tableIndex = index;
       setup.template = suggestStatementTemplate(
         setup.tables[index],
         preferDayFirst: widget.flow.preferDayFirst,
         locale: widget.flow.locale,
+        words: widget.flow.words,
       );
       debitAndCredit = columns.usesDebitAndCredit;
       leftAmounts.clear();
     });
     dateFormat.removeListener(onDateFormatChanged);
+    dateFormat.setWords(widget.flow.words);
     dateFormat.setValues(dateTexts());
     applyTemplateDateFormat();
     dateFormat.addListener(onDateFormatChanged);
@@ -449,6 +494,12 @@ class _StatementColumnsPageState extends State<StatementColumnsPage> {
             maxLines: 3,
             textColor: getColor(context, "textLight"),
           ),
+        ),
+      if (textDates || values.isEmpty)
+        RecognizedLanguagesSetting(
+          key: const ValueKey("statement-recognized-languages"),
+          suggested: otherLanguages,
+          onChanged: setLanguages,
         ),
     ];
   }

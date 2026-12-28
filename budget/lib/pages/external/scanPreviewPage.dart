@@ -13,6 +13,7 @@ import 'package:budget/pages/external/scanScreensPage.dart' show scanAmountText;
 import 'package:budget/pages/external/scanTemplateEditorPage.dart';
 import 'package:budget/pages/external/scanTemplateFlow.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/dateWords.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/scan/classifier.dart';
 import 'package:budget/struct/external/scan/scanDiagnostics.dart';
@@ -28,6 +29,7 @@ import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
+import 'package:budget/widgets/recognizedLanguagesSetting.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -67,7 +69,10 @@ class ScanPreviewPage extends StatefulWidget {
 }
 
 class _ScanPreviewPageState extends State<ScanPreviewPage> {
-  late ScanOutcome outcome = widget.result.outcome;
+  // Replaced when the user picks other languages, together with what the scan reads with them.
+  late ScanContext scanContext = widget.scanContext;
+  late ScanReadback read = ScanReadback(outcome: widget.result.outcome, readings: widget.result.readings);
+  late ScanOutcome outcome = read.outcome;
   ScanPreview? preview;
   // A template from Gemini that passed the self-check and that the user has not confirmed yet.
   ScanTemplate? candidate;
@@ -137,8 +142,10 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
     });
   }
 
+  // A template can't read a date in a language that isn't on, so the languages come first.
   bool get offerAsk =>
       candidate == null &&
+      outcome.dateLanguages.isEmpty &&
       (offerScanTemplate(outcome) || offerScanTemplateRefresh(outcome, template, widget.appVersion));
 
   // The template that the editor opens with.
@@ -164,7 +171,7 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
 
   Future<void> askAi() async {
     if (busy) return;
-    List<List<String>> samples = pickScanSamples(widget.result.readings);
+    List<List<String>> samples = pickScanSamples(read.readings);
     if (samples.isEmpty) {
       openSnackbar(SnackbarMessage(title: "scan-template-no-samples".tr(), icon: Icons.info_outline));
       return;
@@ -172,12 +179,12 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
     if (inEditor != null && !await confirmReplace()) return;
     if (!mounted || busy) return;
     setState(() => busy = true);
-    int? screen = pickWorstScanScreen(widget.result.readings)?.sequence;
+    int? screen = pickWorstScanScreen(read.readings)?.sequence;
     ScanTemplateResult? asked = await askAiForScanTemplate(
       context,
       structure: widget.result.snapshots.where((s) => s.sequence == screen).firstOrNull,
       samples: samples,
-      scanContext: widget.scanContext,
+      scanContext: scanContext,
       accountCurrency: widget.account.currency,
       seed: sessionId.hashCode,
       store: widget.store,
@@ -193,7 +200,7 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
       });
       return;
     }
-    ScanOutcome again = readScanAgain(widget.result, widget.scanContext, asked.template!);
+    ScanOutcome again = readScanAgain(widget.result, scanContext, asked.template!);
     ScanPreview built = await previewScan(
       database,
       account: widget.account,
@@ -248,7 +255,7 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
     if (!mounted) return;
     EditedScanTemplate? saved = await openScanTemplateEditor(
       context,
-      scanContext: widget.scanContext,
+      scanContext: scanContext,
       snapshots: widget.result.snapshots,
       session: sessions.where((s) => s.id == sessionId).firstOrNull,
       sessions: sessions,
@@ -276,17 +283,28 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
       candidate = null;
       drafted = null;
       askFailed = false;
-      outcome = readScanAgain(widget.result, widget.scanContext, edited);
+      outcome = readScanAgain(widget.result, scanContext, edited);
       busy = false;
     });
     await loadPreview();
+  }
+
+  // Reads the scan again with the dates of other languages.
+  void setLanguages(List<String> picked) {
+    if (!mounted) return;
+    setState(() {
+      scanContext = scanContext.reading(DateWords.of(picked));
+      read = readScanDetailed(widget.result.snapshots, scanContext, template?.template);
+      outcome = candidate == null ? read.outcome : readScanAgain(widget.result, scanContext, candidate!);
+    });
+    loadPreview();
   }
 
   void discardTemplate() {
     setState(() {
       candidate = null;
       drafted = null;
-      outcome = widget.result.outcome;
+      outcome = read.outcome;
     });
     loadPreview();
   }
@@ -337,7 +355,7 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
       candidate = null;
       drafted = null;
       askFailed = false;
-      outcome = readScanSnapshots(widget.result.snapshots, widget.scanContext, stored?.template);
+      outcome = readScanSnapshots(widget.result.snapshots, scanContext, stored?.template);
     });
     await loadPreview();
   }
@@ -613,6 +631,12 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
       ),
       listWidgets: [
         summaryCard(context),
+        if (outcome.dateLanguages.isNotEmpty)
+          RecognizedLanguagesSetting(
+            key: const ValueKey("scan-preview-date-languages"),
+            suggested: outcome.dateLanguages,
+            onChanged: setLanguages,
+          ),
         if (candidate != null) candidateCard(context),
         if (askFailed && candidate == null) failedCard(context),
         if (offerAsk)

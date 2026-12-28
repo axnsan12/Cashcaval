@@ -1,3 +1,4 @@
+import 'package:budget/struct/dateWords.dart';
 import 'package:budget/struct/external/scan/classifier.dart';
 import 'package:budget/struct/external/scan/scanSnapshot.dart';
 
@@ -94,5 +95,8 @@ ScanSnapshot describedScreen(int sequence, List<String> rows, {String package = 
     );
 
 // The scan's context: the app runs on 14 December 2026, for an account in lei.
+// English and Romanian, which most fixtures print.
+final DateWords testDateWords = DateWords.of(const ["en", "ro"]);
+
 ScanContext testScanContext({String? accountCurrency = "ron"}) =>
-    ScanContext(today: DateTime(2026, 12, 14), accountCurrency: accountCurrency);
+    ScanContext(today: DateTime(2026, 12, 14), words: testDateWords, accountCurrency: accountCurrency);

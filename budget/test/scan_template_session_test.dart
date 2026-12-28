@@ -86,7 +86,7 @@ ScreenReading reading({required List<ScanRow> rows}) =>
 void main() {
   group("masking", () {
     test("changes every digit and day, and keeps the shape of every text", () {
-      List<List<String>> masked = maskScanSamples(invented, seed: 7);
+      List<List<String>> masked = maskScanSamples(invented, testDateWords, seed: 7);
       for (int i = 0; i < invented.length; i++) {
         for (int j = 0; j < invented[i].length; j++) {
           String a = invented[i][j];
@@ -103,7 +103,7 @@ void main() {
           }
         }
       }
-      expect(maskScanSamples(invented, seed: 7), masked);
+      expect(maskScanSamples(invented, testDateWords, seed: 7), masked);
     });
 
     test("the request carries the masked rows and none of the real digits", () {
@@ -129,7 +129,7 @@ void main() {
       List<List<String>> rows = [
         for (int day in [3, 14, 28]) ["$day", "DEC", "Cafe Luna", "-9,50 RON"],
       ];
-      List<List<String>> masked = maskScanSamples(rows, seed: 7);
+      List<List<String>> masked = maskScanSamples(rows, testDateWords, seed: 7);
       for (int i = 0; i < rows.length; i++) {
         expect(masked[i][0], isNot(rows[i][0]));
         expect(masked[i][0].length, rows[i][0].length);

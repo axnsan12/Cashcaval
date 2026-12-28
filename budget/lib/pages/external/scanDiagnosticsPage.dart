@@ -43,6 +43,7 @@ String scanRejectReasonText(ScanRejectReason reason) => switch (reason) {
       ScanRejectReason.unknownCurrency => "scan-reason-unknown-currency".tr(),
       ScanRejectReason.noDate => "scan-reason-no-date".tr(),
       ScanRejectReason.templateMismatch => "scan-reason-template-mismatch".tr(),
+      ScanRejectReason.dateLanguage => "scan-reason-date-language".tr(),
     };
 
 String scanScreenVerdictText(String verdict) => switch (verdict) {

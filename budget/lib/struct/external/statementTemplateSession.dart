@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:budget/struct/dateWords.dart';
 import 'package:budget/database/externalEnums.dart';
 import 'package:budget/struct/external/issuers/issuerParser.dart';
 import 'package:budget/struct/external/pdfText.dart';
@@ -232,6 +233,7 @@ class StatementTemplateSession {
     this.text, {
     this.decimals = 2,
     required this.maskSeed,
+    required this.words,
   });
 
   final PdfStatementText text;
@@ -240,6 +242,8 @@ class StatementTemplateSession {
   // Seeds the digit mask, so the text the sheet shows is the text sent, and the repair shows the
   // same masked lines.
   final int maskSeed;
+  // The month names that the statement's dates can have. The template keeps their languages.
+  final DateWords words;
   final List<StatementTemplateAttempt> attempts = [];
   // The model of the last request, which the next one for this statement starts from.
   String? lastModel;
@@ -258,7 +262,11 @@ class StatementTemplateSession {
     return null;
   }
 
-  late final DigitMask _mask = DigitMask(seed: maskSeed, texts: [for (PdfTextRow row in text.rows) row.text]);
+  late final DigitMask _mask = DigitMask(
+    seed: maskSeed,
+    texts: [for (PdfTextRow row in text.rows) row.text],
+    words: words,
+  );
 
   // A row as a masked request shows it.
   String _masked(int index, String line) => _mask.apply(line, salt: index);
@@ -415,8 +423,10 @@ class StatementTemplateSession {
       );
     }
     template = template.copyWith(
+      languages: words.languages,
       recognise: usableRecogniseWords(
         template.recognise,
+        dates: words,
         text: text.text,
         masked: [for (var (i, row) in text.rows.indexed) _masked(i, row.text)].join("\n"),
       ),

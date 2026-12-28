@@ -705,6 +705,10 @@ const Map<String, List<SettingsEntry>> _promptOptions = {
 
 List<SettingsEntry> _languageAndFormats() => [
       const SettingsEntry("language", words: "search-words-language"),
+      const SettingsEntry(
+        "recognized-languages",
+        words: "search-words-recognized-languages",
+      ),
       SettingsPageEntry(
         "exchange-rates",
         words: "search-words-exchange-rates",

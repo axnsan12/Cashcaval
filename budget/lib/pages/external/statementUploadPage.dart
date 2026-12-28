@@ -19,6 +19,8 @@ import 'package:budget/struct/external/statementTableParser.dart'
     show StatementTable;
 import 'package:budget/struct/external/statementTextTemplate.dart';
 import 'package:budget/struct/dateFormats.dart';
+import 'package:budget/struct/dateWords.dart';
+import 'package:budget/struct/recognizedLanguages.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -95,6 +97,7 @@ class StatementUploadFlow {
     required this.file,
     required this.setup,
     required this.preferDayFirst,
+    required this.words,
     this.locale,
     this.saveTemplate = false,
     this.keepChoice,
@@ -112,6 +115,8 @@ class StatementUploadFlow {
   // How ambiguous text dates read when the mapping has no date format.
   final bool preferDayFirst;
   final String? locale;
+  // The month names that the statement's dates can have. The columns page changes their languages.
+  DateWords words;
   // The copy to keep that the password prompt asked for at the source's first upload. Null when
   // the prompt didn't ask, so the preview does.
   final ExternalKeptCopy? keepChoice;
@@ -325,6 +330,7 @@ Future<StatementUploadResult> openStatementUpload(
   if (!context.mounted) return const StatementUploadResult();
   String locale = context.locale.toString();
   bool preferDayFirst = prefersDayFirst(appStateSettings, locale);
+  DateWords words = DateWords.of(recognizedLanguages(context));
   ExternalSource source = await database.externalAccountsDao.sourceOfKind(
     account.externalAccountPk,
     ExternalSourceKind.statement,
@@ -339,6 +345,7 @@ Future<StatementUploadResult> openStatementUpload(
           picked.tables!,
           preferDayFirst: preferDayFirst,
           locale: locale,
+          words: words,
         );
   if (!context.mounted) return const StatementUploadResult();
   StatementUploadFlow flow = StatementUploadFlow(
@@ -348,6 +355,7 @@ Future<StatementUploadResult> openStatementUpload(
     setup: setup,
     preferDayFirst: preferDayFirst,
     locale: locale,
+    words: words,
     keepChoice: picked.keep,
     pdfText: picked.text,
     shared: shared,

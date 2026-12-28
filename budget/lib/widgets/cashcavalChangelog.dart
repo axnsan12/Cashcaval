@@ -158,6 +158,11 @@ const List<CashcavalChange> nextVersionChanges = [
     "changelog-scan-automatic-fields-description",
     Icons.document_scanner_rounded,
   ),
+  CashcavalChange(
+    "changelog-date-languages",
+    "changelog-date-languages-description",
+    Icons.translate_rounded,
+  ),
 ];
 
 /// The releases after [cashewComparisonVersion] that have cards, newest first.

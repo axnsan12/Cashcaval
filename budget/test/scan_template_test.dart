@@ -446,7 +446,7 @@ void main() {
     });
 
     test("checks masked samples whose dates are impossible", () {
-      ScanContext masked = ScanContext(today: DateTime(2026, 12, 14), accountCurrency: "ron", maskedSamples: true);
+      ScanContext masked = ScanContext(today: DateTime(2026, 12, 14), words: testDateWords, accountCurrency: "ron", maskedSamples: true);
       List<List<String>> maskedSamples = [
         ["37 dec"],
         ["Starbucks", "58 dec", "-73.40 RON"],

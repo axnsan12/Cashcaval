@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'helpers/external_pages_harness.dart' show pumpExternalApp;
 import 'helpers/file_storage.dart';
 import 'helpers/statement_harness.dart';
+import 'helpers/scan_fixtures.dart' show testDateWords;
 
 // The statement preview (EA-08, EA-09): the totals check, the import and its result line, the
 // same-file notice, and the file that the import keeps. Data is invented.
@@ -53,6 +54,7 @@ void main() {
       () => setupStatement(db, source, readStatementTables(file), locale: "en"),
     );
     return StatementUploadFlow(
+      words: testDateWords,
       account: account,
       source: source,
       file: file,

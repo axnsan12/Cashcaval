@@ -22,6 +22,7 @@ import 'helpers/pdf_statement_fixtures.dart';
 import 'helpers/file_storage.dart';
 import 'helpers/statement_harness.dart';
 import 'helpers/widget_harness.dart';
+import 'helpers/scan_fixtures.dart' show testDateWords;
 
 // The password prompt of a protected PDF statement (EA-07), a protected PDF through the upload to
 // the import and the copy that it keeps, and the Password section of the statement source page
@@ -239,6 +240,7 @@ void main() {
       bytes: Uint8List.fromList(utf8.encode("%PDF-1.4 invented")),
     )..protected = true;
     StatementUploadFlow flow = StatementUploadFlow(
+      words: testDateWords,
       account: account,
       source: source,
       file: file,

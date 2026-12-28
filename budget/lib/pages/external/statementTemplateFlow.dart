@@ -7,12 +7,17 @@ import 'package:budget/struct/external/statementTemplateSession.dart';
 import 'package:budget/struct/external/statementTextTemplate.dart';
 import 'package:budget/struct/ai/aiClient.dart';
 import 'package:budget/struct/ai/aiProviders.dart';
+import 'package:budget/struct/dateWords.dart';
+import 'package:budget/struct/external/pdfText.dart';
+import 'package:budget/struct/recognizedLanguages.dart';
+import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/askAiSheet.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/diagnosticsSheet.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
+import 'package:budget/widgets/recognizedLanguagesSetting.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -108,7 +113,7 @@ class StatementProblemSheet<T> extends StatelessWidget {
   }
 }
 
-enum _LayoutChoice { askAi, sendToDevelopers, pickAnother }
+enum _LayoutChoice { askAi, languages, sendToDevelopers, pickAnother }
 
 enum _RejectedChoice { askAgain, useAnyway, sendToDevelopers, back }
 
@@ -188,21 +193,32 @@ Future<StatementLayoutResult?> resolveUnknownStatementLayout(
   BuildContext context,
   StatementReadAttempt attempt,
 ) async {
-  StatementTemplateSession session = _newSession(attempt);
+  StatementTemplateSession session = _newSession(context, attempt);
   while (true) {
+    // The languages of dates that the recognized languages don't read.
+    List<String> others = languagesOfUnreadDays([for (PdfTextRow row in attempt.text!.rows) row.text], session.words);
     dynamic choice = await openBottomSheet(
       context,
       fullSnap: true,
       StatementProblemSheet<_LayoutChoice>(
         title: "statement-unknown-layout-title".tr(),
         subtitle: attempt.file.name,
-        description: "statement-unknown-layout-description".tr(),
+        description: [
+          "statement-unknown-layout-description".tr(),
+          if (others.isNotEmpty)
+            "${"dates-in-another-language".tr()}: ${others.map(languageDisplayFilter).join(", ")}",
+        ].join("\n\n"),
         actions: [
           StatementProblemAction(
             _LayoutChoice.askAi,
             "ask-gemini".tr(),
             primary: true,
             keyName: "statement-ask-gemini",
+          ),
+          StatementProblemAction(
+            _LayoutChoice.languages,
+            "recognized-languages".tr(),
+            keyName: "statement-recognized-languages",
           ),
           StatementProblemAction(
             _LayoutChoice.sendToDevelopers,
@@ -221,6 +237,10 @@ Future<StatementLayoutResult?> resolveUnknownStatementLayout(
     switch (choice as _LayoutChoice) {
       case _LayoutChoice.pickAnother:
         return const StatementLayoutResult(pickAnother: true);
+      case _LayoutChoice.languages:
+        List<String>? picked = await pickRecognizedLanguages(context, suggested: others);
+        if (!context.mounted) return null;
+        if (picked != null) session = _newSession(context, attempt);
       case _LayoutChoice.sendToDevelopers:
         await sendStatementToDevelopers(context, attempt);
         if (!context.mounted) return null;
@@ -236,11 +256,12 @@ Future<StatementLayoutResult?> resolveUnknownStatementLayout(
   }
 }
 
-StatementTemplateSession _newSession(StatementReadAttempt attempt) =>
+StatementTemplateSession _newSession(BuildContext context, StatementReadAttempt attempt) =>
     StatementTemplateSession(
       attempt.text!,
       decimals: attempt.decimals,
       maskSeed: DateTime.now().microsecondsSinceEpoch,
+      words: DateWords.of(recognizedLanguages(context)),
     );
 
 // Asks Gemini for a template in place of the stored one that misread `attempt`, with the Ask AI
@@ -248,7 +269,7 @@ StatementTemplateSession _newSession(StatementReadAttempt attempt) =>
 Future<StatementLayoutResult?> askAiForNewLayout(
   BuildContext context,
   StatementReadAttempt attempt,
-) => _askAi(context, attempt, _newSession(attempt));
+) => _askAi(context, attempt, _newSession(context, attempt));
 
 const String _maskOption = "mask-digits";
 

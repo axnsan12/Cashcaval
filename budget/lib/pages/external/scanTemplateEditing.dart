@@ -2,9 +2,11 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/pages/external/scanTemplateEditorPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/dateFormats.dart';
+import 'package:budget/struct/dateWords.dart';
 import 'package:budget/struct/external/scan/classifier.dart';
 import 'package:budget/struct/external/scan/scanDiagnostics.dart';
 import 'package:budget/struct/external/scan/scanSource.dart';
+import 'package:budget/struct/recognizedLanguages.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -15,6 +17,7 @@ import 'package:flutter/material.dart';
 // Returns what a reader needs to know to read a scan of `account` that runs today.
 ScanContext scanContextOfAccount(BuildContext context, ExternalAccount account) => ScanContext(
       today: DateTime.now(),
+      words: DateWords.of(recognizedLanguages(context)),
       dayFirst: prefersDayFirst(appStateSettings, context.locale.toString()),
       accountCurrency: account.currency.toLowerCase(),
     );

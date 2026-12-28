@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/files/fileUploads.dart';
+import 'package:budget/struct/dateWords.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/issuers/issuers.dart';
 import 'package:budget/struct/external/linkState.dart';
@@ -244,6 +245,7 @@ Future<StatementSetup> setupStatement(
   List<StatementTable> tables, {
   bool preferDayFirst = true,
   String? locale,
+  DateWords? words,
 }) async {
   StatementSetup? saved = await savedStatementSetup(db, source, tables);
   if (saved != null) return saved;
@@ -255,6 +257,7 @@ Future<StatementSetup> setupStatement(
       tables[index],
       preferDayFirst: preferDayFirst,
       locale: locale,
+      words: words,
     ),
   );
 }
@@ -340,6 +343,7 @@ Future<StatementPreview> previewStatement(
   DateTime? periodEnd,
   bool preferDayFirst = true,
   String? locale,
+  DateWords? words,
 }) async {
   TransactionWallet? wallet = await db.getWalletInstanceOrNull(account.walletFk);
   int decimals = wallet?.decimals ?? 2;
@@ -361,6 +365,7 @@ Future<StatementPreview> previewStatement(
       accountCurrency: account.currency,
       preferDayFirst: preferDayFirst,
       locale: locale,
+      words: words,
     );
   }
   StatementPeriod? period = statementPeriod(parse.rows, start: givenStart, end: givenEnd);

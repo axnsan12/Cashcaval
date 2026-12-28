@@ -1,3 +1,4 @@
+import 'package:budget/struct/dateWords.dart';
 import 'package:budget/struct/external/issuers/issuerParser.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/external/patternSafety.dart';
@@ -106,6 +107,7 @@ class StatementTextTemplate {
     this.totals = const StatementTemplateTotals(),
     this.negateBalances = false,
     this.periodPattern,
+    this.languages = const ["en", "ro"],
   }) {
     validate();
   }
@@ -133,7 +135,10 @@ class StatementTextTemplate {
   final bool negateBalances;
   // Reads the period. Named groups `start` and `end`, in `dateFormat`; both are optional.
   final String? periodPattern;
+  // The languages whose month names the dates can have.
+  final List<String> languages;
 
+  late final DateWords words = DateWords.of(languages);
   late final RegExp _row = RegExp(rowPattern, caseSensitive: false);
   late final RegExp _dateShape = _dateRegex(dateFormat, anchored: false);
 
@@ -195,6 +200,7 @@ class StatementTextTemplate {
     String? unsignedAre,
     StatementTemplateTotals? totals,
     bool? negateBalances,
+    List<String>? languages,
   }) => StatementTextTemplate(
     issuer: issuer,
     recognise: recognise ?? this.recognise,
@@ -207,6 +213,7 @@ class StatementTextTemplate {
     totals: totals ?? this.totals,
     negateBalances: negateBalances ?? this.negateBalances,
     periodPattern: periodPattern,
+    languages: languages ?? this.languages,
   );
 
   // Returns the text of the date group in `line`, or null when the pattern doesn't read the line.
@@ -243,6 +250,7 @@ class StatementTextTemplate {
     "totals": totals.toJson(),
     "negateBalances": negateBalances,
     "periodPattern": periodPattern,
+    "languages": languages,
   };
 
   // Reads what `toJson` wrote. Throws StatementTemplateFormatException or a FormatException for
@@ -269,6 +277,7 @@ class StatementTextTemplate {
       periodPattern: period is String && period.trim().isNotEmpty
           ? period
           : null,
+      languages: strings(json["languages"], const ["en", "ro"]),
     );
   }
 
@@ -320,7 +329,7 @@ class StatementTextTemplate {
       }
     }
 
-    DateTime? date = parseTemplateDate(group("date") ?? "", dateFormat);
+    DateTime? date = parseTemplateDate(group("date") ?? "", dateFormat, words);
     if (date == null) return null;
     double? amount;
     String? debit = group("debit");
@@ -434,7 +443,7 @@ class StatementTextTemplate {
           String? value = match.namedGroup(name);
           return value == null
               ? null
-              : parseTemplateDate(value.trim(), dateFormat);
+              : parseTemplateDate(value.trim(), dateFormat, words);
         } on ArgumentError {
           return null;
         }
@@ -486,27 +495,6 @@ List<String> _groupNames(String pattern) => [
     match[1]!,
 ];
 
-const Map<String, int> _months = {
-  "jan": 1,
-  "ian": 1,
-  "feb": 2,
-  "mar": 3,
-  "apr": 4,
-  "may": 5,
-  "mai": 5,
-  "jun": 6,
-  "iun": 6,
-  "jul": 7,
-  "iul": 7,
-  "aug": 8,
-  "sep": 9,
-  "sept": 9,
-  "oct": 10,
-  "nov": 11,
-  "noi": 11,
-  "dec": 12,
-};
-
 // Returns a pattern for dates in `format`, with a capture group for each of d, M and y in the order
 // they appear. Throws a FormatException for a format without a day, a month and a year.
 RegExp _dateRegex(String format, {required bool anchored}) {
@@ -524,7 +512,7 @@ RegExp _dateRegex(String format, {required bool anchored}) {
       year = true;
       i += 2;
     } else if (rest.startsWith("MMM")) {
-      pattern.write(r"([A-Za-z\u00C0-\u017F]{3,12})");
+      pattern.write(r"([\p{L}\p{M}]{2,15}(?:[ .]\p{L}{1,2})?)");
       month = true;
       i += rest.startsWith("MMMM") ? 4 : 3;
     } else if (rest.startsWith("M") || rest.startsWith("d")) {
@@ -548,12 +536,13 @@ RegExp _dateRegex(String format, {required bool anchored}) {
   if (!day || !month || !year)
     throw const FormatException("A date format needs dd, MM and yyyy");
   if (anchored) pattern.write(r"$");
-  return RegExp(pattern.toString());
+  return RegExp(pattern.toString(), unicode: true);
 }
 
-// Returns the date in `text` read with `format`, or null when it doesn't fit or isn't a real date. A
-// two-digit year is in the 2000s.
-DateTime? parseTemplateDate(String text, String format) {
+// Returns the date in `text` read with `format`, or null when it doesn't fit or isn't a real date. A month's
+// name is one of `words`, or any name that starts with the same three letters as one. A two-digit year is in
+// the 2000s.
+DateTime? parseTemplateDate(String text, String format, DateWords words) {
   RegExp regex;
   try {
     regex = _dateRegex(format, anchored: true);
@@ -576,12 +565,8 @@ DateTime? parseTemplateDate(String text, String format) {
       case "MM" || "M":
         month = int.parse(value);
       case "MMM" || "MMMM":
-        month =
-            _months[value
-                .toLowerCase()
-                .replaceAll(".", "")
-                .substring(0, value.length < 3 ? value.length : 3)] ??
-            _months[value.toLowerCase()];
+        String name = foldDateText(value.replaceAll(".", ""));
+        month = words.month(name) ?? words.month(name.substring(0, name.length < 3 ? name.length : 3));
       case "yyyy":
         year = int.parse(value);
       case "yy":

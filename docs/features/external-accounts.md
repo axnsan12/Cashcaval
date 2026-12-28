@@ -290,14 +290,17 @@ Works on every platform and needs no external service. It is the first source to
    - **CSV and XLSX**: the column mapping screen (EA-11): date, amount or debit and credit,
      description, optional balance, the sign convention, and the date format with a live preview.
      A workbook with several sheets gets a Sheet field first. XLSX date and number cells are read as
-     values, so the date format and the decimal separator apply only to cells that hold text. "Save
+     values, so the date format and the decimal separator apply only to cells that hold text. "Recognized
+     Languages" below the format says which month names the dates can have (§ "Scan of the bank's app").
+     A change works the format out again, and the columns too when none held dates. "Save
      as this account's format" stores a template.
-   - **PDF** (EA9a): a sheet, "Cashcaval Can't Read This Statement Yet", with three actions.
+   - **PDF** (EA9a): a sheet, "Cashcaval Can't Read This Statement Yet", with four actions.
      "Ask AI" opens the Ask AI sheet (EA-10, §11; EA-45, §7.8), which lists what is sent,
      offers "Mask Digits" and has a "See prompt" link. Gemini's template runs on the statement and
      is checked against the statement's own totals. When nothing on the statement checks it, the user
      can ask once more or use it anyway. The preview shows the rows it read, and the
-     template is stored, per issuer and layout, only when the user imports. "Send to the Developers"
+     template is stored, per issuer and layout, only when the user imports. "Recognized Languages"
+     says which month names the statement's dates can have, before Gemini is asked. "Send to the Developers"
      (§11.2) sends the plain statement, encrypted, to the developers by email. "Pick Another File"
      goes back to the picker. Without a Gemini key the sheet says so and cannot send.
    - A password-protected XLSX file or an old binary `.xls` file is refused with the reason and
@@ -626,7 +629,8 @@ down and back up. Then:
    a sticky heading that dates the rows below it, carried across snapshots because a heading often
    scrolls out before its rows.
 3. **Fields by shape**, in code and the same for every app: an amount with a sign and a currency
-   code or symbol, dates (numeric, Romanian and English month names, relative words), an
+   code or symbol, dates (numeric, or with month names, weekdays and relative words in the recognized
+   languages), an
    `MCC=NNNN` tag, status words ("Pending", "În procesare"). A text that joins an amount and a date,
    such as "-12.34 RON, 23 dec. 2026", is read as its parts, and a date that several texts print, such as
    "28" above "DEC", is read as one. The first remaining text is the
@@ -635,6 +639,25 @@ down and back up. Then:
    with a month and an amount, such as "DECEMBRIE 2026 | -2.310,40 RON", is the total of that month and no
    payment. Rows whose currency is not a known code or symbol are dropped, which keeps prices on
    non-transaction screens out.
+   **Recognized languages.** Cashcaval knows the month names, weekdays, "today" and "yesterday" of all its
+   languages (`dateWords.dart`), in full and short, and Serbian in both scripts. The names come from the
+   locale data of the `intl` package; a test reads every day of a year back as each language writes it.
+   Scans and statements read only the recognized languages, because an ordinary word of one language can be
+   a month in another. They are one setting for the whole app, under Language & Formats. The scan's page,
+   the statement source's page and the pages of an upload show and change the same setting. The template
+   editor, the digit mask and the self-check of a template use them too.
+   Until the user picks some, Cashcaval guesses them: the app's language, English, the languages of the
+   phone, and the main languages of the countries that the phone's settings and the accounts' currencies name.
+   "English (Romania)" gives English and Romanian, and so does an account in lei on a phone in English (United
+   Kingdom). The setting is empty then, so the guess follows the phone and the accounts.
+   **Dates in another language.** A row whose date only another language reads is left out with that reason,
+   because as a row without a date it would take the date above it. The rows below it wait for the next date.
+   In a payment, a word for today or yesterday counts only with a time, because alone it can be a name, such as
+   Leo, which is Swahili for today.
+   The preview then names the language that reads the most of them. A tap opens the list with that language
+   first, and the same scan is read again with the choice. The button for a template from Gemini waits until
+   then. The columns page of a statement and the sheet for an unknown PDF name such a language too. When
+   several languages share a short name, such as "Dez", the other month names in the file decide.
 4. **The account header** (account name, IBAN, balance) is not a transaction. Its balance becomes an
    `appScreen` balance, shown in the balance history with the user's readings (EA-40): "Available
    credit 1,481.10" with the account's 3,000.00 limit is −1,518.90 (§5.7).
@@ -2373,7 +2396,8 @@ does not find it. Statement table templates (CSV and XLSX) hold the sheet name
 for XLSX, the header row, the column mapping, the sign convention and the date format for text
 cells. Statement text templates (PDF) hold a regex for a row's text (the cells of one text row joined by
 two spaces), with named groups for the date, the amount or the debit and credit columns, and the
-optional description, sign and balance. They also hold the date format, the decimal separator, how
+optional description, sign and balance. They also hold the date format, the languages of its month names
+(the recognized languages when the template was made), the decimal separator, how
 unsigned amounts read, the patterns that read the printed totals (opening, closing, debits, credits)
 and the statement period, and the words that recognise the layout. They hold no column x-ranges:
 the rows' text carries the columns' order, and the regex names them. The template is stored as an
@@ -3694,7 +3718,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA8 Enable Banking | `enableBanking/`; `enableBankingSetupPage.dart`, `bankConsentPage.dart`, `bankAccountsMappingPage.dart`, `bankAccountPicker.dart`, `bankSourcePage.dart`; `KeystoreSigner.kt`; the callback page and the IP echo in `server/cashcaval-site/` | `test/enable_banking_client_test.dart`, `test/enable_banking_fetch_test.dart`, `test/psd2_rows_test.dart`, `test/bank_pages_test.dart`, `test/bank_login_test.dart` |
 | EA9a Gemini templates for PDF statements | `statementTextTemplate.dart`, `statementTemplateSession.dart`, `statementTemplateChecks.dart`, `printedDates.dart`, `patternSafety.dart`, `struct/ai/digitMask.dart`, `struct/ai/schemaValidator.dart`; `statementTemplateFlow.dart` | `test/statement_template_test.dart`, `test/statement_template_flow_test.dart`, `test/printed_dates_test.dart`, `test/pattern_safety_test.dart` |
 | EA9a Sending a file to the developers ([../diagnostics.md](../diagnostics.md)) | `struct/diagnostics/`, `widgets/diagnosticsSheet.dart`, `statementDiagnostics.dart` | `test/diagnostics_envelope_test.dart`, `test/diagnostics_sheet_test.dart` |
-| EA9b App scan | `scan/`, `scannedDays.dart`; `scanSourcePage.dart`, `scanPreviewPage.dart`, `scanTemplateFlow.dart`, `scanTemplateEditorPage.dart`, `scanTemplateEditing.dart` (the editor on a source's saved scans), `scanDiagnosticsPage.dart`, `scanScreensPage.dart`; `CashcavalScanService.kt`, `CashcavalScanBridge.kt` | `test/scan_classifier_test.dart`, `test/scan_aligner_test.dart`, `test/scan_run_test.dart`, `test/scan_import_test.dart`, `test/scan_pages_test.dart`, `test/scan_diagnostics_test.dart`, `test/scan_template_test.dart`, `test/scan_template_session_test.dart`, `test/scan_template_flow_test.dart`, `test/scan_template_editor_test.dart`, `test/scan_screen_tree_test.dart`, `test/scan_screens_page_test.dart`, `test/scan_statement_import_test.dart`, `test/scanned_days_test.dart` |
+| EA9b App scan | `scan/`, `scannedDays.dart`, `struct/dateWords.dart`, `struct/recognizedLanguages.dart`; `recognizedLanguagesSetting.dart`, `scanSourcePage.dart`, `scanPreviewPage.dart`, `scanTemplateFlow.dart`, `scanTemplateEditorPage.dart`, `scanTemplateEditing.dart` (the editor on a source's saved scans), `scanDiagnosticsPage.dart`, `scanScreensPage.dart`; `CashcavalScanService.kt`, `CashcavalScanBridge.kt` | `test/scan_classifier_test.dart`, `test/scan_aligner_test.dart`, `test/scan_run_test.dart`, `test/scan_import_test.dart`, `test/scan_pages_test.dart`, `test/scan_diagnostics_test.dart`, `test/scan_template_test.dart`, `test/scan_template_session_test.dart`, `test/scan_template_flow_test.dart`, `test/scan_template_editor_test.dart`, `test/scan_screen_tree_test.dart`, `test/scan_screens_page_test.dart`, `test/scan_statement_import_test.dart`, `test/scanned_days_test.dart` |
 | EA10 Gemini reconciliation | `reconcilePairs.dart`, `aiReconcile.dart`, `aiSuggestionStore.dart`, `aiSuggestionActions.dart`, `aiReconcileDiagnostics.dart`; `aiReconcileFlow.dart`, `aiSuggestionsPage.dart` | `test/reconcile_pairs_test.dart`, `test/ai_reconcile_test.dart`, `test/ai_suggestions_page_test.dart` |
 | EA12, EA13 The balance card and the balance lines | `balanceLines.dart`, `reconcile.dart`; `widgets/balanceNumbersCard.dart`, `widgets/balanceCheckCard.dart`, `balanceLineRow.dart`, `externalTransactionsPage.dart`, `balanceHistoryPage.dart` | `test/balance_lines_test.dart`, `test/reconcile_test.dart`, `test/balance_card_test.dart`, `test/record_balance_test.dart` |
 | EA14 Deleting | `deletion.dart`, `externalImporter.dart` (rows stored twice), `decisions.dart` (`markedVoid`); `deleteExternalSheet.dart`, `reviewSelectionBar.dart`, `externalTransactionsPage.dart` | `test/external_delete_test.dart`, `test/external_delete_sheet_test.dart`, `test/external_consolidation_test.dart` |

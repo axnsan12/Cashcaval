@@ -1,10 +1,11 @@
 import 'package:budget/database/externalEnums.dart';
+import 'package:budget/struct/dateWords.dart';
 import 'package:budget/struct/external/statementTableParser.dart';
 import 'package:budget/struct/merchantNames.dart';
 
 // The shapes a scan recognises in the texts of a row (docs/features/external-accounts.md §5.4):
-// amounts with a sign and a currency, dates in numeric, Romanian and English forms and in relative
-// words, MCC tags and status words. The same code serves every app; a template (§7.8) only says
+// amounts with a sign and a currency, dates in digits and in the words of the scan's languages
+// (dateWords.dart), MCC tags and status words. The same code serves every app; a template (§7.8) only says
 // where these appear in one app's rows.
 
 // ISO 4217 codes the scan accepts next to an amount, in lower case. A price in anything else is
@@ -40,54 +41,12 @@ String? scanCurrencyOf(String text) {
   return scanKnownCurrencies.contains(t) ? t : null;
 }
 
-// Month names, folded to lower case without diacritics, with the month each stands for.
-const Map<String, int> _months = {
-  "ianuarie": 1, "ian": 1, "january": 1, "jan": 1,
-  "februarie": 2, "feb": 2, "february": 2,
-  "martie": 3, "mar": 3, "march": 3,
-  "aprilie": 4, "apr": 4, "april": 4,
-  "mai": 5, "may": 5,
-  "iunie": 6, "iun": 6, "june": 6, "jun": 6,
-  "iulie": 7, "iul": 7, "july": 7, "jul": 7,
-  "august": 8, "aug": 8,
-  "septembrie": 9, "sept": 9, "sep": 9, "september": 9,
-  "octombrie": 10, "oct": 10, "october": 10,
-  "noiembrie": 11, "noi": 11, "noie": 11, "nov": 11, "november": 11,
-  "decembrie": 12, "dec": 12, "december": 12,
-};
-
-// Weekday names, folded, with Monday as 1.
-const Map<String, int> _weekdays = {
-  "luni": 1, "monday": 1, "mon": 1,
-  "marti": 2, "tuesday": 2, "tue": 2, "tues": 2,
-  "miercuri": 3, "wednesday": 3, "wed": 3,
-  "joi": 4, "thursday": 4, "thu": 4, "thur": 4, "thurs": 4,
-  "vineri": 5, "friday": 5, "fri": 5,
-  "sambata": 6, "saturday": 6, "sat": 6,
-  "duminica": 7, "sunday": 7, "sun": 7,
-};
-
-String _alternation(Iterable<String> names) {
-  List<String> sorted = names.toList()..sort((a, b) => b.length.compareTo(a.length));
-  return sorted.join("|");
-}
-
-final String _monthNames = _alternation(_months.keys);
-final String _weekdayNames = _alternation(_weekdays.keys);
+final DateWords _commonWords = DateWords.of(const ["en", "ro"]);
 
 final RegExp _timePattern = RegExp(r'(?<!\d)(\d{1,2}):(\d{2})(?::\d{2})?(?!\d)(?:\s*(?:am|pm))?');
-final RegExp _weekdayPattern = RegExp("(?<![a-z])($_weekdayNames)(?![a-z])[.,]?");
-final RegExp _relativePattern =
-    RegExp(r'(?<![a-z])(today|azi|astazi|yesterday|ieri|day before yesterday|alaltaieri)(?![a-z])');
 final RegExp _isoPattern = RegExp(r'(?<!\d)(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)');
 final RegExp _numericYearPattern =
     RegExp(r'(?<![\d.,/-])(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})(?![\d])');
-final RegExp _dayMonthNamePattern = RegExp(
-  "(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:of\\s+)?($_monthNames)\\.?(?:\\s*,?\\s*(\\d{4}))?(?![a-z\\d])",
-);
-final RegExp _monthNameDayPattern = RegExp(
-  "(?<![a-z])($_monthNames)\\.?\\s*(\\d{1,2})(?:st|nd|rd|th)?(?:\\s*,?\\s*(\\d{4}))?(?![\\d:])",
-);
 final RegExp _shortNumericPattern = RegExp(r'(?<![\d.,/-])(\d{1,2})(?:/(\d{1,2})(?![\d/.])|\.(\d{1,2})\.(?![\d]))');
 
 // A date a row printed.
@@ -114,12 +73,18 @@ DateTime? _yearless(int month, int day, DateTime today) {
   return _validDate(today.year - 1, month, day);
 }
 
-// Reads the date in `text`. `today` resolves relative words and dates without a year (the latest
-// such day not after today). A numeric date reads day first unless its second number is above 12
-// or `dayFirst` is false. With `wholeText`, the text must hold nothing but the date, a time and a
-// weekday name: that is how a heading is told from a merchant.
-ScanDate? readScanDate(String text, DateTime today, {bool dayFirst = true, bool wholeText = false}) {
-  String t = foldDiacritics(text).toLowerCase().replaceAll(RegExp(r'[\u00A0\u202F]'), " ").trim();
+// Reads the date in `text`, with the month names, weekdays and relative words of `words`. `today` resolves
+// relative words and dates without a year (the latest such day not after today). A numeric date reads day first
+// unless its second number is above 12 or `dayFirst` is false. With `wholeText`, the text must hold nothing but
+// the date, a time and a weekday name: that is how a heading is told from a merchant.
+ScanDate? readScanDate(
+  String text,
+  DateTime today,
+  DateWords words, {
+  bool dayFirst = true,
+  bool wholeText = false,
+}) {
+  String t = foldDateText(text).trim();
   if (t.isEmpty || t.length > 48) return null;
   bool timeKnown = false;
   int hour = 0, minute = 0;
@@ -131,113 +96,110 @@ ScanDate? readScanDate(String text, DateTime today, {bool dayFirst = true, bool 
     timeKnown = true;
     t = t.replaceRange(time.start, time.end, " ");
   }
-  bool weekdayOnly = false;
-  RegExpMatch? weekday = _weekdayPattern.firstMatch(t);
-  String withoutWeekday = weekday == null ? t : t.replaceRange(weekday.start, weekday.end, " ");
+  ScanDate at(DateTime day, {bool relative = false}) => ScanDate(
+        timeKnown ? DateTime(day.year, day.month, day.day, hour, minute) : day,
+        timeKnown: timeKnown,
+        relative: relative,
+      );
 
-  bool coversAll(RegExpMatch m, String source) {
-    if (!wholeText) return true;
-    String rest = source.replaceRange(m.start, m.end, " ");
-    return rest.replaceAll(RegExp(r'[^a-z0-9]'), "").isEmpty;
+  // The short name of a weekday can be a month too, such as "mar", so the text is read as it is first and then
+  // without each weekday.
+  for (String source in [
+    t,
+    for (RegExpMatch weekday in words.weekdays.allMatches(t)) t.replaceRange(weekday.start, weekday.end, " "),
+  ]) {
+    if (_dayIn(source, today, words, dayFirst: dayFirst, wholeText: wholeText) case (DateTime day, bool relative)) {
+      return at(day, relative: relative);
+    }
+  }
+  // A weekday alone is the last one before today. One or two letters can be anything.
+  String alone = t.replaceAll(RegExp(r"^[\s.,]+|[\s.,]+$"), "");
+  int? weekday = alone.length < 3 ? null : words.weekday(alone);
+  if (weekday == null) return null;
+  int back = (today.weekday - weekday) % 7;
+  return at(DateTime(today.year, today.month, today.day - (back == 0 ? 7 : back)), relative: true);
+}
+
+final RegExp _anyLetterOrDigit = RegExp(r"[\p{L}\d]", unicode: true);
+
+// Returns the day that `text` prints, and whether it is a relative word.
+(DateTime, bool)? _dayIn(
+  String text,
+  DateTime today,
+  DateWords words, {
+  required bool dayFirst,
+  required bool wholeText,
+}) {
+  // Returns the first day that `read` makes of a match, which has to cover the text when `wholeText`.
+  DateTime? find(RegExp pattern, DateTime? Function(RegExpMatch m) read) {
+    for (RegExpMatch m in pattern.allMatches(text)) {
+      if (wholeText &&
+          text.replaceRange(m.start, m.end, " ").replaceAll(DateWords.fillers, "").contains(_anyLetterOrDigit)) {
+        continue;
+      }
+      if (read(m) case DateTime day) return day;
+    }
+    return null;
   }
 
-  DateTime? at(DateTime? day) => day == null
+  DateTime? named(int? month, String day, String? year) => month == null
       ? null
-      : timeKnown
-          ? DateTime(day.year, day.month, day.day, hour, minute)
-          : day;
+      : year == null
+          ? _yearless(month, int.parse(day), today)
+          : _validDate(int.parse(year), month, int.parse(day));
 
-  RegExpMatch? m = _relativePattern.firstMatch(withoutWeekday);
-  if (m != null && coversAll(m, withoutWeekday)) {
-    int back = switch (m[1]!) {
-      "yesterday" || "ieri" => 1,
-      "day before yesterday" || "alaltaieri" => 2,
-      _ => 0,
-    };
-    DateTime day = DateTime(today.year, today.month, today.day - back);
-    return ScanDate(at(day)!, timeKnown: timeKnown, relative: true);
-  }
-  m = _isoPattern.firstMatch(withoutWeekday);
-  if (m != null && coversAll(m, withoutWeekday)) {
-    DateTime? day = _validDate(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!));
-    if (day != null) return ScanDate(at(day)!, timeKnown: timeKnown);
-  }
-  m = _numericYearPattern.firstMatch(withoutWeekday);
-  if (m != null && coversAll(m, withoutWeekday)) {
-    int a = int.parse(m[1]!), b = int.parse(m[2]!), year = int.parse(m[3]!);
-    if (m[3]!.length == 2) year += 2000;
-    bool first = a > 12 || (b <= 12 && dayFirst);
-    DateTime? day = first ? _validDate(year, b, a) : _validDate(year, a, b);
-    if (day != null) return ScanDate(at(day)!, timeKnown: timeKnown);
-  }
-  m = _dayMonthNamePattern.firstMatch(withoutWeekday);
-  if (m != null && coversAll(m, withoutWeekday)) {
-    int month = _months[m[2]!]!;
-    int d = int.parse(m[1]!);
-    DateTime? day = m[3] != null ? _validDate(int.parse(m[3]!), month, d) : _yearless(month, d, today);
-    if (day != null) return ScanDate(at(day)!, timeKnown: timeKnown);
-  }
-  m = _monthNameDayPattern.firstMatch(withoutWeekday);
-  if (m != null && coversAll(m, withoutWeekday)) {
-    int month = _months[m[1]!]!;
-    int d = int.parse(m[2]!);
-    DateTime? day = m[3] != null ? _validDate(int.parse(m[3]!), month, d) : _yearless(month, d, today);
-    if (day != null) return ScanDate(at(day)!, timeKnown: timeKnown);
-  }
-  m = _shortNumericPattern.firstMatch(withoutWeekday);
-  if (m != null && coversAll(m, withoutWeekday)) {
-    int a = int.parse(m[1]!);
-    int b = int.parse((m[2] ?? m[3])!);
-    bool first = a > 12 || (b <= 12 && dayFirst);
-    DateTime? day = first ? _yearless(b, a, today) : _yearless(a, b, today);
-    if (day != null) return ScanDate(at(day)!, timeKnown: timeKnown);
-  }
-  if (weekday != null && withoutWeekday.replaceAll(RegExp(r'[^a-z0-9]'), "").isEmpty) {
-    weekdayOnly = true;
-  }
-  if (weekdayOnly) {
-    int wanted = _weekdays[weekday![1]!]!;
-    int back = (today.weekday - wanted) % 7;
-    if (back == 0) back = 7;
-    DateTime day = DateTime(today.year, today.month, today.day - back);
-    return ScanDate(at(day)!, timeKnown: timeKnown, relative: true);
-  }
-  return null;
+  DateTime? day = find(
+    words.relative,
+    (m) => DateTime(today.year, today.month, today.day - words.daysAgo(m[1]!)),
+  );
+  if (day != null) return (day, true);
+  day = find(_isoPattern, (m) => _validDate(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!))) ??
+      find(_numericYearPattern, (m) {
+        int a = int.parse(m[1]!), b = int.parse(m[2]!), year = int.parse(m[3]!);
+        if (m[3]!.length == 2) year += 2000;
+        bool first = a > 12 || (b <= 12 && dayFirst);
+        return first ? _validDate(year, b, a) : _validDate(year, a, b);
+      }) ??
+      find(words.dayMonth, (m) => named(words.month(m[2]!), m[1]!, m[3])) ??
+      find(words.monthDay, (m) => named(words.month(m[2]!), m[3]!, m[1] ?? m[4])) ??
+      find(_shortNumericPattern, (m) {
+        int a = int.parse(m[1]!), b = int.parse((m[2] ?? m[3])!);
+        bool first = a > 12 || (b <= 12 && dayFirst);
+        return first ? _yearless(b, a, today) : _yearless(a, b, today);
+      });
+  return day == null ? null : (day, false);
 }
 
 final RegExp _loneDay = RegExp(r'^\d{1,2}$');
-final RegExp _loneMonth = RegExp("^(?:$_monthNames)\\.?\$");
 final RegExp _loneYear = RegExp(r'^(?:19|20)\d{2}$');
-final RegExp _monthOfYear = RegExp("^(?:$_monthNames)\\.?,?\\s+(?:19|20)\\d{2}\$");
-
-String _foldedDate(String text) => foldDiacritics(text).toLowerCase().trim();
 
 // Returns how many texts from `at` on print one date between them, such as "28" and "DEC" in a column of
 // their own, with or without a year. Returns 0 when they don't.
-int scanDateTexts(List<String> texts, int at) {
+int scanDateTexts(List<String> texts, int at, DateWords words) {
   if (at + 1 >= texts.length) return 0;
-  String first = _foldedDate(texts[at]), second = _foldedDate(texts[at + 1]);
-  bool dayFirst = _loneDay.hasMatch(first) && _loneMonth.hasMatch(second);
-  if (!dayFirst && !(_loneMonth.hasMatch(first) && _loneDay.hasMatch(second))) return 0;
+  String first = foldDateText(texts[at]).trim(), second = foldDateText(texts[at + 1]).trim();
+  bool dayFirst = _loneDay.hasMatch(first) && words.loneMonth.hasMatch(second);
+  if (!dayFirst && !(words.loneMonth.hasMatch(first) && _loneDay.hasMatch(second))) return 0;
   return at + 2 < texts.length && _loneYear.hasMatch(texts[at + 2].trim()) ? 3 : 2;
 }
 
 // Returns `texts` with a date that several of them print joined into one text. A row that also prints a
 // whole date in one text stays as it is.
-List<String> joinScanDate(List<String> texts, DateTime today, {bool dayFirst = true}) {
+List<String> joinScanDate(List<String> texts, DateTime today, DateWords words, {bool dayFirst = true}) {
+  bool isDate(String text) => readScanDate(text, today, words, dayFirst: dayFirst, wholeText: true) != null;
   for (int i = 0; i + 1 < texts.length; i++) {
-    int count = scanDateTexts(texts, i);
+    int count = scanDateTexts(texts, i, words);
     if (count == 0) continue;
-    if (texts.any((t) => readScanDate(t, today, dayFirst: dayFirst, wholeText: true) != null)) return texts;
+    // The month alone can read as a weekday, such as "mar", so only the other texts count.
+    List<String> before = texts.sublist(0, i), after = texts.sublist(i + count);
     String date = texts.sublist(i, i + count).join(" ");
-    if (readScanDate(date, today, dayFirst: dayFirst, wholeText: true) == null) return texts;
-    return [...texts.take(i), date, ...texts.skip(i + count)];
+    return before.any(isDate) || after.any(isDate) || !isDate(date) ? texts : [...before, date, ...after];
   }
   return texts;
 }
 
 // Returns whether `text` names a month of a year, such as "December 2026", which heads the total of a month.
-bool isScanMonth(String text) => _monthOfYear.hasMatch(_foldedDate(text));
+bool isScanMonth(String text, DateWords words) => words.monthOfYear.hasMatch(foldDateText(text).trim());
 
 // An amount printed in a row.
 class ScanAmount {
@@ -280,7 +242,12 @@ final RegExp scanCurrencyBefore = RegExp("(?<![\\p{L}\\d])($_currencyToken)\\s*\
 
 // Reads `text` as a whole amount: a number with an optional sign and an optional currency code or
 // symbol on either side. Returns null for anything else, a date included.
-ScanAmount? readScanAmount(String text, {int textIndex = 0, String decimalSeparator = statementDecimalAuto}) {
+ScanAmount? readScanAmount(
+  String text, {
+  int textIndex = 0,
+  String decimalSeparator = statementDecimalAuto,
+  DateWords? words,
+}) {
   String t = text.replaceAll(RegExp(r'[\u00A0\u202F]'), " ").trim();
   bool brackets = false;
   RegExpMatch? bracketed = RegExp(r'^([^()]*)\(([^()]+)\)([^()]*)$').firstMatch(t);
@@ -291,9 +258,8 @@ ScanAmount? readScanAmount(String text, {int textIndex = 0, String decimalSepara
   RegExpMatch? m = _amountPattern.firstMatch(t);
   if (m == null) return null;
   String? currencyText = m.namedGroup("c1") ?? m.namedGroup("c2");
-  if (currencyText != null && _months.containsKey(foldDiacritics(currencyText).toLowerCase())) {
-    return null;
-  }
+  // "28 dec" is a date. English and Romanian names count in every scan, because no currency has one.
+  if (currencyText != null && (words ?? _commonWords).month(foldDateText(currencyText)) != null) return null;
   String? sign = m.namedGroup("s1") ?? m.namedGroup("s2");
   double? value = parseStatementAmount(m.namedGroup("num")!, decimalSeparator: decimalSeparator);
   if (value == null) return null;
@@ -315,7 +281,8 @@ final RegExp _pieceSeparator = RegExp(r'\n|,\s+|;\s*| · | • | \| ');
 // `hasAmount` or `hasDate`, a pattern took that one out of the text already, and the other one is enough.
 List<String>? splitScanPayment(
   String text,
-  DateTime today, {
+  DateTime today,
+  DateWords names, {
   bool dayFirst = true,
   bool hasAmount = false,
   bool hasDate = false,
@@ -341,7 +308,7 @@ List<String>? splitScanPayment(
   bool date = hasDate;
   for (int i = 0; i < pieces.length;) {
     int taken = 0;
-    if (!amount && readScanAmount(text.substring(pieces[i].$1, pieces[i].$2))?.currency != null) {
+    if (!amount && readScanAmount(text.substring(pieces[i].$1, pieces[i].$2), words: names)?.currency != null) {
       amount = true;
       taken = 1;
     }
@@ -349,7 +316,7 @@ List<String>? splitScanPayment(
     for (int n = 4; n > 0 && taken == 0 && !date; n--) {
       if (i + n > pieces.length) continue;
       String run = text.substring(pieces[i].$1, pieces[i + n - 1].$2);
-      if (readScanDate(run, today, dayFirst: dayFirst, wholeText: true) != null) taken = n;
+      if (readScanDate(run, today, names, dayFirst: dayFirst, wholeText: true) != null) taken = n;
     }
     if (taken == 0) {
       words ??= pieces[i].$1;
@@ -359,7 +326,7 @@ List<String>? splitScanPayment(
     }
     closeWords();
     String found = text.substring(pieces[i].$1, pieces[i + taken - 1].$2);
-    if (readScanAmount(found) == null) date = true;
+    if (readScanAmount(found, words: names) == null) date = true;
     out.add(found);
     i += taken;
   }

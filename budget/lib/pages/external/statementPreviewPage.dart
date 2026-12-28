@@ -119,6 +119,7 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
       periodEnd: periodEnd,
       preferDayFirst: flow.preferDayFirst,
       locale: flow.locale,
+      words: flow.words,
     );
     List<RenameRule> loadedRules = (await dao.getRules())
         .map(renameRuleOf)

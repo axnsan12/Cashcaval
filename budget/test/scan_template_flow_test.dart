@@ -177,7 +177,7 @@ void main() {
       () => db.externalAccountsDao.sourceOfKind(account.externalAccountPk, ExternalSourceKind.scan,
           label: "Scan", config: {"package": "ro.example.meridian", "appLabel": "Meridian Pay"}),
     );
-    ScanContext context = ScanContext(today: DateTime(2026, 12, 14), accountCurrency: "ron");
+    ScanContext context = ScanContext(today: DateTime(2026, 12, 14), words: testDateWords, accountCurrency: "ron");
     ScanRun run = ScanRun(
       package: "ro.example.meridian",
       appLabel: "Meridian Pay",

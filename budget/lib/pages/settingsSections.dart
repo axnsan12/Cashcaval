@@ -24,6 +24,7 @@ import 'package:budget/widgets/importCSV.dart';
 import 'package:budget/widgets/importDB.dart';
 import 'package:budget/widgets/localBackupsSettings.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
+import 'package:budget/widgets/recognizedLanguagesSetting.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/themeStyleSettings.dart';
@@ -338,6 +339,7 @@ class LocalizationSettings extends StatelessWidget {
       children: [
         SettingsHeader(title: "language".tr()),
         LanguageSetting(),
+        RecognizedLanguagesSetting(),
         SettingsHeader(title: "currency".tr()),
         ExchangeRateSettingPage(),
         PrimaryCurrencySetting(),

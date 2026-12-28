@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:budget/struct/dateWords.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/external/scan/classifier.dart';
 import 'package:budget/struct/external/scan/scanRows.dart';
@@ -39,6 +40,7 @@ class ScanOutcome {
     this.firstDay,
     this.lastDay,
     this.readDays = const {},
+    this.dateLanguages = const [],
   });
 
   // The accepted rows, in list order, each with a date.
@@ -63,6 +65,9 @@ class ScanOutcome {
   // The days the scan read from their first row to their last. Only on these days does a stored row
   // that the scan lacks count as gone.
   final Set<DateTime> readDays;
+  // The languages that read the most of the dates which the scan's own languages don't. Several when they read
+  // the same dates, and none when every date was read.
+  final List<String> dateLanguages;
 
   int get rowCount => transactions.length;
 
@@ -164,6 +169,8 @@ class ScanSession {
   ScanBalance? _balance;
   DateTime? _balanceAt;
   String? _iban;
+  // The languages of the dates that the scan's languages don't read, by the key of the row.
+  final Map<String, List<String>> _dateLanguages = {};
 
   // How many transaction rows the scan has so far, for the overlay's counter.
   int get rowCount => _aligner.rows.where((r) => r.kind == ScanRowKind.transaction).length;
@@ -180,6 +187,11 @@ class ScanSession {
     }
     if (reading.iban != null) _iban = reading.iban;
     if (reading.verdict == ScanScreenVerdict.hidden) _hidden = true;
+    for (ScanRow row in reading.rows) {
+      if (row.dateLanguages.isNotEmpty && (reading.isTransactionList || row.fields != null)) {
+        _dateLanguages[row.key] = row.dateLanguages;
+      }
+    }
     if (!reading.isTransactionList) {
       _otherScreens++;
       _unreadListRows = max(_unreadListRows, reading.unreadPayments.length);
@@ -207,6 +219,8 @@ class ScanSession {
       DateTime? carried;
       for (ScanRow row in segment) {
         if (row.kind == ScanRowKind.rejected) {
+          // The rows below one with an unread date can belong to that date.
+          if (row.reason == ScanRejectReason.dateLanguage) carried = null;
           rejected.add(row);
           rowDays.add(null);
           continue;
@@ -265,6 +279,7 @@ class ScanSession {
       firstDay: first,
       lastDay: last,
       readDays: _aligner.gaps > 0 ? const {} : scanReadDays(rowDays),
+      dateLanguages: mostCommonLanguages(_dateLanguages.values),
     );
   }
 }

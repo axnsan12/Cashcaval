@@ -1,5 +1,6 @@
 import 'package:budget/struct/csvDateFormat.dart';
 import 'package:budget/struct/csvParsing.dart';
+import 'package:budget/struct/dateWords.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/external/xlsxRows.dart';
 
@@ -483,6 +484,7 @@ DateTime? readStatementDate(
   String dateFormat = "",
   CsvDateFormatGuess? guess,
   String? locale,
+  DateWords? words,
 }) {
   switch (cell.kind) {
     case SheetCellKind.date:
@@ -501,9 +503,9 @@ DateTime? readStatementDate(
     case SheetCellKind.text:
       if (cell.isBlank) return null;
       if (dateFormat.trim().isNotEmpty) {
-        return parseCsvDateWithPattern(dateFormat.trim(), cell.text, locale: locale);
+        return parseCsvDateWithPattern(dateFormat.trim(), cell.text, locale: locale, words: words);
       }
-      return parseCsvDate(cell.text, guess: guess, locale: locale);
+      return parseCsvDate(cell.text, guess: guess, locale: locale, words: words);
     case SheetCellKind.empty:
       return null;
   }
@@ -517,6 +519,7 @@ CsvDateFormatGuess? guessStatementDateFormat(
   int? column, {
   bool preferDayFirst = true,
   String? locale,
+  DateWords? words,
 }) {
   if (column == null) return null;
   List<String> texts = [
@@ -524,7 +527,7 @@ CsvDateFormatGuess? guessStatementDateFormat(
       if (table.cell(row, column).kind == SheetCellKind.text) table.cell(row, column).text,
   ];
   if (texts.isEmpty) return null;
-  return guessCsvDateFormat(texts, preferDayFirst: preferDayFirst, locale: locale);
+  return guessCsvDateFormat(texts, preferDayFirst: preferDayFirst, locale: locale, words: words);
 }
 
 // Suggesting a mapping
@@ -538,17 +541,17 @@ List<SheetCell> _samples(StatementTable table, int headerRow, int column) => [
 bool _mostly(List<SheetCell> samples, bool Function(SheetCell cell) test) =>
     samples.where(test).length * 2 >= samples.length;
 
-bool _holdsDates(StatementTable table, int headerRow, int column, String? locale) {
+bool _holdsDates(StatementTable table, int headerRow, int column, String? locale, DateWords? words) {
   List<SheetCell> samples = _samples(table, headerRow, column);
   if (samples.isEmpty) return false;
-  CsvDateFormatGuess? guess = guessStatementDateFormat(table, headerRow, column, locale: locale);
+  CsvDateFormatGuess? guess = guessStatementDateFormat(table, headerRow, column, locale: locale, words: words);
   return _mostly(samples, (cell) {
     if (cell.kind == SheetCellKind.number) {
       // Serials from 1950 to 2100, or yyyyMMdd.
       double value = cell.number!;
       return (value >= 18264 && value <= 73051) || readStatementDate(cell) != null;
     }
-    return readStatementDate(cell, guess: guess, locale: locale) != null;
+    return readStatementDate(cell, guess: guess, locale: locale, words: words) != null;
   });
 }
 
@@ -567,7 +570,12 @@ bool _holdsCurrencies(StatementTable table, int headerRow, int column) {
 // column. One amount column wins over debit and credit columns, unless both of those have known
 // names and the amount column's name only starts with one. When only a booking date is found, it
 // becomes the date.
-StatementColumns suggestStatementColumns(StatementTable table, int headerRow, {String? locale}) {
+StatementColumns suggestStatementColumns(
+  StatementTable table,
+  int headerRow, {
+  String? locale,
+  DateWords? words,
+}) {
   List<(int, StatementColumn, int, int)> candidates = [];
   if (headerRow >= 0 && headerRow < table.rows.length) {
     List<SheetCell> header = table.rows[headerRow];
@@ -581,7 +589,7 @@ StatementColumns suggestStatementColumns(StatementTable table, int headerRow, {S
         if (score == 0) continue;
         bool fits = switch (column) {
           StatementColumn.date ||
-          StatementColumn.bookingDate => _holdsDates(table, headerRow, index, locale),
+          StatementColumn.bookingDate => _holdsDates(table, headerRow, index, locale, words),
           StatementColumn.amount ||
           StatementColumn.debit ||
           StatementColumn.credit ||
@@ -631,15 +639,17 @@ StatementTableTemplate suggestStatementTemplate(
   StatementTable table, {
   bool preferDayFirst = true,
   String? locale,
+  DateWords? words,
 }) {
   int headerRow = detectStatementHeaderRow(table.rows);
-  StatementColumns columns = suggestStatementColumns(table, headerRow, locale: locale);
+  StatementColumns columns = suggestStatementColumns(table, headerRow, locale: locale, words: words);
   CsvDateFormatGuess? guess = guessStatementDateFormat(
     table,
     headerRow,
     columns[StatementColumn.date],
     preferDayFirst: preferDayFirst,
     locale: locale,
+    words: words,
   );
   return StatementTableTemplate(
     sheet: table.sheet,
@@ -748,13 +758,15 @@ String _cellText(SheetCell cell) => cell.text.replaceAll(RegExp(r'\s+'), " ").tr
 // date is the posting date: it is the row's event date and booking date, and eventDateFromBooking
 // is set (§7.1.1). With a date and a booking date column, the date is the event date. With
 // `accountCurrency`, a row in another currency keeps its amount as the original amount only.
-// `preferDayFirst` and `locale` read text dates when the template has no date format.
+// `preferDayFirst` and `locale` read text dates when the template has no date format, and `words` are the month
+// names that a date can have.
 StatementParseResult parseStatementTable(
   StatementTable table,
   StatementTableTemplate template, {
   String? accountCurrency,
   bool preferDayFirst = true,
   String? locale,
+  DateWords? words,
 }) {
   StatementColumns columns = template.columns;
   if (columns.problems.isNotEmpty) {
@@ -792,6 +804,7 @@ StatementParseResult parseStatementTable(
           column,
           preferDayFirst: preferDayFirst,
           locale: locale,
+          words: words,
         );
   CsvDateFormatGuess? dateGuess = guess(dateColumn);
   CsvDateFormatGuess? bookingGuess = guess(bookingColumn);
@@ -813,12 +826,14 @@ StatementParseResult parseStatementTable(
       dateFormat: template.dateFormat,
       guess: dateGuess,
       locale: locale,
+      words: words,
     );
     DateTime? booking = readStatementDate(
       bookingCell,
       dateFormat: template.dateFormat,
       guess: bookingGuess,
       locale: locale,
+      words: words,
     );
     if (dateCell.isBlank && bookingCell.isBlank) {
       issues.add(StatementRowIssue(row, StatementRowProblem.noDate));

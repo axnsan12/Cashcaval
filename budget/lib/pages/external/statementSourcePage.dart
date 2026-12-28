@@ -20,6 +20,7 @@ import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openAttachment.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
+import 'package:budget/widgets/recognizedLanguagesSetting.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -140,6 +141,9 @@ class StatementSourceDetails extends StatelessWidget {
             label: "external-account-upload-statement".tr(),
             onTap: () => openStatementUpload(context, account),
           ),
+        ),
+        const RecognizedLanguagesSetting(
+          key: ValueKey("statement-recognized-languages"),
         ),
         // The password saved on this device for the account's PDF statements.
         ExternalSectionHeader(title: "statement-password-title".tr()),

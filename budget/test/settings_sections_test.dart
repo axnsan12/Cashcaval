@@ -147,6 +147,7 @@ void main() {
     await pumpSettings(tester, LocalizationSettings());
     expectTexts([
       "language",
+      "recognized-languages",
       "exchange-rates",
       "Primary-currency",
       "date-time-picker-style",

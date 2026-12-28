@@ -1,3 +1,4 @@
+import 'package:budget/struct/dateWords.dart';
 import 'package:budget/database/externalEnums.dart';
 import 'package:budget/struct/external/issuers/issuerParser.dart';
 import 'package:budget/struct/external/parsedRow.dart';
@@ -170,7 +171,7 @@ List<_AmountLine> _amountLines(StatementTemplateResult read, PdfStatementText te
     List<RegExpMatch> amounts = amount.allMatches(row.text).toList();
     if (amounts.length != 1) continue;
     String label = row.text.substring(0, amounts.single.start);
-    if (!RegExp(r"[^\W\d_]{3}").hasMatch(label) || holdsPrintedDate(label)) continue;
+    if (!RegExp(r"[^\W\d_]{3}").hasMatch(label) || holdsPrintedDate(label, read.template.words)) continue;
     double? value = parseStatementAmount(
       amounts.single[0]!.replaceAll(RegExp("[\$\u20ac\u00a3]"), ""),
       decimalSeparator: read.template.decimalSeparator,
@@ -250,7 +251,7 @@ String? lineMissedNextMonth(StatementTemplateResult read, PdfStatementText text)
   for (ParsedRow row in read.parse.rows) {
     Object? line = (row.raw as Map?)?["line"];
     if (line is! String) continue;
-    String later = withLaterDates(line, order);
+    String later = withLaterDates(line, order, read.template.words);
     if (later != line && read.template.dateTextOf(later) == null) return later;
   }
   return null;
@@ -260,7 +261,12 @@ String? lineMissedNextMonth(StatementTemplateResult read, PdfStatementText text)
 // from the masked text, such as "Bank400" for "Bank365": `masked` finds the place, and `text` what it
 // really prints there. A word with a date or an amount, or one that the statement doesn't hold, is left
 // out. Returns `words` as they are when none is left.
-List<String> usableRecogniseWords(List<String> words, {required String text, required String masked}) {
+List<String> usableRecogniseWords(
+  List<String> words, {
+  required String text,
+  required String masked,
+  required DateWords dates,
+}) {
   String real = text.toLowerCase(), shown = masked.toLowerCase();
   List<String> usable = [];
   for (String word in words) {
@@ -272,7 +278,7 @@ List<String> usableRecogniseWords(List<String> words, {required String text, req
         : place < 0
             ? null
             : text.substring(place, place + lower.length);
-    if (found == null || holdsPrintedDate(found) || RegExp(r"\d[.,]\d{2}(?!\d)").hasMatch(found)) continue;
+    if (found == null || holdsPrintedDate(found, dates) || RegExp(r"\d[.,]\d{2}(?!\d)").hasMatch(found)) continue;
     if (!usable.contains(found)) usable.add(found);
   }
   return usable.isEmpty ? words : usable;

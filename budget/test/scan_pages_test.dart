@@ -7,6 +7,7 @@ import 'package:budget/pages/external/scanDiagnosticsPage.dart';
 import 'package:budget/pages/external/scanPreviewPage.dart';
 import 'package:budget/pages/external/scanSourcePage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/dateWords.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/external/scan/classifier.dart';
@@ -14,6 +15,8 @@ import 'package:budget/struct/external/scan/scanBridge.dart';
 import 'package:budget/struct/external/scan/scanDiagnostics.dart';
 import 'package:budget/struct/external/scan/scanRun.dart';
 import 'package:budget/struct/external/scan/scanSource.dart';
+import 'package:budget/struct/recognizedLanguages.dart';
+import 'package:budget/struct/settings.dart' show appStateSettings;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/guidePictures/restrictedSettingsPicture.dart';
 import 'package:budget/widgets/settingsContainers.dart';
@@ -276,10 +279,10 @@ void main() {
     expect(find.byKey(const ValueKey("scan-running")), findsOneWidget);
 
     bridge.push(listScreen(1, [
-      ["Azi"],
+      ["Today"],
       ["Cafe Luna", "-9,50 RON"],
       ["Sushi Bar", "-61,00 RON"],
-      ["Ieri"],
+      ["Yesterday"],
       ["Kaufland", "-140,00 RON"],
     ]));
     await settleIo(tester, until: appears(find.text("Scanning Meridian Pay · 3 rows")));
@@ -315,12 +318,14 @@ void main() {
     List<List<List<String>>> screens, {
     String package = "ro.example.meridian",
     String id = "s1",
+    DateWords? words,
   }) async {
     ExternalSource source = await dbRun(
       tester,
       () => db.externalAccountsDao.sourceOfKind(account.externalAccountPk, ExternalSourceKind.scan, label: "Scan"),
     );
-    ScanContext context = ScanContext(today: DateTime(2026, 12, 14), accountCurrency: "ron");
+    ScanContext context =
+        ScanContext(today: DateTime(2026, 12, 14), words: words ?? testDateWords, accountCurrency: "ron");
     bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "com.android.vending");
     ScanRun run = ScanRun(
       package: package,
@@ -358,7 +363,7 @@ void main() {
         account: account,
         source: source,
         result: result,
-        scanContext: ScanContext(today: DateTime(2026, 12, 14), accountCurrency: "ron"),
+        scanContext: ScanContext(today: DateTime(2026, 12, 14), words: testDateWords, accountCurrency: "ron"),
         store: store,
       ),
       textScale: 1.5,
@@ -396,7 +401,7 @@ void main() {
               account: account,
               source: source,
               result: result,
-              scanContext: ScanContext(today: DateTime(2026, 12, 14), accountCurrency: "ron"),
+              scanContext: ScanContext(today: DateTime(2026, 12, 14), words: testDateWords, accountCurrency: "ron"),
               store: store,
             ),
             textScale: scale,
@@ -530,7 +535,7 @@ void main() {
         account: account,
         source: source,
         result: result,
-        scanContext: ScanContext(today: DateTime(2026, 12, 14), accountCurrency: "ron"),
+        scanContext: ScanContext(today: DateTime(2026, 12, 14), words: testDateWords, accountCurrency: "ron"),
         store: store,
       ),
     );
@@ -571,7 +576,7 @@ void main() {
         account: account,
         source: source,
         result: result,
-        scanContext: ScanContext(today: DateTime(2026, 12, 14), accountCurrency: "ron"),
+        scanContext: ScanContext(today: DateTime(2026, 12, 14), words: testDateWords, accountCurrency: "ron"),
         store: store,
       ),
       textScale: 1.3,
@@ -612,7 +617,7 @@ void main() {
           account: account,
           source: source,
           result: result,
-          scanContext: ScanContext(today: DateTime(2026, 12, 14), accountCurrency: "ron"),
+          scanContext: ScanContext(today: DateTime(2026, 12, 14), words: testDateWords, accountCurrency: "ron"),
           store: store,
           scanBackTo: DateTime(2026, 12, back.$1),
         ),
@@ -826,7 +831,7 @@ void main() {
         account: account,
         source: source,
         result: result,
-        scanContext: ScanContext(today: DateTime(2026, 12, 14), accountCurrency: "ron"),
+        scanContext: ScanContext(today: DateTime(2026, 12, 14), words: testDateWords, accountCurrency: "ron"),
         store: store,
       ),
     );
@@ -836,6 +841,62 @@ void main() {
     expect(find.byKey(const ValueKey("scan-preview-unparsed-noAmount")), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (double scale in [1.0, 1.5]) {
+    testWidgets('the preview names the language of dates it missed, and reads them once it is on, at scale $scale',
+        (tester) async {
+      phoneScreen(tester, width: 360, height: 2800);
+      appStateSettings[recognizedLanguagesKey] = ["en"];
+      addTearDown(() => appStateSettings[recognizedLanguagesKey] = null);
+      FinanceDatabase db = await openTestDatabase(tester);
+      ExternalAccount account = await seed(tester, db);
+      DateWords english = DateWords.of(const ["en"]);
+      var (ScanRunResult result, ExternalSource source) = await finishedScan(tester, db, account, words: english, [
+        [
+          ["1", "DEC", "Cafe Luna", "-9,50 RON"],
+          ["1", "DEC", "Sushi Bar", "-61,00 RON"],
+          ["28", "NOI", "Book Corner", "-54,90 RON"],
+          ["28", "NOI", "Bakery", "-12,40 RON"],
+        ],
+      ]);
+      await pumpExternalApp(
+        tester,
+        ScanPreviewPage(
+          account: account,
+          source: source,
+          result: result,
+          scanContext: ScanContext(today: DateTime(2026, 12, 14), words: english, accountCurrency: "ron"),
+          store: store,
+        ),
+        textScale: scale,
+      );
+      Finder row = find.byKey(const ValueKey("scan-preview-date-languages"));
+      Finder unread = find.byKey(const ValueKey("scan-preview-unparsed-dateLanguage"));
+      Finder bookCorner = find.text("Book Corner");
+      expect(find.descendant(of: row, matching: find.text("ro")), findsOneWidget);
+      expect(unread, findsOneWidget);
+      expect(bookCorner, findsNothing);
+      // Half of the rows failed, but no template can read them.
+      expect(find.byKey(const ValueKey("scan-preview-ask-gemini")), findsNothing);
+
+      await tester.tap(row);
+      Finder sheet = find.byKey(const ValueKey("recognized-languages"));
+      await settleIo(tester, until: appears(sheet));
+      // The missing language is the first one under those that are on.
+      Finder romanian = find.descendant(of: sheet, matching: find.text("ro"));
+      Finder french = find.descendant(of: sheet, matching: find.text("fr"));
+      expect(tester.getTopLeft(romanian).dy, lessThan(tester.getTopLeft(french).dy));
+      await tester.tap(romanian);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.binding.handlePopRoute();
+      await settleIo(tester, until: appears(bookCorner));
+      await settleIo(tester, until: disappears(sheet));
+      expect(row, findsNothing);
+      expect(unread, findsNothing);
+      expect(recognizedLanguages(tester.element(find.byType(ScanPreviewPage))), ["en", "ro"]);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('a scan that read no row of a list offers Gemini', (tester) async {
     phoneScreen(tester, width: 360, height: 2800);
@@ -854,7 +915,7 @@ void main() {
         account: account,
         source: source,
         result: result,
-        scanContext: ScanContext(today: DateTime(2026, 12, 14), accountCurrency: "ron"),
+        scanContext: ScanContext(today: DateTime(2026, 12, 14), words: testDateWords, accountCurrency: "ron"),
         store: store,
       ),
       textScale: 1.5,
@@ -1052,7 +1113,7 @@ void main() {
         account: account,
         source: source,
         result: result,
-        scanContext: ScanContext(today: DateTime(2026, 12, 14), accountCurrency: "ron"),
+        scanContext: ScanContext(today: DateTime(2026, 12, 14), words: testDateWords, accountCurrency: "ron"),
         store: store,
       ),
     );

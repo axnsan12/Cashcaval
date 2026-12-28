@@ -1,4 +1,5 @@
 import 'package:budget/struct/commonDateFormats.dart';
+import 'package:budget/struct/dateWords.dart';
 import 'package:intl/intl.dart';
 
 // Reads the dates of a CSV import: works out the pattern a column uses and
@@ -54,7 +55,8 @@ DateFormat? _format(String pattern, String? locale) {
 List<String?> _locales(String? locale) => [locale, if (locale != "en") "en"];
 
 /// Parses [value] with the intl [pattern], in [locale] and then, with
-/// [englishFallback], in English. Parsing is strict: a value with an
+/// [englishFallback], in English. With [words], a value with a month name in one
+/// of their languages also counts, however it is written. Parsing is strict: a value with an
 /// out-of-range field (month 13, day 31 in February) or extra characters
 /// returns null instead of rolling over.
 DateTime? parseCsvDateWithPattern(
@@ -62,6 +64,7 @@ DateTime? parseCsvDateWithPattern(
   String value, {
   String? locale,
   bool englishFallback = true,
+  DateWords? words,
 }) {
   if (pattern.trim().isEmpty) return null;
   String cleaned = cleanCsvDate(value);
@@ -73,13 +76,18 @@ DateTime? parseCsvDateWithPattern(
       (match) => match[0]!.toUpperCase(),
     );
   }
-  for (String? candidateLocale
-      in englishFallback ? _locales(locale) : [locale]) {
-    DateFormat? format = _format(pattern, candidateLocale);
+  String english = words?.toEnglish(cleaned) ?? cleaned;
+  for (var (String text, String shape, String? candidateLocale) in [
+    for (String? candidate in englishFallback ? _locales(locale) : [locale]) (cleaned, pattern, candidate),
+    if (english != cleaned)
+      for (String month in ["MMM", "MMMM"])
+        (english, pattern.replaceAll(RegExp(r"E+[,.]?\s*"), "").replaceAll(RegExp("M{3,}"), month), "en"),
+  ]) {
+    DateFormat? format = _format(shape, candidateLocale);
     if (format == null) continue;
     try {
       // Parsing as UTC keeps times inside a daylight saving gap valid.
-      DateTime parsed = format.parseStrict(cleaned, true);
+      DateTime parsed = format.parseStrict(text, true);
       if (parsed.year < 1500) continue;
       return DateTime(
         parsed.year,
@@ -119,9 +127,10 @@ DateTime? parseCsvDate(
   String userPattern = "",
   CsvDateFormatGuess? guess,
   String? locale,
+  DateWords? words,
 }) {
   if (userPattern.trim().isNotEmpty) {
-    return parseCsvDateWithPattern(userPattern.trim(), value, locale: locale);
+    return parseCsvDateWithPattern(userPattern.trim(), value, locale: locale, words: words);
   }
   DateTime? iso = parseIsoCsvDate(value);
   if (iso != null) return iso;
@@ -136,6 +145,7 @@ DateTime? parseCsvDate(
         pattern,
         value,
         locale: guess.locale ?? locale,
+        words: words,
       );
       if (guessed != null) return guessed;
     }
@@ -145,6 +155,7 @@ DateTime? parseCsvDate(
       commonFormat,
       value,
       locale: locale,
+      words: words,
     );
     if (common != null) return common;
   }
@@ -228,6 +239,7 @@ CsvDateFormatGuess? guessCsvDateFormat(
   bool preferDayFirst = false,
   String? locale,
   int maxValues = 2000,
+  DateWords? words,
 }) {
   List<String> cleaned = values
       .map(cleanCsvDate)
@@ -244,7 +256,10 @@ CsvDateFormatGuess? guessCsvDateFormat(
   String? bestPattern;
   String? bestLocale;
   int bestCount = 0;
-  for (String? candidateLocale in _locales(locale)) {
+  for (var (String? candidateLocale, DateWords? names) in [
+    for (String? candidate in _locales(locale)) (candidate, null),
+    if (words != null && sample.any((value) => words.toEnglish(value) != value)) ("en", words),
+  ]) {
     for (String pattern in csvDateCandidatePatterns(
       preferDayFirst: preferDayFirst,
     )) {
@@ -254,6 +269,7 @@ CsvDateFormatGuess? guessCsvDateFormat(
             value,
             locale: candidateLocale,
             englishFallback: false,
+            words: names,
           ) !=
           null;
       if (sample.any(reads) == false) continue;
@@ -297,19 +313,21 @@ CsvDateFormatState csvDateFormatState({
   required String userPattern,
   required CsvDateFormatGuess? guess,
   String? locale,
+  DateWords? words,
 }) {
   if (userPattern.trim().isNotEmpty) {
     return parseCsvDateWithPattern(
               userPattern.trim(),
               firstValue,
               locale: locale,
+              words: words,
             ) ==
             null
         ? CsvDateFormatState.invalid
         : CsvDateFormatState.valid;
   }
   if (parseIsoCsvDate(firstValue) != null) return CsvDateFormatState.valid;
-  if (parseCsvDate(firstValue, guess: guess, locale: locale) == null) {
+  if (parseCsvDate(firstValue, guess: guess, locale: locale, words: words) == null) {
     return CsvDateFormatState.invalid;
   }
   return CsvDateFormatState.guessed;

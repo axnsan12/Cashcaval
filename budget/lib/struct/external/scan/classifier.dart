@@ -1,4 +1,5 @@
 import 'package:budget/database/externalEnums.dart';
+import 'package:budget/struct/dateWords.dart';
 import 'package:budget/struct/external/scan/scanFields.dart';
 import 'package:budget/struct/external/scan/scanRows.dart';
 import 'package:budget/struct/external/scan/scanSnapshot.dart';
@@ -12,6 +13,7 @@ import 'package:budget/struct/merchantNames.dart';
 class ScanContext {
   const ScanContext({
     required this.today,
+    required this.words,
     this.dayFirst = true,
     this.accountCurrency,
     this.maskedSamples = false,
@@ -19,6 +21,8 @@ class ScanContext {
 
   // The day the scan runs, which resolves "Today" and dates without a year.
   final DateTime today;
+  // The month names, weekdays and relative words of the languages that the scan reads dates in.
+  final DateWords words;
   final bool dayFirst;
   // The lower-case currency code of the external account, which tells a row's own amount from its
   // original amount in a foreign currency.
@@ -28,8 +32,14 @@ class ScanContext {
   final bool maskedSamples;
 
   // Returns this context for a scan that ran on `day`, so that "Today" on its screens is that day.
-  ScanContext on(DateTime day) => ScanContext(
-        today: day,
+  ScanContext on(DateTime day) => _with(day, words);
+
+  // Returns this context with the words of other languages.
+  ScanContext reading(DateWords words) => _with(today, words);
+
+  ScanContext _with(DateTime today, DateWords words) => ScanContext(
+        today: today,
+        words: words,
         dayFirst: dayFirst,
         accountCurrency: accountCurrency,
         maskedSamples: maskedSamples,
@@ -233,12 +243,12 @@ class GenericScanRowReader implements ScanRowReader {
     int? top,
   }) {
     List<String> parts = taken.dateText == null
-        ? joinScanDate(rest, context.today, dayFirst: context.dayFirst)
+        ? joinScanDate(rest, context.today, context.words, dayFirst: context.dayFirst)
         : rest;
-    if (taken.amount == null && !parts.any((t) => readScanAmount(t) != null)) {
+    if (taken.amount == null && !parts.any((t) => readScanAmount(t, words: context.words) != null)) {
       parts = [
         for (String t in parts)
-          ...splitScanPayment(t, context.today, dayFirst: context.dayFirst) ?? [t],
+          ...splitScanPayment(t, context.today, context.words, dayFirst: context.dayFirst) ?? [t],
       ];
     }
     ScanRow row = _readTexts(parts, context, taken, top);
@@ -257,7 +267,8 @@ class GenericScanRowReader implements ScanRowReader {
     if (texts.isEmpty && taken.amount == null) return ScanRow(texts: texts, kind: ScanRowKind.noise, top: top);
 
     List<ScanDate?> dates = [
-      for (String t in texts) readScanDate(t, context.today, dayFirst: context.dayFirst, wholeText: true),
+      for (String t in texts)
+        readScanDate(t, context.today, context.words, dayFirst: context.dayFirst, wholeText: true),
     ];
     List<(String, String)?> balanceLabels = [for (String t in texts) splitBalanceLabel(t)];
 
@@ -271,7 +282,12 @@ class GenericScanRowReader implements ScanRowReader {
         if (a != null && a.currency != null) balanceAfter[i] = a.signed;
         continue;
       }
-      amounts[i] = readScanAmount(texts[i], textIndex: i, decimalSeparator: taken.decimalSeparator);
+      amounts[i] = readScanAmount(
+        texts[i],
+        textIndex: i,
+        decimalSeparator: taken.decimalSeparator,
+        words: context.words,
+      );
     }
 
     // A number and its currency in two texts of their own.
@@ -308,7 +324,7 @@ class GenericScanRowReader implements ScanRowReader {
         if (dates[i] == null && amounts[i] == null && currencyOnly[i] == null && texts[i].contains(_letterOrDigit))
           texts[i],
     ];
-    if (!hasDate && taken.dateText == null && spoken.isNotEmpty && spoken.every(isScanMonth)) {
+    if (!hasDate && taken.dateText == null && spoken.isNotEmpty && spoken.every((t) => isScanMonth(t, context.words))) {
       return ScanRow(texts: texts, kind: ScanRowKind.noise, top: top);
     }
 
@@ -543,6 +559,49 @@ class ScanClassifier {
   final ScanRowReader reader;
   final ScanScreenMemory memory;
 
+  // The languages found by `_languagesOfDate`, by the key of the row. A scan shows a row on many screens.
+  final Map<String, List<String>> _dateLanguages = {};
+
+  // Returns `row`, or leaves it out when it prints its date in a language that the scan doesn't read. As a row
+  // without a date, it would take over the date of the row or the heading above it.
+  ScanRow _withReadDate(ScanRow row) {
+    if (row.kind == ScanRowKind.heading || row.fields?.dateText != null) return row;
+    List<String> languages = _dateLanguages[row.key] ??= _languagesOfDate(row);
+    if (languages.isEmpty) return row;
+    return ScanRow(
+      texts: row.texts,
+      kind: ScanRowKind.rejected,
+      fields: row.fields,
+      reason: ScanRejectReason.dateLanguage,
+      top: row.top,
+      dateLanguages: languages,
+    );
+  }
+
+  // Returns the languages that read a date in `row`, which the scan's own languages don't.
+  List<String> _languagesOfDate(ScanRow row) {
+    ScanRow read = reader.readRow(row.texts, context.reading(DateWords.every));
+    String? date = switch (read.kind) {
+      ScanRowKind.heading => read.headingText,
+      ScanRowKind.transaction => read.fields!.dateText,
+      // The total of a month.
+      ScanRowKind.noise => row.texts
+          .where((t) => isScanMonth(t, DateWords.every) && !isScanMonth(t, context.words))
+          .firstOrNull,
+      ScanRowKind.rejected => null,
+    };
+    // The name of a shop or a person can be a weekday or a word for today in some language, so a payment needs
+    // more than that.
+    if (date == null || (read.kind == ScanRowKind.transaction && !DateWords.every.namesDay(date))) return const [];
+    bool isRead(DateWords words) =>
+        readScanDate(date, context.today, words, dayFirst: context.dayFirst, wholeText: true) != null ||
+        isScanMonth(date, words);
+    return [
+      for (String language in dateWordLists.keys)
+        if (!context.words.languages.contains(language) && isRead(DateWords.of([language]))) language,
+    ];
+  }
+
   ScreenReading classify(ScanSnapshot snapshot) {
     Stopwatch clock = Stopwatch()..start();
     ScanNode? list = findScanList(snapshot.root, hint: reader.listHint);
@@ -576,7 +635,7 @@ class ScanClassifier {
         emptyChildren++;
         continue;
       }
-      ScanRow row = reader.readRow(texts, context, top: child.top);
+      ScanRow row = _withReadDate(reader.readRow(texts, context, top: child.top));
       // A payment with a part missing is no payment to count: the snapshot that shows it whole gives it.
       // Read as it is, it would not agree with that one, and the scan would hold the payment twice.
       if (row.kind != ScanRowKind.heading && isCutOffRow(child, list)) {
@@ -609,13 +668,18 @@ class ScanClassifier {
       if (row.kind == ScanRowKind.heading) {
         heading = row.headingDate;
         headingText = row.headingText;
+      } else if (row.reason == ScanRejectReason.dateLanguage) {
+        // It can be a heading, so the one above it doesn't date the rows below.
+        heading = null;
+        headingText = null;
       } else if (row.kind == ScanRowKind.transaction && row.fields!.date == null) {
         row.headingDate = heading;
         row.headingText = headingText;
       }
     }
     bool confirmed = memory.isConfirmed(signature);
-    bool datesAllowed = hasHeading || confirmed || rows.any((r) => r.fields?.date != null);
+    bool otherLanguage = rows.any((r) => r.reason == ScanRejectReason.dateLanguage);
+    bool datesAllowed = hasHeading || confirmed || otherLanguage || rows.any((r) => r.fields?.date != null);
     for (ScanRow row in rows) {
       if (row.kind == ScanRowKind.transaction && row.date == null && !datesAllowed) {
         row.kind = ScanRowKind.rejected;
@@ -623,8 +687,14 @@ class ScanClassifier {
       }
     }
 
-    int accepted = rows.where((r) => r.kind == ScanRowKind.transaction).length;
-    int rejected = rows.where((r) => r.kind == ScanRowKind.rejected).length;
+    // A payment with its date in another language shows a transaction list as well as one that was read. A heading
+    // in another language counts for neither side, like one that was read.
+    bool isPayment(ScanRow row) =>
+        row.kind == ScanRowKind.transaction || (row.reason == ScanRejectReason.dateLanguage && row.fields != null);
+    int accepted = rows.where(isPayment).length;
+    int rejected = rows
+        .where((r) => r.kind == ScanRowKind.rejected && r.reason != ScanRejectReason.dateLanguage)
+        .length;
     int needed = confirmed ? 1 : 2;
     ScanScreenVerdict verdict;
     String detail = "$accepted of ${accepted + rejected} rows parse";
@@ -640,6 +710,7 @@ class ScanClassifier {
     } else {
       verdict = ScanScreenVerdict.transactionList;
     }
+    if (otherLanguage) detail += "; some dates are in a language that isn't read";
     int noDate = rows.where((r) => r.reason == ScanRejectReason.noDate).length;
     if (verdict != ScanScreenVerdict.transactionList && noDate > 0 && noDate * 2 >= rejected) {
       verdict = ScanScreenVerdict.noDates;
@@ -676,6 +747,7 @@ String scanRejectReasonSummary(ScanRejectReason reason) => switch (reason) {
       ScanRejectReason.unknownCurrency => "unknown currency",
       ScanRejectReason.noDate => "no date or date heading",
       ScanRejectReason.templateMismatch => "the template's pattern did not match",
+      ScanRejectReason.dateLanguage => "the date is in a language that isn't read",
     };
 
 // Folds the texts of a row for comparing them with Gemini's parse.

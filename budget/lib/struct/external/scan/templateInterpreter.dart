@@ -424,6 +424,7 @@ class ScanTemplate implements ScanRowReader {
     ScanDate? dateIn(String text, {bool wholeText = false}) => readScanDate(
           text.replaceAll(scanRowSeparator, " "),
           context.today,
+          context.words,
           dayFirst: context.dayFirst,
           wholeText: wholeText,
         );
@@ -455,11 +456,11 @@ class ScanTemplate implements ScanRowReader {
     // balance, such as "Sold 45.00 RON" in English. It also names something else, and the amount pattern fits it.
     ScanRow plain = rules.readRow(texts, context, top: top);
     bool isPayment = amount != null &&
-        !texts.any(isScanMonth) &&
+        !texts.any((t) => isScanMonth(t, context.words)) &&
         texts.any((t) =>
             t.contains(_letter) &&
             splitBalanceLabel(t) == null &&
-            readScanAmount(t) == null &&
+            readScanAmount(t, words: context.words) == null &&
             dateIn(t, wholeText: true) == null);
     if (plain.kind == ScanRowKind.heading || (plain.kind == ScanRowKind.noise && !isPayment)) return plain;
 
@@ -576,7 +577,7 @@ class ScanTemplate implements ScanRowReader {
         String left = piece.replaceAll(_danglingSeparators, "");
         if (!left.contains(_letterOrDigit)) continue;
         out.addAll(
-          splitScanPayment(left, context.today,
+          splitScanPayment(left, context.today, context.words,
                   dayFirst: context.dayFirst, hasAmount: hasAmount, hasDate: hasDate) ??
               [left],
         );

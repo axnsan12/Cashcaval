@@ -28,6 +28,7 @@ import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
+import 'package:budget/widgets/recognizedLanguagesSetting.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textInput.dart';
@@ -449,6 +450,7 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
             onTap: editTemplate,
             afterWidget: Icon(Icons.edit_outlined, size: 20, color: externalSecondaryText(context)),
           ),
+        if (config.hasApp) const RecognizedLanguagesSetting(key: ValueKey("scan-recognized-languages")),
         Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(18, 14, 18, 6),
           child: Button(

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:budget/struct/dateWords.dart';
 import 'package:budget/struct/external/printedDates.dart';
 import 'package:budget/struct/external/scan/classifier.dart';
 import 'package:budget/struct/external/scan/scanFields.dart';
@@ -63,9 +64,19 @@ const int scanStructureLineLimit = 150;
 // class name, view id, whether it scrolls or is tapped, and its text with the digits masked when
 // `mask` is true. Nodes without text or id still appear, so the nesting stays readable, up to
 // `scanStructureLineLimit` lines. Bounds are left out.
-String scanStructureOutline(ScanSnapshot snapshot, {required bool mask, required int seed, int limit = scanStructureLineLimit}) {
+String scanStructureOutline(
+  ScanSnapshot snapshot,
+  DateWords words, {
+  required bool mask,
+  required int seed,
+  int limit = scanStructureLineLimit,
+}) {
   List<String> lines = [];
-  DigitMask digits = DigitMask(seed: seed, texts: [for (ScanNode node in snapshot.root.walk()) ?node.label]);
+  DigitMask digits = DigitMask(
+    seed: seed,
+    texts: [for (ScanNode node in snapshot.root.walk()) ?node.label],
+    words: words,
+  );
   int total = 0;
   void visit(ScanNode node, int depth) {
     if (!node.visible) return;
@@ -97,12 +108,12 @@ String scanStructureOutline(ScanSnapshot snapshot, {required bool mask, required
 // Returns the samples with the digits of every text masked, the same way every time for one
 // `seed`: the sheet shows these texts, the request sends them and the self-check runs on them. A date
 // that several texts print, such as "28" and "DEC", stays a real date.
-List<List<String>> maskScanSamples(List<List<String>> samples, {required int seed}) {
-  DigitMask digits = DigitMask(seed: seed, texts: samples.expand((texts) => texts));
+List<List<String>> maskScanSamples(List<List<String>> samples, DateWords words, {required int seed}) {
+  DigitMask digits = DigitMask(seed: seed, texts: samples.expand((texts) => texts), words: words);
   List<String> masked(List<String> texts, int row) {
     List<String> out = [for (int j = 0; j < texts.length; j++) digits.apply(texts[j], salt: row * 131 + j)];
     for (int j = 0; j < texts.length; j++) {
-      int count = scanDateTexts(texts, j);
+      int count = scanDateTexts(texts, j, words);
       if (count == 0) continue;
       List<String> date = digits.apply(texts.sublist(j, j + count).join(" "), salt: row * 131 + j).split(" ");
       if (date.length == count) out.setRange(j, j + count, date);
@@ -126,7 +137,7 @@ List<ScanDisagreement> missedScanDates(ScanTemplate template, List<List<String>>
   for (int i = 0; i < samples.length; i++) {
     ScanRow now = read[i];
     if (!hasHeading && now.kind == ScanRowKind.transaction && now.fields!.dateText == null) {
-      String? dated = samples[i].where((text) => withLaterDates(text, order) != text).firstOrNull;
+      String? dated = samples[i].where((text) => withLaterDates(text, order, context.words) != text).firstOrNull;
       if (dated != null) {
         out.add(ScanDisagreement(index: i, field: "date", expected: 'the date in "$dated"', actual: "none"));
       }
@@ -134,7 +145,7 @@ List<ScanDisagreement> missedScanDates(ScanTemplate template, List<List<String>>
     }
     String? printed = now.kind == ScanRowKind.heading ? now.headingText : now.fields?.dateText;
     if (printed == null) continue;
-    List<List<String>> later = [for (String text in samples[i]) inLaterMonths(text, order)];
+    List<List<String>> later = [for (String text in samples[i]) inLaterMonths(text, order, context.words)];
     for (int j = 0; j < later.first.length; j++) {
       ScanRow row = template.readRow([for (List<String> texts in later) texts[j]], context);
       if (row.kind == now.kind && (now.date == null || row.date != null)) continue;
@@ -142,7 +153,7 @@ List<ScanDisagreement> missedScanDates(ScanTemplate template, List<List<String>>
         ScanDisagreement(
           index: i,
           field: "date in a later month",
-          expected: inLaterMonths(printed, order)[j],
+          expected: inLaterMonths(printed, order, context.words)[j],
           actual: "none",
         ),
       );
@@ -419,13 +430,14 @@ class ScanTemplateSession {
 
   // The outline of the screen as the request sends it, or null without a screen.
   String? get structureOutline =>
-      structure == null ? null : scanStructureOutline(structure!, mask: mask, seed: maskSeed);
+      structure == null ? null : scanStructureOutline(structure!, context.words, mask: mask, seed: maskSeed);
 
   // The sample rows as the request sends them.
-  List<List<String>> get samples => mask ? maskScanSamples(_samples, seed: maskSeed) : _samples;
+  List<List<String>> get samples => mask ? maskScanSamples(_samples, context.words, seed: maskSeed) : _samples;
 
   ScanContext get _checkContext => ScanContext(
         today: context.today,
+        words: context.words,
         dayFirst: context.dayFirst,
         accountCurrency: context.accountCurrency,
         maskedSamples: mask,

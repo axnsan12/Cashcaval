@@ -25,6 +25,7 @@ import 'ai_ui_test.dart' show bodyTexts, previewTexts, phone;
 import 'helpers/app_harness.dart';
 import 'helpers/template_statement_fixtures.dart';
 import 'helpers/widget_harness.dart';
+import 'helpers/scan_fixtures.dart' show testDateWords;
 
 // Statement templates for unknown PDF layouts (EA9a, EA-10): the digit mask, the schema check, the
 // request, the template run on the statement and its totals check, and the repair round. The
@@ -38,7 +39,7 @@ void main() {
   group('digit mask', () {
     test('changes every digit outside dates and keeps everything else', () {
       String text = "ZIPRIDE*TRIP 4417  -1,204.50 RON  +40 721 000 111";
-      String masked = maskDigits(text, seed: 7);
+      String masked = maskDigits(text, testDateWords, seed: 7);
       expect(masked.length, text.length);
       for (int i = 0; i < text.length; i++) {
         bool digit = RegExp(r'\d').hasMatch(text[i]);
@@ -62,11 +63,11 @@ void main() {
 
     test('is the same for the same seed and differs for another', () {
       String text = "Closing balance 2,924.80 on 30.11.2026";
-      expect(maskDigits(text, seed: 1), maskDigits(text, seed: 1));
-      expect(maskDigits(text, seed: 1), isNot(maskDigits(text, seed: 2)));
-      expect(maskDigits("no digits here", seed: 1), "no digits here");
-      expect(maskDigits("a1b", seed: 1), isNot("a1b"));
-      expect(maskDigits("9,402.50"), maskDigits("9,402.50", seed: 0));
+      expect(maskDigits(text, testDateWords, seed: 1), maskDigits(text, testDateWords, seed: 1));
+      expect(maskDigits(text, testDateWords, seed: 1), isNot(maskDigits(text, testDateWords, seed: 2)));
+      expect(maskDigits("no digits here", testDateWords, seed: 1), "no digits here");
+      expect(maskDigits("a1b", testDateWords, seed: 1), isNot("a1b"));
+      expect(maskDigits("9,402.50", testDateWords), maskDigits("9,402.50", testDateWords, seed: 0));
       expect(hasDigits("a1"), isTrue);
       expect(hasDigits("abc"), isFalse);
     });
@@ -103,6 +104,7 @@ void main() {
   group('the request', () {
     test('carries the registered prompt, the masked lines and the schema', () {
       StatementTemplateSession session = StatementTemplateSession(
+      words: testDateWords,
         auroraStatement(),
         maskSeed: 5,
       );
@@ -137,6 +139,7 @@ void main() {
 
     test('with masking off, sends the lines as printed', () {
       StatementTemplateSession session = StatementTemplateSession(
+      words: testDateWords,
         auroraStatement(),
         maskSeed: 5,
       );
@@ -170,6 +173,7 @@ void main() {
         (tester) async {
           phone(tester, height: 4000);
           StatementTemplateSession session = StatementTemplateSession(
+      words: testDateWords,
             auroraStatement(),
             maskSeed: 3,
           );
@@ -195,6 +199,7 @@ void main() {
       (tester) async {
         phone(tester, height: 4000);
         StatementTemplateSession session = StatementTemplateSession(
+      words: testDateWords,
           auroraStatement(debits: "99.99"),
           maskSeed: 3,
         );
@@ -234,6 +239,7 @@ void main() {
       'reads the rows, the printed totals and the period, and the totals agree',
       () {
         StatementTemplateSession session = StatementTemplateSession(
+      words: testDateWords,
           auroraStatement(),
           maskSeed: 1,
         );
@@ -266,6 +272,7 @@ void main() {
 
     test('rejects a template that does not reproduce the totals', () {
       StatementTemplateSession session = StatementTemplateSession(
+      words: testDateWords,
         auroraStatement(debits: "80.00"),
         maskSeed: 1,
       );
@@ -281,6 +288,7 @@ void main() {
 
     test('allows one repair round, and rejects a second failure for good', () {
       StatementTemplateSession session = StatementTemplateSession(
+      words: testDateWords,
         auroraStatement(debits: "80.00"),
         maskSeed: 1,
       );
@@ -296,6 +304,7 @@ void main() {
 
     test('accepts the repaired template', () {
       StatementTemplateSession session = StatementTemplateSession(
+      words: testDateWords,
         auroraStatement(),
         maskSeed: 1,
       );
@@ -323,6 +332,7 @@ void main() {
 
     test('rejects an answer that does not follow the schema', () {
       StatementTemplateSession session = StatementTemplateSession(
+      words: testDateWords,
         auroraStatement(),
         maskSeed: 1,
       );
@@ -340,6 +350,7 @@ void main() {
     test('rejects patterns that do not compile, lack groups or have a bad date format', () {
       StatementTemplateRejectionKind? kindOf(Map<String, Object?> answer) =>
           StatementTemplateSession(
+      words: testDateWords,
             auroraStatement(),
             maskSeed: 1,
           ).evaluate(answer).rejection?.kind;
@@ -369,6 +380,7 @@ void main() {
         ),
       ]) {
         StatementTemplateRejection? rejection = StatementTemplateSession(
+      words: testDateWords,
           auroraStatement(),
           maskSeed: 1,
         ).evaluate(answer).rejection;
@@ -380,6 +392,7 @@ void main() {
     test('leaves out a pattern for a total or the period that it cannot use', () {
       for (String bad in [r"(\w+\s*)+$", r"(?<value>[\d", r"(?<value>\d+)-(?<value>\w+)", "x" * 700]) {
         StatementTemplateAttempt attempt = StatementTemplateSession(
+      words: testDateWords,
           auroraStatement(),
           maskSeed: 1,
         ).evaluate(auroraAnswer(debitsPattern: bad)..["period_pattern"] = bad);
@@ -392,6 +405,7 @@ void main() {
     test('rejects a template whose words are not in the statement, or that reads no line', () {
       StatementTemplateRejectionKind? kindOf(Map<String, Object?> answer) =>
           StatementTemplateSession(
+      words: testDateWords,
             auroraStatement(),
             maskSeed: 1,
           ).evaluate(answer).rejection?.kind;
@@ -417,6 +431,7 @@ void main() {
 
     test('finds the printed totals that Gemini left out, and stores patterns for them', () {
       StatementTemplateAttempt attempt = StatementTemplateSession(
+      words: testDateWords,
         auroraStatement(),
         maskSeed: 1,
       ).evaluate(withoutTotals(auroraAnswer()));
@@ -446,7 +461,7 @@ void main() {
         "Total deposits  \$2,000.00",
       ]);
       // The sign group holds the currency symbol too, and unsigned amounts are said to be payments.
-      StatementTemplateAttempt attempt = StatementTemplateSession(text, maskSeed: 1).evaluate(
+      StatementTemplateAttempt attempt = StatementTemplateSession(words: testDateWords, text, maskSeed: 1).evaluate(
         withoutTotals(
           auroraAnswer(
             rowPattern: r"^(?<date>\d{2}\.\d{2}\.\d{4})\s{2}(?<description>.+?)\s{2}(?<sign>[-$]+)(?<amount>[\d.,]+)$",
@@ -475,7 +490,7 @@ void main() {
         // Letters alone, and an amount without its thousands separator.
         row(r"(?<description>[A-Z\s)]+)", r"(?<sign>-)", r"(?<amount>[\d.]+)"),
       ]) {
-        StatementTemplateAttempt attempt = StatementTemplateSession(text, maskSeed: 1).evaluate(
+        StatementTemplateAttempt attempt = StatementTemplateSession(words: testDateWords, text, maskSeed: 1).evaluate(
           withoutTotals(auroraAnswer(rowPattern: pattern)),
         );
         expect(attempt.accepted, isTrue, reason: "$pattern: ${attempt.rejection?.toJson()}");
@@ -489,6 +504,7 @@ void main() {
 
     test('takes the order of day and month from the dates of the statement', () {
       StatementTemplateAttempt read(List<String> dates) => StatementTemplateSession(
+      words: testDateWords,
         auroraStatementLike([
           "Aurora Bank  Account statement",
           for (var (i, date) in dates.indexed) "$date  SHOP $i  -${i + 1}.00",
@@ -520,7 +536,7 @@ void main() {
         "Total debits  45.20",
         "Total credits  0.00",
       ]);
-      StatementTemplateSession session = StatementTemplateSession(text, maskSeed: 1);
+      StatementTemplateSession session = StatementTemplateSession(words: testDateWords, text, maskSeed: 1);
       String shown = session.buildRequest(model: "m").data.single.split("\n")[1].split("  ").first;
       expect(shown, isNot("Bank365"));
       StatementTemplateAttempt attempt = session.evaluate(
@@ -537,7 +553,7 @@ void main() {
         "Total debits  45.20",
         "Total credits  0.00",
       ]);
-      StatementTemplateAttempt read(String date) => StatementTemplateSession(text, maskSeed: 1).evaluate(
+      StatementTemplateAttempt read(String date) => StatementTemplateSession(words: testDateWords, text, maskSeed: 1).evaluate(
         withoutTotals(
           auroraAnswer(rowPattern: "^(?<date>$date)\\s{2}(?<description>.+?)\\s{2}(?<amount>-?[\\d.,]+)\$"),
         )..["date_format"] = "dd MMM yyyy",
@@ -562,7 +578,7 @@ void main() {
           rowPattern: r"^(?<date>\d{2}\.\d{2}\.\d{4})\s{2}(?<description>.+?)\s{2}(?<amount>-[\d.,]+)$",
         ),
       );
-      StatementTemplateSession session = StatementTemplateSession(text, maskSeed: 1);
+      StatementTemplateSession session = StatementTemplateSession(words: testDateWords, text, maskSeed: 1);
       StatementTemplateAttempt first = session.evaluate(answer());
       expect(first.rejection?.kind, StatementTemplateRejectionKind.unchecked);
       expect(first.totalsVerified, isFalse);
@@ -580,7 +596,7 @@ void main() {
       expect(broken.accepted, isFalse);
       expect(session.usable, same(first));
 
-      StatementTemplateSession other = StatementTemplateSession(text, maskSeed: 1)..evaluate(answer());
+      StatementTemplateSession other = StatementTemplateSession(words: testDateWords, text, maskSeed: 1)..evaluate(answer());
       StatementTemplateAttempt second = other.evaluate(answer());
       expect(second.accepted, isTrue);
       expect(second.totalsVerified, isFalse);
@@ -591,7 +607,7 @@ void main() {
       Map<String, Object?> answer = auroraAnswer()
         ..remove("period_pattern")
         ..remove("credit_signs");
-      expect(StatementTemplateSession(auroraStatement(), maskSeed: 1).evaluate(answer).accepted, isTrue);
+      expect(StatementTemplateSession(words: testDateWords, auroraStatement(), maskSeed: 1).evaluate(answer).accepted, isTrue);
     });
 
     test('reads separate debit and credit columns, and a sign column', () {
@@ -642,17 +658,17 @@ void main() {
 
     test('reads month-name dates and a comma as the decimal separator', () {
       expect(
-        parseTemplateDate("05 Nov 2026", "dd MMM yyyy"),
+        parseTemplateDate("05 Nov 2026", "dd MMM yyyy", testDateWords),
         DateTime(2026, 11, 5),
       );
       expect(
-        parseTemplateDate("05 noi 2026", "dd MMM yyyy"),
+        parseTemplateDate("05 noi 2026", "dd MMM yyyy", testDateWords),
         DateTime(2026, 11, 5),
       );
-      expect(parseTemplateDate("31.02.2026", "dd.MM.yyyy"), isNull);
-      expect(parseTemplateDate("05/11/26", "dd/MM/yy"), DateTime(2026, 11, 5));
+      expect(parseTemplateDate("31.02.2026", "dd.MM.yyyy", testDateWords), isNull);
+      expect(parseTemplateDate("05/11/26", "dd/MM/yy", testDateWords), DateTime(2026, 11, 5));
       expect(
-        parseTemplateDate("2026-11-05", "yyyy-MM-dd"),
+        parseTemplateDate("2026-11-05", "yyyy-MM-dd", testDateWords),
         DateTime(2026, 11, 5),
       );
     });
@@ -663,6 +679,7 @@ void main() {
       'recognises the statement it was drafted for and not another layout',
       () {
         StatementTemplateSession session = StatementTemplateSession(
+      words: testDateWords,
           auroraStatement(),
           maskSeed: 1,
         );
@@ -703,6 +720,7 @@ void main() {
     test('a saved layout that misses the totals reports the template and the figures', () {
       PdfStatementText text = auroraStatement(debits: "80.00");
       StatementTemplateAttempt failed = StatementTemplateSession(
+      words: testDateWords,
         text,
         maskSeed: 1,
       ).evaluate(auroraAnswer());
@@ -733,6 +751,7 @@ void main() {
 
     test('a template survives its JSON', () {
       StatementTemplateSession session = StatementTemplateSession(
+      words: testDateWords,
         auroraStatement(),
         maskSeed: 1,
       );

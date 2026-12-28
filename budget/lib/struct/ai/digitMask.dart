@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:budget/struct/dateWords.dart';
 import 'package:budget/struct/external/printedDates.dart';
 
 // Masks the digits of a text before it goes to Gemini (docs/features/external-accounts.md §7.8). Every
@@ -9,13 +10,15 @@ import 'package:budget/struct/external/printedDates.dart';
 // template drafted on the masked text still fits the real text.
 
 // Masks the texts of one request. The same `seed` gives the same result, so the text the sheet shows
-// is the text the request sends, and a day has the same replacement in every text.
+// is the text the request sends, and a day has the same replacement in every text. `words` are the month names
+// that make a number next to them a day.
 class DigitMask {
-  DigitMask({required int seed, required Iterable<String> texts})
+  DigitMask({required int seed, required Iterable<String> texts, required this.words})
       : _seed = seed,
         _order = PrintedDateOrder.of(texts),
         _dates = _OtherDays(seed);
 
+  final DateWords words;
   final int _seed;
   final PrintedDateOrder _order;
   final _OtherDays _dates;
@@ -26,6 +29,7 @@ class DigitMask {
     _dates.random = random;
     return rewritePrintedDates(
       text,
+      words: words,
       order: _order,
       rewriter: _dates,
       other: (part) => part.replaceAllMapped(_digit, (m) => _otherDigit(m[0]!, random)),
@@ -34,7 +38,8 @@ class DigitMask {
 }
 
 // Returns `text` masked on its own.
-String maskDigits(String text, {int seed = 0}) => DigitMask(seed: seed, texts: [text]).apply(text);
+String maskDigits(String text, DateWords words, {int seed = 0}) =>
+    DigitMask(seed: seed, texts: [text], words: words).apply(text);
 
 final RegExp _digit = RegExp(r"\d");
 

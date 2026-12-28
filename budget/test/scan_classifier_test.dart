@@ -1,9 +1,13 @@
+import 'dart:convert';
+
 import 'package:budget/database/externalEnums.dart';
+import 'package:budget/struct/dateWords.dart';
 import 'package:budget/struct/external/scan/classifier.dart';
 import 'package:budget/struct/external/scan/scanFields.dart';
 import 'package:budget/struct/external/scan/scanRows.dart';
 import 'package:budget/struct/external/scan/scanSession.dart';
 import 'package:budget/struct/external/scan/scanSnapshot.dart';
+import 'package:budget/struct/external/scan/templateInterpreter.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers/scan_fixtures.dart';
@@ -34,50 +38,50 @@ void main() {
 
   group("dates", () {
     test("read numeric, Romanian, English and relative forms", () {
-      expect(readScanDate("12.12.2026", today)!.date, DateTime(2026, 12, 12));
-      expect(readScanDate("2026-11-30", today)!.date, DateTime(2026, 11, 30));
-      expect(readScanDate("12 decembrie", today)!.date, DateTime(2026, 12, 12));
-      expect(readScanDate("Luni, 8 dec.", today)!.date, DateTime(2026, 12, 8));
-      expect(readScanDate("December 12", today)!.date, DateTime(2026, 12, 12));
-      expect(readScanDate("Dec 30, 2025", today)!.date, DateTime(2025, 12, 30));
-      expect(readScanDate("Azi", today)!.date, DateTime(2026, 12, 14));
-      expect(readScanDate("Ieri", today)!.date, DateTime(2026, 12, 13));
-      expect(readScanDate("Yesterday, 18:42", today)!.timeKnown, true);
-      expect(readScanDate("Vineri", today)!.date, DateTime(2026, 12, 11));
+      expect(readScanDate("12.12.2026", today, testDateWords)!.date, DateTime(2026, 12, 12));
+      expect(readScanDate("2026-11-30", today, testDateWords)!.date, DateTime(2026, 11, 30));
+      expect(readScanDate("12 decembrie", today, testDateWords)!.date, DateTime(2026, 12, 12));
+      expect(readScanDate("Luni, 8 dec.", today, testDateWords)!.date, DateTime(2026, 12, 8));
+      expect(readScanDate("December 12", today, testDateWords)!.date, DateTime(2026, 12, 12));
+      expect(readScanDate("Dec 30, 2025", today, testDateWords)!.date, DateTime(2025, 12, 30));
+      expect(readScanDate("Azi", today, testDateWords)!.date, DateTime(2026, 12, 14));
+      expect(readScanDate("Ieri", today, testDateWords)!.date, DateTime(2026, 12, 13));
+      expect(readScanDate("Yesterday, 18:42", today, testDateWords)!.timeKnown, true);
+      expect(readScanDate("Vineri", today, testDateWords)!.date, DateTime(2026, 12, 11));
     });
 
     test("a date without a year is the latest such day not after today", () {
-      expect(readScanDate("20 decembrie", today)!.date, DateTime(2025, 12, 20));
-      expect(readScanDate("3 mar", today)!.date, DateTime(2026, 3, 3));
+      expect(readScanDate("20 decembrie", today, testDateWords)!.date, DateTime(2025, 12, 20));
+      expect(readScanDate("3 mar", today, testDateWords)!.date, DateTime(2026, 3, 3));
     });
 
     test("whole-text mode refuses a merchant that holds a date", () {
-      expect(readScanDate("Starbucks 12.12.2026", today, wholeText: true), isNull);
-      expect(readScanDate("12.12.2026 18:42", today, wholeText: true), isNotNull);
+      expect(readScanDate("Starbucks 12.12.2026", today, testDateWords, wholeText: true), isNull);
+      expect(readScanDate("12.12.2026 18:42", today, testDateWords, wholeText: true), isNotNull);
     });
 
     test("read month-first numeric dates when the second number is above 12", () {
-      expect(readScanDate("12/25/2026", today)!.date, DateTime(2026, 12, 25));
+      expect(readScanDate("12/25/2026", today, testDateWords)!.date, DateTime(2026, 12, 25));
     });
   });
 
   group("a payment in one text", () {
     test("is split into its words, its amount and its date", () {
-      expect(splitScanPayment("-12.34 RON, 13 dec. 2026", today), ["-12.34 RON", "13 dec. 2026"]);
-      expect(splitScanPayment("Corner Shop, 12,34 RON, 13 dec. 2026", today),
+      expect(splitScanPayment("-12.34 RON, 13 dec. 2026", today, testDateWords), ["-12.34 RON", "13 dec. 2026"]);
+      expect(splitScanPayment("Corner Shop, 12,34 RON, 13 dec. 2026", today, testDateWords),
           ["Corner Shop", "12,34 RON", "13 dec. 2026"]);
       // Commas of the merchant and of the date stay where they are.
-      expect(splitScanPayment("Example SRL, Cluj, Sun, Dec 13, 2026, 18:42, -5.00 EUR, Pending", today),
+      expect(splitScanPayment("Example SRL, Cluj, Sun, Dec 13, 2026, 18:42, -5.00 EUR, Pending", today, testDateWords),
           ["Example SRL, Cluj", "Sun, Dec 13, 2026, 18:42", "-5.00 EUR", "Pending"]);
-      expect(splitScanPayment("13.12.2026 · 45 lei", today), ["13.12.2026", "45 lei"]);
+      expect(splitScanPayment("13.12.2026 · 45 lei", today, testDateWords), ["13.12.2026", "45 lei"]);
     });
 
     test("needs both an amount with a currency and a date", () {
-      expect(splitScanPayment("Corner Shop, 12.34 RON", today), isNull);
-      expect(splitScanPayment("Invoice, 13 dec. 2026", today), isNull);
-      expect(splitScanPayment("Table 4, 12.34, 13 dec. 2026", today), isNull);
-      expect(splitScanPayment("Win 100 RON, until 31 dec. 2026", today), isNull);
-      expect(splitScanPayment("-12.34 RON", today), isNull);
+      expect(splitScanPayment("Corner Shop, 12.34 RON", today, testDateWords), isNull);
+      expect(splitScanPayment("Invoice, 13 dec. 2026", today, testDateWords), isNull);
+      expect(splitScanPayment("Table 4, 12.34, 13 dec. 2026", today, testDateWords), isNull);
+      expect(splitScanPayment("Win 100 RON, until 31 dec. 2026", today, testDateWords), isNull);
+      expect(splitScanPayment("-12.34 RON", today, testDateWords), isNull);
     });
   });
 
@@ -519,6 +523,189 @@ void main() {
       expect(rows[1].amount, isNull);
       expect(rows[1].originalAmount, -12);
       expect(rows[1].originalCurrency, "EUR");
+    });
+  });
+
+  group("a date in a language that the scan doesn't read", () {
+    ScanOutcome read(List<List<List<String>>> screens, {List<String> languages = const ["en"], ScanRowReader? reader}) {
+      ScanSession s = ScanSession(
+        context: testScanContext().reading(DateWords.of(languages)),
+        reader: reader ?? const GenericScanRowReader(),
+      );
+      for (int i = 0; i < screens.length; i++) {
+        s.add(listScreen(i + 1, screens[i]));
+      }
+      return s.outcome;
+    }
+
+    List<(int, int)> days(ScanOutcome o) => [for (ScanRow r in o.transactions) (r.fields!.date!.month, r.fields!.date!.day)];
+    List<ScanRejectReason?> reasons(ScanOutcome o) => [for (ScanRow r in o.rejected) r.reason];
+    const ScanRejectReason other = ScanRejectReason.dateLanguage;
+
+    // December reads the same in English and in Romanian, and November doesn't.
+    List<List<String>> months = [
+      ["DECEMBRIE 2026", "-300,00 RON"],
+      ["1", "DEC", "CAFE LUNA", "-9,50 RON"],
+      ["1", "DEC", "GREEN MARKET", "-140,25 RON"],
+      ["1", "DEC", "CITY TRANSPORT", "-3,00 RON"],
+      ["1", "DEC", "BAKERY", "-12,40 RON"],
+      ["NOIEMBRIE 2026", "-2.310,40 RON"],
+      ["28", "NOI", "BOOK CORNER", "-54,90 RON"],
+      ["PHARMACY NOVA", "-27,80 RON"],
+    ];
+
+    test("leaves the row out instead of giving it the date above, and names the language", () {
+      ScanOutcome o = read([months]);
+      expect(days(o), [(12, 1), (12, 1), (12, 1), (12, 1)]);
+      expect(reasons(o), [other, other, other, ScanRejectReason.noDate]);
+      expect(o.dateLanguages, ["ro"]);
+      ScanOutcome both = read([months], languages: ["en", "ro"]);
+      expect(days(both), [(12, 1), (12, 1), (12, 1), (12, 1), (11, 28), (11, 28)]);
+      expect(both.dateLanguages, isEmpty);
+    });
+
+    test("a heading that wasn't read ends the day above it, also once it has scrolled out", () {
+      List<List<String>> rows = [
+        ["1 dec"],
+        ["Cafe Luna", "-9,50 RON"],
+        ["Sushi Bar", "-61,00 RON"],
+        ["30 noi"],
+        ["Book Corner", "-54,90 RON"],
+        ["Bakery", "-12,40 RON"],
+        ["Pharmacy Nova", "-27,80 RON"],
+      ];
+      ScanOutcome o = read([rows.sublist(0, 5), rows.sublist(1, 6), rows.sublist(4)]);
+      expect(days(o), [(12, 1), (12, 1)]);
+      expect(reasons(o), [other, ScanRejectReason.noDate, ScanRejectReason.noDate, ScanRejectReason.noDate]);
+      expect(o.dateLanguages, ["ro"]);
+    });
+
+    test("a list with one payment under each unread heading is still a list of payments", () {
+      for (var (List<String> headings, String language) in const [
+        (["28 noiembrie", "27 noiembrie", "26 noiembrie", "25 noiembrie", "24 noiembrie"], "ro"),
+        (["Heute", "Gestern", "12 Dez", "11 Dez", "28 Mrz"], "de"),
+      ]) {
+        for (int each in [1, 2]) {
+          List<List<String>> rows = [
+            for (int i = 0; i < headings.length; i++) ...[
+              [headings[i]],
+              for (int n = 0; n < each; n++) ["Shop $i$n", "-$i$n,50 RON"],
+            ],
+          ];
+          ScanOutcome o = read([rows]);
+          String reason = "$language, $each per heading";
+          expect(o.transactions, isEmpty, reason: reason);
+          expect(reasons(o).toSet(), {other, ScanRejectReason.noDate}, reason: reason);
+          expect(o.rejected, hasLength(rows.length), reason: reason);
+          expect(o.dateLanguages, contains(language), reason: reason);
+          expect(read([rows], languages: ["en", language]).transactions, hasLength(5 * each), reason: reason);
+        }
+      }
+    });
+
+    test("a list with every date in another language is still a list of payments", () {
+      ScanOutcome o = read([
+        [
+          ["3 Dez", "Cafe Luna", "-9,50 EUR"],
+          ["2 Dez", "Bakery", "-12,40 EUR"],
+          ["28 Mrz", "Book Corner", "-54,90 EUR"],
+        ],
+      ]);
+      expect(o.transactions, isEmpty);
+      expect(o.transactionScreens, 1);
+      expect(reasons(o), [other, other, other]);
+      // Portuguese has "Dez" too, but not "Mrz".
+      expect(o.dateLanguages, ["de"]);
+    });
+
+    test("a template's pattern finds such a date too", () {
+      ScanOutcome o = read([
+        [
+          ["Cafe Luna", "posted 3 dec", "-9,50 RON"],
+          ["Bakery", "posted 2 dec", "-12,40 RON"],
+          ["Book Corner", "posted 28 noi", "-54,90 RON"],
+        ],
+      ], reader: ScanTemplate(fields: {"date": r"posted (?<date>\d+ \p{L}+)"}));
+      expect(days(o), [(12, 3), (12, 2)]);
+      expect(reasons(o), [other]);
+      expect(o.dateLanguages, ["ro"]);
+    });
+
+    test("the total of a month that was read names no other language with the same word", () {
+      ScanOutcome o = read([
+        [
+          ["December 2026", "-300,00 RON"],
+          ["1", "DEC", "Cafe Luna", "-9,50 RON"],
+          ["1", "DEC", "Bakery", "-12,40 RON"],
+        ],
+      ]);
+      expect(o.transactions, hasLength(2));
+      expect(o.rejected, isEmpty);
+      expect(o.dateLanguages, isEmpty);
+    });
+
+    test("a shop named like a weekday or a word for a month keeps the date of its heading", () {
+      ScanOutcome o = read([
+        [
+          ["Today"],
+          ["Pet", "-9,50 RON"],
+          ["Mai", "-12,40 RON"],
+          ["Restaurant 1 Mai Bucuresti", "-54,90 RON"],
+          ["Lidl 23", "-3,00 RON"],
+        ],
+      ]);
+      expect(o.transactions, hasLength(4));
+      expect(o.rejected, isEmpty);
+      expect(o.dateLanguages, isEmpty);
+    });
+
+    test("a payee named like a word for today or yesterday keeps the date of its heading", () {
+      // Each is such a word in one of the languages, and common first names are among them.
+      for (String name in ["Leo", "Jana", "Ma", "Hier", "Dun", "Hoy", "Dnes", "Kemarin"]) {
+        for (List<String> payment in [
+          [name, "-12,40 RON"],
+          [name, "Transfer", "-12,40 RON"],
+        ]) {
+          ScanOutcome o = read([
+            [
+              ["12 dec"],
+              ["Bakery", "-9,50 RON"],
+              payment,
+              ["Book Corner", "-54,90 RON"],
+            ],
+          ], languages: const ["en", "ro"]);
+          expect(days(o), [(12, 12), (12, 12), (12, 12)], reason: payment.join(" | "));
+          expect(o.transactions[1].fields!.merchant, name);
+          expect(o.dateLanguages, isEmpty, reason: name);
+        }
+      }
+    });
+
+    test("a word for today with a time is a date in another language", () {
+      ScanOutcome o = read([
+        [
+          ["Cafe Luna", "Heute, 14:05", "-9,50 RON"],
+          ["Bakery", "Gestern, 09:12", "-12,40 RON"],
+        ],
+      ]);
+      expect(reasons(o), [other, other]);
+      expect(o.dateLanguages, contains("de"));
+    });
+
+    test("a label on another screen names no language", () {
+      ScanOutcome o = read([
+        [["Azi"], ["Limbă", "Română"], ["Securitate", "PIN"]],
+        [["Today"], ["Cafe Luna", "-9,50 RON"], ["Bakery", "-12,40 RON"]],
+      ]);
+      expect(o.transactions, hasLength(2));
+      expect(o.dateLanguages, isEmpty);
+    });
+
+    test("a recorded row keeps its languages", () {
+      ScanRow row = read([months]).rejected[1];
+      ScanRow again = ScanRow.fromJson(jsonDecode(jsonEncode(row.toJson())) as Map);
+      expect(again.reason, other);
+      expect(again.dateLanguages, ["ro"]);
     });
   });
 

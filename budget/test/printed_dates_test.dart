@@ -2,6 +2,8 @@ import 'package:budget/struct/external/printedDates.dart';
 import 'package:budget/struct/ai/digitMask.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'helpers/scan_fixtures.dart' show testDateWords;
+
 // The dates of a text as banks print them: the order of day and month, the masked dates that go to
 // Gemini, and the dates of a later document. Every text is invented.
 void main() {
@@ -39,7 +41,7 @@ void main() {
 
   group("masked dates", () {
     String mask(String text, {List<String> others = const [], int seed = 3}) =>
-        DigitMask(seed: seed, texts: [text, ...others]).apply(text);
+        DigitMask(words: testDateWords, seed: seed, texts: [text, ...others]).apply(text);
 
     test("are other real days of the same month, in the same format", () {
       for (int seed = 0; seed < 40; seed++) {
@@ -68,7 +70,7 @@ void main() {
     });
 
     test("have the same replacement in every text of a request", () {
-      DigitMask digits = DigitMask(seed: 9, texts: ["05.11.2026", "28.11.2026"]);
+      DigitMask digits = DigitMask(words: testDateWords, seed: 9, texts: ["05.11.2026", "28.11.2026"]);
       expect(digits.apply("05.11.2026  SHOP", salt: 1).substring(0, 10), digits.apply("from 05.11.2026", salt: 2).substring(5));
     });
 
@@ -103,23 +105,23 @@ void main() {
 
   test("later dates are a month and a year on", () {
     PrintedDateOrder order = PrintedDateOrder.of(["28.11.2026", "05/06/2026"]);
-    expect(withLaterDates("28.11.2026  SHOP 24  -1.204,50", order), "28.12.2027  SHOP 24  -1.204,50");
-    expect(withLaterDates("31 decembrie 2026", order), "28 ianuarie 2027");
-    expect(withLaterDates("5 Dec", order), "5 Jan");
-    expect(withLaterDates("2026-12-05", order), "2027-01-05");
-    expect(withLaterDates("no date 12.50", order), "no date 12.50");
-    Set<String> later = inLaterMonths("-9.50 RON, 13 dec. 2026", order).toSet();
+    expect(withLaterDates("28.11.2026  SHOP 24  -1.204,50", order, testDateWords), "28.12.2027  SHOP 24  -1.204,50");
+    expect(withLaterDates("31 decembrie 2026", order, testDateWords), "28 ianuarie 2027");
+    expect(withLaterDates("5 Dec", order, testDateWords), "5 Jan");
+    expect(withLaterDates("2026-12-05", order, testDateWords), "2027-01-05");
+    expect(withLaterDates("no date 12.50", order, testDateWords), "no date 12.50");
+    Set<String> later = inLaterMonths("-9.50 RON, 13 dec. 2026", order, testDateWords).toSet();
     expect(later, containsAll(["-9.50 RON, 13 jan. 2027", "-9.50 RON, 13 ian. 2027", "-9.50 RON, 13 may 2027"]));
     expect(later, containsAll(["-9.50 RON, 13 mai 2027", "-9.50 RON, 13 sept. 2027", "-9.50 RON, 13 dec. 2027"]));
-    expect(inLaterMonths("05.12.2026", order).toSet(), hasLength(12));
+    expect(inLaterMonths("05.12.2026", order, testDateWords).toSet(), hasLength(12));
   });
 
   test("a year or a date changes from one document to the next", () {
     for (String text in ["Statement 2026", "31.10.2026", "13 dec", "Period 1 June 2026"]) {
-      expect(holdsPrintedDate(text), isTrue, reason: text);
+      expect(holdsPrintedDate(text, testDateWords), isTrue, reason: text);
     }
     for (String text in ["Bank365", "Banca Delta 24", "Total credit", "Amount (USD)"]) {
-      expect(holdsPrintedDate(text), isFalse, reason: text);
+      expect(holdsPrintedDate(text, testDateWords), isFalse, reason: text);
     }
   });
 }

@@ -1,6 +1,7 @@
 import 'package:budget/colors.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/csvDateFormat.dart';
+import 'package:budget/struct/dateWords.dart';
 import 'package:budget/struct/languageMap.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
@@ -24,16 +25,20 @@ class CsvDateFormatController extends ChangeNotifier {
     required List<String> values,
     this.preferDayFirst = false,
     this.locale,
-  }) : _values = values {
+    DateWords? words,
+  }) : _values = values,
+       _words = words {
     _guess = guessCsvDateFormat(
       _values,
       preferDayFirst: preferDayFirst,
       locale: locale,
+      words: _words,
     );
   }
 
   final bool preferDayFirst;
   final String? locale;
+  DateWords? _words;
   List<String> _values;
   CsvDateFormatGuess? _guess;
   String _userPattern = "";
@@ -61,8 +66,16 @@ class CsvDateFormatController extends ChangeNotifier {
       _values,
       preferDayFirst: preferDayFirst,
       locale: locale,
+      words: _words,
     );
     notifyListeners();
+  }
+
+  /// The languages whose month names the dates can have, besides the app's and
+  /// English. New ones work the pattern out again.
+  void setWords(DateWords words) {
+    _words = words;
+    setValues(_values);
   }
 
   void setUserPattern(String pattern) {
@@ -77,6 +90,7 @@ class CsvDateFormatController extends ChangeNotifier {
     userPattern: _userPattern,
     guess: _guess,
     locale: locale,
+    words: _words,
   );
 
   DateTime? get parsedFirstValue => parse(firstValue);
@@ -86,6 +100,7 @@ class CsvDateFormatController extends ChangeNotifier {
     userPattern: _userPattern,
     guess: _guess,
     locale: locale,
+    words: _words,
   );
 
   /// Counts the non-empty dates the import cannot read.

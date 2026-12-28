@@ -19,6 +19,8 @@ enum ScanRejectReason {
   noDate,
   // A template's field pattern did not match.
   templateMismatch,
+  // The row prints a date in a language that the scan doesn't read.
+  dateLanguage,
 }
 
 // What a row of a list turned out to be.
@@ -110,6 +112,7 @@ class ScanRow {
     this.headingText,
     this.top,
     this.cut = false,
+    this.dateLanguages = const [],
   });
 
   final List<String> texts;
@@ -124,6 +127,8 @@ class ScanRow {
   final int? top;
   // Whether the edge of the list hides some of the row's texts, so that `texts` lacks them.
   final bool cut;
+  // The languages that read the date of a row that was left out as `ScanRejectReason.dateLanguage`.
+  final List<String> dateLanguages;
 
   bool get isTransaction => kind == ScanRowKind.transaction;
 
@@ -159,6 +164,7 @@ class ScanRow {
         headingText: headingText ?? this.headingText,
         top: top,
         cut: cut,
+        dateLanguages: dateLanguages,
       );
 
   Map<String, Object?> toJson() => {
@@ -169,6 +175,7 @@ class ScanRow {
         if (headingDate != null) "heading": headingDate!.toIso8601String(),
         if (top != null) "top": top,
         if (cut) "cut": true,
+        if (dateLanguages.isNotEmpty) "dateLanguages": dateLanguages,
       };
 
   // Reads a recorded row. A kind that this version doesn't know counts as noise.
@@ -182,6 +189,7 @@ class ScanRow {
       headingDate: _recordedDate(json["heading"]),
       top: (json["top"] as num?)?.toInt(),
       cut: json["cut"] == true,
+      dateLanguages: [for (Object? l in (json["dateLanguages"] as List?) ?? const []) "$l"],
     );
   }
 }

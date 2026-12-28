@@ -365,6 +365,9 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "iOSAnimatedGoo": false,
     "expandedNavigationSidebar": true,
     "locale": "System", // the locale code or "System"
+    // The languages that app scans and statements read dates in. Null lets Cashcaval guess them
+    // (recognizedLanguages.dart).
+    "recognizedLanguages": null,
     "firstDayOfWeek": -1, // -1: Locale/System, 0: Sunday, 1: Monday,
     // Date & Time Picker Style (Cashew's keys): a DatePickerStyle and a
     // TimePickerStyle index.

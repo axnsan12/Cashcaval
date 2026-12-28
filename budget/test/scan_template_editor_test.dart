@@ -114,18 +114,18 @@ void main() {
 
   group("the screen structure in a request", () {
     test("is an indented outline with ids, flags and masked texts", () {
-      String outline = scanStructureOutline(twoLists(), mask: true, seed: 3);
+      String outline = scanStructureOutline(twoLists(), testDateWords, mask: true, seed: 3);
       expect(outline, contains("FrameLayout"));
       expect(outline, contains("RecyclerView #history [scrollable]"));
       expect(outline, contains('TextView "Cafe Luna"'));
       expect(outline, isNot(contains("9,50")));
       expect(outline, isNot(contains("61,00")));
-      expect(scanStructureOutline(twoLists(), mask: false, seed: 3), contains("9,50 RON"));
-      expect(scanStructureOutline(twoLists(), mask: true, seed: 3), outline);
+      expect(scanStructureOutline(twoLists(), testDateWords, mask: false, seed: 3), contains("9,50 RON"));
+      expect(scanStructureOutline(twoLists(), testDateWords, mask: true, seed: 3), outline);
     });
 
     test("stops at the line limit and says how many nodes it left out", () {
-      String outline = scanStructureOutline(twoLists(), mask: true, seed: 3, limit: 5);
+      String outline = scanStructureOutline(twoLists(), testDateWords, mask: true, seed: 3, limit: 5);
       List<String> lines = outline.split("\n");
       expect(lines.length, 6);
       expect(lines.last, matches(RegExp(r"^\.\.\. \d+ more nodes$")));
