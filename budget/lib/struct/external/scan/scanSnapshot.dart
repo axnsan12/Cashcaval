@@ -13,6 +13,8 @@ class ScanNode {
     this.scrollable = false,
     this.clickable = false,
     this.visible = true,
+    this.index,
+    this.unsteady = false,
     this.scrollX,
     this.scrollY,
     this.collectionRows,
@@ -30,6 +32,11 @@ class ScanNode {
   final bool scrollable;
   final bool clickable;
   final bool visible;
+  // The place of a row in its list, counted over the whole list. Null when the app doesn't say.
+  final int? index;
+  // Whether the view of this row changed while the service was reading it. A list gives the view of a row that
+  // scrolls out to another row, so the texts below can belong to two payments.
+  final bool unsteady;
   // The scroll position of a scrollable node, when the view reports one.
   final int? scrollX;
   final int? scrollY;
@@ -62,6 +69,8 @@ class ScanNode {
         if (scrollable) "scrollable": true,
         if (clickable) "clickable": true,
         if (!visible) "visible": false,
+        if (index != null) "index": index,
+        if (unsteady) "unsteady": true,
         if (scrollX != null) "scrollX": scrollX,
         if (scrollY != null) "scrollY": scrollY,
         if (collectionRows != null) "collectionRows": collectionRows,
@@ -81,6 +90,8 @@ class ScanNode {
       scrollable: json["scrollable"] == true,
       clickable: json["clickable"] == true,
       visible: json["visible"] != false,
+      index: (json["index"] as num?)?.toInt(),
+      unsteady: json["unsteady"] == true,
       scrollX: (json["scrollX"] as num?)?.toInt(),
       scrollY: (json["scrollY"] as num?)?.toInt(),
       collectionRows: (json["collectionRows"] as num?)?.toInt(),

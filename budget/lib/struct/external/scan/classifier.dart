@@ -627,7 +627,23 @@ class ScanClassifier {
     List<ScanRow> rows = [];
     int visibleChildren = 0;
     int emptyChildren = 0;
+    // The index of the last row that has one, and how many rows without one came after it.
+    int? above;
+    int unnumbered = 0;
+    bool apart = false;
     for (ScanNode child in list.children) {
+      if (child.unsteady) apart = true;
+      int? index = child.index;
+      if (index == null) {
+        unnumbered++;
+      } else {
+        // While a list scrolls, a view above can already show a row from the other end, and two views can show
+        // their rows in reverse. Rows with the same index share a line of a grid.
+        int step = above == null ? 0 : index - above;
+        if (step < 0 || step > unnumbered + 1) apart = true;
+        above = index;
+        unnumbered = 0;
+      }
       if (!child.visible) continue;
       visibleChildren++;
       List<String> texts = scanRowTexts(child);
@@ -641,6 +657,10 @@ class ScanClassifier {
       if (row.kind != ScanRowKind.heading && isCutOffRow(child, list)) {
         row = ScanRow(texts: texts, kind: ScanRowKind.noise, top: child.top, cut: true);
       }
+      // The texts of such a row can belong to two payments. Another snapshot shows it whole, or a gap is left.
+      if (child.unsteady) row = ScanRow(texts: texts, kind: ScanRowKind.noise, top: child.top, unsteady: true);
+      row.apart = apart;
+      apart = child.unsteady;
       rows.add(row);
     }
 
@@ -665,6 +685,10 @@ class ScanClassifier {
     String? headingText;
     bool hasHeading = rows.any((r) => r.kind == ScanRowKind.heading);
     for (ScanRow row in rows) {
+      if (row.apart) {
+        heading = null;
+        headingText = null;
+      }
       if (row.kind == ScanRowKind.heading) {
         heading = row.headingDate;
         headingText = row.headingText;
@@ -720,7 +744,7 @@ class ScanClassifier {
 
     // A balance row inside the list is part of the header, not a payment.
     for (ScanRow row in rows) {
-      if (row.kind == ScanRowKind.noise && !row.cut && balance == null) {
+      if (row.kind == ScanRowKind.noise && !row.cut && !row.unsteady && balance == null) {
         balance = findScanBalance(row.texts);
       }
     }

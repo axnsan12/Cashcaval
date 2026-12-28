@@ -8,10 +8,12 @@ ScanNode label(String text, {int top = 0}) =>
     ScanNode(cls: "android.widget.TextView", text: text, bounds: [0, top, 1080, top + 40]);
 
 // A list row: a container with one text node per entry.
-ScanNode listRow(List<String> texts, {int top = 0}) => ScanNode(
+ScanNode listRow(List<String> texts, {int top = 0, int? index, bool unsteady = false}) => ScanNode(
       cls: "android.view.ViewGroup",
       bounds: [0, top, 1080, top + 160],
       clickable: true,
+      index: index,
+      unsteady: unsteady,
       children: [for (int i = 0; i < texts.length; i++) label(texts[i], top: top + i * 40)],
     );
 
@@ -35,7 +37,8 @@ ScanNode cutRow(List<String> texts, {required int listTop}) => ScanNode(
     );
 
 // A window with an optional header above a scrollable list of rows. With `cutFirst`, the edge of the list
-// hides all but the last text of its first row.
+// hides all but the last text of its first row. `indexes` gives each row's place in the list, and the views of
+// the rows at `unsteady` changed while the service read them.
 ScanSnapshot listScreen(
   int sequence,
   List<List<String>> rows, {
@@ -44,6 +47,8 @@ ScanSnapshot listScreen(
   String? listId = "list",
   bool scrollable = true,
   bool cutFirst = false,
+  List<int?>? indexes,
+  Set<int> unsteady = const {},
 }) {
   return ScanSnapshot(
     sequence: sequence,
@@ -61,7 +66,9 @@ ScanSnapshot listScreen(
           bounds: [0, 400, 1080, 2400],
           children: [
             for (int i = 0; i < rows.length; i++)
-              i == 0 && cutFirst ? cutRow(rows[i], listTop: 400) : listRow(rows[i], top: 400 + i * 160),
+              i == 0 && cutFirst
+                  ? cutRow(rows[i], listTop: 400)
+                  : listRow(rows[i], top: 400 + i * 160, index: indexes?[i], unsteady: unsteady.contains(i)),
           ],
         ),
       ],

@@ -34,6 +34,10 @@ import org.json.JSONObject
  * While a scan runs, a content or scroll event schedules one capture after a short quiet period.
  * The capture serialises the tree to JSON and hands it to [CashcavalScanHub], which delivers it to
  * Dart (`classifier.dart`). Cashcaval's own overlay shows the number of rows and a "Done" button.
+ *
+ * Reading the tree takes many calls to the app, which can scroll its list in between and give the view of
+ * one row to another. One reading of such a row holds the texts of two payments. The service therefore reads
+ * every row of a list twice, and marks a row as "unsteady" when it no longer is the same one.
  */
 class CashcavalScanService : AccessibilityService() {
     companion object {
@@ -164,7 +168,7 @@ class CashcavalScanService : AccessibilityService() {
         val root = rootInActiveWindow ?: return
         try {
             if (root.packageName?.toString() != target) return
-            val count = intArrayOf(0)
+            val count = Count()
             val tree = serialise(root, 0, count)
             val fingerprint = tree.toString().hashCode()
             if (fingerprint == lastFingerprint) return
@@ -176,7 +180,7 @@ class CashcavalScanService : AccessibilityService() {
                 put("package", target)
                 lastActivity?.let { put("activity", it) }
                 lastScroll?.let { put("scroll", it) }
-                put("truncated", count[0] >= MAX_NODES)
+                put("truncated", count.nodes >= MAX_NODES)
                 put("root", tree)
             }
             CashcavalScanHub.deliver(snapshot.toString())
@@ -186,8 +190,24 @@ class CashcavalScanService : AccessibilityService() {
         }
     }
 
-    private fun serialise(node: AccessibilityNodeInfo, depth: Int, count: IntArray): JSONObject {
-        count[0]++
+    /** What a reading has come across so far. */
+    private class Count {
+        var nodes = 0
+        var lists = 0
+    }
+
+    /** Reads [node] and what is below it. With [again], asks the app anew for [node] and for every text. */
+    private fun serialise(
+        node: AccessibilityNodeInfo,
+        depth: Int,
+        count: Count,
+        again: Boolean = false,
+    ): JSONObject {
+        // Android keeps the nodes of the first reading, and only refresh() asks the app again. Each one is a call
+        // of its own, so the layouts between a row and its texts are left out.
+        val hasText = node.text != null || node.contentDescription != null
+        if (again && (count.nodes == 0 || hasText) && !node.refresh()) return JSONObject()
+        count.nodes++
         val json = JSONObject()
         node.className?.let { json.put("cls", it.toString()) }
         node.text?.let { json.put("text", it.toString()) }
@@ -200,21 +220,54 @@ class CashcavalScanService : AccessibilityService() {
         if (node.isClickable) json.put("clickable", true)
         if (!node.isVisibleToUser) json.put("visible", false)
         node.collectionInfo?.let { json.put("collectionRows", it.rowCount) }
+        node.collectionItemInfo?.let { json.put("index", it.rowIndex) }
         if (depth < MAX_DEPTH) {
+            val isList = !again && node.isScrollable && node.childCount > 1
+            if (isList) count.lists++
             val children = JSONArray()
+            var above: Row? = null
             for (index in 0 until node.childCount) {
-                if (count[0] >= MAX_NODES) break
+                if (count.nodes >= MAX_NODES) break
                 val child = node.getChild(index) ?: continue
-                try {
-                    children.put(serialise(child, depth + 1, count))
-                } finally {
-                    @Suppress("DEPRECATION")
-                    child.recycle()
-                }
+                val lists = count.lists
+                val row = Row(child, serialise(child, depth + 1, count, again), depth + 1)
+                children.put(row.read)
+                above?.let(::readAgain)
+                // The rows of a list inside this one are read twice on their own.
+                above = if (isList && count.lists == lists) row else null
             }
+            above?.let(::readAgain)
             if (children.length() > 0) json.put("children", children)
         }
         return json
+    }
+
+    /** A row of a list and its first reading. */
+    private class Row(val node: AccessibilityNodeInfo, val read: JSONObject, val depth: Int)
+
+    /**
+     * Reads [row] a second time and marks it when its view has changed since the first. This runs once the row
+     * below has been read, so two rows without the mark were in the list at the same time.
+     */
+    private fun readAgain(row: Row) {
+        val now = serialise(row.node, row.depth, Count(), again = true)
+        if (identity(now) != identity(row.read)) row.read.put("unsteady", true)
+    }
+
+    /**
+     * Returns what tells [row] from the other rows: its texts and its index in the list. A row keeps both
+     * while it scrolls. Where the list gives no index, the place on the screen stands in for it.
+     */
+    private fun identity(row: JSONObject): String {
+        val out = StringBuilder(row.optString("index"))
+        fun add(node: JSONObject) {
+            out.append('|').append(node.optString("text")).append('|').append(node.optString("desc"))
+            if (!row.has("index")) out.append(node.optString("bounds"))
+            val children = node.optJSONArray("children") ?: return
+            for (index in 0 until children.length()) add(children.getJSONObject(index))
+        }
+        add(row)
+        return out.toString()
     }
 
     private fun dp(value: Int): Int =

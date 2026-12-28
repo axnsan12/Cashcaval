@@ -198,11 +198,19 @@ class ScanSession {
       return reading;
     }
     _listScreens++;
-    List<ScanRow> items = [
-      for (ScanRow row in reading.rows)
-        if (row.kind == ScanRowKind.transaction || row.kind == ScanRowKind.rejected) row,
-    ];
-    trace.alignment(snapshot.sequence, _aligner.add(items));
+    // A snapshot of a moving list can hold rows from several parts of it. Each part is placed on its own, so
+    // that what is missing between them counts as a gap until another snapshot shows it.
+    List<ScanRow> part = [];
+    void place() {
+      if (part.isNotEmpty) trace.alignment(snapshot.sequence, _aligner.add(part));
+      part = [];
+    }
+
+    for (ScanRow row in reading.rows) {
+      if (row.apart || row.cut) place();
+      if (row.kind == ScanRowKind.transaction || row.kind == ScanRowKind.rejected) part.add(row);
+    }
+    place();
     return reading;
   }
 

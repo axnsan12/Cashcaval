@@ -3469,6 +3469,7 @@
   "changelog-scan-screens": "Scan Templates on Saved Scans",
   "changelog-scan-screens-description": "When an app scan misreads your bank's app, open its recorded screens, see why each row was left out, and try a template on any saved scan.",
   "scan-screens-cut": "Cut off by the edge of the list",
+  "scan-screens-unsteady": "Changed while it was read",
   "scan-count-added": "New",
   "scan-count-matched": "Matched",
   "scan-count-changed": "Changed",

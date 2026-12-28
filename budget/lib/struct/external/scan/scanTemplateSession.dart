@@ -31,11 +31,12 @@ const int scanSampleLimit = 10;
 
 // Picks the rows of the screen that parsed worst, to ask about: the screen with the most rejected
 // rows that may be payments, and from it up to `limit` rows around the first of them, headings and noise
-// rows included. Returns an empty list when no screen had such a row.
+// rows included. A row that changed while it was read can mix two payments and is left out. Returns an empty
+// list when no screen had such a row.
 List<List<String>> pickScanSamples(Iterable<ScreenReading> readings, {int limit = scanSampleLimit}) {
   ScreenReading? worst = pickWorstScanScreen(readings);
   if (worst == null) return [];
-  List<ScanRow> rows = worst.rows;
+  List<ScanRow> rows = [for (ScanRow row in worst.rows) if (!row.unsteady) row];
   int first = rows.indexWhere((r) => r.isUnreadPayment);
   int start = (first - 3).clamp(0, rows.length);
   int end = (start + limit).clamp(0, rows.length);

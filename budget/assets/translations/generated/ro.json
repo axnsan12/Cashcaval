@@ -3469,6 +3469,7 @@
   "changelog-scan-screens": "Șabloane încercate pe scanări salvate",
   "changelog-scan-screens-description": "Când o scanare citește greșit aplicația băncii, deschide ecranele înregistrate, vezi de ce a fost lăsat deoparte fiecare rând și încearcă un șablon pe orice scanare salvată.",
   "scan-screens-cut": "Tăiat de marginea listei",
+  "scan-screens-unsteady": "S-a schimbat în timpul citirii",
   "scan-count-added": "Noi",
   "scan-count-matched": "Potrivite",
   "scan-count-changed": "Schimbate",

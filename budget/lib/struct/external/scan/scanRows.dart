@@ -113,6 +113,8 @@ class ScanRow {
     this.top,
     this.cut = false,
     this.dateLanguages = const [],
+    this.unsteady = false,
+    this.apart = false,
   });
 
   final List<String> texts;
@@ -129,6 +131,10 @@ class ScanRow {
   final bool cut;
   // The languages that read the date of a row that was left out as `ScanRejectReason.dateLanguage`.
   final List<String> dateLanguages;
+  // Whether the app changed the row while it was read, so that `texts` can mix two payments.
+  final bool unsteady;
+  // Whether rows can be missing between this one and the row above it in the same reading.
+  bool apart;
 
   bool get isTransaction => kind == ScanRowKind.transaction;
 
@@ -165,6 +171,8 @@ class ScanRow {
         top: top,
         cut: cut,
         dateLanguages: dateLanguages,
+        unsteady: unsteady,
+        apart: apart,
       );
 
   Map<String, Object?> toJson() => {
@@ -176,6 +184,8 @@ class ScanRow {
         if (top != null) "top": top,
         if (cut) "cut": true,
         if (dateLanguages.isNotEmpty) "dateLanguages": dateLanguages,
+        if (unsteady) "unsteady": true,
+        if (apart) "apart": true,
       };
 
   // Reads a recorded row. A kind that this version doesn't know counts as noise.
@@ -190,6 +200,8 @@ class ScanRow {
       top: (json["top"] as num?)?.toInt(),
       cut: json["cut"] == true,
       dateLanguages: [for (Object? l in (json["dateLanguages"] as List?) ?? const []) "$l"],
+      unsteady: json["unsteady"] == true,
+      apart: json["apart"] == true,
     );
   }
 }

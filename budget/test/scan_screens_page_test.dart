@@ -135,6 +135,13 @@ void main() {
     }
   });
 
+  testWidgets('a row that changed while it was read says so', (tester) async {
+    phoneScreen(tester, width: 360, height: 1600);
+    ScanSnapshot screen = listScreen(1, mixedRows, unsteady: {1});
+    await pumpExternalApp(tester, viewer([screen], readings: readingsOf([screen])));
+    expect(find.text("Changed while it was read"), findsOneWidget);
+  });
+
   testWidgets('closes and opens a node, and searches every node', (tester) async {
     phoneScreen(tester, width: 360, height: 1600);
     await pumpExternalApp(tester, viewer([listScreen(1, mixedRows)]));
