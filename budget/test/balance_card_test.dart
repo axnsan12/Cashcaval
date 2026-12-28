@@ -23,6 +23,7 @@ import 'helpers/filter_chips.dart';
 import 'helpers/check_input.dart';
 import 'helpers/slate_fixture.dart';
 import 'helpers/statement_harness.dart';
+import 'helpers/text_baseline.dart';
 import 'helpers/widget_harness.dart' show loadAppFonts;
 
 // The balance card (EA-48, EA-55, EA-59), the balance lines in the list of external transactions (EA-49)
@@ -238,6 +239,55 @@ void main() {
         expect(textOf("balance-card-result", "No balance yet"), findsOneWidget);
         expect(textOf("balance-card-account", "≠"), findsNothing);
       });
+
+      testWidgets("the date stands on the baseline of its label at text scale $scale",
+          (tester) async {
+        (db, account) = await openStatementDatabase(tester);
+        Future<void> show(double width, DateTime readAt) async {
+          phoneScreen(tester, width: width);
+          await tester.pumpWidget(Container());
+          await pumpAndOpen(
+            tester,
+            (c) => pushRoute(
+              c,
+              Scaffold(
+                body: BalanceNumbersCard(
+                  // Small amounts leave the date its place beside the label at large text too.
+                  data: dataOf(
+                    shown: 4,
+                    readAt: readAt,
+                    mode: ExternalShownBalanceMode.balance,
+                  ),
+                  onRecordBalance: () {},
+                ),
+              ),
+            ),
+            textScale: scale,
+          );
+          expect(tester.takeException(), isNull);
+        }
+
+        Finder label = find.text("Expected balance");
+        Finder date = byKey("balance-card-date");
+        // A recent balance shows its time, and an old one its date after a clock, which needs a wider screen.
+        for ((DateTime, double) state in [
+          (daysAgo(0, 0, 1), scale == 1 ? 360 : 600),
+          (daysAgo(9, 18, 20), 600),
+        ]) {
+          await show(state.$2, state.$1);
+          expect(tester.getTopLeft(date).dx, greaterThan(tester.getTopRight(label).dx));
+          expectSameBaseline(tester, label, date);
+        }
+
+        // Without room beside the label, the date goes under it, and the amount stays beside the label.
+        await show(360, daysAgo(9, 18, 20));
+        Rect amount = tester.getRect(byKey("balance-card-expected"));
+        expect(tester.getTopLeft(date).dy, greaterThanOrEqualTo(tester.getBottomLeft(label).dy - 0.1));
+        expect(amount.top, lessThan(tester.getBottomLeft(label).dy));
+        // It doesn't reach into the next row.
+        expect(tester.getBottomLeft(date).dy,
+            lessThan(tester.getTopLeft(find.text("Transactions ±")).dy));
+      });
     }
   });
 
@@ -268,6 +318,7 @@ void main() {
       double capitals = wallet.center.dy + textFontCapOffset(tester.element(name), 14);
       expect(arrow.center.dy, closeTo(capitals, 0.3));
       expect(dot.center.dy, closeTo(capitals, 0.3));
+      expectSameBaseline(tester, find.text(account.name), find.descendant(of: name, matching: find.text("Card")));
     });
   }
 
@@ -362,6 +413,11 @@ void main() {
         expect(tester.takeException(), isNull);
         // Those of the balances, and the clean slate that the account starts with.
         expect(find.byType(BalanceLineRow), findsNWidgets(5));
+        expectSameBaseline(
+          tester,
+          textOf("external-balance-r3", "Balance"),
+          byKey("balance-line-time").first,
+        );
         Map<String, String> statuses = {
           "external-balance-r3": "−9.50 • 2 transactions • since ${day(2)}",
           "external-balance-r2": "Matches • 3 transactions • since ${day(15)}",

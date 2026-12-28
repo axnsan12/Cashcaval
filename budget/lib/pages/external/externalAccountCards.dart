@@ -283,7 +283,12 @@ class ExternalAccountCard extends StatelessWidget {
                       fontWeight: FontWeight.bold,
                       maxLines: 3,
                     ),
-                    if (wallet != null) LinkedAccountName(wallet: wallet),
+                    if (wallet != null)
+                      BesideLabel(
+                        labelSize: 16,
+                        textSize: LinkedAccountName.fontSize,
+                        child: LinkedAccountName(wallet: wallet),
+                      ),
                     ExternalAccountBadges(sources: sources, imports: imports),
                   ],
                 ),

@@ -148,6 +148,31 @@ double textFontCapTop(BuildContext context, double fontSize,
       capHeight / 2;
 }
 
+// Moves a smaller text that is centered beside a one-line label to the label's baseline. `child` draws its
+// text in [textSize], and the label is a TextFont in [labelSize]. A Wrap has no baseline alignment, so the
+// text of a Wrap that moves under the label keeps this small shift there.
+class BesideLabel extends StatelessWidget {
+  const BesideLabel({
+    required this.labelSize,
+    required this.textSize,
+    required this.child,
+    super.key,
+  });
+
+  final double labelSize;
+  final double textSize;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Transform.translate(
+        offset: Offset(
+          0,
+          textFontBaselineOffset(context, labelSize) - textFontBaselineOffset(context, textSize),
+        ),
+        child: child,
+      );
+}
+
 class TextFont extends StatelessWidget {
   final String text;
   final double fontSize;

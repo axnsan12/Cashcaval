@@ -69,10 +69,10 @@ class LinkedAccountName extends StatelessWidget {
 
   // The space on both sides of the arrow, when the widget before this one is as far away.
   static const double arrowGap = 8;
+  static const double fontSize = 14;
 
   @override
   Widget build(BuildContext context) {
-    const double fontSize = 14;
     Color color = externalSecondaryText(context);
     TextFont text(String text, {FontWeight weight = FontWeight.normal}) => TextFont(
           text: text,
@@ -232,7 +232,12 @@ class BalanceNumbersCard extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     name((stretch != null ? "clean-slate" : "balance-expected").tr()),
-                    if (basis != null) _date(context, basis, grey, amber),
+                    if (basis != null)
+                      BesideLabel(
+                        labelSize: _labelSize,
+                        textSize: _dateSize,
+                        child: _date(context, basis, grey, amber),
+                      ),
                   ],
                 ),
                 value: basis == null
@@ -317,7 +322,7 @@ class BalanceNumbersCard extends StatelessWidget {
           child: TextFont(
             key: const ValueKey("balance-card-date"),
             text: stretch != null ? slateWhenText(stretch!.slate.row) : balanceWhenText(basis),
-            fontSize: 13,
+            fontSize: _dateSize,
             maxLines: 2,
             textColor: old ? amber : grey,
           ),
@@ -476,6 +481,9 @@ String balanceWaitingText(BalanceCheck check) => [
 
 // The font size of the card's labels and amounts.
 const double _labelSize = 15;
+
+// The font size of the date beside Expected balance.
+const double _dateSize = 13;
 
 // A line of a row: a label and a value flush right.
 class _NumberLine {

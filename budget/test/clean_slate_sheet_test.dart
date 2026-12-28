@@ -1,3 +1,4 @@
+import 'package:budget/colors.dart' show getLightTheme;
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart' show pushRoute;
 import 'package:budget/pages/openTransaction.dart' show openStoredTransaction;
@@ -26,7 +27,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers/slate_fixture.dart';
 import 'helpers/statement_harness.dart';
-import 'helpers/widget_harness.dart' show dismissSnackbars, loadAppFonts;
+import 'helpers/text_baseline.dart';
+import 'helpers/widget_harness.dart' show dismissSnackbars, loadAppFonts, loadTestSettings;
 
 // Setting, changing and deleting a clean slate (EA-51, EA-54, EA-57 and EA-61), from every place that offers
 // it, with the account of the worked example 10. Data is invented.
@@ -248,6 +250,34 @@ void main() {
     expect(byKey("slate-before-" + slate), findsOneWidget);
     expect(tester.getSize(find.byType(CleanSlateSheet)).height, height);
   });
+
+  for (double scale in [1.0, 1.5]) {
+    testWidgets("the note beside the balance stands on its baseline at text scale $scale",
+        (tester) async {
+      phoneScreen(tester, width: 360, height: 1900);
+      await loadTestSettings();
+      await tester.pumpWidget(MaterialApp(
+        theme: getLightTheme(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: SlateChoice(
+            selected: true,
+            text: "−1,284.71 RON",
+            detail: "As in app",
+            onTap: () {},
+          ),
+        ),
+      ));
+      Finder balance = find.text("−1,284.71 RON");
+      Finder note = find.text("As in app");
+      expect(tester.getTopLeft(note).dx, greaterThan(tester.getTopRight(balance).dx));
+      expectSameBaseline(tester, balance, note);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets("for an earlier day it offers what Cashcaval had then", (tester) async {
     phoneScreen(tester, height: 1900);

@@ -48,6 +48,7 @@ import 'helpers/category_picker.dart';
 import 'helpers/file_storage.dart';
 import 'helpers/itemized_page.dart';
 import 'helpers/settle_io.dart';
+import 'helpers/text_baseline.dart';
 import 'helpers/widget_harness.dart';
 
 class FakeSecretStore implements SecretStore {
@@ -1311,6 +1312,12 @@ void main() {
             expect(dateBox.overlaps(merchant), isFalse);
             // The merchant's name stays on whole lines, without breaking inside the word.
             expect(merchant.height, lessThan(18 * scale * 2));
+            // With room beside the name, the date stands on its baseline.
+            tester.view.physicalSize = const Size(700, 2400);
+            await settle(tester);
+            expect(tester.getTopLeft(date).dx,
+                greaterThan(tester.getTopRight(find.text("Supermarket").first).dx));
+            expectSameBaseline(tester, find.text("Supermarket").first, date);
           },
         );
       });

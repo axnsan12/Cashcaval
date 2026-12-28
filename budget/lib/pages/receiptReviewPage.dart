@@ -626,7 +626,11 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
                             fontWeight: FontWeight.bold,
                             maxLines: 2,
                           ),
-                          receiptDate(),
+                          BesideLabel(
+                            labelSize: 18,
+                            textSize: 14,
+                            child: receiptDate(),
+                          ),
                         ],
                       ),
                     ),

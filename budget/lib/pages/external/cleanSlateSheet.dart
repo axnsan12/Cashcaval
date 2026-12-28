@@ -543,11 +543,15 @@ class SlateChoice extends StatelessWidget {
                 children: [
                   TextFont(text: text, fontSize: 16, maxLines: 2),
                   if (detail != null)
-                    TextFont(
-                      text: detail!,
-                      fontSize: 13,
-                      maxLines: 2,
-                      textColor: externalSecondaryText(context),
+                    BesideLabel(
+                      labelSize: 16,
+                      textSize: 13,
+                      child: TextFont(
+                        text: detail!,
+                        fontSize: 13,
+                        maxLines: 2,
+                        textColor: externalSecondaryText(context),
+                      ),
                     ),
                 ],
               ),

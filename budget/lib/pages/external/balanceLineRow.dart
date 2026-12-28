@@ -212,11 +212,16 @@ class BalanceLineRow extends StatelessWidget {
                                     balanceSourceBadge(data, line.row),
                                     SizedBox(width: 6),
                                   ],
-                                  TextFont(
-                                    text: balanceLineTimeText(line.row),
-                                    fontSize: 12.5,
-                                    maxLines: 1,
-                                    textColor: externalSecondaryText(context),
+                                  BesideLabel(
+                                    labelSize: 14,
+                                    textSize: 12.5,
+                                    child: TextFont(
+                                      key: const ValueKey("balance-line-time"),
+                                      text: balanceLineTimeText(line.row),
+                                      fontSize: 12.5,
+                                      maxLines: 1,
+                                      textColor: externalSecondaryText(context),
+                                    ),
                                   ),
                                 ],
                               ),
