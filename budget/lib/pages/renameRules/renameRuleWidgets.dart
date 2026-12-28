@@ -5,6 +5,8 @@ import 'package:budget/pages/renameRules/renamePastTransactionsPage.dart';
 import 'package:budget/pages/renameRules/renameRuleConflictPage.dart';
 import 'package:budget/pages/renameRules/renameRuleLabels.dart';
 import 'package:budget/pages/renameRules/renameRuleTesterPage.dart';
+import 'package:budget/struct/external/backgroundReads.dart';
+import 'package:budget/struct/external/recordedReads.dart' show ReadSession;
 import 'package:budget/struct/renameRuleService.dart';
 import 'package:budget/struct/renameRules.dart';
 import 'package:budget/struct/titleSuggestions.dart' show TitleCategory, TitleSuggestionIndex;
@@ -109,12 +111,14 @@ class RenameRuleScreenData {
       .firstOrNull;
 }
 
-Future<RenameRuleScreenData> loadRenameRuleScreenData(
-  FinanceDatabase db,
-) async {
-  RenameRuleData data = await loadRenameRuleData(db);
+// Loads what the rule screens show, away from the UI thread because it reads every transaction.
+Future<RenameRuleScreenData> loadRenameRuleScreenData(FinanceDatabase db) => runReads(db, _renameRuleScreenData);
+
+Future<RenameRuleScreenData> _renameRuleScreenData(ReadSession session) async {
+  FinanceDatabase db = session.db;
+  RenameRuleData data = await readRenameRuleData(db);
   List<TransactionAssociatedTitle> associated = await db.getAllAssociatedTitles();
-  return RenameRuleScreenData(
+  RenameRuleScreenData screen = RenameRuleScreenData(
     rows: {
       for (MerchantRenameRule r in await db.externalAccountsDao.getRules())
         r.merchantRenameRulePk: r,
@@ -134,6 +138,9 @@ Future<RenameRuleScreenData> loadRenameRuleScreenData(
         if (!t.archived) t.title: (main: t.categoryFk, sub: null),
     },
   );
+  // Checks the rules against every title here, because the list reads the conflicts when it builds.
+  screen.conflicts;
+  return screen;
 }
 
 // Returns a category's name with its subcategory: "Transport › Taxi".

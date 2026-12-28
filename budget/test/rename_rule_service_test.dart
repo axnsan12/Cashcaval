@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:budget/database/tables.dart';
+import 'package:budget/pages/renameRules/renameRuleWidgets.dart' show RenameRuleScreenData, loadRenameRuleScreenData;
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/parsedRow.dart';
@@ -247,5 +250,37 @@ void main() {
     expect((await displayNames())["FRESHMART EXPRESS 0412"], "Express Fuel");
     expect((await displayNames())["FRESHMART 0423 LAKESIDE"], "FreshMart");
     expect((await loadRenameRuleData(db)).allConflicts().single.winner.pk, "express");
+  });
+  test('the screens load from another isolate what they load in place', () async {
+    await transaction("t1", "ZIPRIDE *TRIP");
+    await db.into(db.merchantRenameRules).insert(zipRide(category: "transport"));
+    await db.into(db.merchantRenameRules).insert(MerchantRenameRulesCompanion.insert(
+      merchantRenameRulePk: const Value("trip"),
+      pattern: "*TRIP*",
+      displayName: "Trip",
+      origin: RenameRuleOrigin.manual,
+    ));
+    Directory folder = Directory.systemTemp.createTempSync("rename-rules");
+    addTearDown(() => folder.deleteSync(recursive: true));
+    File file = File("${folder.path}/db.sqlite");
+    await db.customStatement("VACUUM INTO ?", [file.path]);
+    FinanceDatabase opened = FinanceDatabase(NativeDatabase.createInBackground(file, readPool: 1));
+    global.database = opened;
+    List<Object> of(RenameRuleScreenData screen) => [
+          screen.rows.keys.toList(),
+          screen.categories.keys.toList(),
+          [for (PastTitle t in screen.data.titles) t.pk],
+          {for (RenameMerchant m in screen.data.merchants) m.key: m.rows},
+          [for (RenameRuleConflict c in screen.conflicts) (c.winner.pk, c.loser.pk)],
+        ];
+    try {
+      expect(await canReadInBackground(opened), true);
+      List<Object> loaded = of(await loadRenameRuleScreenData(opened));
+      expect(loaded, of(await loadRenameRuleScreenData(db)));
+      expect(loaded.last, hasLength(1));
+      expect(await loadHistorySuggestions(opened), isEmpty);
+    } finally {
+      await opened.close();
+    }
   });
 }

@@ -2,10 +2,12 @@ import 'dart:math';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
+import 'package:budget/struct/external/backgroundReads.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/linkState.dart' show existingEntryKeys, typedOnly;
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/merge.dart' show MergeContext;
+import 'package:budget/struct/external/recordedReads.dart' show ReadSession;
 import 'package:budget/struct/external/statementRates.dart' show linkOf;
 import 'package:budget/struct/merchantNames.dart';
 import 'package:budget/struct/renameRules.dart';
@@ -167,8 +169,13 @@ class RenameMerchantChange {
   String get willBe => winner?.displayName ?? now;
 }
 
-// Loads the rules and the user's merchants and titles.
-Future<RenameRuleData> loadRenameRuleData(FinanceDatabase db) async {
+// Loads the rules and the user's merchants and titles, away from the UI thread because it reads every transaction.
+Future<RenameRuleData> loadRenameRuleData(FinanceDatabase db) => runReads(db, _renameRuleData);
+
+Future<RenameRuleData> _renameRuleData(ReadSession session) => readRenameRuleData(session.db);
+
+// Reads what `loadRenameRuleData` loads on the thread that calls it, for a job that is away from the UI thread already.
+Future<RenameRuleData> readRenameRuleData(FinanceDatabase db) async {
   List<RenameRule> rules = [
     for (MerchantRenameRule r in await db.externalAccountsDao.getRules()) renameRuleOf(r),
   ];
@@ -471,8 +478,12 @@ Future<List<RenameLink>> loadRenameLinks(FinanceDatabase db, {String? merchantKe
   ];
 }
 
-// Loads the rules that suggestions from history propose (§6.5, RR-08), the most linked first.
-Future<List<HistorySuggestion>> loadHistorySuggestions(FinanceDatabase db) async {
+// Loads the rules that suggestions from history propose (§6.5, RR-08), the most linked first. It reads every linked bank
+// row, so it runs away from the UI thread.
+Future<List<HistorySuggestion>> loadHistorySuggestions(FinanceDatabase db) => runReads(db, _historySuggestions);
+
+Future<List<HistorySuggestion>> _historySuggestions(ReadSession session) async {
+  FinanceDatabase db = session.db;
   List<RenameRule> rules = [
     for (MerchantRenameRule r in await db.externalAccountsDao.getRules()) renameRuleOf(r),
   ];
