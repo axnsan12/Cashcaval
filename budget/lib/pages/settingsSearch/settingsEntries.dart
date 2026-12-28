@@ -32,6 +32,7 @@ import 'package:budget/struct/cashewAttachments.dart';
 import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/struct/ai/aiPrompts.dart';
 import 'package:budget/struct/ai/aiProvider.dart';
+import 'package:budget/struct/ai/aiSettings.dart' show AiFeature;
 import 'package:budget/struct/languageMap.dart';
 import 'package:budget/struct/navBarIconsData.dart';
 import 'package:budget/struct/settings.dart';
@@ -851,6 +852,8 @@ List<SettingsEntry> _importAndExport() => [
     ];
 
 List<SettingsEntry> _gemini() => [
+      for (AiFeature feature in AiFeature.values)
+        SettingsEntry(feature.titleKey, description: feature.descriptionKey),
       for (AiProvider provider in AiProvider.values)
         SettingsPageEntry(
           "ai-provider",

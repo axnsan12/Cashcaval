@@ -166,7 +166,11 @@ void main() {
     });
   }
 
+  // Only a key lets a scan start.
+  void addKey() => secretStore = MemorySecretStore()..values[geminiApiKeySecret] = "fake-gemini-key-1234";
+
   testWidgets('Scan Receipt starts a scan with the shared photos', (tester) async {
+    addKey();
     phoneScreen(tester);
     (db, card) = await openStatementDatabase(tester);
     await share(tester, [photo("one.jpg"), photo("two.jpg")], until: find.text("Shared Photos"));
@@ -216,7 +220,28 @@ void main() {
     expect(sent.single.body, contains("data:image/jpeg;base64,"));
   });
 
+  testWidgets('without a key, Scan Receipt says what it needs, and can go for good', (tester) async {
+    phoneScreen(tester);
+    (db, card) = await openStatementDatabase(tester);
+    await share(tester, [photo("one.jpg")], until: find.text("Shared Photo"));
+    await tester.tap(key("shared-scan-receipt"));
+    await settleIo(tester, until: appears(find.textContaining("Add your AI key in the AI settings")));
+    await tester.tap(find.text("Don't show again"));
+    // The photo is still there to attach.
+    await settleIo(tester, until: appears(key("shared-new-transaction")));
+    expect(key("shared-scan-receipt"), findsNothing);
+    await tester.tapAt(const Offset(5, 5));
+    await settleIo(tester, until: disappears(key("shared-new-transaction")));
+
+    // The next photo has nothing to ask about.
+    await share(tester, [photo("two.jpg")], until: find.byType(AddTransactionPage));
+    AddTransactionPage page = tester.widget(find.byType(AddTransactionPage));
+    expect(page.startWithItems, isNull);
+    expect([for (SharedFile f in page.sharedFiles) f.name], ["two.jpg"]);
+  });
+
   testWidgets('a scan leaves nothing to attach when receipts are not attached by default', (tester) async {
+    addKey();
     phoneScreen(tester);
     (db, card) = await openStatementDatabase(tester);
     appStateSettings[receiptScanAttachPhotoSetting] = false;
@@ -227,6 +252,7 @@ void main() {
   });
 
   testWidgets('a photo that cannot be read for a scan brings the sheet back', (tester) async {
+    addKey();
     phoneScreen(tester);
     (db, card) = await openStatementDatabase(tester);
     await share(tester, [

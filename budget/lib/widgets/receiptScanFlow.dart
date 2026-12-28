@@ -13,18 +13,22 @@ import 'package:budget/struct/dateFormats.dart';
 import 'package:budget/struct/ai/aiClient.dart';
 import 'package:budget/struct/ai/aiProviders.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
+import 'package:budget/struct/ai/aiSettings.dart' show AiFeature;
 import 'package:budget/struct/phoneBars.dart';
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/receiptScan.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/aiFeatureGate.dart';
 import 'package:budget/widgets/askAiSheet.dart';
 import 'package:budget/widgets/attachedReceiptSources.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
+import 'package:budget/widgets/navigationFramework.dart' show navigatorKey;
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/outlinedButtonStacked.dart';
+import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionItems/pageItems.dart' show StartWithItems;
 import 'package:drift/drift.dart' hide Column;
 import 'package:easy_localization/easy_localization.dart';
@@ -198,9 +202,11 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
 }
 
 // Opens the add page and starts a receipt scan for its items, from `photos` when they are given. `filesToAttach` are
-// attached when no review reads them.
+// attached when no review reads them. While receipt scans are off, the user reads what they are first.
 Future<void> openReceiptScanEditor(
     {ReceiptPhotoSet? photos, FilesToAttach? filesToAttach}) async {
+  BuildContext? context = navigatorKey.currentContext;
+  if (context == null || !await checkAiFeature(context, AiFeature.receiptScan)) return;
   await pushRoute(
     null,
     AddTransactionPage(
@@ -271,7 +277,7 @@ Future<void> offerLostReceiptPhotos() async {
   ));
 }
 
-// Asks where the photos come from. Returns the links of attachments, a ReceiptPhotoSource, the photos kept
+// Says that AI reads the receipt, and asks where the photos come from. Returns the links of attachments, a ReceiptPhotoSource, the photos kept
 // from the last scan, or null. Kept photos that are attached to the note show as attachments. The camera
 // is not offered on the web.
 Future<Object?> _pickReceiptSource(BuildContext context, String note) async {
@@ -287,6 +293,28 @@ Future<Object?> _pickReceiptSource(BuildContext context, String note) async {
           .tr(args: [receiptPhotoLimit.toString()]),
       child: Column(
         children: [
+          Padding(
+            key: const ValueKey("receipt-scan-ai"),
+            padding: const EdgeInsetsDirectional.only(bottom: 8),
+            child: Row(
+              children: [
+                Icon(
+                  _icon(Icons.auto_awesome_outlined, Icons.auto_awesome_rounded),
+                  size: 18,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                SizedBox(width: 8),
+                Expanded(
+                  child: TextFont(
+                    text: "receipt-scan-ai".tr(),
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    maxLines: 2,
+                  ),
+                ),
+              ],
+            ),
+          ),
           if (attached.isNotEmpty)
             AttachedReceiptSources(links: attached, kept: kept),
           if (kept != null && !keptIsAttached)

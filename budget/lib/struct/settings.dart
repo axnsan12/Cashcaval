@@ -428,7 +428,7 @@ Map<String, dynamic> withoutSecretSettings(Map<String, dynamic> settings) {
 
 // Settings a restored backup does not overwrite: whether this device has onboarded, its sign-in
 // state, the Automation Apps switch, which lets other apps on this device add transactions, the Gemini
-// consent given on this device, and when this device last asked to support Cashew.
+// consent and the AI features of this device, and when this device last asked to support Cashew.
 const List<String> restoreKeepsDeviceKeys = [
   "hasOnboarded",
   "hasSignedIn",
@@ -441,6 +441,7 @@ const List<String> restoreKeepsDeviceKeys = [
   geminiConsentSetting,
   geminiSheetSkippedSetting,
   openRouterAllowTrainingSetting,
+  aiFeaturesSetting,
   cashewSupportLastShownSetting,
   cashewAttachmentsOfferSetting,
 ];
@@ -516,6 +517,7 @@ const List<String> deviceSettingsKeys = [
   geminiConsentSetting,
   geminiSheetSkippedSetting,
   openRouterAllowTrainingSetting,
+  aiFeaturesSetting,
   cashewSupportLastShownSetting,
   cashewAttachmentsOfferSetting,
 ];

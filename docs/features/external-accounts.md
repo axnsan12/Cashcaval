@@ -1108,20 +1108,22 @@ date" writes the clean slate that the user then saves.
 
 **AI suggestions** (EA-46). The user can ask AI about the rows that no link settles yet: from Unmatched ("Ask AI"), from a
 balance check that no small set explains (EA-32), and from the review queue, which has "Ask AI" above its tabs while more
-than five suggested, unmatched and conflicting rows are open.
+than five suggested, unmatched and conflicting rows are open. Balance Reconciliation has to be on in the AI settings
+([ai-providers.md](ai-providers.md) §5.8), and so do Bank Statement Scanning and Bank App Scanning for the other questions
+of this document.
 
 - A text model of Gemini or OpenRouter gets every unlinked bank row and entry since the clean slate, or without the
-  balance of one since the bank's first row or statement (at most 100 of each side of an account, nearest first), whatever the matcher proposes for them, because a proposal can be wrong. The
-  matcher's proposals go along as guesses, the linked rows with an open conflict too, and what the app worked out about
-  the numbers (§7.8). The model can ask for more: older rows, linked ones, the items of receipts, and other accounts.
+  balance of one since the bank's first row or statement: at most 100 of each side of an account, nearest first. It gets
+  them whatever the matcher proposes, because a proposal can be wrong. The matcher's proposals go along as guesses, the
+  linked rows with an open conflict too, and what the app worked out about the numbers (§7.8). The model can ask for more: older rows, linked ones, the items of receipts, and other accounts.
 - It finds a payment whose amount or sign was typed wrong, one in the wrong month, one that was entered in parts, several
   payments entered as one sum, an entry typed twice, one in the wrong account, a refund for an item of an old receipt,
   a payment that was cancelled, money that only passed through an account, and a transfer between two accounts that
   Cashcaval lacks.
 - **One question can be about several accounts.** The queue of every account asks about all of those with open rows in one
   conversation. From a single account, a sheet first offers "This account" or "All accounts", with the number of rows to
-  review of each. It doesn't open while no other account has any. Money that went from A through B to C, and that the user entered as one transfer from A to C, only makes
-  sense with all three in view. A question about one account also sees the rows of the others that explain its own.
+  review of each. It doesn't open while no other account has any. Money that went from A through B to C, and that the user
+  entered as one transfer from A to C, only makes sense with all three in view. A question about one account also sees the rows of the others that explain its own.
 - The Ask AI sheet shows what goes out, the terms, the switch "Hide Names and Numbers" (on for every request,
   §11.2), the model and a "See prompt" link (EA-45). It lists both sides, the possible matches, and what the model can ask
   for; while the model works, the sheet says how many more rows it got. The switch says that hidden data may degrade

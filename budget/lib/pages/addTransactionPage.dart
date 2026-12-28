@@ -1017,6 +1017,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
 
   // Scans a receipt into the items, from `photos` when they are given.
   Future<void> scanReceipt({ReceiptPhotoSet? photos}) async {
+    if (!await checkReceiptScan()) return;
     // Cashcaval: the shared files are the receipt. They stay to attach until a review has read them.
     if (photos == null && filesToAttach.files.isNotEmpty) {
       if (filesToAttach.tooManyToScan) {
@@ -2349,10 +2350,10 @@ class _AddTransactionPageState extends State<AddTransactionPage>
               notesInputFocused.value = isFocused;
             },
             setSelectedNoteController: setSelectedNoteController,
-            onScanReceipt: canHaveItems ? scanReceipt : null,
+            onScanReceipt: canHaveItems && canScanReceipts ? scanReceipt : null,
             scanGreyed: filesToAttach.tooManyToScan,
             onScanAttachment:
-                canHaveItems ? (link) => scanIntoItems(attachment: link) : null,
+                canHaveItems && canScanReceipts ? (link) => scanIntoItems(attachment: link) : null,
             labels: noteLabels,
             filesToAttach: filesToAttach.files.isEmpty
                 ? null

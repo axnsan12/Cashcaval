@@ -19,12 +19,14 @@ import 'package:budget/pages/external/reviewQueuePage.dart' show ReviewQueuePage
 import 'package:budget/pages/external/shownBalancePage.dart';
 import 'package:budget/pages/external/slateReview.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
+import 'package:budget/struct/ai/aiSettings.dart' show AiFeature;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/struct/external/reviewQueue.dart' show ReviewSegment;
+import 'package:budget/widgets/aiFeatureGate.dart';
 import 'package:budget/widgets/balanceNumbersCard.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
@@ -899,21 +901,24 @@ class _BalanceCheckDetail extends StatelessWidget {
               textColor: externalSecondaryText(context),
             ),
             SizedBox(height: 8),
-            ExternalButtonRow(
-              children: [
-                Button(
-                  key: const ValueKey("balance-review"),
-                  label: "balance-review-them".tr(),
-                  expandedLayout: true,
-                  onTap: () => actions.reviewUnmatched(context, account),
-                ),
-                if (actions.askAi != null)
+            AiFeatureBuilder(
+              feature: AiFeature.reconcile,
+              builder: (context, shown) => ExternalButtonRow(
+                children: [
                   Button(
-                    label: "balance-ask-gemini".tr(),
+                    key: const ValueKey("balance-review"),
+                    label: "balance-review-them".tr(),
                     expandedLayout: true,
-                    onTap: () => actions.askAi!(context, account),
+                    onTap: () => actions.reviewUnmatched(context, account),
                   ),
-              ],
+                  if (actions.askAi != null && shown)
+                    Button(
+                      label: "balance-ask-gemini".tr(),
+                      expandedLayout: true,
+                      onTap: () => actions.askAi!(context, account),
+                    ),
+                ],
+              ),
             ),
           ],
         ),

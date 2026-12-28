@@ -63,7 +63,8 @@ void main() {
       "attachmentCompressFormat": "jpeg",
       "showTransactionsBalanceTransferTab": true,
     });
-    secretStore = MemorySecretStore();
+    // Only a key lets a scan start.
+    secretStore = MemorySecretStore()..values[geminiApiKeySecret] = "fake-gemini-key-1234";
     keptReceiptPhotos = null;
     files = await connectTestFiles();
   });

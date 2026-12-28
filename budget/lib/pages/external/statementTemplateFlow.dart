@@ -7,10 +7,12 @@ import 'package:budget/struct/external/statementTemplateSession.dart';
 import 'package:budget/struct/external/statementTextTemplate.dart';
 import 'package:budget/struct/ai/aiClient.dart';
 import 'package:budget/struct/ai/aiProviders.dart';
+import 'package:budget/struct/ai/aiSettings.dart' show AiFeature, showsAiFeature;
 import 'package:budget/struct/dateWords.dart';
 import 'package:budget/struct/external/pdfText.dart';
 import 'package:budget/struct/recognizedLanguages.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/aiFeatureGate.dart';
 import 'package:budget/widgets/askAiSheet.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/diagnosticsSheet.dart';
@@ -197,6 +199,7 @@ Future<StatementLayoutResult?> resolveUnknownStatementLayout(
   while (true) {
     // The languages of dates that the recognized languages don't read.
     List<String> others = languagesOfUnreadDays([for (PdfTextRow row in attempt.text!.rows) row.text], session.words);
+    bool offersAi = showsAiFeature(AiFeature.statementScan);
     dynamic choice = await openBottomSheet(
       context,
       fullSnap: true,
@@ -204,17 +207,18 @@ Future<StatementLayoutResult?> resolveUnknownStatementLayout(
         title: "statement-unknown-layout-title".tr(),
         subtitle: attempt.file.name,
         description: [
-          "statement-unknown-layout-description".tr(),
+          (offersAi ? "statement-unknown-layout-description" : "statement-unknown-layout-description-no-ai").tr(),
           if (others.isNotEmpty)
             "${"dates-in-another-language".tr()}: ${others.map(languageDisplayFilter).join(", ")}",
         ].join("\n\n"),
         actions: [
-          StatementProblemAction(
-            _LayoutChoice.askAi,
-            "ask-gemini".tr(),
-            primary: true,
-            keyName: "statement-ask-gemini",
-          ),
+          if (offersAi)
+            StatementProblemAction(
+              _LayoutChoice.askAi,
+              "ask-gemini".tr(),
+              primary: true,
+              keyName: "statement-ask-gemini",
+            ),
           StatementProblemAction(
             _LayoutChoice.languages,
             "recognized-languages".tr(),
@@ -223,6 +227,7 @@ Future<StatementLayoutResult?> resolveUnknownStatementLayout(
           StatementProblemAction(
             _LayoutChoice.sendToDevelopers,
             "diagnostics-send-to-developers".tr(),
+            primary: !offersAi,
             keyName: "statement-send-to-developers",
           ),
           StatementProblemAction(
@@ -274,13 +279,14 @@ Future<StatementLayoutResult?> askAiForNewLayout(
 const String _maskOption = "mask-digits";
 
 // Asks Gemini for a template, once and then once more after a rejection, with the Ask AI sheet
-// before each request. Returns the accepted template, or null when the user stopped or no template
-// passed.
+// before each request. Returns the accepted template, or null when the user stopped, the feature is off
+// or no template passed.
 Future<StatementLayoutResult?> _askAi(
   BuildContext context,
   StatementReadAttempt attempt,
   StatementTemplateSession session,
 ) async {
+  if (!await checkAiFeature(context, AiFeature.statementScan) || !context.mounted) return null;
   while (true) {
     int number = session.attempts.length + 1;
     Stopwatch watch = Stopwatch();

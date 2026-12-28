@@ -43,7 +43,7 @@ class AiSettingsPage extends StatelessWidget {
 IconData _icon(IconData outlined, IconData rounded) =>
     appStateSettings["outlinedIcons"] == true ? outlined : rounded;
 
-// The providers with their keys, the model of each kind, the prompts, and the consent given on this device for
+// The providers with their keys, the features to turn on, the model of each kind, the prompts, and the consent given on this device for
 // each kind of use and provider (AP-01).
 class AiSettings extends StatefulWidget {
   const AiSettings({super.key});
@@ -131,6 +131,40 @@ class _AiSettingsState extends State<AiSettings> {
                     ? "gemini-key-not-set".tr()
                     : maskAiKey(keys![provider]!),
             icon: _icon(Icons.key_outlined, Icons.key_rounded),
+          ),
+        SettingsHeader(title: "ai-features".tr()),
+        if (keys?.isEmpty ?? false)
+          Padding(
+            padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 6),
+            child: TextFont(
+              key: const ValueKey("ai-features-need-key"),
+              text: "ai-features-need-key".tr(),
+              fontSize: 14,
+              maxLines: 5,
+              textColor: aiSecondaryText(context),
+            ),
+          ),
+        for (AiFeature feature in AiFeature.values)
+          // Without a key, a feature is off and can't be turned on.
+          IgnorePointer(
+            ignoring: linkedAiProviders.isEmpty,
+            child: Opacity(
+              opacity: linkedAiProviders.isEmpty ? 0.5 : 1,
+              child: SettingsContainerSwitch(
+                key: ValueKey("ai-feature-" + feature.name),
+                title: feature.titleKey.tr(),
+                description: feature.descriptionKey.tr(),
+                initialValue: isAiFeatureOn(feature),
+                icon: switch (feature) {
+                  AiFeature.receiptScan =>
+                    _icon(Icons.document_scanner_outlined, Icons.document_scanner_rounded),
+                  AiFeature.statementScan => _icon(Icons.description_outlined, Icons.description_rounded),
+                  AiFeature.appScan => _icon(Icons.phone_android_outlined, Icons.phone_android_rounded),
+                  AiFeature.reconcile => _icon(Icons.balance_outlined, Icons.balance_rounded),
+                },
+                onSwitched: (value) => setAiFeature(feature, value),
+              ),
+            ),
           ),
         SettingsHeader(title: "ai-models".tr()),
         if (keys != null && aiModelNeedsTraining(currentModelOf(AiModelKind.text)))

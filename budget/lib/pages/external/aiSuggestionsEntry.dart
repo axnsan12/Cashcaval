@@ -5,16 +5,18 @@ import 'package:budget/pages/external/aiSuggestionsPage.dart';
 import 'package:budget/pages/external/externalTransactionPage.dart' show externalDateText;
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
-import 'package:budget/struct/ai/aiSettings.dart' show aiModelLabel;
+import 'package:budget/struct/ai/aiSettings.dart' show AiFeature, aiModelLabel;
 import 'package:budget/struct/external/aiSuggestionStore.dart';
 import 'package:budget/struct/external/reviewStore.dart';
+import 'package:budget/widgets/aiFeatureGate.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
 // The ways to the AI suggestions of an account (EA-46, docs/features/external-accounts.md §5.6). They have a page of
-// their own, apart from the review queue, and stay on the device until the user clears them.
+// their own, apart from the review queue, and stay on the device until the user clears them. Once the user
+// turned reconciliation with AI off, nothing here shows, and the suggestions wait on the device.
 
 // More open rows than this, and the review queue offers to ask AI about them.
 const int askAiFromCount = 5;
@@ -131,11 +133,16 @@ class AccountAiSuggestions extends StatelessWidget {
   final ExternalAccount account;
 
   @override
-  Widget build(BuildContext context) => StoredAnswersBuilder(
-        accountPks: [account.externalAccountPk],
-        builder: (context, answers) => answers.isEmpty
+  Widget build(BuildContext context) => AiFeatureBuilder(
+        feature: AiFeature.reconcile,
+        builder: (context, shown) => !shown
             ? SizedBox.shrink()
-            : AiSuggestionsCard(answers: answers.values, account: account),
+            : StoredAnswersBuilder(
+                accountPks: [account.externalAccountPk],
+                builder: (context, answers) => answers.isEmpty
+                    ? SizedBox.shrink()
+                    : AiSuggestionsCard(answers: answers.values, account: account),
+              ),
       );
 }
 
@@ -158,7 +165,12 @@ class ReviewQueueAi extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => AiFeatureBuilder(
+        feature: AiFeature.reconcile,
+        builder: (context, shown) => shown ? content() : SizedBox.shrink(),
+      );
+
+  Widget content() {
     return StoredAnswersBuilder(
       accountPks: [for (ReviewAccountQueue q in queues) q.account.externalAccountPk],
       builder: (context, answers) {

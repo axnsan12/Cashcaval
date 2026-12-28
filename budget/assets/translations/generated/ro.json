@@ -1673,7 +1673,7 @@
   "ask-gemini": "Întreabă AI",
   "prompt-preview": "Previzualizare prompt",
   "gemini": "AI",
-  "gemini-settings-description": "Cheile tale API, modelele, prompturile și acordul",
+  "gemini-settings-description": "Funcții, cheile tale API, modele, prompturi și acord",
   "gemini-get-key-link": "Obține o cheie în Google AI Studio",
   "gemini-api-key": "Cheie API",
   "gemini-key-not-set": "Nesetată",

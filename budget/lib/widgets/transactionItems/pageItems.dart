@@ -1,6 +1,7 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/addTransactionPage.dart' show MainAndSubcategory;
 import 'package:budget/pages/sharedFiles/filesToAttach.dart';
+import 'package:budget/struct/ai/aiSettings.dart' show AiFeature, showsAiFeature;
 import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/labels.dart';
@@ -10,6 +11,7 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionItems.dart';
 import 'package:budget/struct/uploadAttachment.dart';
+import 'package:budget/widgets/aiFeatureGate.dart';
 import 'package:budget/widgets/attachedReceiptSources.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/receiptScanFlow.dart';
@@ -260,9 +262,20 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
     }
   }
 
+  // Whether the page has buttons that scan a receipt.
+  bool get canScanReceipts => showsAiFeature(AiFeature.receiptScan);
+
+  // Returns whether receipt scans are on. A user who declines them may have hidden the buttons, so the page builds again.
+  Future<bool> checkReceiptScan() async {
+    bool on = await checkAiFeature(context, AiFeature.receiptScan);
+    if (!on && mounted) setState(() {});
+    return on && mounted;
+  }
+
   // Scans a receipt, and opens the box with its items once the user takes them over. Items that are there already are
   // replaced when the user agrees. The scan reads `photos` or the file that the link `attachment` names, or asks for photos.
   Future<void> scanIntoItems({ReceiptPhotoSet? photos, String? attachment}) async {
+    if (!await checkReceiptScan()) return;
     if (hasItems && !await confirmReplaceItems(context, items!.draft.items.length)) return;
     if (!mounted) return;
     if (attachment != null) {
@@ -333,7 +346,7 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
           noteLabels: noteLabels,
           onEdit: editItem,
           onPickRestCategory: _pickRestCategory,
-          onScan: scanIntoItems,
+          onScan: canScanReceipts ? scanIntoItems : null,
           onCategoriesDeleted: _categoriesDeleted,
           photosToAttach: _receipt?.photos.length ?? 0,
         ),

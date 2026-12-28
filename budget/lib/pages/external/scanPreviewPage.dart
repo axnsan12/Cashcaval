@@ -12,6 +12,7 @@ import 'package:budget/pages/external/scanDiagnosticsPage.dart';
 import 'package:budget/pages/external/scanScreensPage.dart' show scanAmountText;
 import 'package:budget/pages/external/scanTemplateEditorPage.dart';
 import 'package:budget/pages/external/scanTemplateFlow.dart';
+import 'package:budget/struct/ai/aiSettings.dart' show AiFeature;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/dateWords.dart';
 import 'package:budget/struct/external/externalImporter.dart';
@@ -23,6 +24,7 @@ import 'package:budget/struct/external/scan/scanSession.dart';
 import 'package:budget/struct/external/scan/scanSource.dart';
 import 'package:budget/struct/external/scan/scanTemplateSession.dart' show pickScanSamples, pickWorstScanScreen;
 import 'package:budget/struct/external/scan/templateInterpreter.dart';
+import 'package:budget/widgets/aiFeatureGate.dart';
 import 'package:budget/widgets/bottomButtonBar.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
@@ -170,7 +172,7 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
   }
 
   Future<void> askAi() async {
-    if (busy) return;
+    if (busy || !await checkAiFeature(context, AiFeature.appScan) || !mounted) return;
     List<List<String>> samples = pickScanSamples(read.readings);
     if (samples.isEmpty) {
       openSnackbar(SnackbarMessage(title: "scan-template-no-samples".tr(), icon: Icons.info_outline));
@@ -640,17 +642,22 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
         if (candidate != null) candidateCard(context),
         if (askFailed && candidate == null) failedCard(context),
         if (offerAsk)
-          Padding(
-            padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 6),
-            child: Button(
-              key: const ValueKey("scan-preview-ask-gemini"),
-              label: template != null && offerScanTemplateRefresh(outcome, template, widget.appVersion)
-                  ? "scan-preview-ask-again".tr()
-                  : "scan-template-ask".tr(),
-              expandedLayout: true,
-              disabled: busy,
-              onTap: askAi,
-            ),
+          AiFeatureBuilder(
+            feature: AiFeature.appScan,
+            builder: (context, shown) => !shown
+                ? SizedBox.shrink()
+                : Padding(
+                    padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 6),
+                    child: Button(
+                      key: const ValueKey("scan-preview-ask-gemini"),
+                      label: template != null && offerScanTemplateRefresh(outcome, template, widget.appVersion)
+                          ? "scan-preview-ask-again".tr()
+                          : "scan-template-ask".tr(),
+                      expandedLayout: true,
+                      disabled: busy,
+                      onTap: askAi,
+                    ),
+                  ),
           ),
         if (offerAsk || inEditor != null || noRows || outcome.rejected.isNotEmpty)
           Padding(

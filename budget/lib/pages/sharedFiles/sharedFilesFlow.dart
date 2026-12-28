@@ -11,7 +11,7 @@ import 'package:budget/pages/receiptReviewPage.dart'
 import 'package:budget/pages/sharedFiles/filesToAttach.dart';
 import 'package:budget/pages/sharedFiles/sharedFileSheet.dart';
 import 'package:budget/pages/sharedFiles/statementAccountSheet.dart';
-import 'package:budget/struct/ai/aiSettings.dart' show loadLinkedAiProviders;
+import 'package:budget/struct/ai/aiSettings.dart' show AiFeature, loadLinkedAiProviders, showsAiFeature;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/pdfiumText.dart' show statementPdfReader;
 import 'package:budget/struct/external/statementImport.dart';
@@ -24,6 +24,7 @@ import 'package:budget/struct/sharedFiles/shareRouting.dart';
 import 'package:budget/struct/sharedFiles/sharedFile.dart';
 import 'package:budget/struct/sharedFiles/sharedFilesBridge.dart';
 import 'package:budget/struct/sharedFiles/sharedFilesInbox.dart';
+import 'package:budget/widgets/aiFeatureGate.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
@@ -134,18 +135,23 @@ Future<void> _ask(
   List<SharedFile> files,
   Map<SharedFile, ExaminedPdf> pdfs,
 ) async {
+  // Photos can only be attached when receipt scans were turned off, so there is nothing to ask.
+  bool onlyAttach = !showsAiFeature(AiFeature.receiptScan) && !SharedFileSheet.canImportAll(files);
   while (true) {
     bool hasKey = (await loadLinkedAiProviders()).isNotEmpty;
     if (!context.mounted) return;
-    dynamic choice = await openBottomSheet(
-      context,
-      fullSnap: true,
-      SharedFileSheet(
-        files: files,
-        hasAiKey: hasKey,
-        pages: files.length == 1 ? pdfs[files.single]?.text?.pages.length : null,
-      ),
-    );
+    dynamic choice = onlyAttach
+        ? SharedFileChoice.newTransaction
+        : await openBottomSheet(
+            context,
+            fullSnap: true,
+            SharedFileSheet(
+              files: files,
+              hasAiKey: hasKey,
+              offersScan: showsAiFeature(AiFeature.receiptScan),
+              pages: files.length == 1 ? pdfs[files.single]?.text?.pages.length : null,
+            ),
+          );
     if (choice is! SharedFileChoice || !context.mounted) return;
     switch (choice) {
       case SharedFileChoice.importStatement:
@@ -164,6 +170,9 @@ Future<void> _ask(
         );
         return;
       case SharedFileChoice.scanReceipt:
+        bool on = await checkAiFeature(context, AiFeature.receiptScan);
+        if (!context.mounted) return;
+        if (!on) continue;
         ReceiptPhotoSet? photos = await prepareReceiptPhotos(context, [
           for (SharedFile file in files) file.toReceipt(),
         ]);

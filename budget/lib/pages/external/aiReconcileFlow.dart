@@ -14,7 +14,8 @@ import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/struct/ai/aiClient.dart';
 import 'package:budget/struct/ai/aiProviders.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
-import 'package:budget/struct/ai/aiSettings.dart' show aiModelNeedsTraining, decisionModelBeside;
+import 'package:budget/struct/ai/aiSettings.dart' show AiFeature, aiModelNeedsTraining, decisionModelBeside;
+import 'package:budget/widgets/aiFeatureGate.dart';
 import 'package:budget/widgets/askAiSheet.dart';
 import 'package:budget/widgets/diagnosticsSheet.dart' show openSendToDevelopers;
 import 'package:budget/widgets/framework/popupFramework.dart';
@@ -217,6 +218,7 @@ Future<void> askAiToReconcile(
   String? focusPk,
   void Function(String? externalAccountPk)? onAnswer,
 }) async {
+  if (!await checkAiFeature(context, AiFeature.reconcile)) return;
   String pk = account.externalAccountPk;
   // The page with the suggestions doesn't offer to open them.
   int saved = onAnswer == null ? (await aiSuggestionStore.pending(pk)).length : 0;
@@ -249,6 +251,7 @@ Future<bool> askAiAboutAccounts(
   List<ExternalAccount> accounts, {
   String? focusPk,
 }) async {
+  if (!await checkAiFeature(context, AiFeature.reconcile)) return false;
   ReconcileCase subject = await loadReconcileCase(database, accounts,
       focusPk: focusPk, rejected: await aiSuggestionStore.rejected());
   if (!context.mounted) return false;
