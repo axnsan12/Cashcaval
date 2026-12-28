@@ -140,18 +140,18 @@ void main() {
       structure: withStructure ? twoLists() : null,
     );
 
-    test("is a second part of the request, after the sample rows", () {
+    test("is a part of the request, after the sample rows and what the rules read from them", () {
       AiRequest request = session().buildRequest(model: "m");
-      expect(request.dataLabels, ["Sample rows", "Screen structure"]);
-      expect(request.data[1], contains("RecyclerView #history"));
+      expect(request.dataLabels, ["Sample rows", "Built-in reading", "Screen structure"]);
+      expect(request.data[2], contains("RecyclerView #history"));
       String body = jsonEncode(GeminiClient.encodeBody(request));
       expect(body, isNot(contains("9,50")));
     });
 
     test("is left out when the user turns it off", () {
       AiRequest request = session(withStructure: false).buildRequest(model: "m");
-      expect(request.dataLabels, ["Sample rows"]);
-      expect(request.data, hasLength(1));
+      expect(request.dataLabels, ["Sample rows", "Built-in reading"]);
+      expect(request.data, hasLength(2));
     });
 
     test("stays in the repair round, ahead of the previous template", () {
@@ -159,7 +159,10 @@ void main() {
       s.evaluate(answerFor(s.samples, wrongAmountRow: 1));
       expect(s.repairing, true);
       AiRequest repair = s.buildRequest(model: "m");
-      expect(repair.dataLabels, ["Sample rows", "Screen structure", "Previous template", "What was wrong"]);
+      expect(
+        repair.dataLabels,
+        ["Sample rows", "Built-in reading", "Screen structure", "Previous template", "What was wrong"],
+      );
     });
 
     test("an answer that names a list the screen doesn't have is used without it", () {
@@ -252,28 +255,24 @@ void main() {
       await tester.tap(find.text("open"));
       await tester.pumpAndSettle();
 
-      // No amount pattern yet: the template can't be used and Save is off.
-      expect(find.text("This template can't be used yet"), findsOneWidget);
-      expect(find.byKey(const ValueKey("scan-editor-counts")), findsNothing);
-
-      await typeInto(
-        tester,
-        "scan-editor-scan-editor-amount",
-        r"(?<sign>[-+])?(?<amount>[\d.,]+) (?<currency>[A-Z]{3})",
-      );
-      await tester.pump(const Duration(milliseconds: 500));
+      // Nothing is set: every field is automatic, the built-in rules read the scan, and Save is off.
       expect(find.text("This template can't be used yet"), findsNothing);
-
-      // Rows without a date make no list: the editor says what the closest screen reads as.
-      expect(find.text("0 rows read, 0 left out"), findsOneWidget);
-      expect(find.byKey(const ValueKey("scan-editor-nothing")), findsOneWidget);
-      expect(find.textContaining("a list with amounts but no dates"), findsOneWidget);
-
-      await typeInto(tester, "scan-editor-scan-editor-heading", r"^(?<date>Azi)$");
-      await tester.pump(const Duration(milliseconds: 500));
-      expect(find.byKey(const ValueKey("scan-editor-nothing")), findsNothing);
       expect(find.text("3 rows read, 0 left out"), findsOneWidget);
-      expect(find.text("Cafe Luna | -9,50 RON"), findsWidgets);
+      expect(find.text("Cafe Luna"), findsOneWidget);
+      expect(find.text("Automatic"), findsNWidgets(11));
+      await tester.ensureVisible(find.byKey(const ValueKey("scan-editor-save")));
+      await tester.tap(find.byKey(const ValueKey("scan-editor-save")));
+      await tester.pumpAndSettle();
+      expect(saved, isNull);
+      expect(find.byType(ScanTemplateEditorPage), findsOneWidget);
+
+      // A pattern for one field leaves the others to the rules.
+      await typeInto(tester, "scan-editor-scan-editor-merchant", r"^(?<merchant>\w+)");
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text("3 rows read, 0 left out"), findsOneWidget);
+      expect(find.text("Cafe Luna"), findsNothing);
+      expect(find.text("Cafe"), findsOneWidget);
+      await typeInto(tester, "scan-editor-scan-editor-merchant", "");
 
       // A pattern that matches one row leaves the others out, with their texts.
       await typeInto(tester, "scan-editor-scan-editor-amount", r"(?<amount>61,00) RON");
@@ -476,8 +475,8 @@ void main() {
         // The other scan is read at once, and its "Azi" is the day it ran on.
         await choose(1, appears(find.text("3 rows read, 1 left out")));
         expect(find.text("3 rows read, 1 left out"), findsOneWidget);
-        expect(find.text("Kaufland | -140,00 RON"), findsOneWidget);
-        expect(find.text("Cafe Luna | -9,50 RON"), findsNothing);
+        expect(find.text("Kaufland"), findsOneWidget);
+        expect(find.text("Cafe Luna"), findsNothing);
         expect(find.text("Dec 11"), findsWidgets);
         expect(find.text(r"^(?<date>Azi)$"), findsOneWidget);
         expect(tester.takeException(), isNull);
@@ -613,8 +612,7 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      // Without an amount pattern the template reads nothing, and the built-in rules stand in. They take the
-      // offers for the list.
+      // With nothing set, the screens show what the built-in rules read. They take the offers for the list.
       await openScreens();
       expect(find.text("built-in rules"), findsOneWidget);
       expect(find.text("No amount in the row"), findsNWidgets(8));

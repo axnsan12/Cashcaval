@@ -31,7 +31,8 @@ import 'package:flutter/material.dart';
 
 // The template editor (docs/features/external-accounts.md §5.4): the fields of a scan template as
 // text, and above them a saved scan read again with the template as it stands, so the user can
-// change a pattern and watch rows turn up or drop out. The user picks which saved scan of the app that is
+// change a pattern and watch rows turn up or drop out. A field without a pattern is read by the built-in
+// rules, so an empty template shows what they read. The user picks which saved scan of the app that is
 // (EA-68) and can open its screens (EA-69). Nothing leaves the phone: the scan is the recording the
 // diagnostics keep, or the scan on the preview.
 
@@ -278,12 +279,12 @@ class _ScanTemplateEditorPageState extends State<ScanTemplateEditorPage> {
     });
   }
 
-  // Opens the screens of the scan with what the template made of them. While the template can't be used, they
-  // show what the built-in rules make of them.
+  // Opens the screens of the scan with what the template made of them. While the template can't be used or has
+  // nothing set, they show what the built-in rules make of them.
   Future<void> openScreens() async {
     timer?.cancel();
     setState(read);
-    bool usable = problems.isEmpty;
+    bool usable = problems.isEmpty && !draft().isEmpty;
     List<ScreenReading> made = usable ? readings : readScanDetailed(snapshots!, scanContext).readings;
     ScanListHint? picked = await openScanScreens(
       context,
@@ -344,8 +345,9 @@ class _ScanTemplateEditorPageState extends State<ScanTemplateEditorPage> {
       ? "scan-diagnostics-unreadable".tr()
       : (session == null ? "scan-editor-no-scan" : "scan-screens-none").tr();
 
-  // Returns a field under its label, which stays readable when the field is filled in.
-  Widget input(TextEditingController controller, String labelKey, {int lines = 1}) => Column(
+  // Returns a field under its label, which stays readable when the field is filled in. An empty field that the
+  // built-in rules read instead says so.
+  Widget input(TextEditingController controller, String labelKey, {int lines = 1, bool automatic = false}) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Padding(
@@ -359,7 +361,7 @@ class _ScanTemplateEditorPageState extends State<ScanTemplateEditorPage> {
       ),
       TextInput(
         key: ValueKey("scan-editor-$labelKey"),
-        labelText: "",
+        labelText: automatic ? "scan-editor-automatic".tr() : "",
         controller: controller,
         onChanged: (_) => changed(),
         minLines: lines,
@@ -499,19 +501,19 @@ class _ScanTemplateEditorPageState extends State<ScanTemplateEditorPage> {
         ...scanRows(context),
         result(context),
         ExternalSectionHeader(title: "scan-editor-fields".tr()),
-        input(patterns["amount"]!, "scan-editor-amount"),
-        input(patterns["originalAmount"]!, "scan-editor-original-amount"),
-        input(patterns["date"]!, "scan-editor-date"),
-        input(patterns["merchant"]!, "scan-editor-merchant"),
-        input(patterns["note"]!, "scan-editor-note"),
-        input(patterns["status"]!, "scan-editor-status"),
-        input(patterns["mcc"]!, "scan-editor-mcc"),
-        input(patterns["balanceAfter"]!, "scan-editor-balance-after"),
+        input(patterns["amount"]!, "scan-editor-amount", automatic: true),
+        input(patterns["originalAmount"]!, "scan-editor-original-amount", automatic: true),
+        input(patterns["date"]!, "scan-editor-date", automatic: true),
+        input(patterns["merchant"]!, "scan-editor-merchant", automatic: true),
+        input(patterns["note"]!, "scan-editor-note", automatic: true),
+        input(patterns["status"]!, "scan-editor-status", automatic: true),
+        input(patterns["mcc"]!, "scan-editor-mcc", automatic: true),
+        input(patterns["balanceAfter"]!, "scan-editor-balance-after", automatic: true),
         ExternalSectionHeader(title: "scan-editor-rows".tr()),
-        input(heading, "scan-editor-heading"),
+        input(heading, "scan-editor-heading", automatic: true),
         input(ignore, "scan-editor-ignore", lines: 2),
-        input(listViewId, "scan-editor-list-id"),
-        input(listClass, "scan-editor-list-class"),
+        input(listViewId, "scan-editor-list-id", automatic: true),
+        input(listClass, "scan-editor-list-class", automatic: true),
         ExternalSectionHeader(title: "scan-editor-words".tr()),
         Padding(
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 4),
@@ -554,7 +556,8 @@ class _ScanTemplateEditorPageState extends State<ScanTemplateEditorPage> {
             key: const ValueKey("scan-editor-save"),
             label: widget.saveLabel ?? "scan-editor-save".tr(),
             expandedLayout: true,
-            disabled: problems.isNotEmpty,
+            // A template with nothing set would only stand for the built-in rules.
+            disabled: problems.isNotEmpty || draft().isEmpty,
             onTap: save,
           ),
         ),

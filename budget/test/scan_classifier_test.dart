@@ -522,6 +522,57 @@ void main() {
     });
   });
 
+  group("a date in two texts", () {
+    ScanRow read(List<String> texts) => const GenericScanRowReader().readRow(texts, testScanContext());
+
+    test("is read with the day or the month first, and with a year", () {
+      for (MapEntry<List<String>, DateTime> e in {
+        ["28", "DEC"]: DateTime(2025, 12, 28),
+        ["3", "Dec."]: DateTime(2026, 12, 3),
+        ["Ian", "21"]: DateTime(2026, 1, 21),
+        ["21", "Ian", "2025"]: DateTime(2025, 1, 21),
+      }.entries) {
+        ScanRow row = read([...e.key, "CITY TRANSPORT", "\u22123,00 RON"]);
+        expect(row.kind, ScanRowKind.transaction, reason: "${e.key}");
+        expect((row.date, row.fields!.merchant, row.fields!.note, row.fields!.amount),
+            (e.value, "CITY TRANSPORT", null, -3));
+        expect(row.texts, [...e.key, "CITY TRANSPORT", "\u22123,00 RON"]);
+      }
+    });
+
+    test("isn't made up from a number and a name when the row prints its date", () {
+      ScanRow row = read(["2", "Mai", "12 dec", "-3,00 RON"]);
+      expect((row.date, row.fields!.merchant), (DateTime(2026, 12, 12), "Mai"));
+      expect(read(["45", "DEC", "Shop", "-3,00 RON"]).date, isNull);
+    });
+  });
+
+  test("a category's label is a note when another text can be the merchant", () {
+    ScanRow read(List<String> texts) => const GenericScanRowReader().readRow(texts, testScanContext());
+    ScanFields f = read(["12 dec", "Categoria transferuri interne", "INSTANT", "+500,00 RON"]).fields!;
+    expect((f.merchant, f.note, f.amount), ("INSTANT", "Categoria transferuri interne", 500));
+    expect(read(["12 dec", "Categorie: Transport", "-3,00 RON"]).fields!.merchant, "Categorie: Transport");
+    expect(read(["12 dec", "Categorical Books", "Card", "-3,00 RON"]).fields!.merchant, "Categorical Books");
+  });
+
+  test("a list with split dates and month totals is read whole, without the totals", () {
+    ScanSession s = ScanSession(context: testScanContext());
+    s.add(listScreen(1, [
+      ["DECEMBRIE 2026", "\u22122.310,40 RON"],
+      ["12", "DEC", "Categoria cumparaturi", "CAFE LUNA", "\u22129,50 RON"],
+      ["10", "DEC", "Categoria venit", "TRANSFER SALARIU", "+4.250,00 RON"],
+      ["NOIEMBRIE 2026", "\u22121.000,00 RON"],
+      ["28", "NOI", "Categoria transport", "CITY TRANSPORT", "\u22123,00 RON"],
+    ]));
+    ScanOutcome o = s.outcome;
+    expect(o.rejected, isEmpty);
+    expect([for (ScanRow r in o.transactions) (r.date, r.fields!.merchant, r.fields!.amount)], [
+      (DateTime(2026, 12, 12), "CAFE LUNA", -9.5),
+      (DateTime(2026, 12, 10), "TRANSFER SALARIU", 4250),
+      (DateTime(2026, 11, 28), "CITY TRANSPORT", -3),
+    ]);
+  });
+
   // A text that is hidden for good has no place on the screen, so it says nothing about the edges of the list.
   test("a hidden text without a size doesn't make its row a cut one", () {
     ScanNode row(String name, String amount, int top) => ScanNode(

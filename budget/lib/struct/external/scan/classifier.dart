@@ -174,29 +174,87 @@ bool isCutOffRow(ScanNode row, ScanNode list) => row.walk().any((n) =>
 // A bracket that the text opens and doesn't close.
 final RegExp _openBracket = RegExp(r'\([^)]*$');
 
-// The rules by shape, the same for every app.
+// What the patterns of a template took from a row before the built-in rules read the rest. A field that is
+// null has no pattern, or one that didn't match, and is left to the rules.
+class ScanTakenFields {
+  const ScanTakenFields({
+    this.amount,
+    this.originalAmount,
+    this.balanceAfter,
+    this.dateText,
+    this.date,
+    this.merchant,
+    this.note,
+    this.mcc,
+    this.status,
+    this.credit,
+    this.unsignedIsCredit = false,
+    this.decimalSeparator = "auto",
+  });
+
+  final ScanAmount? amount;
+  final ScanAmount? originalAmount;
+  final double? balanceAfter;
+  // The date as the row prints it. `date` is null when the digits of the row were masked and it can't be read.
+  final String? dateText;
+  final ScanDate? date;
+  final String? merchant;
+  final String? note;
+  final int? mcc;
+  final ExternalRowStatus? status;
+  // Whether the template's words say that an amount without a sign came in. Null when none of them does.
+  final bool? credit;
+  // Whether an amount with no sign and no word for its direction is money coming in.
+  final bool unsignedIsCredit;
+  final String decimalSeparator;
+}
+
+final RegExp _letterOrDigit = RegExp(r'[\p{L}\d]', unicode: true);
+
+// The rules by shape, the same for every app. They read every field that a template has no pattern for.
 class GenericScanRowReader implements ScanRowReader {
   const GenericScanRowReader();
 
   @override
   ScanListHint? get listHint => null;
 
-  // Some apps join a payment's amount and date in one text, which is read as if its parts were texts of
-  // their own. The row keeps the app's texts: they identify it, and a template reads them.
   @override
-  ScanRow readRow(List<String> texts, ScanContext context, {int? top}) {
-    if (texts.any((t) => readScanAmount(t) != null)) return _readTexts(texts, context, top);
-    List<String> parts = [
-      for (String t in texts)
-        ...splitScanPayment(t, context.today, dayFirst: context.dayFirst) ?? [t],
-    ];
-    ScanRow row = _readTexts(parts, context, top);
-    if (parts.length == texts.length) return row;
-    return ScanRow(texts: texts, kind: row.kind, fields: row.fields, reason: row.reason, top: top);
+  ScanRow readRow(List<String> texts, ScanContext context, {int? top}) => readRest(texts, texts, context, top: top);
+
+  // Reads the row `texts` from `rest`, the texts that the patterns of a template left of it, and adds the
+  // fields they took. Some apps join a payment's amount and date in one text, which is read as if its parts
+  // were texts of their own, and some print a date as two texts, which are read as one. The row keeps the
+  // app's texts: they identify it, and a template reads them.
+  ScanRow readRest(
+    List<String> texts,
+    List<String> rest,
+    ScanContext context, {
+    ScanTakenFields taken = const ScanTakenFields(),
+    int? top,
+  }) {
+    List<String> parts = taken.dateText == null
+        ? joinScanDate(rest, context.today, dayFirst: context.dayFirst)
+        : rest;
+    if (taken.amount == null && !parts.any((t) => readScanAmount(t) != null)) {
+      parts = [
+        for (String t in parts)
+          ...splitScanPayment(t, context.today, dayFirst: context.dayFirst) ?? [t],
+      ];
+    }
+    ScanRow row = _readTexts(parts, context, taken, top);
+    return ScanRow(
+      texts: texts,
+      kind: row.kind,
+      fields: row.fields,
+      reason: row.reason,
+      headingDate: row.headingDate,
+      headingText: row.headingText,
+      top: top,
+    );
   }
 
-  ScanRow _readTexts(List<String> texts, ScanContext context, int? top) {
-    if (texts.isEmpty) return ScanRow(texts: texts, kind: ScanRowKind.noise, top: top);
+  ScanRow _readTexts(List<String> texts, ScanContext context, ScanTakenFields taken, int? top) {
+    if (texts.isEmpty && taken.amount == null) return ScanRow(texts: texts, kind: ScanRowKind.noise, top: top);
 
     List<ScanDate?> dates = [
       for (String t in texts) readScanDate(t, context.today, dayFirst: context.dayFirst, wholeText: true),
@@ -209,11 +267,11 @@ class GenericScanRowReader implements ScanRowReader {
       if (dates[i] != null) continue;
       (String, String)? label = balanceLabels[i];
       if (label != null) {
-        ScanAmount? a = readScanAmount(label.$2, textIndex: i);
+        ScanAmount? a = readScanAmount(label.$2, textIndex: i, decimalSeparator: taken.decimalSeparator);
         if (a != null && a.currency != null) balanceAfter[i] = a.signed;
         continue;
       }
-      amounts[i] = readScanAmount(texts[i], textIndex: i);
+      amounts[i] = readScanAmount(texts[i], textIndex: i, decimalSeparator: taken.decimalSeparator);
     }
 
     // A number and its currency in two texts of their own.
@@ -244,8 +302,18 @@ class GenericScanRowReader implements ScanRowReader {
     bool hasAmountText = amounts.any((a) => a != null) || balanceAfter.any((b) => b != null);
     bool hasDate = dates.any((d) => d != null);
 
+    // The total of a month, such as "December 2026" with an amount, is no payment.
+    List<String> spoken = [
+      for (int i = 0; i < texts.length; i++)
+        if (dates[i] == null && amounts[i] == null && currencyOnly[i] == null && texts[i].contains(_letterOrDigit))
+          texts[i],
+    ];
+    if (!hasDate && taken.dateText == null && spoken.isNotEmpty && spoken.every(isScanMonth)) {
+      return ScanRow(texts: texts, kind: ScanRowKind.noise, top: top);
+    }
+
     // A heading holds a date and nothing else that says anything.
-    if (hasDate && !hasAmountText) {
+    if (hasDate && !hasAmountText && taken.amount == null) {
       bool onlyDates = true;
       for (int i = 0; i < texts.length; i++) {
         if (dates[i] == null && !consumedCurrency[i] && texts[i].contains(RegExp(r'[A-Za-z\d]'))) {
@@ -265,7 +333,7 @@ class GenericScanRowReader implements ScanRowReader {
     }
 
     List<ScanAmount> found = [for (ScanAmount? a in amounts) if (a != null) a];
-    if (found.isEmpty) {
+    if (found.isEmpty && taken.amount == null) {
       // A row with only a balance, or with no digits and a single text, is a label, not a payment.
       if (balanceAfter.any((b) => b != null) ||
           (texts.length <= 1 && !texts.first.contains(RegExp(r'\d')))) {
@@ -276,7 +344,7 @@ class GenericScanRowReader implements ScanRowReader {
     }
 
     List<ScanAmount> known = [for (ScanAmount a in found) if (a.currency != null) a];
-    if (known.isEmpty) {
+    if (known.isEmpty && taken.amount == null) {
       bool anyText = found.any((a) => a.currencyText != null);
       return ScanRow(
         texts: texts,
@@ -287,8 +355,11 @@ class GenericScanRowReader implements ScanRowReader {
     }
 
     ScanAmount main;
-    ScanAmount? original;
-    if (known.length == 1) {
+    ScanAmount? original = taken.originalAmount;
+    if (taken.amount case ScanAmount amount) {
+      main = amount;
+      original ??= known.where((a) => a.currency != amount.currency).firstOrNull;
+    } else if (known.length == 1) {
       main = known.first;
     } else {
       List<ScanAmount> inAccount = [
@@ -297,9 +368,11 @@ class GenericScanRowReader implements ScanRowReader {
       List<ScanAmount> others = [
         for (ScanAmount a in known) if (a.currency != context.accountCurrency) a,
       ];
-      if (context.accountCurrency != null && inAccount.length == 1 && others.length == 1) {
+      if (context.accountCurrency != null &&
+          inAccount.length == 1 &&
+          (others.length == 1 || original != null)) {
         main = inAccount.first;
-        original = others.first;
+        original ??= others.first;
       } else {
         return ScanRow(
           texts: texts,
@@ -310,20 +383,21 @@ class GenericScanRowReader implements ScanRowReader {
       }
     }
 
-    Set<int> used = {main.textIndex, if (original != null) original.textIndex};
+    // Every amount with a currency has its place by now, so none of them is a merchant or a note.
+    Set<int> used = {for (ScanAmount a in known) a.textIndex};
     for (int i = 0; i < texts.length; i++) {
       if (consumedCurrency[i] || balanceAfter[i] != null) used.add(i);
     }
-    ScanDate? ownDate;
-    int? mcc;
-    ExternalRowStatus status = ExternalRowStatus.booked;
-    String? dateText;
+    ScanDate? ownDate = taken.date;
+    int? mcc = taken.mcc;
+    ExternalRowStatus status = taken.status ?? ExternalRowStatus.booked;
+    String? dateText = taken.dateText;
     // The texts without the merchant category code.
     List<String> words = [...texts];
     for (int i = 0; i < texts.length; i++) {
       if (used.contains(i)) continue;
       if (dates[i] != null) {
-        if (ownDate == null) {
+        if (dateText == null) {
           ownDate = dates[i];
           dateText = texts[i];
         }
@@ -332,7 +406,7 @@ class GenericScanRowReader implements ScanRowReader {
       }
       int? tag = readScanMcc(texts[i]);
       if (tag != null) {
-        mcc = tag;
+        mcc ??= tag;
         words[i] = withoutScanMcc(texts[i]);
         if (words[i].isEmpty) used.add(i);
         // A comma in the code's description splits it from its closing bracket.
@@ -347,7 +421,9 @@ class GenericScanRowReader implements ScanRowReader {
       }
       ExternalRowStatus? stated = scanStatusOf(texts[i]);
       if (stated != null) {
-        if (stated == ExternalRowStatus.voided || status == ExternalRowStatus.booked) status = stated;
+        if (taken.status == null && (stated == ExternalRowStatus.voided || status == ExternalRowStatus.booked)) {
+          status = stated;
+        }
         used.add(i);
         continue;
       }
@@ -358,14 +434,23 @@ class GenericScanRowReader implements ScanRowReader {
       for (int i = 0; i < texts.length; i++)
         if (!used.contains(i)) words[i],
     ];
-    // Some apps show the first letter of the merchant in a circle before the name.
+    // Some apps show the first letter of the merchant in a circle before the name, and some describe the
+    // icon of its category.
     RegExp letter = RegExp(r'\p{L}', unicode: true);
-    int merchantAt = rest.indexWhere((t) => t.contains(letter) && t.trim().runes.length > 1);
-    if (merchantAt == -1) merchantAt = rest.indexWhere((t) => t.contains(letter));
-    String? merchant = merchantAt == -1 ? null : rest.removeAt(merchantAt);
-    if (merchantAt > 0) rest.removeWhere((t) => t.trim().runes.length == 1 && t.contains(letter));
+    bool isInitial(String t) => t.trim().runes.length == 1 && t.contains(letter);
+    String? merchant = taken.merchant;
+    if (merchant == null) {
+      int merchantAt = rest.indexWhere((t) => t.contains(letter) && !isInitial(t) && !isScanCategoryLabel(t));
+      if (merchantAt == -1) merchantAt = rest.indexWhere((t) => t.contains(letter) && !isInitial(t));
+      if (merchantAt == -1) merchantAt = rest.indexWhere((t) => t.contains(letter));
+      if (merchantAt != -1) merchant = rest.removeAt(merchantAt);
+      if (merchantAt > 0) rest.removeWhere(isInitial);
+    } else {
+      rest.removeWhere(isInitial);
+    }
 
-    bool credit = !main.explicitSign && words.any(hasCreditWord);
+    bool creditWord = [...words, ?taken.merchant, ?taken.note].any(hasCreditWord);
+    bool credit = !main.explicitSign && (taken.credit ?? (creditWord || taken.unsignedIsCredit));
     double signed = main.explicitSign ? main.signed : (credit ? main.value : -main.value);
     double? originalSigned = original == null
         ? null
@@ -384,11 +469,11 @@ class GenericScanRowReader implements ScanRowReader {
       originalAmount: originalSigned,
       originalCurrency: original?.currency,
       merchant: merchant,
-      note: rest.isEmpty ? null : rest.join(" · "),
+      note: taken.note ?? (rest.isEmpty ? null : rest.join(" · ")),
       mcc: mcc,
       status: status,
-      signAssumed: !main.explicitSign && !credit,
-      balanceAfter: balanceAfter.firstWhere((b) => b != null, orElse: () => null),
+      signAssumed: !main.explicitSign && taken.credit == null && !creditWord,
+      balanceAfter: taken.balanceAfter ?? balanceAfter.firstWhere((b) => b != null, orElse: () => null),
     );
     return ScanRow(texts: texts, kind: ScanRowKind.transaction, fields: fields, top: top);
   }

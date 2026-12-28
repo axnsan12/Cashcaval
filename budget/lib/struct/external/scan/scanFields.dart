@@ -205,6 +205,40 @@ ScanDate? readScanDate(String text, DateTime today, {bool dayFirst = true, bool 
   return null;
 }
 
+final RegExp _loneDay = RegExp(r'^\d{1,2}$');
+final RegExp _loneMonth = RegExp("^(?:$_monthNames)\\.?\$");
+final RegExp _loneYear = RegExp(r'^(?:19|20)\d{2}$');
+final RegExp _monthOfYear = RegExp("^(?:$_monthNames)\\.?,?\\s+(?:19|20)\\d{2}\$");
+
+String _foldedDate(String text) => foldDiacritics(text).toLowerCase().trim();
+
+// Returns how many texts from `at` on print one date between them, such as "28" and "DEC" in a column of
+// their own, with or without a year. Returns 0 when they don't.
+int scanDateTexts(List<String> texts, int at) {
+  if (at + 1 >= texts.length) return 0;
+  String first = _foldedDate(texts[at]), second = _foldedDate(texts[at + 1]);
+  bool dayFirst = _loneDay.hasMatch(first) && _loneMonth.hasMatch(second);
+  if (!dayFirst && !(_loneMonth.hasMatch(first) && _loneDay.hasMatch(second))) return 0;
+  return at + 2 < texts.length && _loneYear.hasMatch(texts[at + 2].trim()) ? 3 : 2;
+}
+
+// Returns `texts` with a date that several of them print joined into one text. A row that also prints a
+// whole date in one text stays as it is.
+List<String> joinScanDate(List<String> texts, DateTime today, {bool dayFirst = true}) {
+  for (int i = 0; i + 1 < texts.length; i++) {
+    int count = scanDateTexts(texts, i);
+    if (count == 0) continue;
+    if (texts.any((t) => readScanDate(t, today, dayFirst: dayFirst, wholeText: true) != null)) return texts;
+    String date = texts.sublist(i, i + count).join(" ");
+    if (readScanDate(date, today, dayFirst: dayFirst, wholeText: true) == null) return texts;
+    return [...texts.take(i), date, ...texts.skip(i + count)];
+  }
+  return texts;
+}
+
+// Returns whether `text` names a month of a year, such as "December 2026", which heads the total of a month.
+bool isScanMonth(String text) => _monthOfYear.hasMatch(_foldedDate(text));
+
 // An amount printed in a row.
 class ScanAmount {
   const ScanAmount({
@@ -238,9 +272,15 @@ final RegExp _amountPattern = RegExp(
   caseSensitive: false,
 );
 
+// Find a currency right after or right before a number in the text of a row. After it, the currency can also be
+// the next text on its own.
+final RegExp scanCurrencyAfter =
+    RegExp("^\\s*(?:\\|\\s*(?=(?:$_currencyToken)\\s*(?:\\||\$)))?($_currencyToken)(?![\\p{L}\\d])", unicode: true);
+final RegExp scanCurrencyBefore = RegExp("(?<![\\p{L}\\d])($_currencyToken)\\s*\$", unicode: true);
+
 // Reads `text` as a whole amount: a number with an optional sign and an optional currency code or
 // symbol on either side. Returns null for anything else, a date included.
-ScanAmount? readScanAmount(String text, {int textIndex = 0}) {
+ScanAmount? readScanAmount(String text, {int textIndex = 0, String decimalSeparator = statementDecimalAuto}) {
   String t = text.replaceAll(RegExp(r'[\u00A0\u202F]'), " ").trim();
   bool brackets = false;
   RegExpMatch? bracketed = RegExp(r'^([^()]*)\(([^()]+)\)([^()]*)$').firstMatch(t);
@@ -255,7 +295,7 @@ ScanAmount? readScanAmount(String text, {int textIndex = 0}) {
     return null;
   }
   String? sign = m.namedGroup("s1") ?? m.namedGroup("s2");
-  double? value = parseStatementAmount(m.namedGroup("num")!);
+  double? value = parseStatementAmount(m.namedGroup("num")!, decimalSeparator: decimalSeparator);
   if (value == null) return null;
   return ScanAmount(
     value: value.abs(),
@@ -271,8 +311,15 @@ final RegExp _pieceSeparator = RegExp(r'\n|,\s+|;\s*| · | • | \| ');
 
 // Splits a text that names a whole payment, such as "Corner Shop, -12.34 RON, 23 dec. 2026", into its
 // amount, its date and the words around them. Returns null unless the text holds both an amount with a
-// currency and a date, because either one alone also appears in a merchant's name or a message.
-List<String>? splitScanPayment(String text, DateTime today, {bool dayFirst = true}) {
+// currency and a date, because either one alone also appears in a merchant's name or a message. With
+// `hasAmount` or `hasDate`, a pattern took that one out of the text already, and the other one is enough.
+List<String>? splitScanPayment(
+  String text,
+  DateTime today, {
+  bool dayFirst = true,
+  bool hasAmount = false,
+  bool hasDate = false,
+}) {
   List<(int, int)> pieces = [];
   int start = 0;
   for (RegExpMatch cut in _pieceSeparator.allMatches(text)) {
@@ -290,8 +337,8 @@ List<String>? splitScanPayment(String text, DateTime today, {bool dayFirst = tru
     words = null;
   }
 
-  bool amount = false;
-  bool date = false;
+  bool amount = hasAmount;
+  bool date = hasDate;
   for (int i = 0; i < pieces.length;) {
     int taken = 0;
     if (!amount && readScanAmount(text.substring(pieces[i].$1, pieces[i].$2))?.currency != null) {
@@ -331,6 +378,12 @@ final RegExp _balanceLabel =
   if (m == null) return null;
   return (text.trim().substring(0, m.end).replaceAll(RegExp(r'[:\-\s]+$'), ""), text.trim().substring(m.end));
 }
+
+final RegExp _categoryLabel = RegExp(r'^categor(?:ia|ie|y)\b\s*[:\-]?\s*\S', caseSensitive: false);
+
+// Returns whether a text names the category that the app gave the payment, such as "Category: Transport".
+// Apps describe the icon of a category this way.
+bool isScanCategoryLabel(String text) => _categoryLabel.hasMatch(text.trim());
 
 // Status words that mark a payment as not final, folded to lower case.
 const List<String> scanPendingWords = [

@@ -628,8 +628,12 @@ down and back up. Then:
 3. **Fields by shape**, in code and the same for every app: an amount with a sign and a currency
    code or symbol, dates (numeric, Romanian and English month names, relative words), an
    `MCC=NNNN` tag, status words ("Pending", "În procesare"). A text that joins an amount and a date,
-   such as "-12.34 RON, 23 dec. 2026", is read as its parts. The first remaining text is the
-   merchant, without the brackets that hold its MCC. Rows whose currency is not a known code or symbol are dropped, which keeps prices on
+   such as "-12.34 RON, 23 dec. 2026", is read as its parts, and a date that several texts print, such as
+   "28" above "DEC", is read as one. The first remaining text is the
+   merchant, without the brackets that hold its MCC. A text that names a category, such as "Categoria
+   transport" from the description of an icon, becomes a note when another text can be the merchant. A row
+   with a month and an amount, such as "DECEMBRIE 2026 | -2.310,40 RON", is the total of that month and no
+   payment. Rows whose currency is not a known code or symbol are dropped, which keeps prices on
    non-transaction screens out.
 4. **The account header** (account name, IBAN, balance) is not a transaction. Its balance becomes an
    `appScreen` balance, shown in the balance history with the user's readings (EA-40): "Available
@@ -687,8 +691,11 @@ such rows. Gemini is never asked to parse the user's data, only to describe the 
    scrolls or is tapped, and its text with the digits masked on their own (up to 150 lines). It
    shows Gemini which texts form one row and which view is the list. It is a data part of its own in
    the sheet and in the Prompt Preview, and turning it off sends the rows alone.
+   What the built-in rules read from each sample row goes along as a data part of its own, made from the
+   same masked rows.
 2. Gemini returns a template (a regex per field with named groups, number separators, sign words,
-   void statuses, the heading shape) and its own expected parse of every sample row. Month names,
+   void statuses, the heading shape) and its own expected parse of every sample row. It writes a pattern
+   only for what the built-in rules read wrong or miss (item 7). Month names,
    currency codes and number formats stay in Cashcaval's code; the template holds only what belongs to
    the app.
 3. Cashcaval runs the template on-device on the samples and compares the result with Gemini's expected
@@ -708,12 +715,24 @@ such rows. Gemini is never asked to parse the user's data, only to describe the 
 6. A Gemini project with prepaid billing and no credit refuses every call with HTTP 402; Cashcaval says
    so plainly (§5.9).
 7. A template is a pattern per field, not one pattern per row: each of amount, original amount, date,
-   merchant, note, status, MCC and balance after has its own expression with named groups, matched
-   against the texts of a row joined with " | ". An `MCC=NNNN` tag is left out of the merchant whatever
-   the pattern takes. When the amount pattern fits several places, the first one with a known currency
-   outside the merchant is the amount, and a sign right in front of it counts even when the pattern
-   leaves it out. The self-check compares the captured date text, and then looks for dates that the
-   template and Gemini both missed (§7.8). The repair round is a second request and goes through the Ask
+   merchant, note, status, MCC and balance after can have its own expression with named groups, matched
+   against the texts of a row joined with " | ".
+   - **Every pattern is optional.** A field without one is automatic. The patterns take their texts out of
+     the row first, and the built-in rules read the texts that are left. They also read a field whose
+     pattern doesn't match a row, and headings, labels and month totals. A template with nothing set reads
+     like the built-in rules alone.
+   - **A row that the amount pattern doesn't match is left out**, because a guessed amount is worse than none.
+   - **A pattern says where a field stands, and Cashcaval reads what stands there.** The amount's group can
+     hold the number alone or the whole amount, with the sign and the currency on either side. A sign or a
+     currency right next to it counts even when the pattern leaves it out. A date can span several texts.
+   - When the amount pattern fits several places, the first one in the account's currency outside the
+     merchant is the amount, then the first with a known currency. An amount in another currency that is
+     left becomes the original amount, and an original amount is never in the account's currency.
+   - What is left of a text that lost a part is split again, so the amount in "Corner Shop, -12.34 RON,
+     23 dec. 2026" is found when a pattern took the date.
+   - An `MCC=NNNN` tag is left out of the merchant whatever the pattern takes.
+
+   The self-check compares the captured date text, and then reads the samples with later months (§7.8). The repair round is a second request and goes through the Ask
    AI sheet like the first, so every call to Gemini starts with the user's tap on Send.
 8. A template can also say where the list is: `list_view_id` and `list_class` name the scrollable
    node whose children are the rows, for an app whose list is not the node with the most rows. The
@@ -722,7 +741,8 @@ such rows. Gemini is never asked to parse the user's data, only to describe the 
    structure, and when the search finds the same list without it.
 9. The user can write or edit a template by hand (EA-19 and the source page's Template row). The
    editor lists the fields as text (the eight patterns, the heading and ignore patterns, the list
-   hint, the decimal separator, the words and the unsigned rule) and reads a saved scan again
+   hint, the decimal separator, the words and the unsigned rule). An empty pattern says "Automatic", and
+   Save stays off while nothing is set. The editor reads a saved scan again
    with the template as it stands, a moment after each change: the rows it reads, and the rows it
    leaves out with their reasons. When no screen reads as a transaction list, it says what the
    closest screen reads as, for example that rows lack a date. Nothing leaves the phone. Saving
@@ -2986,13 +3006,15 @@ class AiRequest {
   all: Gemini leaves it out, or writes the month's name into the pattern. A day above 12 stays above 12,
   so Gemini still sees whether the day or the month comes first. When the real dates don't show it, the
   masked ones don't either.
+- What the built-in rules read from each of these rows, as a data part of its own. The template needs a
+  pattern only for what they read wrong or miss (§5.4).
 - The answer: a template (a regex per field with named groups, number separators, sign words, void
   statuses, the heading shape) and Gemini's own parse of every sample row.
-- Self-check: Cashcaval runs the template on the samples and compares with Gemini's parse field by
-  field (dates by their printed text). Gemini's own parse can miss what its template misses, so the
-  device checks two more things itself: a row whose text the app recognises as a date must get one,
-  unless headings give the dates, and the template must read the same rows with the dates of each of the
-  next twelve months, whose names can be longer or have no dot. Cashcaval corrects small slips itself: it
+- Self-check: Cashcaval runs the template, with the built-in rules for the fields without a pattern, on the
+  samples and compares with Gemini's parse field by field (dates by their printed text). The template must
+  also read the same rows with the dates of each of the next twelve months, whose names can be longer or
+  have no dot, and in a list without headings every payment that prints a date must get one. Gemini's own
+  parse can miss the same dates, so the comparison alone doesn't show that. Cashcaval corrects small slips itself: it
   adds the group that a pattern lacks, makes the dot after a month name optional and lets the day in
   front of the name have one digit. The decimal separator comes from the amounts when they show it. A
   currency that Gemini's parse gives by its symbol or word ("lei"), and an amount without its decimal

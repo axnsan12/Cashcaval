@@ -115,6 +115,30 @@ void main() {
       expect(body, contains("RON"));
     });
 
+    test("the request says what the built-in rules read from the masked rows", () {
+      ScanTemplateSession session = newSession();
+      List<String> lines = session.buildRequest(model: "m").data[1].split("\n");
+      expect(lines, hasLength(invented.length + 1));
+      expect(lines[1], "[1] noise");
+      expect(lines[2], allOf(startsWith("[2] transaction, date "), contains("merchant Starbucks"), endsWith("status pending")));
+      expect(lines[2], contains("amount ${session.samples[1][2].split(" ").first}"));
+      expect(lines[4], "[4] heading, date Azi");
+    });
+
+    test("a date that two texts print stays a real date", () {
+      List<List<String>> rows = [
+        for (int day in [3, 14, 28]) ["$day", "DEC", "Cafe Luna", "-9,50 RON"],
+      ];
+      List<List<String>> masked = maskScanSamples(rows, seed: 7);
+      for (int i = 0; i < rows.length; i++) {
+        expect(masked[i][0], isNot(rows[i][0]));
+        expect(masked[i][0].length, rows[i][0].length);
+        expect(int.parse(masked[i][0]), inInclusiveRange(1, 28));
+        expect(masked[i].sublist(1, 3), ["DEC", "Cafe Luna"]);
+        expect(masked[i][3], isNot(rows[i][3]));
+      }
+    });
+
     test("turning masking off sends the real rows", () {
       ScanTemplateSession session = newSession(mask: false);
       String body = jsonEncode(GeminiClient.encodeBody(session.buildRequest(model: "m")));
@@ -217,7 +241,7 @@ void main() {
       ..["heading_pattern"] = null
       ..["ignore_patterns"] = [r"^Recent activity$", r"^Azi$"];
 
-    test("rejects a template that misses the dates the rows print, even when Gemini misses them too", () {
+    test("reads the dates of the rows without a date pattern", () {
       ScanTemplateSession session = newSession();
       Map<String, Object?> answer = answerFor(session.samples, template: withoutHeadings());
       for (Map row in answer["rows"] as List) {
@@ -225,10 +249,25 @@ void main() {
         row["date_text"] = null;
       }
       ScanTemplateAttempt attempt = session.evaluate(answer);
-      expect(attempt.rejection?.kind, ScanTemplateRejectionKind.disagrees);
-      expect(attempt.rejection!.disagreements.map((d) => d.field), ["date", "date", "date"]);
-      expect(attempt.rejection!.disagreements.map((d) => d.index), [1, 2, 4]);
-      expect(session.buildRequest(model: "m").data[2], contains("the template gave none"));
+      expect(attempt.rejection?.toJson(), isNull);
+      for (int i in [1, 2, 4]) {
+        expect(attempt.template!.readRow(invented[i], testScanContext()).date, isNotNull);
+      }
+    });
+
+    test("accepts a template with nothing set when the built-in rules read every row right", () {
+      ScanTemplateSession session = newSession();
+      ScanTemplateAttempt attempt = session.evaluate(answerFor(session.samples, template: {
+        for (String key in templateJson().keys)
+          key: switch (key) {
+            "decimal_separator" => "auto",
+            "unsigned_is_credit" => false,
+            _ when key.endsWith("_words") || key == "ignore_patterns" => <String>[],
+            _ => null,
+          },
+      }));
+      expect(attempt.rejection?.toJson(), isNull);
+      expect(attempt.template!.isEmpty, isTrue);
     });
 
     test("settles the decimal separator, the currency's name and a missing separator by itself", () {
@@ -244,14 +283,84 @@ void main() {
       expect(attempt.template!.decimalSeparator, ".");
     });
 
-    test("rejects a date pattern that names the month", () {
-      ScanTemplateSession session = newSession();
-      ScanTemplateAttempt named = session.evaluate(
-        answerFor(session.samples, template: templateJson()..["date_pattern"] = r"\| (?<date>\d{1,2} dec)(?: \||$)"),
+    test("rejects a template that leaves a payment without the date it prints", () {
+      ScanTemplateSession sessionOf(List<List<String>> samples) => ScanTemplateSession(
+            samples: samples,
+            context: testScanContext(),
+            accountCurrency: "ron",
+            maskSeed: 42,
+            mask: false,
+          );
+      Map<String, Object?> answer({String? date, String? firstKind}) => {
+            "template": {
+              for (String key in ["ignore_patterns", "debit_words", "credit_words", "pending_words", "void_words"])
+                key: <String>[],
+              "decimal_separator": ".",
+              "unsigned_is_credit": false,
+              "date_pattern": date,
+            },
+            "rows": [
+              for (int i = 0; i < 2; i++)
+                if (i == 0 && firstKind != null)
+                  {"row": 1, "kind": firstKind}
+                else
+                  {"row": i + 1, "kind": "transaction", "amount": -10.5, "currency": "RON", "merchant": "Shop"},
+            ],
+          };
+      // Neither the rules nor Gemini's own parse see the date.
+      ScanTemplateSession session = sessionOf([
+        for (int i = 0; i < 2; i++) ["Shop", "posted 1$i dec by card", "-10.50 RON"],
+      ]);
+      List<ScanDisagreement> missed = session.evaluate(answer()).rejection!.disagreements;
+      expect(missed.map((d) => (d.index, d.field, d.expected)), [
+        (0, "date", 'the date in "posted 10 dec by card"'),
+        (1, "date", 'the date in "posted 11 dec by card"'),
+      ]);
+      expect(session.evaluate(answer(date: r"posted (?<date>\d{1,2} [^\d\s]+)")).rejection?.toJson(), isNull);
+      // Headings give the date, and a row can print none at all.
+      expect(
+        sessionOf([
+          ["Azi"],
+          ["Shop", "posted 10 dec by card", "-10.50 RON"],
+        ]).evaluate(answer(firstKind: "heading")).rejection?.toJson(),
+        isNull,
       );
+      expect(
+        sessionOf([
+          for (int i = 0; i < 2; i++) ["Shop", "Ref TX2026$i", "-10.50 RON"],
+        ]).evaluate(answer()).rejection?.toJson(),
+        isNull,
+      );
+    });
+
+    test("rejects a date pattern that names the month, when only the pattern finds the date", () {
+      ScanTemplateSession session = ScanTemplateSession(
+        samples: [
+          for (int i = 0; i < 3; i++) ["Shop $i", "posted 1$i dec by card", "-1$i.50 RON"],
+        ],
+        context: testScanContext(),
+        accountCurrency: "ron",
+        maskSeed: 42,
+        mask: false,
+      );
+      Map<String, Object?> answerWith(String pattern) => {
+            "template": {
+              for (String key in ["ignore_patterns", "debit_words", "credit_words", "pending_words", "void_words"])
+                key: <String>[],
+              "decimal_separator": ".",
+              "unsigned_is_credit": false,
+              "date_pattern": pattern,
+            },
+            "rows": [
+              for (int i = 0; i < 3; i++)
+                {"row": i + 1, "kind": "transaction", "date_text": "1$i dec", "amount": -10.5 - i, "currency": "RON", "merchant": "Shop $i"},
+            ],
+          };
+      ScanTemplateAttempt named = session.evaluate(answerWith(r"posted (?<date>\d{1,2} dec)"));
       expect(named.rejection?.kind, ScanTemplateRejectionKind.disagrees);
       expect(named.rejection!.disagreements.map((d) => d.field).toSet(), {"date in a later month"});
       expect(named.rejection!.disagreements.first.expected, endsWith(" jan"));
+      expect(session.evaluate(answerWith(r"posted (?<date>\d{1,2} [^\d\s]+)")).rejection?.toJson(), isNull);
     });
 
     test("corrects a pattern without its group and a dot that not every month has", () {
@@ -309,7 +418,7 @@ void main() {
       expect(listOf(null, "history"), isNull);
     });
 
-    test("finds a missed date that shares its text with the amount", () {
+    test("reads a date that shares its text with the amount, whatever its pattern misses", () {
       List<List<String>> samples = [
         for (int i = 0; i < 4; i++) ["Shop $i", "-1$i.50 RON, 1$i dec. 2026"],
       ];
@@ -327,18 +436,19 @@ void main() {
                 {"row": i + 1, "kind": "transaction", "amount": -10.5 - i, "currency": "RON", "merchant": "Shop $i"},
             ],
           };
-      ScanTemplateAttempt none = session.evaluate(answerWith(null));
-      expect(none.rejection!.disagreements.map((d) => d.field).toSet(), {"date"});
-      expect(none.rejection!.disagreements.first.expected, "10 dec. 2026");
-      ScanTemplateAttempt named = session.evaluate(answerWith(r"(?<date>\d+ dec\. \d+)"));
-      expect(named.rejection!.disagreements.map((d) => d.field).toSet(), {"date in a later month"});
-      // Not every short name has a dot, and Romanian writes September with four letters.
-      expect(session.evaluate(answerWith(r"(?<date>\d+ [^ ]+[.] \d{4})")).rejection!.disagreements.first.expected,
-          "10 may 2027");
-      expect(session.evaluate(answerWith(r"(?<date>\d+ [a-z]{3}\.? \d{4})")).rejection!.disagreements.first.expected,
-          "10 sept. 2027");
-      ScanTemplateAttempt good = session.evaluate(answerWith(r"(?<date>\d+ [^\d\s]+ \d{4})"));
-      expect(good.rejection?.toJson(), isNull);
+      for (String? pattern in [
+        null,
+        r"(?<date>\d+ dec\. \d+)",
+        // Not every short name has a dot, and Romanian writes September with four letters.
+        r"(?<date>\d+ [^ ]+[.] \d{4})",
+        r"(?<date>\d+ [a-z]{3}\.? \d{4})",
+        r"(?<date>\d+ [^\d\s]+ \d{4})",
+      ]) {
+        ScanTemplateAttempt attempt = session.evaluate(answerWith(pattern));
+        expect(attempt.rejection?.toJson(), isNull, reason: pattern);
+        ScanRow later = attempt.template!.readRow(["Shop 1", "-11.50 RON, 11 sept. 2027"], testScanContext());
+        expect((later.date, later.fields!.merchant), (DateTime(2027, 9, 11), "Shop 1"), reason: pattern);
+      }
     });
 
     test("rejects a template whose result differs from Gemini's parse", () {
@@ -358,9 +468,10 @@ void main() {
       expect(session.canRepair, true);
       AiRequest second = session.buildRequest(model: "m");
       expect(second.data.first, first.data.first);
-      expect(second.data.length, 3);
-      expect(second.data[2], contains("amount"));
-      expect(second.dataLabels.length, 3);
+      expect(second.data.length, 4);
+      expect(second.data[1], first.data[1]);
+      expect(second.data[3], contains("amount"));
+      expect(second.dataLabels.length, 4);
     });
 
     test("an accepted repair ends the session with a template", () {

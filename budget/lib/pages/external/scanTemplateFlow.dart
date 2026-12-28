@@ -101,6 +101,7 @@ Future<ScanTemplateResult?> askAiForScanTemplate(
           model: model,
           labels: [
             "scan-template-sample-label".tr(),
+            "scan-template-rules-label".tr(),
             "scan-template-structure-label".tr(),
             "scan-template-previous-label".tr(),
             "scan-template-wrong-label".tr(),
