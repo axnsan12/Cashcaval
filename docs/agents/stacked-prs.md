@@ -9,6 +9,11 @@ Most changes don't need a stack: they branch from `main` and merge on their own.
 needs code from another that isn't merged yet, or when the maintainer wants several changes to land
 together. Every pull request in a stack adds work whenever one below it changes, so keep stacks short.
 
+Stacks are built with [`gh stack`](https://docs.github.com/en/pull-requests/reference/stacked-prs-cli-commands),
+GitHub's extension for its command line tool. Install it once per machine with
+`gh extension install github/gh-stack`. It rebases and pushes all branches of a stack at once, and links the pull
+requests on GitHub. The merge itself is a push ([Merging](#merging)).
+
 ## The course of a stack
 
 1. **Parallel work.** Every step is written in a child session of its own, on its own branch. The branches
@@ -30,7 +35,8 @@ later fix in a lower step then makes every step above it rebase and push again.
 - **Branching point**: the commit of `main` that the steps start from.
 - **Below / above**: the step that another one is based on is below it. The bottom one targets `main`.
 - **Tip**: the last commit of a step's branch.
-- **Old base**: the commit a branch was last rebased on, at first the branching point. Every rebase needs it.
+- **Old base**: the commit a branch was last rebased on, at first the branching point. Comparing a step before and
+  after a rebase needs it.
 - **Frozen**: green and finished, with another pull request already building on that exact tip.
 
 ## Roles
@@ -39,7 +45,8 @@ later fix in a lower step then makes every step above it rebase and push again.
   does both review rounds, passes tips from one step to the next while stacking, and does the merge when
   the maintainer asks for it.
 - **Each step has one owner**: a child session that the coordinator starts, with its own worktree and
-  branch. Only the owner commits to that branch or pushes it. A subagent can't own a step, because the
+  branch. Only the owner commits to that branch. The coordinator rebases and pushes the branches of the
+  whole stack, and tells the owners before it does. A subagent can't own a step, because the
   maintainer can't open it, talk to it or come back to it later. Inside a session, subagents can still help
   with searches and reviews.
 - **The maintainer** talks to each session directly: to answer its questions, give feedback and approve its
@@ -93,74 +100,81 @@ the steps that are ready.
 1. **Fix the order.** A step that others need goes low. A step that changes the database schema goes as
    high as it can, so that few steps have to be rebased over it, and only one step adds a given schema
    version.
-2. **Rebase each step once, from the bottom up.** The bottom step goes onto the current `main`, and every
-   other one onto the tip of the step below. Follow the steps under
-   [Changing a pull request that has others above it](#changing-a-pull-request-that-has-others-above-it),
-   with the branching point as the old base, or the other step's old tip for a step that started from one.
-   Nothing is pushed yet: worktrees share one repository, so each step can rebase on the local branch of
-   the step below.
+2. **Put the branches in line**, from the bottom to the top:
+
+   ```
+   gh stack init --base main <bottom branch> <next branch> … <top branch>
+   gh stack rebase
+   ```
+
+   The bottom step goes onto the current `main`, and every other one onto the tip of the step below. Only a
+   step's own commits are replayed, whether it started from the branching point or from another step. Each
+   branch is rebased in the worktree that has it checked out, so every worktree has to be clean. On a
+   conflict, follow [Changing a pull request that has others above it](#changing-a-pull-request-that-has-others-above-it)
+   from step 3 on. Nothing is pushed yet.
 3. **Run the full test suite once, on the top tip.** The coordinator runs it with the analyzer when every
    step is in the line, and compiles the Android build when Android files changed. A failure goes to the
    owner of the code. After its fix, only the tests that failed and those of the fix run again.
 4. **Open the pull requests**, from the bottom up, when that run is clean. Each step has one, against the
-   branch of the step below:
+   branch of the step below, never all of them against `main`. Then link them, in the same order:
 
    ```
+   gh stack push
    gh pr create --base <branch below> --head <this branch>
+   gh stack link <bottom number> <next number> … <top number>
    gh pr checks <number> --watch
    ```
 
-   GitHub then shows only this step's changes, and links the pull requests into a stack. CI runs the full
-   suite on each of them, whatever its base is, so the next one doesn't wait for it. A red one gets its fix
-   as described below.
+   GitHub then shows only this step's changes, and the stack on each pull request. `gh stack link` corrects
+   a wrong base. `gh stack submit` would open the pull requests too, but as drafts with generated titles.
+
+   CI runs the full suite on each of them, whatever its base is, so the next one doesn't wait for it. A red
+   one gets its fix as described below.
 
 ## Changing a pull request that has others above it
 
 A fix goes on the pull request that owns the code, not on the top one. Everything above it then has to be
-rebased, from the bottom up. Collect all known fixes for the stack before starting, so that each branch
-is rebased and pushed once.
+rebased. Collect all known fixes for the stack before starting, so that the stack is rebased and pushed once.
 
-For each pull request, starting with the one directly above the change:
-
-1. **Rebase** the step's own commits onto the new tip below it:
+1. **Note the tips**, for the comparison in step 4: `gh stack view --json` lists each branch with its commit
+   and its base.
+2. **Rebase** everything above the change, when its commits are on their branches:
 
    ```
-   git rebase --onto <new tip below> <old base>
+   gh stack rebase --no-trunk --upstack <lowest changed branch>
    ```
 
-   A plain `git rebase` can replay commits that belong to the steps below.
-2. **Resolve the usual conflicts.** Two steps often touch the same places:
+   `--no-trunk` leaves `main` out. Without it, the stack also moves onto the current `main`.
+3. **Resolve the conflicts** in the worktree that the command names, stage the files there, and go on with
+   `gh stack rebase --continue`. `gh stack rebase --abort` puts all branches back as they were. Two steps
+   often touch the same places:
    - `translations.csv`: keep each step's keys as one block at the end, then run
      `generate-translations.py`. Never merge the generated JSON by hand.
    - `cashcavalChangelog.dart`, the settings defaults and key lists, `aiPrompts.dart` and the plans in
      `docs/`.
    - The drift files: regenerate them (AGENTS.md §4). The schema dump holds a timestamp that differs on
      every run. When only that differs, keep the committed files.
-3. **Check that nothing was lost.** Each of the step's commits should be unchanged, apart from the
+4. **Check that nothing was lost.** Each of a step's commits should be unchanged, apart from the
    conflicts that were resolved:
 
    ```
    git range-diff <old base>..<old tip> <new tip below>..<new tip>
    ```
 
-4. **Run** the analyzer, and the tests for the fix and for the conflicts that were resolved. Compile the
-   Android build when Android files changed. The full suite is left to CI.
-5. **Push once**, from the bottom up, when every branch above the change is rebased:
+5. **Run** the analyzer, and the tests for the fix and for the conflicts that were resolved. Compile the
+   Android build when Android files changed. The full suite is left to CI. Then **push once**. All branches
+   go together, or none does:
 
    ```
-   git push --force-with-lease
+   gh stack push
    gh pr checks <number> --watch
    ```
-
-   Force-pushing a branch in the middle of a stack is fine. The pull requests above it show conflicts or
-   extra commits until they are rebased too.
 
 6. **Update the description**: the new tests, what the fixes changed, and what is still unchecked.
 7. **Report the green tip.** The branch is then frozen. An owner who finds a problem later tells the
    coordinator before pushing.
 
-Steps 1 to 4 need no push, because a step can rebase on the local branch of the step below. When the tip
-below changes after all, repeat from step 1.
+Only step 5 pushes. When a tip changes after all, repeat from step 1.
 
 ## Second round review
 
@@ -205,7 +219,7 @@ doesn't cover a version bump, a tag or a release (AGENTS.md §8).
    git merge-base --is-ancestor <tip below> <tip>
    ```
 
-   When `main` has moved, rebase the stack from the bottom, as for a fix.
+   When `main` has moved, run `gh stack rebase` without `--no-trunk`, and go on as for a fix.
 3. **Scan the whole diff and the commit messages** for what never goes in the repository (AGENTS.md §9).
 4. **Move `main` forward** to the top tip:
 
@@ -213,9 +227,9 @@ doesn't cover a version bump, a tag or a release (AGENTS.md §8).
    git push origin <top tip SHA>:refs/heads/main
    ```
 
-   This is a fast-forward, so every commit keeps its SHA and its CI result. Never force it. Don't use the
-   merge buttons with squash or rebase: they write new commits, and the pull requests above then no longer
-   match.
+   This is a fast-forward, so every commit keeps its SHA and its CI result. Never force it. Don't use
+   `gh stack merge` or the merge buttons: with every method, also rebase, they write new commits, and
+   branches that build on the old ones then no longer match.
 5. **Leave the pull requests as they are.** They don't have to target `main` first, and GitHub refuses to
    change the branch that a pull request in a stack targets (`gh pr edit --base`). Once `main` contains
    their commits, it marks all of them as merged by itself within about a minute, and deletes their
