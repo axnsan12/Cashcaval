@@ -177,8 +177,8 @@ void main() {
     expect(find.text("Supermarket"), findsOneWidget);
     expect(find.text("4 items"), findsOneWidget);
     expect(find.text("Food, Home, 1 transfer"), findsOneWidget);
-    expect(find.byType(CompositeItemRow), findsNWidgets(4));
-    expect(shownHeight(tester, "Bread"), 0);
+    // A receipt that was never opened doesn't build its items.
+    expect(find.byType(CompositeItemRow), findsNothing);
     // The leg in Savings is a plain row that names its receipt and the account that paid.
     TransactionEntry leg = tester.widget<TransactionEntry>(find.byWidgetPredicate(
         (w) => w is TransactionEntry && w.transaction.walletFk == "savings"));
@@ -210,6 +210,8 @@ void main() {
     expect(icon(), "home");
     // The category line still names the categories of the items.
     expect(find.text("Food, Home, 1 transfer"), findsOneWidget);
+    await tester.tap(find.byKey(ValueKey("composite-chevron-$compositePk")));
+    await tester.pumpAndSettle();
     // Items outside the receipt's category carry a chip with theirs.
     CompositeItemRow row(String name) => tester.widget<CompositeItemRow>(find.byWidgetPredicate(
         (w) => w is CompositeItemRow && w.item.name == name));

@@ -386,7 +386,7 @@ void main() {
               .ancestor(of: find.text("Show people"), matching: find.byType(SizeTransition))
               .first)
           .height;
-      expect(switchHeight(), 0);
+      expect(find.text("Show people"), findsNothing);
       expect(find.text("Tag Icons"), findsOneWidget);
 
       await tester.tap(card(2), warnIfMissed: false);

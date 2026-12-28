@@ -567,11 +567,13 @@ void main() {
           .widget<AnimatedExpanded>(
               find.ancestor(of: field, matching: find.byType(AnimatedExpanded)))
           .expand;
-      expect(fieldOpen(), isFalse);
+      expect(field, findsNothing);
       await tester.tap(find.byTooltip("search"));
       await pumpFrames(tester);
       expect(find.byTooltip("search"), findsNothing);
       expect(fieldOpen(), isTrue);
+      // The user can type right away.
+      expect(tester.testTextInput.isVisible, isTrue);
       expect(
           tester.widget<TextField>(field).decoration?.hintText ??
               tester.widget<TextField>(field).decoration?.labelText,

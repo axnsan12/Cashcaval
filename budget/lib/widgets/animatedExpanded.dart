@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+// Shows `child` while `expand` is true, and grows or shrinks between the two. The child isn't built before it is shown for
+// the first time, because long lists hold a collapsed part in each row. After that it stays, with its state.
 class AnimatedExpanded extends StatefulWidget {
   final Widget child;
   final bool expand;
@@ -25,6 +27,7 @@ class _AnimatedExpandedState extends State<AnimatedExpanded>
   late AnimationController expandController;
   late Animation<double> sizeAnimation;
   late Animation<double> fadeAnimation;
+  late bool wasShown = widget.expand;
 
   @override
   void initState() {
@@ -59,6 +62,7 @@ class _AnimatedExpandedState extends State<AnimatedExpanded>
 
   void _runExpandCheck() {
     if (widget.expand) {
+      wasShown = true;
       expandController.forward();
     } else {
       expandController.reverse();
@@ -79,7 +83,7 @@ class _AnimatedExpandedState extends State<AnimatedExpanded>
         axis: widget.axis,
         axisAlignment: 1.0,
         sizeFactor: sizeAnimation,
-        child: widget.child,
+        child: wasShown ? widget.child : const SizedBox.shrink(),
       ),
     );
   }
