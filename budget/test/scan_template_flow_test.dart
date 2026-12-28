@@ -8,6 +8,8 @@ import 'package:budget/struct/external/scan/classifier.dart';
 import 'package:budget/struct/external/scan/scanBridge.dart';
 import 'package:budget/struct/external/scan/scanDiagnostics.dart';
 import 'package:budget/struct/external/scan/scanRun.dart';
+import 'package:budget/struct/external/scan/scanSource.dart';
+import 'package:budget/struct/external/scan/templateInterpreter.dart';
 import 'package:budget/struct/ai/geminiClient.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
@@ -157,7 +159,7 @@ void main() {
     } catch (_) {}
   });
 
-  Future<void> openPreview(WidgetTester tester) async {
+  Future<void> openPreview(WidgetTester tester, {ScanTemplate? stored}) async {
     phoneScreen(tester, width: 360, height: 3000);
     FinanceDatabase db = await openTestDatabase(tester);
     ExternalAccount account = await dbRun(
@@ -209,6 +211,7 @@ void main() {
         scanContext: context,
         store: store,
         appVersion: "5.2.0",
+        template: stored == null ? null : StoredScanTemplate(pk: "stored", template: stored, appVersion: "5.2.0"),
       ),
     );
     await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-preview-ask-gemini"))));
@@ -216,6 +219,22 @@ void main() {
   }
 
   Finder sheetShown() => find.text("Agree and Send");
+
+  Future<void> tapKey(WidgetTester tester, String key) async {
+    await tester.ensureVisible(find.byKey(ValueKey(key)));
+    await tester.tap(find.byKey(ValueKey(key)));
+  }
+
+  // Opens the editor from the preview and returns the amount pattern that it holds.
+  Future<String> amountInEditor(WidgetTester tester) async {
+    Finder amount = find.descendant(
+      of: find.byKey(const ValueKey("scan-editor-scan-editor-amount")),
+      matching: find.byType(EditableText),
+    );
+    await tapKey(tester, "scan-preview-edit-template");
+    await settleIo(tester, until: appears(amount));
+    return tester.widget<EditableText>(amount).controller.text;
+  }
 
   testWidgets('nothing is sent until Send is pressed on the sheet, which shows the masked rows', (tester) async {
     await openPreview(tester);
@@ -347,5 +366,69 @@ void main() {
     expect(find.byKey(const ValueKey("scan-preview-candidate")), findsNothing);
     ScanSessionMeta meta = (await dbRun(tester, store.list)).single;
     expect(meta.verdict, ScanSessionVerdict.templateFailed);
+
+    // The rejected template is in the editor.
+    expect(find.textContaining("The template is in the editor"), findsOneWidget);
+    expect(await amountInEditor(tester), r"(?<sign>[-+])?(?<amount>[\d.,]+) (?<currency>[A-Z]{3})");
+    expect(find.byKey(const ValueKey("scan-editor-counts")), findsOneWidget);
+  });
+
+  testWidgets('a template whose patterns can\'t be used is in the editor after the repair is declined', (tester) async {
+    answer = (body) {
+      Map<String, Object?> bad = answerFromRequest(body);
+      (bad["template"] as Map)["amount_pattern"] = r"(?<amount>[\d.,]+";
+      return bad;
+    };
+    await openPreview(tester);
+    await tapKey(tester, "scan-preview-ask-gemini");
+    await settleIo(tester, until: appears(sheetShown()));
+    await tester.tap(find.text("Agree and Send"));
+    await settleIo(tester, until: appears(find.text("The template didn't match")));
+    await tester.tap(find.text("Cancel"));
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-preview-template-failed"))));
+
+    expect(await amountInEditor(tester), r"(?<amount>[\d.,]+");
+    expect(find.text("This template can't be used yet"), findsOneWidget);
+  });
+
+  testWidgets('a template that passes the check can be edited, and turning it down empties the editor', (tester) async {
+    await openPreview(tester);
+    expect(find.text("Write a template by hand"), findsOneWidget);
+    await tapKey(tester, "scan-preview-ask-gemini");
+    await settleIo(tester, until: appears(sheetShown()));
+    await tester.tap(find.text("Agree and Send"));
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-preview-candidate"))));
+    await settleScanPreview(tester);
+
+    expect(find.text("Edit the template by hand"), findsOneWidget);
+    expect(await amountInEditor(tester), startsWith("(?<sign>[-+])?"));
+    await tester.binding.handlePopRoute();
+    await settleIo(tester, until: disappears(find.byKey(const ValueKey("scan-editor-result"))));
+    await tapKey(tester, "scan-preview-discard-template");
+    await settleScanPreview(tester);
+    expect(find.text("Write a template by hand"), findsOneWidget);
+  });
+
+  testWidgets('asking warns first when the editor holds a template, and Cancel keeps it', (tester) async {
+    ScanTemplate stored = ScanTemplate(fields: {"amount": r"(?<amount>none)"});
+    await openPreview(tester, stored: stored);
+    await tapKey(tester, "scan-preview-ask-gemini");
+    await settleIo(tester, until: appears(find.text("Replace the template in the editor?")));
+    expect(find.textContaining("its changes will be lost"), findsOneWidget);
+    expect(find.textContaining("Scans are read with the saved template"), findsOneWidget);
+    await tester.tap(find.text("Cancel"));
+    await settleIo(tester, until: disappears(find.text("Replace the template in the editor?")));
+    expect(sheetShown(), findsNothing);
+    expect(sent, isEmpty);
+
+    await tapKey(tester, "scan-preview-ask-gemini");
+    await settleIo(tester, until: appears(find.text("Replace the template in the editor?")));
+    await tester.tap(find.text("Replace"));
+    await settleIo(tester, until: appears(sheetShown()));
+    expect(sent, isEmpty);
+    // Leaving the sheet asks nothing and keeps the template.
+    await tester.tap(find.text("Cancel"));
+    await settleIo(tester, until: disappears(sheetShown()));
+    expect(await amountInEditor(tester), r"(?<amount>none)");
   });
 }

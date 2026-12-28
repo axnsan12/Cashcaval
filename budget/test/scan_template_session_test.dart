@@ -181,6 +181,22 @@ void main() {
       expect(session.canRepair, false);
     });
 
+    test("keeps the latest template that the model wrote, also one that was rejected", () {
+      ScanTemplateSession session = newSession();
+      expect(session.drafted, isNull);
+      // The pattern doesn't compile, and the answer lacks its rows.
+      session.evaluate({
+        "template": {...templateJson(amount: r"(?<amount>\d+"), "debit_words": "Plata", "decimal_separator": 3},
+      });
+      expect(session.attempts.single.accepted, isFalse);
+      expect(session.drafted!.fields["amount"], r"(?<amount>\d+");
+      expect(session.drafted!.debitWords, isEmpty);
+      expect(session.drafted!.decimalSeparator, "auto");
+      // An answer without a template leaves the one before.
+      session.evaluate({"rows": []});
+      expect(session.drafted!.fields["amount"], r"(?<amount>\d+");
+    });
+
     test("rejects an answer that does not follow the schema, and asks once more", () {
       ScanTemplateSession session = newSession();
       ScanTemplateAttempt attempt = session.evaluate({"template": {}, "rows": []});

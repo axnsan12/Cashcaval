@@ -33,6 +33,8 @@ class ScanTemplateResult {
   final String? error;
 
   bool get failed => template == null && !cancelled;
+  // The latest template that the model wrote, also one that failed the self-check.
+  ScanTemplate? get drafted => template ?? session.drafted;
 }
 
 // Asks the user and Gemini for a template for `samples`, once and, when the self-check finds

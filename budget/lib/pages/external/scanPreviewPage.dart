@@ -25,6 +25,7 @@ import 'package:budget/struct/external/scan/templateInterpreter.dart';
 import 'package:budget/widgets/bottomButtonBar.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
+import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/settingsContainers.dart';
@@ -73,6 +74,9 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
   // The sample rows the candidate was checked on, as they were sent.
   List<List<String>> candidateSamples = const [];
   StoredScanTemplate? template;
+  // The last template that Gemini wrote, also one that failed the self-check, until the user saves a template
+  // or turns it down.
+  ScanTemplate? drafted;
   // The last asking ended in a template that failed the self-check.
   bool askFailed = false;
   bool busy = false;
@@ -137,6 +141,27 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
       candidate == null &&
       (offerScanTemplate(outcome) || offerScanTemplateRefresh(outcome, template, widget.appVersion));
 
+  // The template that the editor opens with.
+  ScanTemplate? get inEditor => drafted ?? template?.template;
+
+  // Asks before Gemini's template takes the place of the one in the editor.
+  Future<bool> confirmReplace() async {
+    dynamic confirmed = await openPopup(
+      context,
+      title: "scan-template-replace".tr(),
+      description: [
+        "scan-template-replace-description".tr(),
+        if (template != null) "scan-template-replace-saved".tr(),
+      ].join(" "),
+      icon: externalIcon(Icons.warning_amber_outlined, Icons.warning_amber_rounded),
+      onCancel: () => popRoute(context, false),
+      onCancelLabel: "cancel".tr(),
+      onSubmit: () => popRoute(context, true),
+      onSubmitLabel: "replace".tr(),
+    );
+    return confirmed == true;
+  }
+
   Future<void> askAi() async {
     if (busy) return;
     List<List<String>> samples = pickScanSamples(widget.result.readings);
@@ -144,6 +169,8 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
       openSnackbar(SnackbarMessage(title: "scan-template-no-samples".tr(), icon: Icons.info_outline));
       return;
     }
+    if (inEditor != null && !await confirmReplace()) return;
+    if (!mounted || busy) return;
     setState(() => busy = true);
     int? screen = pickWorstScanScreen(widget.result.readings)?.sequence;
     ScanTemplateResult? asked = await askAiForScanTemplate(
@@ -158,9 +185,12 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
     );
     if (!mounted) return;
     setState(() => busy = false);
-    if (asked == null || asked.cancelled) return;
+    if (asked == null || (asked.cancelled && asked.drafted == null)) return;
     if (asked.template == null) {
-      setState(() => askFailed = true);
+      setState(() {
+        drafted = asked.drafted ?? drafted;
+        askFailed = true;
+      });
       return;
     }
     ScanOutcome again = readScanAgain(widget.result, widget.scanContext, asked.template!);
@@ -174,6 +204,7 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
     setState(() {
       askFailed = false;
       candidate = asked.template;
+      drafted = asked.template;
       candidateSamples = asked.session.samples;
       outcome = again;
       preview = built;
@@ -200,13 +231,14 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
     setState(() {
       template = stored;
       candidate = null;
+      drafted = null;
       busy = false;
     });
     await loadPreview();
   }
 
-  // Opens the template editor on this scan's screens. The saved template is stored for the app at
-  // once and the scan is read with it.
+  // Opens the template editor on this scan's screens, with Gemini's template when there is one. The saved
+  // template is stored for the app at once and the scan is read with it.
   Future<void> editTemplate() async {
     if (busy) return;
     List<ScanSessionMeta> sessions = [
@@ -221,7 +253,7 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
       session: sessions.where((s) => s.id == sessionId).firstOrNull,
       sessions: sessions,
       store: widget.store,
-      template: template?.template,
+      template: inEditor,
       saveLabel: "scan-preview-use-template".tr(),
     );
     if (saved == null || !mounted) return;
@@ -242,6 +274,7 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
     setState(() {
       template = stored;
       candidate = null;
+      drafted = null;
       askFailed = false;
       outcome = readScanAgain(widget.result, widget.scanContext, edited);
       busy = false;
@@ -252,6 +285,7 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
   void discardTemplate() {
     setState(() {
       candidate = null;
+      drafted = null;
       outcome = widget.result.outcome;
     });
     loadPreview();
@@ -301,6 +335,7 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
     setState(() {
       template = stored;
       candidate = null;
+      drafted = null;
       askFailed = false;
       outcome = readScanSnapshots(widget.result.snapshots, widget.scanContext, stored?.template);
     });
@@ -450,9 +485,12 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
           Padding(
             padding: const EdgeInsetsDirectional.only(top: 4),
             child: TextFont(
-              text: "scan-template-failed-description".tr(),
+              text: [
+                "scan-template-failed-description".tr(),
+                if (drafted != null) "scan-template-failed-edit".tr(),
+              ].join(" "),
               fontSize: 13,
-              maxLines: 6,
+              maxLines: 10,
               textColor: externalSecondaryText(context),
             ),
           ),
@@ -590,12 +628,12 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
               onTap: askAi,
             ),
           ),
-        if (candidate == null && (offerAsk || template != null || noRows || outcome.rejected.isNotEmpty))
+        if (offerAsk || inEditor != null || noRows || outcome.rejected.isNotEmpty)
           Padding(
             padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 6),
             child: Button(
               key: const ValueKey("scan-preview-edit-template"),
-              label: template == null ? "scan-preview-write-template".tr() : "scan-preview-edit-template".tr(),
+              label: (inEditor == null ? "scan-preview-write-template" : "scan-preview-edit-template").tr(),
               expandedLayout: true,
               color: Theme.of(context).colorScheme.secondaryContainer,
               textColor: Theme.of(context).colorScheme.onSecondaryContainer,

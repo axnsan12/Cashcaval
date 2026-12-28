@@ -695,6 +695,11 @@ such rows. Gemini is never asked to parse the user's data, only to describe the 
    parse. Rows that disagree go back to Gemini once for a repair. A template that still disagrees is
    not used.
 4. Cashcaval shows the scan preview parsed with the template and asks the user to confirm it.
+   Whatever the check says, "Edit the template by hand" opens the editor with Gemini's latest template,
+   so the user can correct one that was rejected, also one whose patterns can't be used. It stays there
+   until the user saves a template, turns it down or leaves the preview. When the editor already holds a
+   template, saved or from Gemini, "Ask AI" first warns that it will be replaced and its changes lost. The saved template
+   keeps reading scans until another one is saved.
 5. The template is stored per app package and app version, with the samples it was built and checked
    on (`external_parse_templates`, kind `scan`). Later scans parse on-device with no call. When the
    share of unparsed rows rises after an app update, the preview offers to ask again. A source has one
@@ -1234,7 +1239,7 @@ the source; the rows below them go with the parent (§6.5).
 | Statement file not kept, such as on a full device | Preview, after an import | "The file wasn't kept" | Try again. The import stays |
 | A reading far from Cashcaval, or with the wrong sign | Record balance sheet | "Did the app show available credit?" | Change "Shown as", or save anyway |
 | Scan rows don't parse (over 20 %) | Scan preview | "Most rows couldn't be read." | Ask AI for a template, Cancel |
-| A template that fails its self-check after one repair | Scan preview | "Gemini's template doesn't read the samples the way Gemini does. Cashcaval won't use it." | Try again later, Cancel |
+| A template that fails its self-check after one repair | Scan preview | "Gemini's template doesn't read the samples the way Gemini does. Cashcaval won't use it." | Correct it in the editor, try again later, Cancel |
 | Rows hidden from accessibility services | Scan source | "Meridian Pay hides its rows from Cashcaval." | None; use statements or notifications |
 | Accessibility service turned off | Scan source | "Scanning is off in Android's settings." | Turn on |
 | API key rejected (HTTP 401) | Source | "The Splitwise key no longer works." | Paste a new key |

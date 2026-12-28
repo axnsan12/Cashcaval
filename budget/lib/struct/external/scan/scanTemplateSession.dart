@@ -253,7 +253,8 @@ String _correctedPattern(String pattern, String group) {
 }
 
 // Builds a template from a schema-valid answer's `template` object, with `decimalSeparator` in place of
-// the answer's when it is given, and without the answer's list when `keepList` is false.
+// the answer's when it is given, and without the answer's list when `keepList` is false. A value of another
+// type than the schema's is left out.
 ScanTemplate scanTemplateFromAnswer(Map<String, Object?> answer, {String? decimalSeparator, bool keepList = true}) {
   Map template = (answer["template"] as Map);
   String? pattern(String key) {
@@ -262,7 +263,7 @@ ScanTemplate scanTemplateFromAnswer(Map<String, Object?> answer, {String? decima
   }
 
   List<String> strings(String key) =>
-      [for (Object? v in (template[key] as List?) ?? const []) if (v is String && v.isNotEmpty) v];
+      [if (template[key] case List values) for (Object? v in values) if (v is String && v.isNotEmpty) v];
 
   return ScanTemplate(
     fields: {
@@ -284,7 +285,7 @@ ScanTemplate scanTemplateFromAnswer(Map<String, Object?> answer, {String? decima
       null => null,
     },
     ignorePatterns: strings("ignore_patterns"),
-    decimalSeparator: decimalSeparator ?? template["decimal_separator"] as String? ?? "auto",
+    decimalSeparator: decimalSeparator ?? pattern("decimal_separator") ?? "auto",
     debitWords: strings("debit_words"),
     creditWords: strings("credit_words"),
     pendingWords: strings("pending_words"),
@@ -342,6 +343,7 @@ class ScanTemplateAttempt {
   // The answer as Gemini returned it.
   final Object? answer;
   final ScanTemplateRejection? rejection;
+  // The template of the answer, also of a rejected one. Null when the answer holds none.
   final ScanTemplate? template;
 
   bool get accepted => rejection == null;
@@ -398,6 +400,8 @@ class ScanTemplateSession {
   bool get canRepair => repairing && attempts.length < 2;
   ScanTemplateAttempt? get accepted =>
       attempts.isNotEmpty && attempts.last.accepted ? attempts.last : null;
+  // The latest template that the model wrote, whether the check accepted it or not.
+  ScanTemplate? get drafted => attempts.reversed.map((a) => a.template).nonNulls.firstOrNull;
 
   // Returns the request for the next round, with the built-in or the user's prompt.
   //
@@ -453,6 +457,13 @@ class ScanTemplateSession {
     }
   }
 
+  // Returns the template of an answer that doesn't follow the schema, or null when it holds no pattern.
+  ScanTemplate? _templateIn(Object? answer) {
+    if (answer is! Map || answer["template"] is! Map) return null;
+    ScanTemplate template = scanTemplateFromAnswer(answer.cast<String, Object?>());
+    return template.fields.isEmpty && template.headingPattern == null ? null : template;
+  }
+
   // Checks an answer, runs the template on the samples and records the attempt.
   ScanTemplateAttempt evaluate(Object? answer) {
     ScanTemplateAttempt attempt = _evaluate(attempts.length + 1, answer);
@@ -466,7 +477,10 @@ class ScanTemplateSession {
 
     List<String> problems = validateAgainstSchema(scanTemplateResponseSchema(), answer);
     if (problems.isNotEmpty) {
-      return reject(ScanTemplateRejection(ScanTemplateRejectionKind.schema, detail: problems.take(3).join("; ")));
+      return reject(
+        ScanTemplateRejection(ScanTemplateRejectionKind.schema, detail: problems.take(3).join("; ")),
+        template: _templateIn(answer),
+      );
     }
     Map<String, Object?> map = (answer as Map).cast<String, Object?>();
     ScanTemplate template = scanTemplateFromAnswer(map);
