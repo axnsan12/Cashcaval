@@ -21,7 +21,6 @@ class ReconcileAttempt {
     required this.request,
     required this.bankRows,
     required this.cashcavalRows,
-    required this.otherRows,
     required this.hadDifference,
     this.hidden = true,
     required this.at,
@@ -33,7 +32,6 @@ class ReconcileAttempt {
   final AiRequest request;
   final int bankRows;
   final int cashcavalRows;
-  final int otherRows;
   // Whether the request carried a balance difference to explain. The amount is in the request text.
   final bool hadDifference;
   // Whether the request hid people's names and long numbers. The user can turn that off.
@@ -66,11 +64,16 @@ class ReconcileAttempts {
 
 ReconcileAttempts reconcileAttempts = ReconcileAttempts();
 
-// The text of `request` as it was sent: what the questions are about, then each question.
+// The text of `request` as it was sent: the questions that went out first, the instructions, the rows and the functions.
 String reconcileRequestText(AiRequest request) => [
+      if (request.first case AiRequest first) ...[
+        first.instructions,
+        for (AiQuestion q in first.questions ?? const []) "${q.id}: ${q.text}\nYes: ${q.yes}\nNo: ${q.no}",
+      ],
       request.instructions,
-      for (AiQuestion q in request.questions ?? const [])
-        "${q.id}: ${q.text}\nYes: ${q.yes}\nNo: ${q.no}",
+      ...request.data,
+      for (AiFunction f in request.functions)
+        "${f.name}: ${f.description}\n${const JsonEncoder.withIndent("  ").convert(f.parameters)}",
     ].join("\n\n");
 
 // Builds the bundle of `attempt`: a report with the counts and the outcome of each check, the request
@@ -84,10 +87,8 @@ DiagnosticsBundle buildReconcileDiagnostics(ReconcileAttempt attempt, {Diagnosti
   report.facts["model"] = attempt.request.model;
   report.facts["bankRows"] = attempt.bankRows;
   report.facts["cashcavalRows"] = attempt.cashcavalRows;
-  report.facts["otherRows"] = attempt.otherRows;
   report.facts["hadDifference"] = attempt.hadDifference;
   report.facts["hidden"] = attempt.hidden;
-  report.facts["questions"] = attempt.request.questions?.length ?? 0;
   report.add(DiagnosticsStage("request", ok: true, data: {"characters": reconcileRequestText(attempt.request).length}));
   Object? error = attempt.error;
   if (error != null) {

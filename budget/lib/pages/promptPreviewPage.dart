@@ -80,8 +80,17 @@ List<_QuestionGroup> _questionGroups(List<AiQuestion> questions) {
 String _prettySchema(Map<String, Object?> schema) =>
     JsonEncoder.withIndent("  ").convert(schema);
 
+// Returns what the request says about a function.
+String _functionText(AiFunction function) =>
+    function.name + "\n" + function.description + "\n" + _prettySchema(function.parameters);
+
 // Returns the whole request as plain text, for Copy Text.
-String promptPreviewText(AiRequest request) {
+String promptPreviewText(AiRequest request) => [
+      _previewText(request),
+      if (request.first case AiRequest first) _previewText(first),
+    ].join("\n\n");
+
+String _previewText(AiRequest request) {
   StringBuffer text = StringBuffer();
   text.writeln(_modelLine(request));
   text.writeln();
@@ -116,6 +125,11 @@ String promptPreviewText(AiRequest request) {
     text.writeln(attachment.name + " · " + attachmentDescription(attachment));
   }
   text.writeln();
+  if (request.functions.isNotEmpty) {
+    text.writeln("gemini-functions".tr());
+    text.write(request.functions.map(_functionText).join("\n\n"));
+    return text.toString();
+  }
   text.writeln("gemini-response-format".tr());
   text.write(request.responseSchema == null
       ? "gemini-plain-text".tr()
@@ -165,6 +179,19 @@ class PromptPreviewPage extends StatelessWidget {
       ),
       listWidgets: [
         PromptPreviewContent(request: request),
+        if (request.first case AiRequest first) ...[
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 18, end: 18, top: 26, bottom: 4),
+            child: TextFont(
+              key: const ValueKey("prompt-preview-first"),
+              text: "gemini-yes-no-questions".tr(),
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+              maxLines: 3,
+            ),
+          ),
+          PromptPreviewContent(request: first),
+        ],
         SizedBox(height: 110 * MediaQuery.textScalerOf(context).scale(1)),
       ],
     );
@@ -258,7 +285,16 @@ class PromptPreviewContent extends StatelessWidget {
             ),
             for (AiAttachment attachment in request.attachments)
               PromptPreviewAttachmentRow(attachment: attachment),
-            _SectionHeader(
+            if (request.functions.isNotEmpty) ...[
+              _SectionHeader(
+                title: "gemini-functions".tr(),
+                note: request.functions.length.toString(),
+              ),
+              for (AiFunction function in request.functions) ...[
+                PromptSentText(text: _functionText(function)),
+                SizedBox(height: 8),
+              ],
+            ] else _SectionHeader(
               title: "gemini-response-format".tr(),
               note: request.responseSchema == null
                   ? "gemini-plain-text".tr()

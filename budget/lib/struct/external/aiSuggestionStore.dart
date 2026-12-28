@@ -72,18 +72,27 @@ class ReconcileRun {
     required this.missing,
     required this.breakdown,
     this.difference,
+    this.found,
+    this.model,
+    this.advice,
   });
 
   final DateTime at;
   final int bankRows;
   final int cashcavalRows;
-  // How many questions Gemini answered. 0 when no amounts fit, and Gemini wasn't asked.
+  // How many matches the numbers allowed.
   final int asked;
   // The keys of the bank rows that no suggestion found an entry for.
   final List<String> missing;
   final ReconcileBreakdown breakdown;
   // The bank's balance minus Cashcaval's, or null when no difference was known.
   final double? difference;
+  // How many suggestions the answer gave. Null for an answer that an earlier version stored.
+  final int? found;
+  // The model that answered, as the settings name it. Null for an answer that an earlier version stored.
+  final String? model;
+  // What the model said beyond its findings.
+  final String? advice;
 
   Map<String, Object?> toJson() => {
         "at": at.millisecondsSinceEpoch,
@@ -93,6 +102,9 @@ class ReconcileRun {
         "missing": missing,
         "breakdown": breakdown.toJson(),
         if (difference != null) "difference": difference,
+        if (found != null) "found": found,
+        if (model != null) "model": model,
+        if (advice != null) "advice": advice,
       };
 
   // Reads what `toJson` wrote. Returns null for anything else.
@@ -112,6 +124,9 @@ class ReconcileRun {
       ],
       breakdown: breakdown,
       difference: json["difference"] is num ? (json["difference"] as num).toDouble() : null,
+      found: json["found"] is int ? json["found"] as int : null,
+      model: json["model"] is String ? json["model"] as String : null,
+      advice: json["advice"] is String ? json["advice"] as String : null,
     );
   }
 }
@@ -120,33 +135,39 @@ class ReconcileRun {
 const int maxRejectedSuggestions = 2000;
 
 class AiSuggestionStore {
-  AiSuggestionStore({SuggestionStorage? storage, DateTime Function()? clock})
-      : _storage = storage ?? (kIsWeb ? PreferencesSuggestionStorage() : FileSuggestionStorage()),
-        _clock = clock ?? DateTime.now;
+  AiSuggestionStore({SuggestionStorage? storage})
+      : storage = storage ?? (kIsWeb ? PreferencesSuggestionStorage() : FileSuggestionStorage());
 
-  final SuggestionStorage _storage;
-  final DateTime Function() _clock;
+  final SuggestionStorage storage;
+  // Counts the changes, so that a page can follow them.
+  final ValueNotifier<int> changes = ValueNotifier(0);
+  // The last of the reads and writes that wait or run, or null while there is none.
+  Future<void>? _last;
+
   // Runs reads and writes one after another, so two taps never overwrite each other.
-  Future<void> _queue = Future.value();
-
   Future<T> _locked<T>(Future<T> Function() work) {
-    Future<T> result = _queue.then((_) => work());
-    _queue = result.then((_) {}, onError: (Object _) {});
+    Future<T> result = switch (_last) {
+      Future<void> last => last.then((_) => work()),
+      null => work(),
+    };
+    late Future<void> done;
+    done = result.then((_) {}, onError: (Object _) {}).whenComplete(() {
+      if (identical(_last, done)) _last = null;
+    });
+    _last = done;
     return result;
   }
 
   Future<_State> _load() async {
     try {
-      String? text = await _storage.read();
+      String? text = await storage.read();
       if (text == null || text.isEmpty) return _State();
       Object? json = jsonDecode(text);
       if (json is! Map) return _State();
-      DateTime cutoff = _clock().subtract(aiSuggestionLifetime);
       return _State(
         suggestions: [
           for (Object? s in json["suggestions"] is List ? json["suggestions"] as List : const [])
-            if (AiSuggestion.fromJson(s) case AiSuggestion suggestion)
-              if (suggestion.createdAt.isAfter(cutoff)) suggestion,
+            ?AiSuggestion.fromJson(s),
         ],
         rejected: [
           if (json["rejected"] is List)
@@ -166,7 +187,8 @@ class AiSuggestionStore {
     }
   }
 
-  Future<void> _save(_State state) => _storage.write(jsonEncode({
+  Future<void> _save(_State state) async {
+    await storage.write(jsonEncode({
         "version": 1,
         "suggestions": [for (AiSuggestion s in state.suggestions) s.toJson()],
         "rejected": [
@@ -175,6 +197,8 @@ class AiSuggestionStore {
         ],
         "runs": {for (MapEntry<String, ReconcileRun> e in state.runs.entries) e.key: e.value.toJson()},
       }));
+    changes.value++;
+  }
 
   // Returns the suggestions of `accountPk` that wait for the user, newest first.
   Future<List<AiSuggestion>> pending(String accountPk) => _locked(() async {
@@ -204,6 +228,14 @@ class AiSuggestionStore {
           ..removeWhere((s) => s.accountPk == accountPk)
           ..addAll(suggestions);
         state.runs[accountPk] = run;
+        await _save(state);
+      });
+
+  // Removes the suggestions of `accountPk` and what its last answer said. The rejected ones stay rejected.
+  Future<void> clear(String accountPk) => _locked(() async {
+        _State state = await _load();
+        state.suggestions.removeWhere((s) => s.accountPk == accountPk);
+        state.runs.remove(accountPk);
         await _save(state);
       });
 

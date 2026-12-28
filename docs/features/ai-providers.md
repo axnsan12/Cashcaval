@@ -80,7 +80,7 @@ sheet opens the same sheet for one request ([gemini-prompts.md](gemini-prompts.m
 
 **AP-05 All OpenRouter models.** "All OpenRouter Models" on AP-04 loads OpenRouter's list and shows it with a
 search field. It holds only models that can answer: for text, those that read images and follow a JSON
-schema; for decisions, those of the decision list. Batch variants, which answer later, and routers
+schema and call functions; for decisions, those of the decision list. Batch variants, which answer later, and routers
 that pick a model themselves at an unknown price are left out. On
 2026-12-26 that left 247 text and 57 decision models. "Other model ID" takes any ID.
 
@@ -170,6 +170,11 @@ the user picks.
 The decision model follows the same rule by itself, with `gemini-decision-2` and `respan/span-01-lite:free` as
 the defaults. So the text model can come from one provider and the decision model from the other.
 
+Unmatched rows are compared by both ([external-accounts.md](external-accounts.md) §7.8): the decision model judges the rows
+that fit by their numbers, and the text model holds a conversation about the rest, with either provider. For that, the
+decision model always is of the text model's provider, so that the data goes to one provider. A picked one of another
+provider gives way to the default. OpenRouter's list therefore holds only models that also call functions (`tools` and `tool_choice`).
+
 Cashcaval never moves a request to another provider by itself. When one fails, the user picks another model.
 
 ### 5.2 Requests
@@ -190,6 +195,11 @@ The rest of this section is about OpenRouter; the user's own servers are in §5.
 - A PDF is a `file` part, with the `file-parser` plugin set to `native`. A model that can't read a PDF then
   fails. Without the setting, OpenRouter would give the file to another company to read, Mistral, for a fee.
 - No limit on the answer's length is sent. Some models think first, and a limit can use up the answer.
+
+**Conversations** use the same address. The functions are `tools`, with their parameters in standard JSON Schema where
+what is optional stays optional. `tool_choice` is `auto`, or names the one function that the model has to call. Each turn
+of the model goes back as it came, with its `tool_calls` and `reasoning_details`, followed by one `tool` message for each
+call. A turn may take 8 minutes, because the free text model needed almost four for one.
 
 **Decisions** go to `POST https://openrouter.ai/api/v1/decisions`. The instructions are `state` (Gemini:
 `input`), and a question's `criteria` are `true` and `false` (Gemini: `true_description` and
@@ -311,13 +321,12 @@ the code, one entry per model with its kind, its certainty limit and whether it 
 | Model | Kind | Tested for | Certainty limit |
 |---|---|---|---|
 | `google/gemini-3.5-flash-lite` | Text | All uses, through Gemini directly | — |
-| `particle-ai/particle-1:free`, the default; needs training allowed | Text | Receipts, statement and scan templates | — |
+| `particle-ai/particle-1:free`, the default; needs training allowed | Text | Receipts, statement and scan templates, unmatched rows | — |
 | `particle-ai/particle-1` | Text | The same, with the free variant | — |
-| `respan/span-01-lite:free`, the default | Decision | Reconciliation | 50 % |
-| `google/gemini-decision-2` | Decision | Reconciliation, through Gemini directly | 50 % |
+| `respan/span-01-lite:free`, the default | Decision | Yes/no questions about unmatched rows | 50 % |
+| `google/gemini-decision-2` | Decision | The same, through Gemini directly | 50 % |
 
-- The certainty limit is the one of [external-accounts.md](external-accounts.md) §7.8. An untested decision
-  model gets 50 % too. AP-05 marks the tested models. An untested one can be less sure of itself than the
+- The certainty limit is how sure a decision model must be for a yes. An untested one gets 50 % too. AP-05 marks the tested models. An untested one can be less sure of itself than the
   tested ones, and then it suggests less.
 - The list says nothing about uses that a model wasn't tested for. The user's confirmation and the local checks are
   the same for every model.

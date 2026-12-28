@@ -165,7 +165,7 @@ void main() {
 
     test('a request without a schema asks for plain text', () {
       AiRequest request = AiRequest(
-        purpose: AiPurpose.reconcile,
+        purpose: AiPurpose.reconcileRows,
         instructions: "Pair the rows.",
         data: ["row 1"],
         model: "models/gemini-flash-latest",
@@ -239,9 +239,106 @@ void main() {
     });
   });
 
+  group('conversations', () {
+    AiRequest request({String model = "gemini-flash-lite-latest"}) => AiRequest(
+          purpose: AiPurpose.reconcileRows,
+          instructions: "Find what belongs together.",
+          data: ["b1", "a1"],
+          functions: [
+            AiFunction(name: "report", description: "Hands in.", parameters: {"type": "OBJECT", "properties": {}}),
+          ],
+          model: model,
+          temperature: 1,
+        );
+    Map<String, Object?> content(List<Object> parts) => {"role": "model", "parts": parts};
+    String body(Object? content, {String finish = "STOP"}) => jsonEncode({
+          "candidates": [
+            {"content": ?content, "finishReason": finish}
+          ],
+        });
+    Map<String, Object?> called = content([
+      {"text": "Looking.", "thought": true},
+      {
+        "functionCall": {"id": "c1", "name": "report", "args": {"findings": []}},
+        "thoughtSignature": "signed",
+      },
+    ]);
+
+    test('the first request has the functions, and the model picks one', () {
+      Map<String, Object?> sent = GeminiClient.encodeConversation(request(), const []);
+      expect(sent["contents"], hasLength(1));
+      expect(sent["tools"], [
+        {
+          "functionDeclarations": [
+            {"name": "report", "description": "Hands in.", "parameters": {"type": "OBJECT", "properties": {}}},
+          ],
+        },
+      ]);
+      expect(sent["toolConfig"], {
+        "functionCallingConfig": {"mode": "VALIDATED"},
+      });
+      expect(sent["generationConfig"], {
+        "temperature": 1.0,
+        "thinkingConfig": {"thinkingLevel": "medium"},
+      });
+      expect(
+          (GeminiClient.encodeConversation(request(model: "gemini-2.5-flash"), const [])["generationConfig"] as Map)
+              .containsKey("thinkingConfig"),
+          isFalse);
+    });
+
+    test('a later request sends the turn back unchanged, with the result of its call', () async {
+      Recorder recorder = Recorder();
+      GeminiClient client = clientAnswering(recorder, (_) => http.Response(body(called), 200));
+      AiTurn turn = await client.converse(request(), const []);
+      expect(turn.calls.single.name, "report");
+      expect(turn.calls.single.arguments, {"findings": []});
+      expect(turn.text, isEmpty);
+
+      await client.converse(request(), [(turn, [(turn.calls.single, {"ok": true})])], only: "report");
+      Map sent = jsonDecode(recorder.requests.last.body) as Map;
+      expect((sent["contents"] as List).sublist(1), [
+        called,
+        {
+          "role": "user",
+          "parts": [
+            {
+              "functionResponse": {"id": "c1", "name": "report", "response": {"ok": true}},
+            },
+          ],
+        },
+      ]);
+      expect(sent["toolConfig"], {
+        "functionCallingConfig": {
+          "mode": "ANY",
+          "allowedFunctionNames": ["report"],
+        },
+      });
+    });
+
+    test('a turn in words is answered with a request for a call', () {
+      AiTurn turn = GeminiClient.parseTurn(body(content([{"text": "Let me think."}])));
+      expect(turn.calls, isEmpty);
+      expect(turn.text, "Let me think.");
+      List contents = GeminiClient.encodeConversation(request(), [(turn, [])])["contents"] as List;
+      expect(contents.last["parts"], [
+        {"text": "Call a function to go on."},
+      ]);
+    });
+
+    test('an empty turn is malformed, and a withheld one is blocked', () {
+      Matcher fails(AiErrorKind kind) =>
+          throwsA(isA<AiException>().having((e) => e.kind, "kind", kind));
+      expect(() => GeminiClient.parseTurn(body(content([]))), fails(AiErrorKind.malformedAnswer));
+      expect(() => GeminiClient.parseTurn(body(null, finish: "MALFORMED_FUNCTION_CALL")),
+          fails(AiErrorKind.malformedAnswer));
+      expect(() => GeminiClient.parseTurn(body(null, finish: "SAFETY")), fails(AiErrorKind.blocked));
+    });
+  });
+
   group('decisions', () {
     const AiRequest request = AiRequest(
-      purpose: AiPurpose.reconcile,
+      purpose: AiPurpose.reconcileRows,
       instructions: "Rows of a bank account.",
       model: "models/gemini-decision-2",
       questions: [
@@ -328,7 +425,7 @@ void main() {
       Recorder recorder = Recorder();
       await expectLater(
         clientAnswering(recorder, (_) => http.Response("{}", 200)).decide(const AiRequest(
-            purpose: AiPurpose.reconcile, instructions: "", model: "m", questions: [])),
+            purpose: AiPurpose.reconcileRows, instructions: "", model: "m", questions: [])),
         throwsArgumentError,
       );
       expect(recorder.requests, isEmpty);

@@ -43,8 +43,8 @@ String aiPurposeName(AiPurpose purpose) {
       return "gemini-purpose-statement-rows".tr();
     case AiPurpose.scanTemplate:
       return "gemini-purpose-scan-template".tr();
-    case AiPurpose.reconcile:
-      return "gemini-purpose-reconcile".tr();
+    case AiPurpose.reconcileRows:
+      return "gemini-purpose-reconcile-rows".tr();
   }
 }
 
@@ -95,6 +95,14 @@ String currentModelOf(AiModelKind kind, [Map<String, dynamic>? settings]) {
     if (linkedAiProviders.contains(provider)) return defaultModelOf(kind, provider);
   }
   return defaultModelOf(kind);
+}
+
+// Returns the decision model that helps the text model `model`: the picked one when it is of the same provider, and else
+// the default of that provider. So what one use sends goes to one provider, which the user agreed to.
+String decisionModelBeside(String model) {
+  AiProvider provider = aiProviderOf(model);
+  String picked = currentModelOf(AiModelKind.decision);
+  return aiProviderOf(picked) == provider ? picked : defaultModelOf(AiModelKind.decision, provider);
 }
 
 // Names a model with its provider, as the settings and the sheet show it.

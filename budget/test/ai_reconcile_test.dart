@@ -11,94 +11,47 @@ import 'package:budget/struct/external/aiReconcile.dart';
 import 'package:budget/struct/external/aiSuggestionActions.dart';
 import 'package:budget/struct/external/aiSuggestionStore.dart';
 import 'package:budget/struct/external/links.dart';
+import 'package:budget/struct/external/reconcileConversation.dart';
 import 'package:budget/struct/external/matchRunner.dart';
-import 'package:budget/struct/external/matching.dart' show amountDiffersPass;
 import 'package:budget/struct/external/reconcile.dart' show BalanceCheck, loadBalanceCheck;
-import 'package:budget/struct/external/reconcilePairs.dart';
 import 'package:budget/pages/external/aiReconcileFlow.dart';
 import 'package:budget/struct/ai/digitMask.dart';
 import 'package:budget/struct/ai/aiClient.dart';
-import 'package:budget/struct/ai/geminiClient.dart';
-import 'package:budget/struct/ai/aiRequest.dart';
-import 'package:budget/struct/secureSecrets.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 
-import 'helpers/decision_fixture.dart';
 import 'helpers/matching_fixture.dart';
+import 'helpers/reconcile_case.dart';
 import 'helpers/review_harness.dart' show daysAgo;
 import 'helpers/statement_harness.dart' show setUpStatementTests;
 import 'helpers/widget_harness.dart';
 
 // Gemini's suggestions for unmatched rows (EA10, docs/features/external-accounts.md §5.6, §7.8): the
 // pseudonymisation and the leak check, asking and storing, the device-local store, and what a
-// confirmation writes. reconcile_pairs_test.dart covers which rows can belong together. Data is invented,
-// and a fake HTTP client stands in for Gemini.
+// confirmation writes. reconcile_fits_test.dart covers which rows can belong together, and
+// reconcile_conversation_test.dart the conversation. Data is invented, and a script stands in for the model.
 
-final DateTime anchor = DateTime(2026, 11, 5);
-
-ReconcileRow bank(String token, int day, double amount, String text, {String? key}) => ReconcileRow(
-      side: ReconcileSide.bank,
-      key: key ?? "e-$token",
-      date: anchor.add(Duration(days: day)),
-      amount: amount,
-      text: text,
-    );
-
-ReconcileRow own(String token, int day, double amount, String text, {String? key}) => ReconcileRow(
-      side: ReconcileSide.cashcaval,
-      key: key ?? "t:$token",
-      date: anchor.add(Duration(days: day)),
-      amount: amount,
-      text: text,
-    );
-
-ReconcileRow other(String token, int day, double amount, String text) => ReconcileRow(
-      side: ReconcileSide.other,
-      key: "t:$token",
-      date: anchor.add(Duration(days: day)),
-      amount: amount,
-      text: text,
-    );
-
-ReconcileInput sampleInput({double? difference = -31.80}) => ReconcileInput(
-      accountPk: "acc",
-      currency: "ron",
-      decimals: 2,
-      difference: difference,
-      banks: [
-        bank("x1", 3, -49.90, "GadgetHub"),
-        bank("x2", 5, -19.30, "City Parking"),
-        bank("x3", 6, 60.00, "Tudor Sava · pizza friday"),
-        bank("x4", 7, -12.50, "Card fee IBAN RO49AAAA1B31007593840000"),
-        bank("x5", 8, -10.00, "Interest"),
-        bank("x6", 8, -1.50, "Interest tax"),
-        bank("x7", 9, -84.00, "FreshMart"),
-      ],
-      cashcaval: [
-        own("c1", 5, -49.90, "Headphones"),
-        own("c2", 5, -19.30, "Parking"),
-        own("c3", 5, -19.30, "Parking"),
-        own("c4", 9, -11.50, "Interest"),
-        own("c5", 6, 60.00, "Tudor pizza"),
-      ],
-      others: [other("o1", 7, -84.00, "FreshMart")],
-      knownNames: ["Tudor Sava"],
-    );
-
-// What the device makes of the sample rows when Gemini says yes to every question.
-ReconcileOutcome sampleOutcome({DateTime? now}) {
-  ReconcileInput input = sampleInput();
-  List<ReconcileCandidate> candidates = reconcileCandidates(input);
-  return reconcileOutcome(
-    candidates,
-    {for (int i = 0; i < candidates.length; i++) reconcileQuestionId(i): 0.94},
-    input,
-    now: now,
-  );
+// Rows with everything that a reconciliation finds.
+ReconcileCase sampleCase() {
+  CaseBuilder c = CaseBuilder(people: ["Tudor Sava"]);
+  c.bank(3, -49.90, "GadgetHub");
+  c.bank(5, -19.30, "City Parking");
+  c.bank(6, 60.00, "Tudor Sava · pizza friday");
+  c.bank(7, -12.50, "Card fee IBAN RO49AAAA1B31007593840000");
+  c.bank(8, -10.00, "Interest");
+  c.bank(8, -1.50, "Interest tax");
+  c.bank(9, -84.00, "FreshMart");
+  c.entry(5, -49.90, "Headphones");
+  c.entry(5, -19.30, "Parking");
+  c.entry(5, -19.30, "Parking");
+  c.entry(9, -11.50, "Interest");
+  c.entry(6, 60.00, "Tudor pizza");
+  c.other(7, -84.00, "FreshMart");
+  return c.build(difference: -31.80);
 }
+
+// What the device makes of the sample rows when the model is sure of every match.
+ReconcileOutcome sampleOutcome({DateTime? now}) => sureOutcome(sampleCase(), now: now);
 
 AiSuggestion sample(ReconcileKind kind, {DateTime? now}) =>
     sampleOutcome(now: now).suggestions.firstWhere((s) => s.kind == kind);
@@ -108,26 +61,14 @@ ReconcileRun sampleRun(DateTime at) => ReconcileRun(
       bankRows: 6,
       cashcavalRows: 5,
       asked: 7,
-      missing: ["e-x4"],
+      missing: ["e4"],
       breakdown: sampleOutcome().breakdown,
       difference: -31.80,
+      found: 5,
+      model: "m",
+      advice: "Ask the bank.",
     );
 
-class FakeSecretStore implements SecretStore {
-  final Map<String, String> values = {};
-
-  @override
-  Future<String?> read(String key) async => values[key];
-
-  @override
-  Future<void> write(String key, String? value) async {
-    if (value == null || value.isEmpty) {
-      values.remove(key);
-    } else {
-      values[key] = value;
-    }
-  }
-}
 
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -190,17 +131,11 @@ void main() {
       expect(replaced, hasLength(1000));
     });
 
-    test('each request draws its own replacements', () {
-      ReconcileInput input() => ReconcileInput(
-            accountPk: "acc", currency: "ron", decimals: 2, difference: null,
-            banks: [bank("x1", 3, -5.00, "invoice 90314477 ref 7712345678901234")],
-            cashcaval: [own("c1", 3, -5.00, "Invoice")]);
+    test('each question draws its own replacements', () {
+      String sent(ReconcileInput input) =>
+          reconcileText("invoice 90314477 ref 7712345678901234", ReconcileHiding(const [], seed: input.maskSeed));
+      ReconcileInput input() => ReconcileInput(accountPk: "acc", currency: "ron", decimals: 2, difference: null);
       ReconcileInput first = input();
-      List<String> sent(ReconcileInput input) => [
-            for (AiQuestion q
-                in buildReconcileRequest(reconcileCandidates(input), input, model: "m").questions!)
-              q.text,
-          ];
       expect(sent(first), sent(first), reason: "the sheet and the send path show the same text");
       expect(sent(first), isNot(sent(input())));
     });
@@ -261,21 +196,13 @@ void main() {
 
     test('a number that the bank prints in a name is masked and is no leak', () {
       String name = "Tudor Sava 0722 123 456";
-      ReconcileInput input = ReconcileInput(
-        accountPk: "acc",
-        currency: "ron",
-        decimals: 2,
-        difference: null,
-        banks: [bank("x1", 3, -5.00, name), bank("x2", 4, -6.00, "ref 123")],
-        cashcaval: [own("c1", 3, -5.00, "Pizza"), own("c2", 4, -6.00, "Fee")],
-        knownNames: [name],
-      );
-      AiRequest request = buildReconcileRequest(reconcileCandidates(input), input, model: "m");
-      String all = request.questions!.map((q) => q.text).join("\n");
+      CaseBuilder c = CaseBuilder(people: [name]);
+      c.bank(3, -5.00, name);
+      c.bank(4, -6.00, "ref 123");
+      String all = ReconcileScribe(c.build()).firstMessage.join("\n");
       expect(all, contains("Person 1 "));
       expect(all, isNot(contains("0722")));
       expect(all, contains("ref 123"));
-      expect(reconcileRequestLeaks(request, input.knownNames), isEmpty);
       expect(findNameLeaks(["Sava 0722"], [name]), [name]);
     });
   });
@@ -326,6 +253,12 @@ void main() {
       expect(names.apply("Maria Toma gift"), "Person 4 gift");
     });
 
+    test('the placeholders in what a model wrote turn into the names again', () {
+      NamePseudonymiser names = NamePseudonymiser(["Tudor Sava", "TUDOR SAVA", "Ana Pop"]);
+      expect(names.restore("Ask Person 1 or Person 2, not Person 12 or Person 3."),
+          "Ask Tudor Sava or Ana Pop, not Person 12 or Person 3.");
+    });
+
     test('the leak check finds a name that remains, ignoring case and accents', () {
       expect(findNameLeaks(["x1 | 3 | -5.00 | Tudor paid"], ["Tudor Sava"]), ["Tudor Sava"]);
       expect(findNameLeaks(["TURCANU"], ["Ștefan Țurcanu"]), ["Ștefan Țurcanu"]);
@@ -336,28 +269,34 @@ void main() {
   });
 
   group('store', () {
-    test('keeps suggestions for 30 days and drops them after that', () async {
-      DateTime now = DateTime(2026, 12, 1);
+    test('keeps an answer until the user clears it, and what was rejected after that', () async {
+      DateTime old = DateTime(2024, 12, 1);
       MemorySuggestionStorage storage = MemorySuggestionStorage();
-      AiSuggestionStore store = AiSuggestionStore(storage: storage, clock: () => now);
-      await store.replacePending("acc", [sample(ReconcileKind.link, now: now)], sampleRun(now));
-      expect((await store.pending("acc")).single.percent, 94);
-      ReconcileRun run = (await store.runOf("acc"))!;
-      expect(run.toJson(), sampleRun(now).toJson());
-      expect(run.breakdown.missing.amount, -12.50);
-      expect(await store.pending("other"), isEmpty);
-      AiSuggestionStore later = AiSuggestionStore(
-          storage: storage, clock: () => now.add(const Duration(days: 29)));
-      expect(await later.pending("acc"), hasLength(1));
-      AiSuggestionStore expired = AiSuggestionStore(
-          storage: storage, clock: () => now.add(const Duration(days: 31)));
-      expect(await expired.pending("acc"), isEmpty);
+      AiSuggestionStore store = AiSuggestionStore(storage: storage);
+      int changes = 0;
+      store.changes.addListener(() => changes++);
+      AiSuggestion link = sample(ReconcileKind.link, now: old);
+      AiSuggestion group = sample(ReconcileKind.group, now: old);
+      await store.replacePending("acc", [link, group], sampleRun(old));
+      await store.replacePending("other", const [], sampleRun(old));
+      AiSuggestionStore later = AiSuggestionStore(storage: storage);
+      expect((await later.pending("acc")).first.percent, 94);
+      ReconcileRun run = (await later.runOf("acc"))!;
+      expect(run.toJson(), sampleRun(old).toJson());
+      expect((run.breakdown.missing.amount, run.model, run.advice, run.found), (-12.50, "m", "Ask the bank.", 5));
+      await store.reject(link);
+      await store.clear("acc");
+      expect(await store.pending("acc"), isEmpty);
+      expect(await store.runOf("acc"), isNull);
+      expect(await store.runOf("other"), isNotNull);
+      expect(await store.rejected(), {link.fingerprint});
+      expect(changes, 4);
     });
 
     test('a rejected suggestion leaves the list and never comes back', () async {
       DateTime now = DateTime(2026, 12, 1);
       AiSuggestionStore store =
-          AiSuggestionStore(storage: MemorySuggestionStorage(), clock: () => now);
+          AiSuggestionStore(storage: MemorySuggestionStorage());
       AiSuggestion link = sample(ReconcileKind.link, now: now);
       AiSuggestion group = sample(ReconcileKind.group, now: now);
       ReconcileRun run = sampleRun(now);
@@ -375,7 +314,7 @@ void main() {
     test('forgetting an account removes all it holds and keeps the other accounts', () async {
       DateTime now = DateTime(2026, 12, 1);
       MemorySuggestionStorage storage = MemorySuggestionStorage();
-      AiSuggestionStore store = AiSuggestionStore(storage: storage, clock: () => now);
+      AiSuggestionStore store = AiSuggestionStore(storage: storage);
       ReconcileRun run = sampleRun(now);
       AiSuggestion of(String account, String row) => AiSuggestion(
           kind: ReconcileKind.link,
@@ -417,7 +356,7 @@ void main() {
           "runs": {"acc": {"at": 1796000000000, "bank": 1, "cashcaval": 1, "dropped": 0, "summary": "A fee."}},
         });
       AiSuggestionStore store =
-          AiSuggestionStore(storage: storage, clock: () => DateTime(2026, 12, 1));
+          AiSuggestionStore(storage: storage);
       expect(await store.pending("acc"), isEmpty);
       expect(await store.runOf("acc"), isNull);
       expect(await store.rejected(), {"link:a,b"});
@@ -432,166 +371,74 @@ void main() {
   });
 
   group('asking', () {
-    late List<http.Request> sent;
     late AiSuggestionStore store;
-    late double Function(String question) yes;
 
     setUp(() async {
       await loadTestSettings();
-      secretStore = FakeSecretStore()..values[geminiApiKeySecret] = "fake-key";
-      sent = [];
-      yes = (_) => 0.94;
       store = AiSuggestionStore(storage: MemorySuggestionStorage());
+      reconcileAttempts = ReconcileAttempts();
     });
 
-    GeminiClient client() => GeminiClient(
-        httpClient: () => MockClient((request) async {
-              sent.add(request);
-              return decisionResponse(request, yes);
-            }));
+    // Asks about the sample rows. Without `rounds`, the model is sure of every match.
+    Future<ReconcileOutcome> ask(
+        {List<List<AiFunctionCall>>? rounds, AiException? failure, bool hidden = true, AiCancellation? cancellation}) {
+      ReconcileCase subject = sampleCase();
+      ReconcileScribe scribe = ReconcileScribe(subject, hidden: hidden);
+      ScriptedModel model = ScriptedModel(rounds ??
+          [
+            [report(sureOfAll(subject), advice: "Ask the bank.")],
+            [report(const [])],
+          ])
+        ..failure = failure;
+      return sendReconcileConversation(
+              ReconcileConversation(buildReconcileConversation(scribe, model: "m"), scribe),
+              converse: model.converse, store: store, cancellation: cancellation)
+          .then((outcomes) => outcomes.values.single);
+    }
 
-    test('a request that holds a name is sent only with hiding off', () async {
-      ReconcileInput input = sampleInput();
-      List<ReconcileCandidate> candidates = reconcileCandidates(input);
-      AiRequest shown = buildReconcileRequest(candidates, input, model: "m", hidden: false);
-      await expectLater(
-        sendReconcileRequest(shown, candidates, input, client: client(), store: store),
-        throwsA(isA<ReconcileLeakException>()),
-        reason: "hiding is on unless the caller turns it off",
-      );
-      expect(sent, isEmpty);
-      await sendReconcileRequest(shown, candidates, input, client: client(), store: store, hidden: false);
-      expect(sent.single.body, contains("Tudor Sava"));
-      await sendReconcileRequest(
-          buildReconcileRequest(candidates, input, model: "m"), candidates, input,
-          client: client(), store: store);
-      expect(sent.last.body, isNot(contains("Tudor")));
-    });
-
-    test('the suggestions, the difference and the rows left over are stored', () async {
-      ReconcileInput input = sampleInput();
-      List<ReconcileCandidate> candidates = reconcileCandidates(input);
-      AiRequest request = buildReconcileRequest(candidates, input, model: "m");
-      // Gemini doesn't believe that the interest and its tax belong to the entry.
-      yes = (question) => question.contains("Interest tax") ? 0.2 : 0.94;
-      ReconcileOutcome outcome =
-          await sendReconcileRequest(request, candidates, input, client: client(), store: store);
-      expect(outcome.suggestions.map((s) => s.kind), isNot(contains(ReconcileKind.group)));
+    test('the suggestions, the difference, the rows left over and the advice are stored', () async {
+      ReconcileOutcome outcome = await ask();
+      expect(outcome.suggestions.map((s) => s.kind).toSet(),
+          {ReconcileKind.link, ReconcileKind.group, ReconcileKind.duplicate, ReconcileKind.wrongAccount});
       expect((await store.pending("acc")).map((s) => s.fingerprint).toSet(),
           outcome.suggestions.map((s) => s.fingerprint).toSet());
       ReconcileRun run = (await store.runOf("acc"))!;
-      expect([run.asked, run.difference], [candidates.length, -31.80]);
-      expect(run.missing, ["e-x4", "e-x5", "e-x6"]);
-
-      // A rejected pair is not asked about again.
-      AiSuggestion link = outcome.suggestions.firstWhere((s) => s.kind == ReconcileKind.link);
-      await store.reject(link);
-      List<ReconcileCandidate> left = reconcileCandidates(input, rejected: await store.rejected());
-      expect(left, hasLength(candidates.length - 1));
-    });
-  });
-
-  group('a cancelled request', () {
-    late AiSuggestionStore store;
-
-    setUp(() async {
-      await loadTestSettings();
-      secretStore = FakeSecretStore()..values[geminiApiKeySecret] = "fake-key";
-      store = AiSuggestionStore(storage: MemorySuggestionStorage());
-      reconcileAttempts = ReconcileAttempts();
+      expect([run.difference, run.missing, run.model, run.advice, run.found],
+          [-31.80, ["e4"], "m", "Ask the bank.", outcome.suggestions.length]);
     });
 
-    GeminiClient client() => GeminiClient(
-        httpClient: () => MockClient((request) async => decisionResponse(request, (_) => 0.94)));
-
-    test('keeps the suggestions and the attempt of the earlier one', () async {
-      ReconcileInput input = sampleInput();
-      List<ReconcileCandidate> candidates = reconcileCandidates(input);
-      AiRequest request = buildReconcileRequest(candidates, input, model: "m");
-      await sendReconcileRequest(request, candidates, input, client: client(), store: store);
+    test('a cancelled question keeps the answer and the attempt of the earlier one', () async {
+      await ask();
       ReconcileAttempt attempt = reconcileAttempts.of("acc")!;
       int kept = (await store.pending("acc")).length;
-
-      // Cancelling while the answer is on its way ends the request, whatever the answer holds.
-      for (bool readable in [true, false]) {
-        AiCancellation cancellation = AiCancellation();
-        await expectLater(
-          sendReconcileRequest(request, candidates, input,
-              client: GeminiClient(
-                  httpClient: () => MockClient((request) async {
-                        cancellation.cancel();
-                        return readable ? decisionResponse(request, (_) => 0.0) : http.Response("{}", 200);
-                      })),
-              store: store,
-              cancellation: cancellation),
-          throwsA(isA<AiCancelledException>()),
-        );
-        expect(await store.pending("acc"), hasLength(kept));
-        expect(reconcileAttempts.of("acc"), same(attempt));
-      }
+      await expectLater(ask(cancellation: AiCancellation()..cancel()), throwsA(isA<AiCancelledException>()));
+      expect(await store.pending("acc"), hasLength(kept));
+      expect(reconcileAttempts.of("acc"), same(attempt));
     });
-  });
-
-  group('diagnostics', () {
-    late String? unreadable;
-    late AiSuggestionStore store;
-
-    setUp(() async {
-      await loadTestSettings();
-      secretStore = FakeSecretStore()..values[geminiApiKeySecret] = "fake-key";
-      unreadable = null;
-      store = AiSuggestionStore(storage: MemorySuggestionStorage());
-      reconcileAttempts = ReconcileAttempts();
-    });
-
-    GeminiClient client() => GeminiClient(
-        httpClient: () => MockClient((request) async {
-              return unreadable == null
-                  ? decisionResponse(request, (_) => 0.94)
-                  : http.Response(unreadable!, 200);
-            }));
 
     Map<String, String> unzip(DiagnosticsBundle bundle) => {
           for (ArchiveFile f in ZipDecoder().decodeBytes(bundle.toZip()))
             f.name: utf8.decode(f.content as List<int>),
         };
 
-    late ReconcileInput input;
-    late List<ReconcileCandidate> candidates;
-    setUp(() {
-      input = sampleInput();
-      candidates = reconcileCandidates(input);
-    });
-
-    Future<ReconcileOutcome> ask({GeminiClient? through, bool hidden = true}) => sendReconcileRequest(
-        buildReconcileRequest(candidates, input, model: "m", hidden: hidden), candidates, input,
-        client: through ?? client(), store: store, hidden: hidden);
-
-    test('an answer that can\'t be read is a problem that can be sent, with the answer', () async {
-      unreadable = jsonEncode({
-        "answers": {
-          "q1": {"type": "noul", "noul": 0.5}
-        }
-      });
-      await expectLater(ask(), throwsA(isA<AiException>()));
+    test('an answer that can\'t be read is a problem that can be sent, with every call', () async {
+      List<AiFunctionCall> search = [fetch({"source": "bank"})];
+      await expectLater(ask(rounds: List.filled(reconcileRounds, search)), throwsA(isA<AiException>()));
       ReconcileAttempt attempt = reconcileAttempts.of("acc")!;
       expect(attempt.hasProblem, isTrue);
       DiagnosticsBundle bundle = buildReconcileDiagnostics(attempt);
       Map<String, String> files = unzip(bundle);
       expect(files.keys, containsAll(["report.json", "request.txt", "answer.json"]));
       expect(files["request.txt"], reconcileRequestText(attempt.request));
-      expect(files["request.txt"], contains("q1: The bank printed"));
-      expect(files["answer.json"], contains('"q1"'));
+      expect(files["request.txt"], allOf(contains("Unlinked bank rows, 7"), contains("get_transactions: ")));
+      expect(files["answer.json"], contains('"get_transactions"'));
       // The sheet describes the report in the words of this feature, not the statement's.
       expect(bundle.files.first.description, "diagnostics-file-reconcile-report");
       expect(bundle.files.map((f) => f.description), everyElement(startsWith("diagnostics-file-")));
-      Map<String, Object?> report = jsonDecode(files["report.json"]!) as Map<String, Object?>;
-      expect(report["kind"], "reconcile");
-      expect((report["facts"] as Map)["questions"], candidates.length);
-      Map answerStage = (report["stages"] as List).firstWhere((s) => s["stage"] == "answer") as Map;
-      expect(answerStage["ok"], isFalse);
-      expect(answerStage["detail"], "malformedAnswer");
-      expect(bundle.reportHasSecret(["fake-key"]), isFalse);
+      Map<String, Object?> written = jsonDecode(files["report.json"]!) as Map<String, Object?>;
+      expect(written["kind"], "reconcile");
+      Map answerStage = (written["stages"] as List).firstWhere((s) => s["stage"] == "answer") as Map;
+      expect((answerStage["ok"], answerStage["detail"]), (false, "malformedAnswer"));
       expect(bundle.encryptedFileName, startsWith("cashcaval-reconcile-"));
     });
 
@@ -614,9 +461,8 @@ void main() {
     test('a readable answer and a failed call are not offered for sending', () async {
       await ask();
       expect(reconcileAttempts.of("acc")!.hasProblem, isFalse);
-      GeminiClient failing = GeminiClient(
-          httpClient: () => MockClient((request) async => http.Response("{}", 429)));
-      await expectLater(ask(through: failing), throwsA(isA<AiException>()));
+      await expectLater(
+          ask(rounds: const [], failure: const AiException(AiErrorKind.quota)), throwsA(isA<AiException>()));
       expect(reconcileAttempts.of("acc")!.hasProblem, isFalse);
     });
   });
@@ -629,20 +475,27 @@ void main() {
       f = MatchingFixture();
       await f.setUp(matchFrom: daysAgo(60), autoLink: false);
       await loadTestSettings({"selectedWalletPk": "card"});
-      secretStore = FakeSecretStore()..values[geminiApiKeySecret] = "fake-key";
       store = AiSuggestionStore(storage: MemorySuggestionStorage());
     });
 
     tearDown(() => f.db.close());
 
-    // Asks a Gemini that says yes to every question about `input`.
-    Future<ReconcileOutcome> ask(ReconcileInput input) {
-      List<ReconcileCandidate> candidates = reconcileCandidates(input);
-      return sendReconcileRequest(buildReconcileRequest(candidates, input, model: "m"), candidates, input,
-          client: GeminiClient(
-              httpClient: () =>
-                  MockClient((request) async => decisionResponse(request, (_) => 0.94))),
-          store: store);
+    Future<ReconcileCase> load() async =>
+        loadReconcileCase(f.db, [(await f.db.externalAccountsDao.getAccount(f.accountPk))!]);
+
+    // Asks a model that is sure of every match.
+    Future<ReconcileOutcome> ask() async {
+      ReconcileCase subject = await load();
+      ReconcileScribe scribe = ReconcileScribe(subject);
+      return (await sendReconcileConversation(
+              ReconcileConversation(buildReconcileConversation(scribe, model: "m"), scribe),
+              converse: ScriptedModel([
+                [report(sureOfAll(subject))],
+                [report(const [])],
+              ]).converse,
+              store: store))
+          .values
+          .single;
     }
 
     Future<void> seed() async {
@@ -660,23 +513,19 @@ void main() {
 
     Future<List<ExternalMatchDecision>> decisions() => f.db.select(f.db.externalMatchDecisions).get();
 
-    test('the rows of both sides are compared, and only texts that can match go out', () async {
+    test('the rows of both sides go out, with names and long numbers hidden', () async {
       await seed();
-      ExternalAccount account = (await f.db.externalAccountsDao.getAccount(f.accountPk))!;
-      ReconcileInput input = await loadReconcileInput(f.db, account);
-      expect(input.banks.map((r) => r.text.toLowerCase()),
+      ReconcileCase subject = await load();
+      expect(subject.banks.map((r) => r.text.toLowerCase()),
           containsAll(["gadgethub · headphones order 7731204455", "tudor sava · pizza friday"]));
-      expect(input.cashcaval.map((r) => r.text), containsAll(["Headphones", "Parking"]));
-      expect(input.others.map((r) => r.text), ["FreshMart"]);
-      expect(input.knownNames, contains("Tudor Sava"));
-      AiRequest request = buildReconcileRequest(reconcileCandidates(input), input, model: "m");
-      String all = request.questions!.map((q) => q.text).join("\n");
-      // The pizza has no entry with its amount, so nothing about it goes out.
-      expect(all.toLowerCase(), isNot(contains("pizza")));
+      expect(subject.entries.map((r) => r.text), containsAll(["Headphones", "Parking"]));
+      expect(subject.rows.others.map((r) => r.text), ["FreshMart"]);
+      expect(subject.knownNames, contains("Tudor Sava"));
+      String all = ReconcileScribe(subject).firstMessage.join("\n");
+      expect(all, allOf(contains("Person 1 · pizza friday"), contains("-49.90")));
       expect(all, isNot(contains("7731204455")));
-      expect(all, isNot(contains(DateTime.now().year.toString())));
-      expect(all, isNot(contains("49.90")));
-      expect(reconcileRequestLeaks(request, input.knownNames), isEmpty);
+      // The keys of the database stay on the device.
+      expect(all, isNot(contains(subject.banks.first.key)));
     });
 
     test('the difference leaves out what the user entered after the last balance', () async {
@@ -689,10 +538,24 @@ void main() {
       expect(input.difference, closeTo(27.50, 1e-9));
       expect(input.newer, {"t:later": -40});
       BalanceCheck check = (await loadBalanceCheck(f.db, account)).check;
-      ReconcileOutcome outcome = reconcileOutcome(reconcileCandidates(input), const {}, input);
+      ReconcileOutcome outcome = reconcileOutcome(const [], input);
       expect(outcome.difference, closeTo(-12.50, 1e-9));
       expect(outcome.difference, closeTo(check.differenceToExplain, 1e-9));
       expect([outcome.breakdown.missing.amount, outcome.breakdown.extra.count], [-12.50, 0]);
+    });
+
+    test("what Cashcaval has from before the bank's first row isn't lacking at the bank", () async {
+      await f.cashcaval("start", "Balance Correction", 3000, daysAgo(30), category: "0");
+      await f.notify([MatchingFixture.row(daysAgo(20), -12.50, "MONTHLY CARD FEE")]);
+      await f.cashcaval("parking", "Parking", -40, daysAgo(15));
+      await f.db.externalAccountsDao.saveReading(
+          accountPk: f.accountPk, amount: 2987.50, referenceDate: daysAgo(10));
+      ReconcileInput input =
+          await loadReconcileInput(f.db, (await f.db.externalAccountsDao.getAccount(f.accountPk))!);
+      expect(input.cashcaval.map((r) => r.text), ["Parking"]);
+      ReconcileOutcome outcome = reconcileOutcome(const [], input);
+      expect(outcome.difference, closeTo(27.50, 1e-9));
+      expect(outcome.breakdown.unexplained(outcome.difference!), closeTo(0, 1e-9));
     });
 
     test('nothing is written before a confirmation, and a confirmed link writes the decision with the note', () async {
@@ -701,7 +564,7 @@ void main() {
       ReconcileInput input = await loadReconcileInput(f.db, account);
       ReconcileRow x = input.banks.firstWhere((r) => r.text.toLowerCase().startsWith("gadgethub"));
       ReconcileRow c = input.cashcaval.firstWhere((r) => r.text == "Headphones");
-      ReconcileOutcome outcome = await ask(input);
+      ReconcileOutcome outcome = await ask();
       expect(await decisions(), isEmpty, reason: "asking and showing write no decision");
 
       AiSuggestion s = outcome.suggestions.firstWhere((s) => s.kind == ReconcileKind.link);
@@ -721,7 +584,7 @@ void main() {
       ExternalAccount account = (await f.db.externalAccountsDao.getAccount(f.accountPk))!;
       ReconcileInput input = await loadReconcileInput(f.db, account);
       ReconcileRow fresh = input.banks.firstWhere((r) => r.text.toLowerCase() == "freshmart");
-      ReconcileOutcome outcome = await ask(input);
+      ReconcileOutcome outcome = await ask();
       await confirmWrongAccountSuggestion(
           f.db, outcome.suggestions.firstWhere((s) => s.kind == ReconcileKind.wrongAccount));
       Transaction moved = (await f.db.tryGetTransactionFromPk("fresh"))!;
@@ -764,19 +627,14 @@ void main() {
       expect(proposals.map((m) => m.kind), everyElement(ExternalMatchKind.suggested));
       expect(proposals, hasLength(3));
 
-      ReconcileInput input = await loadReconcileInput(f.db, account);
-      List<ReconcileCandidate> candidates = reconcileCandidates(input);
-      expect(candidates, hasLength(5));
-      Map<String, double> yes = {
-        for (var (int i, ReconcileCandidate c) in candidates.indexed)
-          reconcileQuestionId(i): {
-                ("robert hill", "Bob cinema"),
-                ("elena marin", "Lenuta pizza"),
-              }.contains((c.rows.first.text.toLowerCase(), c.rows.last.text))
-              ? 0.96
-              : 0.05,
-      };
-      ReconcileOutcome outcome = reconcileOutcome(candidates, yes, input);
+      ReconcileCase subject = await load();
+      String id(String text) =>
+          subject.rows.byId.values.firstWhere((r) => r.text.toLowerCase() == text.toLowerCase()).id;
+      ReconcileOutcome outcome = subject.outcomeOf(ReconcileFinding.listFrom([
+        finding("same_payment", [id("Robert Hill")], [id("Bob cinema")], textFit: "named"),
+        finding("same_payment", [id("Elena Marin")], [id("Lenuta pizza")], textFit: "named"),
+        finding("same_payment", [id("Gym Titan")], [id("Dentist checkup")], textFit: "unrelated"),
+      ]));
       expect(outcome.suggestions.map((s) => s.entryKeys.single).toSet(), {"t:bob", "t:lenuta"});
       expect(outcome.missing, hasLength(1), reason: "the gym has no sure match");
       // Confirming one of them replaces what the matcher suggested.
@@ -794,12 +652,11 @@ void main() {
       ExternalAccount account = await matched(autoLink: true);
       ReconcileInput input = await loadReconcileInput(f.db, account);
       expect(input.banks, isEmpty);
-      expect([input.cashcaval.length, input.linked.length], [1, 1]);
 
-      AiSuggestion s = (await ask(input)).suggestions.single;
+      AiSuggestion s = (await ask()).suggestions.single;
       expect(s.kind, ReconcileKind.duplicate);
-      expect(s.linkedKey, input.linked.single.key);
       expect(s.entryKeys, [input.cashcaval.single.key]);
+      expect({s.linkedKey, s.entryKeys.single}, {"t:parking-a", "t:parking-b"});
       expect(await applicableSuggestions(f.db, account, [s]), [s]);
       // Without its link, the first entry is no proof that the second one is spare.
       await f.db.externalAccountsDao.updateAccount(account.copyWith(autoLink: false));
@@ -807,13 +664,16 @@ void main() {
       expect(await applicableSuggestions(f.db, account, [s]), isEmpty);
     });
 
-    test('rows that the matcher suggests something else for stay out', () async {
+    test('every open row is in question, whatever the matcher suggests for it', () async {
       await f.notify([MatchingFixture.row(daysAgo(6), -50.50, "RESTAURANT")]);
       await f.cashcaval("dinner", "Dinner", -50.00, daysAgo(6));
-      ExternalAccount account = await matched();
-      expect((await f.db.select(f.db.externalMatches).get()).single.pass, amountDiffersPass);
-      ReconcileInput input = await loadReconcileInput(f.db, account);
-      expect(input.isEmpty, isTrue);
+      await matched();
+      for (ExternalMatchKind kind in ExternalMatchKind.values) {
+        if (kind == ExternalMatchKind.autoLinked) continue;
+        await f.db.update(f.db.externalMatches).write(ExternalMatchesCompanion(kind: Value(kind)));
+        ReconcileCase subject = await load();
+        expect((subject.banks.length, subject.entries.length), (1, 1), reason: kind.name);
+      }
     });
 
     test('an unpaid entry stays out, and a suggestion for one goes stale', () async {
@@ -827,9 +687,9 @@ void main() {
           type: TransactionSpecialType.upcoming);
       ExternalAccount account = await matched();
       ReconcileInput input = await loadReconcileInput(f.db, account);
-      expect([for (ReconcileRow r in input.banks) r.text.toLowerCase()], ["garage"]);
+      expect([for (ReconcileRow r in input.banks) r.text.toLowerCase()], ["streamly", "garage"]);
       expect([for (ReconcileRow r in input.cashcaval) r.key], ["t:parking"]);
-      AiSuggestion s = (await ask(input)).suggestions.single;
+      AiSuggestion s = (await ask()).suggestions.single;
       expect(await applicableSuggestions(f.db, account, [s]), [s]);
       // Its payment is removed before the user confirms the card.
       await (f.db.update(f.db.transactions)..where((t) => t.transactionPk.equals("parking")))
@@ -844,7 +704,7 @@ void main() {
       ReconcileRow x = input.banks.firstWhere((r) => r.text.toLowerCase().startsWith("gadgethub"));
       ReconcileRow c = input.cashcaval.firstWhere((r) => r.text == "Headphones");
       AiSuggestion s =
-          (await ask(input)).suggestions.firstWhere((s) => s.kind == ReconcileKind.link);
+          (await ask()).suggestions.firstWhere((s) => s.kind == ReconcileKind.link);
       await linkExternal(f.db, x.key, entryRefOfKey(c.key));
       expect(await applicableSuggestions(f.db, account, [s]), isEmpty);
     });
@@ -861,7 +721,7 @@ void main() {
         daysApart: 0,
         createdAt: DateTime.now(),
         externalPks: [input.banks.firstWhere((r) => r.text.toLowerCase() == "freshmart").key],
-        otherKeys: [input.others.single.key],
+        otherKeys: ["t:fresh"],
       );
       expect(await applicableSuggestions(f.db, account, [s]), [s]);
       return (account, s);
@@ -897,7 +757,7 @@ void main() {
       expect(await applicableSuggestions(f.db, made.$1, [made.$2]), [made.$2]);
       await linkExternal(f.db, row.externalTransactionPk, entryRefOfKey(made.$2.otherKeys.single));
       expect(await applicableSuggestions(f.db, made.$1, [made.$2]), isEmpty);
-      expect((await loadReconcileInput(f.db, made.$1)).others, isEmpty);
+      expect((await load()).rows.others, isEmpty);
 
       // The entry is free again after the user undoes the link.
       await unlinkExternal(f.db, row.externalTransactionPk);
@@ -923,15 +783,13 @@ void main() {
     test('an equal number in another currency is not sent', () async {
       await seed();
       await f.cashcaval("fresh-euro", "Frischmarkt", -84.00, daysAgo(3), wallet: "euro");
-      ExternalAccount account = (await f.db.externalAccountsDao.getAccount(f.accountPk))!;
       // The case of the currency code does not matter.
       await setCurrency("cash", "RON");
-      ReconcileInput input = await loadReconcileInput(f.db, account);
-      expect(input.others.map((r) => r.key), ["t:fresh"]);
-      AiRequest request = buildReconcileRequest(reconcileCandidates(input), input, model: "m");
-      expect(request.questions!.map((q) => q.text).join("\n"), isNot(contains("Frischmarkt")));
+      ReconcileCase subject = await load();
+      expect(subject.rows.others.map((r) => r.key), ["t:fresh"]);
+      expect(ReconcileScribe(subject).firstMessage.join("\n"), isNot(contains("Frischmarkt")));
       await setCurrency("cash", "eur");
-      expect((await loadReconcileInput(f.db, account)).others, isEmpty);
+      expect((await load()).rows.others, isEmpty);
     });
 
     test('a stored wrong account suggestion in another currency does not fit', () async {

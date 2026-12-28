@@ -37,9 +37,9 @@ A kind joins `builtInAiPrompts` in `struct/ai/aiPrompts.dart` when its feature s
 sending requests. The page then lists it with no further change. Each entry carries the built-in text,
 a name and a one-sentence description (translation keys).
 
-Reconciliation (`reconcile`) has no prompt on the page. It asks a decision model yes/no questions, and
-their wording decides what a probability means ([external-accounts.md](external-accounts.md) §7.8). A
-prompt that a user saved for it in an earlier version is ignored.
+Reconciliation (`reconcileRows`) has no prompt on the page. It is a conversation, whose prompt, functions and checks depend
+on each other ([external-accounts.md](external-accounts.md) §7.8). A prompt that a user saved for reconciliation in an
+earlier version is ignored.
 
 Only the system prompt is editable. The data parts (today's date, category names, sample rows), the
 attachments, the response schema and the temperature stay Cashcaval's. The model is a choice of its own
@@ -105,11 +105,11 @@ Both rows open the same model sheet:
 - The model in use has a tick. When the list lacks it, it comes first.
 - "Other model ID" takes any ID.
 
-**The decision model.** Reconciliation needs a model that answers yes/no questions, which no text model
-does. The Decision Model row under Model holds it, `gemini-decision-2` until the user picks another, and
-the Decision Model row of the Ask AI sheet picks one for a single request. Both open the same model
-sheet, which then lists only decision models: `gemini-decision-2` and `gemini-decision-1` before a list is
-loaded, or when the kept list has none because an earlier version loaded it.
+**The decision model.** It answers yes/no questions, which no text model does, and judges the unmatched rows that
+fit by their numbers ([external-accounts.md](external-accounts.md) §7.8). The Decision Model row under Model holds it,
+`gemini-decision-2` until the user picks another, and opens the model sheet, which then lists only decision models. The
+Ask AI sheet names it beside the number of questions. Before a list is loaded, the sheet offers
+`gemini-decision-2` and `gemini-decision-1`, also when the kept list has none because an earlier version loaded it.
 
 The defaults are ordinary settings, `geminiModel` and `geminiDecisionModel`, but they go with the key, which
 never leaves the device. A restore and the first sync after signing in therefore keep a model that was picked on this

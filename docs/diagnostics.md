@@ -44,10 +44,11 @@ classifier and the aligner decided, the template results and the Gemini attempts
 what the bank's app showed. The user can look at them in the app before sending anything, under "Recorded
 screens" of the recording (EA-69). `struct/external/scan/scanDiagnosticsBundle.dart` builds the bundle.
 
-The `reconcile` kind (EA10) adds `request.txt`, the questions of a reconciliation exactly as they were sent to
-Gemini (names replaced and long numbers masked, unless the user turned that off for the request; the
-sheet's warning says which), and `answer.json`, Gemini's answer as it came. Its
-report holds the counts of the rows and the questions. It is offered when the answer was not readable, and
+The `reconcile` kind (EA10) adds `request.txt`, the first message of a reconciliation exactly as it
+was sent (names replaced and long numbers masked, unless the user turned that off for the request; the
+sheet's warning says which), and `answer.json`, every call of the
+conversation with what the app returned for it. Its
+report holds the counts of the rows. It is offered when the answer was not readable, and
 the sheet says who may read the file, as for the other kinds.
 `struct/external/aiReconcileDiagnostics.dart` builds it.
 

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/pages/external/aiSuggestionsEntry.dart';
 import 'package:budget/pages/external/deleteExternalSheet.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalTransactionPage.dart'
@@ -283,6 +284,9 @@ class _ReviewQueuePageState extends State<ReviewQueuePage> {
       selectedTransactionsAppBar: selectionBar(loaded),
       listWidgets: [
         if (past != null) StretchHeader(account: past.account, queue: past.queue),
+        // The AI compares what comes after the clean slate.
+        if (loaded != null && widget.beforeSlate == null)
+          ReviewQueueAi(queues: loaded.queues, all: widget.externalAccountPk == null),
         ReviewSegmentTabs(
           counts: {
             for (ReviewSegment s in ReviewSegment.values)

@@ -129,7 +129,7 @@ AiRequest scanTemplateRequest() => AiRequest(
     );
 
 AiRequest reconcileRequest() => AiRequest(
-      purpose: AiPurpose.reconcile,
+      purpose: AiPurpose.reconcileRows,
       instructions: "Pair the rows below. Answer with row IDs only.",
       data: ["A1 day+0 −23.40 MERCHANT-1", "B7 day+2 −23.40 MERCHANT-1", ""],
       model: "gemini-pro-latest",

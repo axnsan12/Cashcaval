@@ -61,8 +61,11 @@ class OpenRouterModelList {
       [for (OpenRouterModel model in models) if (model.kind == kind) model];
 }
 
-// Returns the models of one kind in `body`, OpenRouter's own list. A text model must read images and follow
-// a JSON schema. Batch variants are left out, because they answer hours later, and so are the routers that
+// What a text model must take: a schema for its answer, and functions.
+const Set<String> _textModelParameters = {"structured_outputs", "tools", "tool_choice"};
+
+// Returns the models of one kind in `body`, OpenRouter's own list. A text model must read images, follow
+// a JSON schema and call functions. Batch variants are left out, because they answer hours later, and so are the routers that
 // pick a model themselves: their price is -1, because it isn't known before.
 List<OpenRouterModel> readOpenRouterModels(Object? body, AiModelKind kind) {
   List<Object?> strings(Object? value) => value is List ? value : const [];
@@ -76,7 +79,7 @@ List<OpenRouterModel> readOpenRouterModels(Object? body, AiModelKind kind) {
               price(map(model["pricing"])["prompt"]) >= 0 &&
               (kind == AiModelKind.decision ||
                   (strings(map(model["architecture"])["input_modalities"]).contains("image") &&
-                      strings(model["supported_parameters"]).contains("structured_outputs"))))
+                      strings(model["supported_parameters"]).toSet().containsAll(_textModelParameters))))
             OpenRouterModel(
               id: id,
               name: _shortName(switch (model["name"]) { String name => name, _ => id }),

@@ -44,12 +44,13 @@ const String freeDecider = "openrouter:respan/span-01-lite:free";
 String modelsBody() => jsonEncode({
       "data": [
         for (var (String id, String name, List<String> reads, List<String> takes, String price) in [
-          ("maker/reader", "Maker: Reader", ["text", "image"], ["structured_outputs", "temperature"], "0.0000003"),
+          ("maker/reader", "Maker: Reader", ["text", "image"], ["structured_outputs", "tools", "tool_choice", "temperature"], "0.0000003"),
           ("maker/reader:batch", "Maker: Reader (batch)", ["text", "image"], ["structured_outputs"], "0.0000001"),
           ("maker/router", "Router", ["text", "image"], ["structured_outputs"], "-1"),
           ("maker/blind", "Maker: Blind", ["text"], ["structured_outputs"], "0.0000001"),
+          ("maker/mute", "Maker: Mute", ["text", "image"], ["structured_outputs"], "0.0000001"),
           ("maker/loose", "Maker: Loose", ["text", "image"], ["temperature"], "0.0000001"),
-          ("particle-ai/particle-1:free", "Particle AI: Particle-1 (free)", ["text", "image"], ["structured_outputs"], "0"),
+          ("particle-ai/particle-1:free", "Particle AI: Particle-1 (free)", ["text", "image"], ["structured_outputs", "tools", "tool_choice"], "0"),
         ])
           {
             "id": id,

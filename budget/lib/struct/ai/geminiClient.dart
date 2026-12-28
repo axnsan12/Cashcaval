@@ -98,12 +98,74 @@ class GeminiClient implements AiClient {
           ],
         }
       ],
+      if (request.functions.isNotEmpty)
+        "tools": [
+          {
+            "functionDeclarations": [
+              for (AiFunction function in request.functions)
+                {
+                  "name": function.name,
+                  "description": function.description,
+                  "parameters": function.parameters,
+                },
+            ],
+          },
+        ],
       "generationConfig": {
         "temperature": request.temperature,
+        if (request.functions.isNotEmpty && _takesThinkingLevel(request.model))
+          "thinkingConfig": {"thinkingLevel": "medium"},
         if (request.responseSchema != null) ...{
           "responseMimeType": "application/json",
           "responseSchema": request.responseSchema,
         },
+      },
+    };
+  }
+
+  // Whether a model takes a thinking level. The Gemini 2 models refuse a request that has one.
+  static bool _takesThinkingLevel(String model) {
+    String id = modelId(model);
+    return id.startsWith("gemini-") && !id.startsWith("gemini-2");
+  }
+
+  // Returns the JSON body of the next request of the conversation that `request` opens: the first message, then
+  // each turn of the model with the results of its calls. With `only`, the model has to call that function.
+  static Map<String, Object?> encodeConversation(
+    AiRequest request,
+    List<(AiTurn, AiFunctionResults)> turns, {
+    String? only,
+  }) {
+    Map<String, Object?> body = encodeBody(request);
+    return {
+      ...body,
+      "contents": [
+        ...body["contents"] as List<Object?>,
+        for (var (AiTurn turn, AiFunctionResults results) in turns) ...[
+          turn.content,
+          {
+            "role": "user",
+            "parts": [
+              if (results.isEmpty) {"text": "Call a function to go on."},
+              for (var (AiFunctionCall call, Map<String, Object?> result) in results)
+                {
+                  "functionResponse": {
+                    if (call.id != null) "id": call.id,
+                    "name": call.name,
+                    "response": result,
+                  },
+                },
+            ],
+          },
+        ],
+      ],
+      "toolConfig": {
+        "functionCallingConfig": only == null
+            ? {"mode": "VALIDATED"}
+            : {
+                "mode": "ANY",
+                "allowedFunctionNames": [only],
+              },
       },
     };
   }
@@ -148,6 +210,26 @@ class GeminiClient implements AiClient {
     if (response.statusCode != 200) throw errorFor(response);
     return parseAnswer(response.body,
         expectJson: request.responseSchema != null);
+  }
+
+  @override
+  Future<AiTurn> converse(
+    AiRequest request,
+    List<(AiTurn, AiFunctionResults)> turns, {
+    String? only,
+    AiCancellation? cancellation,
+  }) async {
+    String key = await _key();
+    http.Response response = await _call(
+      (client) => client.post(
+        generateContentUri(request.model),
+        headers: _headers(key),
+        body: jsonEncode(encodeConversation(request, turns, only: only)),
+      ),
+      cancellation: cancellation,
+    );
+    if (response.statusCode != 200) throw errorFor(response);
+    return parseTurn(response.body);
   }
 
   // Asks a decision model the questions of `request` and returns its answers. Throws as `send` does. An
@@ -309,8 +391,62 @@ class GeminiClient implements AiClient {
         statusCode: status, detail: message);
   }
 
+  // Reads the model's turn in a conversation.
+  static AiTurn parseTurn(String body) {
+    var (Map<String, dynamic> candidate, List<dynamic> parts) = _readCandidate(body);
+    List<AiFunctionCall> calls = [
+      for (dynamic part in parts)
+        if (part case {"functionCall": {"name": String name} && Map call})
+          AiFunctionCall(
+            id: call["id"] is String ? call["id"] as String : null,
+            name: name,
+            arguments: call["args"] is Map ? Map<String, Object?>.from(call["args"] as Map) : const {},
+          ),
+    ];
+    String text = _textOf(parts);
+    if (calls.isEmpty && text.isEmpty) {
+      throw AiException(AiErrorKind.malformedAnswer,
+          detail: "empty answer (${candidate["finishReason"]})", answer: body);
+    }
+    return AiTurn(
+      content: Map<String, Object?>.from(candidate["content"] as Map),
+      calls: calls,
+      text: text,
+    );
+  }
+
+  static String _textOf(List<dynamic> parts) => [
+        for (dynamic part in parts)
+          if (part is Map && part["thought"] != true && part["text"] is String)
+            part["text"] as String,
+      ].join();
+
   // Reads a generateContent answer. With `expectJson`, the text must decode as JSON.
   static AiResponse parseAnswer(String body, {required bool expectJson}) {
+    var (Map<String, dynamic> candidate, List<dynamic> parts) = _readCandidate(body);
+    String? finishReason = candidate["finishReason"] as String?;
+    String text = _textOf(parts);
+    if (text.isEmpty) {
+      throw AiException(AiErrorKind.malformedAnswer,
+          detail: "empty answer" +
+              (finishReason == null ? "" : " (" + finishReason + ")"));
+    }
+    if (!expectJson) {
+      return AiResponse(text: text, finishReason: finishReason);
+    }
+    try {
+      return AiResponse(
+          text: text, json: jsonDecode(text), finishReason: finishReason);
+    } catch (e) {
+      throw AiException(AiErrorKind.malformedAnswer,
+          detail: "answer is not JSON" +
+              (finishReason == "MAX_TOKENS" ? " (cut off)" : ""));
+    }
+  }
+
+  // Returns the first candidate of a generateContent answer and its parts. Throws when there is none, or when
+  // Gemini withheld it.
+  static (Map<String, dynamic>, List<dynamic>) _readCandidate(String body) {
     Map<String, dynamic> decoded;
     try {
       decoded = jsonDecode(body) as Map<String, dynamic>;
@@ -339,27 +475,7 @@ class GeminiClient implements AiClient {
         (candidate["content"] as Map<String, dynamic>?)?["parts"]
                 as List<dynamic>? ??
             [];
-    String text = [
-      for (dynamic part in parts)
-        if (part is Map && part["thought"] != true && part["text"] is String)
-          part["text"] as String,
-    ].join();
-    if (text.isEmpty) {
-      throw AiException(AiErrorKind.malformedAnswer,
-          detail: "empty answer" +
-              (finishReason == null ? "" : " (" + finishReason + ")"));
-    }
-    if (!expectJson) {
-      return AiResponse(text: text, finishReason: finishReason);
-    }
-    try {
-      return AiResponse(
-          text: text, json: jsonDecode(text), finishReason: finishReason);
-    } catch (e) {
-      throw AiException(AiErrorKind.malformedAnswer,
-          detail: "answer is not JSON" +
-              (finishReason == "MAX_TOKENS" ? " (cut off)" : ""));
-    }
+    return (candidate, parts);
   }
 }
 
