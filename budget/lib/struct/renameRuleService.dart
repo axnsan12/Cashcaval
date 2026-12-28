@@ -58,6 +58,7 @@ class RenameRuleData {
   final List<PastTitle> titles;
   // The Cashcaval account each external account mirrors.
   final Map<String, String> walletOfAccount;
+  // The names that the app offers leave these words out. The keys keep them, so the rules see them.
   final Set<String> locationTokens;
 
   List<String> get merchantKeys => [for (RenameMerchant m in merchants) m.key];
@@ -68,7 +69,7 @@ class RenameRuleData {
     ...merchantKeys,
     for (PastTitle t in titles)
       if (looksLikeMerchantText(t.title))
-        normalizeMerchant(t.title, locationTokens: locationTokens),
+        normalizeMerchant(t.title),
   }.where((key) => key.isNotEmpty).toList();
 
   // Returns the rules with `rule` in place of the stored rule with its key, or added when it is new.

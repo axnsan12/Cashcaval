@@ -7,17 +7,16 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   group('normalizeMerchant', () {
     test('turns the raw texts of the §6.1 table into their keys', () {
-      Set<String> locations = {'LAKESIDE'};
       Map<String, String> table = {
         'ZIPRIDE *TRIP HELP.ZIPRIDE.COM NL': 'ZIPRIDE *TRIP',
         'ZipRide*Eats 2611': 'ZIPRIDE*EATS',
-        'FRESHMART 0423 LAKESIDE': 'FRESHMART',
+        'FRESHMART 0423 LAKESIDE': 'FRESHMART 0423 LAKESIDE',
         'PAYFLOW*GADGETHUB.RO': 'PAYFLOW*GADGETHUB.RO',
         'Caf? Luna SRL': 'CAF? LUNA SRL',
         'EPOS 03/11/2026 CAFE LUNA': 'CAFE LUNA',
       };
       table.forEach((raw, key) {
-        expect(normalizeMerchant(raw, locationTokens: locations), key, reason: raw);
+        expect(normalizeMerchant(raw), key, reason: raw);
       });
     });
 
@@ -61,7 +60,6 @@ void main() {
     test('never strips the first token', () {
       expect(normalizeMerchant('GADGETHUB.RO'), 'GADGETHUB.RO');
       expect(normalizeMerchant('NL 2611'), 'NL');
-      expect(normalizeMerchant('LAKESIDE', locationTokens: {'LAKESIDE'}), 'LAKESIDE');
     });
 
     test('gives an empty key for empty text', () {
@@ -80,7 +78,7 @@ void main() {
         'ZIPRIDE *TRIP',
       ]);
       expect(tokens, {'LAKESIDE'});
-      expect(normalizeMerchant('FRESHMART 0423 LAKESIDE', locationTokens: tokens), 'FRESHMART');
+      expect(fallbackMerchantName('FRESHMART 0423 LAKESIDE', locationTokens: tokens), 'Freshmart');
     });
 
     test('needs 3 merchants, not 3 keys', () {
@@ -126,7 +124,7 @@ void main() {
         normalizeMerchant('CAFE LUNA AMSTERDAM'),
       ]);
       expect(tokens, {'AMSTERDAM'});
-      expect(normalizeMerchant(raw, locationTokens: tokens), 'ZIPRIDE*TRIP');
+      expect(fallbackMerchantName(raw, locationTokens: tokens), 'Zipride');
     });
   });
 
@@ -237,10 +235,6 @@ void main() {
       expect(
         fallbackMerchantName('BOOKNOOK.IO AMSTERDAM NL', locationTokens: {'AMSTERDAM'}),
         'Booknook.io',
-      );
-      expect(
-        normalizeMerchant('EA*BARSHAKER.RO LAKESIDE', locationTokens: {'LAKESIDE'}),
-        'EA*BARSHAKER.RO',
       );
     });
 

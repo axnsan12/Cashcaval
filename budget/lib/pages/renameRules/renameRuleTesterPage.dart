@@ -61,7 +61,7 @@ String testerStartText(
   List<RecentMerchantText> recent,
 ) {
   for (RecentMerchantText r in recent) {
-    String key = normalizeMerchant(r.text, locationTokens: data.locationTokens);
+    String key = normalizeMerchant(r.text);
     if (rule.appliesToAccount(r.accountPk) &&
         patternMatches(rule.pattern, key)) {
       return r.text;
@@ -138,7 +138,7 @@ class _RenameRuleTesterPageState extends State<RenameRuleTesterPage> {
   Widget build(BuildContext context) {
     RenameRuleData data = widget.data;
     String text = controller.text;
-    String key = normalizeMerchant(text, locationTokens: data.locationTokens);
+    String key = normalizeMerchant(text);
     return PageFramework(
       title: "rename-tester-title".tr(),
       dragDownToDismiss: true,
@@ -173,7 +173,6 @@ class _RenameRuleTesterPageState extends State<RenameRuleTesterPage> {
             text: text,
             merchantKey: key,
             pattern: widget.rule.pattern,
-            locationTokens: data.locationTokens,
           ),
           TesterResultCard(
             text: text,
@@ -233,14 +232,13 @@ class RecentMerchantTextsSheet extends StatelessWidget {
   }
 }
 
-// Returns what a dropped word looked like: "a number", "a place". Empty for a word of no known kind.
+// Returns what a dropped word looked like: "a number", "a date". Empty for a word of no known kind.
 String droppedKindName(DroppedTokenKind kind) => switch (kind) {
   DroppedTokenKind.paymentWord => "rename-tester-kind-payment".tr(),
   DroppedTokenKind.date => "rename-tester-kind-date".tr(),
   DroppedTokenKind.number => "rename-tester-kind-number".tr(),
   DroppedTokenKind.webAddress => "rename-tester-kind-web".tr(),
   DroppedTokenKind.countryCode => "rename-tester-kind-country".tr(),
-  DroppedTokenKind.place => "rename-tester-kind-place".tr(),
   DroppedTokenKind.other => "",
 };
 
@@ -251,14 +249,12 @@ class TesterKeyCard extends StatelessWidget {
     required this.text,
     required this.merchantKey,
     required this.pattern,
-    this.locationTokens = const {},
     super.key,
   });
 
   final String text;
   final String merchantKey;
   final String pattern;
-  final Set<String> locationTokens;
 
   @override
   Widget build(BuildContext context) {
@@ -268,7 +264,6 @@ class TesterKeyCard extends StatelessWidget {
     List<DroppedToken> dropped = droppedMerchantTokens(
       text,
       merchantKey,
-      locationTokens: locationTokens,
     );
     List<TextSpan> keySpans = [];
     int index = 0;

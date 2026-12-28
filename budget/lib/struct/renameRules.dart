@@ -732,6 +732,6 @@ List<PastTitle> rawLookingTitles(
     if (title.isEmpty || title == rule.displayName) return false;
     if (rawNames.contains(title.toLowerCase())) return true;
     return looksLikeMerchantText(title) &&
-        patternMatches(rule.pattern, normalizeMerchant(title, locationTokens: locationTokens));
+        patternMatches(rule.pattern, normalizeMerchant(title));
   }).toList();
 }

@@ -46,7 +46,7 @@ int _indexOfSegment(String key, String segment, int start, int end) {
 }
 
 // What a word that normalising dropped looked like.
-enum DroppedTokenKind { paymentWord, date, number, webAddress, countryCode, place, other }
+enum DroppedTokenKind { paymentWord, date, number, webAddress, countryCode, other }
 
 // A word of a merchant text that its key leaves out.
 class DroppedToken {
@@ -66,10 +66,9 @@ final RegExp _dateOrTime = RegExp(
 final RegExp _digit = RegExp('[0-9]');
 final RegExp _shortLetters = RegExp(r'^[A-Z]{2,3}$');
 
-DroppedTokenKind _kindOf(String word, Set<String> locationTokens, {required bool leading}) {
+DroppedTokenKind _kindOf(String word, {required bool leading}) {
   if (leading && _paymentWords.contains(word)) return DroppedTokenKind.paymentWord;
   if (_dateOrTime.hasMatch(word)) return DroppedTokenKind.date;
-  if (locationTokens.contains(word)) return DroppedTokenKind.place;
   if (containsWebAddress(word)) return DroppedTokenKind.webAddress;
   if (word.contains(_digit)) return DroppedTokenKind.number;
   // Normalising drops short words from the end only when they are country codes.
@@ -82,9 +81,8 @@ DroppedTokenKind _kindOf(String word, Set<String> locationTokens, {required bool
 // run of the text's words.
 List<DroppedToken> droppedMerchantTokens(
   String text,
-  String key, {
-  Set<String> locationTokens = const {},
-}) {
+  String key,
+) {
   List<String> words = foldMerchantText(text).split(' ').where((w) => w.isNotEmpty).toList();
   List<String> kept = key.split(' ').where((w) => w.isNotEmpty).toList();
   if (kept.isEmpty) return [];
@@ -96,9 +94,9 @@ List<DroppedToken> droppedMerchantTokens(
     if (!same) continue;
     return [
       for (String word in words.take(start))
-        DroppedToken(word, _kindOf(word, locationTokens, leading: true)),
+        DroppedToken(word, _kindOf(word, leading: true)),
       for (String word in words.skip(start + kept.length))
-        DroppedToken(word, _kindOf(word, locationTokens, leading: false)),
+        DroppedToken(word, _kindOf(word, leading: false)),
     ];
   }
   return [];

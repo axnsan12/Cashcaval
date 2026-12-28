@@ -727,8 +727,8 @@ List<ConsolidationMerge> _consolidationPairs(
 }
 
 // Returns a row's merchant key, from its counterparty.
-String? merchantKeyOf(String? counterparty, {Set<String> locationTokens = const {}}) {
+String? merchantKeyOf(String? counterparty) {
   if (counterparty == null || counterparty.trim() == "") return null;
-  String key = normalizeMerchant(counterparty, locationTokens: locationTokens);
+  String key = normalizeMerchant(counterparty);
   return key == "" ? null : key;
 }

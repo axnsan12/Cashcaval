@@ -129,18 +129,11 @@ void main() {
     });
 
     test('the words normalising drops, with what they looked like', () {
-      List<String> dropped(String text, {Set<String> places = const {}}) => [
-        for (DroppedToken token in droppedMerchantTokens(
-          text,
-          normalizeMerchant(text, locationTokens: places),
-          locationTokens: places,
-        ))
+      List<String> dropped(String text) => [
+        for (DroppedToken token in droppedMerchantTokens(text, normalizeMerchant(text)))
           "${token.text}:${token.kind.name}",
       ];
-      expect(dropped("ZipRide*Eats 2611 Lakeside", places: {"LAKESIDE"}), [
-        "2611:number",
-        "LAKESIDE:place",
-      ]);
+      expect(dropped("ZipRide*Eats 2611"), ["2611:number"]);
       expect(dropped("ZIPRIDE *TRIP HELP.ZIPRIDE.COM NL"), [
         "HELP.ZIPRIDE.COM:webAddress",
         "NL:countryCode",
@@ -201,7 +194,7 @@ void main() {
         ),
         RenameMerchant(
           key: "ZIPRIDE*EATS",
-          counterparty: "ZipRide*Eats 2611 Lakeside",
+          counterparty: "ZipRide*Eats 2611",
           displayName: "ZipRide Eats",
           rows: 3,
           accountPks: {"acc"},
@@ -269,10 +262,10 @@ void main() {
       ]);
 
       // A text that a more specific rule names.
-      await typeText(tester, "ZipRide*Eats 2611 Lakeside");
+      await typeText(tester, "ZipRide*Eats 2611");
       expect(find.text("ZIPRIDE*EATS"), findsOneWidget);
       expect(highlighted(tester), ["ZIPRIDE"]);
-      expect(find.text("Dropped: 2611 (a number), LAKESIDE (a place)"), findsOneWidget);
+      expect(find.text("Dropped: 2611 (a number)"), findsOneWidget);
       expect(find.text("Result: ZipRide Eats, from ZIPRIDE*EATS*"), findsOneWidget);
       expect(find.text("This rule wins."), findsNothing);
       expect(
@@ -297,11 +290,39 @@ void main() {
       expect(find.text("ZIPRIDE* doesn't match this key."), findsOneWidget);
     });
 
+    testWidgets('tests a text as the bank rows have it, with a place at its end', (tester) async {
+      phoneScreen(tester);
+      await openTestDatabase(tester);
+      RenameRule toll = RenameRule(
+        pk: "toll",
+        pattern: normalizePattern("ref:t*lakeside"),
+        displayName: "Toll",
+        dateCreated: DateTime(2026),
+      );
+      const String text = "REF:T/15DEC26 LAKESIDE";
+      RenameRuleData withPlace = RenameRuleData(
+        rules: const [],
+        merchants: [
+          RenameMerchant(key: normalizeMerchant(text), counterparty: text, rows: 1, accountPks: const {"acc"}),
+        ],
+        titles: const [],
+        walletOfAccount: const {"acc": "card"},
+        locationTokens: const {"LAKESIDE"},
+      );
+      await pumpAndOpen(
+        tester,
+        (context) => openRenameRuleTester(context, rule: toll, data: withPlace),
+      );
+      await typeText(tester, text);
+      expect(find.text("REF T/15DEC26 LAKESIDE"), findsOneWidget);
+      expect(find.text("Result: Toll, from REF T*LAKESIDE"), findsOneWidget);
+    });
+
     testWidgets('holds at twice the text size on a narrow phone', (tester) async {
       phoneScreen(tester, width: 360, height: 2400);
       await openTestDatabase(tester);
       await openTester(tester, textScale: 2);
-      await typeText(tester, "ZipRide*Eats 2611 Lakeside");
+      await typeText(tester, "ZipRide*Eats 2611");
       expect(tester.takeException(), isNull);
       expect(find.text("Result: ZipRide Eats, from ZIPRIDE*EATS*"), findsOneWidget);
       expect(find.text("Your Merchants"), findsOneWidget);

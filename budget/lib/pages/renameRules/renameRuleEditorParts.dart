@@ -19,30 +19,24 @@ import 'package:flutter/services.dart';
 // Pieces of the rule editor (RR-05): the pattern as it is typed, the guard messages of RR-11, the
 // category field and the sheet of matched merchants.
 
-// Returns typed text as a pattern (§6.2), keeping one trailing space so the next word can follow.
-// normalizePattern gives the pattern that is saved.
-String normalizePatternAsTyped(String text) {
-  String pattern = normalizePattern(text);
-  bool trailingSpace =
-      pattern.isNotEmpty && foldMerchantText(text).endsWith(' ');
-  return trailingSpace ? pattern + ' ' : pattern;
-}
+// Returns typed text as the pattern field shows it: upper case, without diacritics. Every other character stays as it is
+// typed, such as the ':' of a bank's text, which counts as a space on both sides. normalizePattern gives the pattern that
+// is compared and saved.
+String patternAsTyped(String text) => foldDiacritics(text).toUpperCase();
 
-// Normalises the pattern field as the user types: upper case, no diacritics, and only the
-// characters of a merchant key. The cursor stays after the text typed before it.
+// Shows the pattern field with `patternAsTyped`. The cursor stays after the text typed before it.
 class RenamePatternFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(
     TextEditingValue oldValue,
     TextEditingValue newValue,
   ) {
-    String text = normalizePatternAsTyped(newValue.text);
+    String text = patternAsTyped(newValue.text);
     if (text == newValue.text) return newValue;
     int end = newValue.selection.isValid
         ? min(newValue.selection.extentOffset, newValue.text.length)
         : newValue.text.length;
-    int cursor = normalizePatternAsTyped(newValue.text.substring(0, end))
-        .length;
+    int cursor = patternAsTyped(newValue.text.substring(0, end)).length;
     return TextEditingValue(
       text: text,
       selection: TextSelection.collapsed(offset: min(cursor, text.length)),

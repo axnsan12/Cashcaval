@@ -213,18 +213,17 @@ bool _domainIsMerchant(List<List<String>> parts, int start, int end) {
   return (start, end);
 }
 
-// Returns the merchant key of a merchant text (§6.1). learnLocationTokens supplies
-// `locationTokens`.
-String normalizeMerchant(String text, {Set<String> locationTokens = const {}}) {
+// Returns the merchant key of a merchant text (§6.1). It keeps the words of learnLocationTokens, because those change with
+// the user's data and a key has to stay the same.
+String normalizeMerchant(String text) {
   List<String> tokens = _words(foldMerchantText(text));
   var (start, end) = _keptRange([
     for (String token in tokens) [token],
-  ], locationTokens);
+  ], const {});
   return tokens.sublist(start, end).join(' ');
 }
 
-// Learns the location tokens of §6.1 step 5 from the user's merchant keys, each normalised without
-// location tokens. A location token ends the keys of at least 3 different merchants and starts
+// Learns the location tokens of §6.7 from the user's merchant keys. A location token ends the keys of at least 3 different merchants and starts
 // none. The merchant of a key is what stays once its last token and the noise before that are
 // stripped.
 Set<String> learnLocationTokens(Iterable<String> keys) {

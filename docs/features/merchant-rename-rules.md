@@ -133,8 +133,9 @@ stores a declined rule (§5), so no device asks again.
 
 **Editor** (RR-05), which is also the rule's page:
 
-- **Pattern**, with help text: "`*` matches anything. Without `*` at the start, the merchant must
-  start with this text." Typed text is normalised as it is typed (upper case, no diacritics).
+- **Pattern**, with help text: "`*` matches anything. Without `*` at the start or the end, the
+  merchant must start or end with this text." Typed text shows in upper case and without diacritics. Its other
+  characters stay as they are typed, and the saved pattern is normalised (§6.2).
 - **Name**, the output, with suggestions under it while the field has focus (see "Name suggestions").
 - **Category** (optional) and subcategory. The rule's category wins over associated titles. Left
   empty, associated titles pick the category from the new name (§6.7).
@@ -362,16 +363,14 @@ cut the merchant out of the surrounding text; this step cleans what is left.
    - card masks (`****4821`, `XX4821`);
    - web addresses that are not the first token (`HELP.ZIPRIDE.COM`), unless only a processor prefix
      stands before them (see "Web addresses" below);
-   - ISO 3166 country codes of 2 or 3 letters (`NL`, `ROU`);
-   - location tokens: a token that ends the keys of at least 3 different merchants in the user's data
-     and never starts one. These are learned on the device each time and not stored.
+   - ISO 3166 country codes of 2 or 3 letters (`NL`, `ROU`).
 6. Collapse spaces again.
 
 | Raw text | Merchant key |
 |---|---|
 | `ZIPRIDE *TRIP HELP.ZIPRIDE.COM NL` | `ZIPRIDE *TRIP` |
 | `ZipRide*Eats 2611` | `ZIPRIDE*EATS` |
-| `FRESHMART 0423 LAKESIDE` (LAKESIDE ends 3 merchants' texts) | `FRESHMART` |
+| `FRESHMART 0423 LAKESIDE` | `FRESHMART 0423 LAKESIDE` |
 | `PAYFLOW*GADGETHUB.RO` | `PAYFLOW*GADGETHUB.RO` (the first token is never stripped) |
 | `Caf? Luna SRL` | `CAF? LUNA SRL` |
 | `EPOS 03/11/2026 CAFE LUNA` | `CAFE LUNA` |
@@ -533,6 +532,10 @@ drop a trailing legal form (SRL, SA, LTD, GMBH, INC). Text in capitals is title-
 `ZIPRIDE *TRIP …` gives "Zipride", `Café Luna SRL` gives "Café Luna", `PAYFLOW*GADGETHUB.RO` gives
 "Gadgethub.ro".
 
+**Location tokens.** The names that the editor and "Rename merchant" offer also leave out places: a token that ends the
+keys of at least 3 different merchants in the user's data and never starts one. They are learned on the device each time
+and not stored. The keys keep them, so that a rule, its test and the past titles all see the text that the bank wrote.
+
 The registered domain is the label before the domain suffix, and the suffix: `WWW.`, `HELP.`, `PAY.`,
 `SHOP.` and every other subdomain go, and so does a path. The suffix is a second-level label
 (`CO`, `COM`, `NET`, `ORG`, `GOV`, `EDU`, `AC`) and a country domain together, or one domain. The name
@@ -546,8 +549,7 @@ keeps the suffix, for these reasons:
   history (§6.5) never offer the rule.
 
 A lower-case address is capitalised, and a mixed-case one keeps its case (`BarShaker.ro`). Text after
-the address stays: `BOOKNOOK.IO AMSTERDAM NL` gives "Booknook.io Amsterdam" until "AMSTERDAM" is a
-learned location token. Text around an address that is not a prefix is left as it is: `Paid at
+the address stays: `BOOKNOOK.IO AMSTERDAM NL` gives "Booknook.io Amsterdam". Text around an address that is not a prefix is left as it is: `Paid at
 GADGETHUB.RO today` gives itself, because the parsers have already cut the merchant out of a longer
 sentence.
 

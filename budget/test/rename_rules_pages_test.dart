@@ -10,6 +10,7 @@ import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/renameRuleService.dart';
+import 'package:budget/struct/merchantNames.dart';
 import 'package:budget/struct/renameRules.dart';
 import 'package:budget/widgets/navigationFramework.dart' show snackbarKey;
 import 'package:drift/drift.dart' hide isNull, isNotNull;
@@ -191,10 +192,12 @@ void main() {
   List<Object> snackbarQueue() =>
       List.of(snackbarKey.currentState?.currentQueue ?? const []);
 
-  test('the pattern field normalises as it is typed', () {
-    expect(normalizePatternAsTyped("zipride*"), "ZIPRIDE*");
-    expect(normalizePatternAsTyped("café "), "CAFE ");
-    expect(normalizePatternAsTyped("  café,luna**"), "CAFE LUNA*");
+  test('the pattern field shows what is typed, in capitals and without diacritics', () {
+    expect(patternAsTyped("zipride*"), "ZIPRIDE*");
+    expect(patternAsTyped("café "), "CAFE ");
+    expect(patternAsTyped("ref:t*café"), "REF:T*CAFE");
+    // The ':' counts as a space, in the pattern and in the bank's text.
+    expect(patternMatches(normalizePattern("REF:T*CAFE"), normalizeMerchant("Ref:T/15DEC26 Café")), true);
     TextEditingValue typed = RenamePatternFormatter().formatEditUpdate(
       TextEditingValue.empty,
       const TextEditingValue(
