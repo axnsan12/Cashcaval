@@ -573,9 +573,11 @@ and whether the notification was queued, repeated a queued one, or was skipped a
 summary or empty. The drain logs, per notification, each template's parse, the sources it routed to,
 its source reference and outcome; per import, the counts and the stored row each reference now
 holds; and what it did with new rows. Each log keeps between 1 and 2 MB in the app's private files.
-"Share diagnostics" on the source page shares one JSON report with both logs, the device's
-notification sources and templates, their rows of the last 60 days, the external transactions,
-matches and decisions behind them, and the linked transactions.
+One JSON report joins both logs with the device's notification sources and templates, their rows of
+the last 60 days, the external transactions, matches and decisions behind them, and the linked
+transactions. The source page offers it in two ways: "Send to the Developers" encrypts it to the
+developers through the shared confirmation sheet ([../diagnostics.md](../diagnostics.md)), and "Share
+plain JSON" shares it unencrypted, for the user's own inspection.
 
 #### Scan of the bank's app (EA-18, EA-19, EA-44, EA-45, EA-68 to EA-70)
 
@@ -3661,7 +3663,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA5 The review queue | `reviewQueue.dart`; `reviewQueuePage.dart`, `reviewActions.dart`, `addFromExternal.dart`, `awaitingStatementPage.dart`, `pages/homePage/homePageReviewQueue.dart`, `widgets/externalMatchCard.dart`, `widgets/externalTransactionChip.dart` | `test/review_queue_test.dart`, `test/review_queue_queries_test.dart`, `test/add_from_external_test.dart`, `test/external_transaction_chip_test.dart`, `test/link_from_entry_test.dart`, `test/pending_entry_links_test.dart`, `test/home_review_queue_test.dart` |
 | EA5 The link in transaction lists | `linkState.dart` (`watchLinkedEntries`); `widgets/watchAllWallets.dart`, `widgets/transactionEntry/transactionEntryTag.dart` (`AccountTag`), `widgets/transactionEntry/compositeRows.dart` | `test/linked_icon_test.dart` |
 | EA6 Balance check, offsets and readings | `reconcile.dart`; `widgets/balanceCheckCard.dart`, `shownBalancePage.dart`, `recordBalanceSheet.dart`, `balanceHistoryPage.dart` | `test/reconcile_test.dart`, `test/record_balance_test.dart` |
-| EA7 Notifications | `notificationTemplate.dart`, `notificationSource.dart`, `notificationRuntime.dart`, `newRowAsks.dart`, `notificationFailures.dart`, `notificationDiagnostics.dart`, `struct/backgroundJobs.dart`; `notificationSetupPage.dart`, `notificationTemplatePage.dart`, `notificationSourcePage.dart`, `newRowPrompt.dart`; `CashcavalNotificationListener.kt`, `CashcavalNotifications.kt`, `NotificationDiagnostics.kt`, `CashcavalBackgroundWorker.kt` | `test/notification_template_test.dart`, `test/notification_source_test.dart`, `test/notification_pages_test.dart`, `test/new_row_prompt_test.dart` |
+| EA7 Notifications | `notificationTemplate.dart`, `notificationSource.dart`, `notificationRuntime.dart`, `newRowAsks.dart`, `notificationFailures.dart`, `notificationDiagnostics.dart`, `notificationDiagnosticsBundle.dart`, `struct/backgroundJobs.dart`; `notificationSetupPage.dart`, `notificationTemplatePage.dart`, `notificationSourcePage.dart`, `newRowPrompt.dart`; `CashcavalNotificationListener.kt`, `CashcavalNotifications.kt`, `NotificationDiagnostics.kt`, `CashcavalBackgroundWorker.kt` | `test/notification_template_test.dart`, `test/notification_source_test.dart`, `test/notification_pages_test.dart`, `test/new_row_prompt_test.dart` |
 | EA8 Enable Banking | `enableBanking/`; `enableBankingSetupPage.dart`, `bankConsentPage.dart`, `bankAccountsMappingPage.dart`, `bankAccountPicker.dart`, `bankSourcePage.dart`; `KeystoreSigner.kt`; the callback page and the IP echo in `server/cashcaval-site/` | `test/enable_banking_client_test.dart`, `test/enable_banking_fetch_test.dart`, `test/psd2_rows_test.dart`, `test/bank_pages_test.dart`, `test/bank_login_test.dart` |
 | EA9a Gemini templates for PDF statements | `statementTextTemplate.dart`, `statementTemplateSession.dart`, `statementTemplateChecks.dart`, `printedDates.dart`, `patternSafety.dart`, `struct/ai/digitMask.dart`, `struct/ai/schemaValidator.dart`; `statementTemplateFlow.dart` | `test/statement_template_test.dart`, `test/statement_template_flow_test.dart`, `test/printed_dates_test.dart`, `test/pattern_safety_test.dart` |
 | EA9a Sending a file to the developers ([../diagnostics.md](../diagnostics.md)) | `struct/diagnostics/`, `widgets/diagnosticsSheet.dart`, `statementDiagnostics.dart` | `test/diagnostics_envelope_test.dart`, `test/diagnostics_sheet_test.dart` |
@@ -3713,6 +3715,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | Statement files, original or without their password, when the user keeps them | The user's own storage, folder `Statements/<account>` in the folder of Cashcaval: Google Drive with the `drive.file` scope that attachments use, or the server that the user connected | After each import |
 | A statement's transaction table, sample scan rows as text (digits masked by default), the texts of unmatched rows that can belong together (pseudonymised) | Gemini, with the user's key | Only when the user asks, after consent for that use, and after the dialog showed what goes out |
 | A reconciliation request whose answer could not be read, as sent (pseudonymised, digits masked), with Gemini's answer and a report, encrypted to the developers' public key | The developers, by email or as a file, as above | Only through the same sheet, which says that people and automated tools may read it |
+| The log of the phone's notification sources: the full text of the chosen apps' notifications, what the app did with them, and the linked transactions, encrypted to the developers' public key | The developers, by email or as a file, as above | Only through the same sheet, from the source page |
 | A statement that did not parse, in plain text, with the extracted text, its layout and a report, encrypted to the developers' public key | The developers, by email (cashcaval@cvjd.me) or as a file the user passes on | Only when the user ticks the confirmation in the "Send to the Developers" sheet and taps Send or Save ([../diagnostics.md](../diagnostics.md)) |
 
 Nothing goes to a Cashcaval server, because there is none.

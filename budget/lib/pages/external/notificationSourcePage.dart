@@ -13,11 +13,13 @@ import 'package:budget/pages/external/notificationTemplatePage.dart';
 import 'package:budget/pages/external/unlinkSheets.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/notificationDiagnostics.dart';
+import 'package:budget/struct/external/notificationDiagnosticsBundle.dart';
 import 'package:budget/struct/external/notificationFailures.dart';
 import 'package:budget/struct/external/notificationRuntime.dart';
 import 'package:budget/struct/external/notificationSource.dart';
 import 'package:budget/struct/external/notificationTemplate.dart';
 import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/diagnosticsSheet.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/openSnackbar.dart';
@@ -36,7 +38,7 @@ import 'package:provider/provider.dart';
 // with Edit Template; notification access when Android turned it off; earlier notifications that
 // the template reads, to add one by one or all at once; the app, the template and the
 // card number; the listening device; the account's setting for new rows; the battery hint; Pause,
-// Share Diagnostics and Remove Source.
+// Send to the Developers, Share Plain JSON and Remove Source.
 
 // The three settings for new rows that matched nothing (EA-17), the default of new accounts first.
 class NewRowActionChips extends StatelessWidget {
@@ -269,14 +271,30 @@ class _NotificationSourceDetails extends StatelessWidget {
     await syncNotificationAllowList(database);
   }
 
-  // Shares the diagnostics report of this phone's notification sources as a JSON file.
-  Future<void> shareDiagnostics(BuildContext boxContext) async {
-    Map<String, Object?> report = await notificationDiagnosticsReport(
-      database,
-      deviceId: clientID,
-      listenerLog: await readListenerLog(),
-      drainLog: await FileNotificationDiagnostics.read(),
+  // Returns the diagnostics report of this phone's notification sources.
+  Future<Map<String, Object?>> diagnosticsReport() async => notificationDiagnosticsReport(
+        database,
+        deviceId: clientID,
+        listenerLog: await readListenerLog(),
+        drainLog: await FileNotificationDiagnostics.read(),
+      );
+
+  // Opens the confirmation sheet that encrypts the report to the developers.
+  Future<void> sendDiagnostics(BuildContext context) async {
+    Map<String, Object?> report = await diagnosticsReport();
+    if (!context.mounted) return;
+    await openSendToDevelopers(
+      context,
+      bundle: notificationDiagnosticsBundle(report),
+      warning: "diagnostics-warning-notifications".tr(),
+      acknowledgement: "diagnostics-understood-notifications".tr(),
+      neverIncluded: "diagnostics-never-included-notifications".tr(),
     );
+  }
+
+  // Shares the report as a plain JSON file, for the user's own inspection.
+  Future<void> shareDiagnostics(BuildContext boxContext) async {
+    Map<String, Object?> report = await diagnosticsReport();
     String stamp = DateFormat("yyyyMMdd-HHmm").format(DateTime.now());
     if (!boxContext.mounted) return;
     await saveFile(
@@ -444,16 +462,24 @@ class _NotificationSourceDetails extends StatelessWidget {
               initialValue: source.paused,
               onSwitched: (value) => setPaused(value),
             ),
-            if (here)
+            if (here) ...[
+              SettingsContainer(
+                key: const ValueKey("notification-source-send"),
+                title: "diagnostics-send-to-developers".tr(),
+                description: "notification-diagnostics-send-description".tr(),
+                icon: Icons.send_outlined,
+                onTap: () => sendDiagnostics(context),
+              ),
               Builder(
                 builder: (boxContext) => SettingsContainer(
                   key: const ValueKey("notification-source-diagnostics"),
                   title: "notification-diagnostics".tr(),
                   description: "notification-diagnostics-description".tr(),
-                  icon: Icons.bug_report_outlined,
+                  icon: Icons.data_object_rounded,
                   onTap: () => shareDiagnostics(boxContext),
                 ),
               ),
+            ],
             RemoveSourceRow(
               key: const ValueKey("notification-source-remove"),
               onTap: () => remove(context),

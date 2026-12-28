@@ -3,8 +3,8 @@
 Some files Cashcaval cannot read: a PDF statement in a layout no parser knows and no Gemini template
 fits, or one that does not open at all. The user can send such a file to the developers, who look
 into it, also with automated tools such as AI coding assistants, and add support for it. PDF
-statements, the app scan and the reconciliation with Gemini share the module, each with its own files
-and report.
+statements, the app scan, the reconciliation with Gemini and the notification log share the module,
+each with its own files and report.
 
 Code: `budget/lib/struct/diagnostics/` (key, envelope, bundle, delivery),
 `budget/lib/widgets/diagnosticsSheet.dart` (the confirmation sheet), and
@@ -50,6 +50,13 @@ sheet's warning says which), and `answer.json`, Gemini's answer as it came. Its
 report holds the counts of the rows and the questions. It is offered when the answer was not readable, and
 the sheet says who may read the file, as for the other kinds.
 `struct/external/aiReconcileDiagnostics.dart` builds it.
+
+The `notifications` kind (EA7) adds `notifications.json`, the log of this phone's notification sources:
+the full text of every logged notification from the chosen apps, what the app did with each, the
+sources' rows of the last 60 days and the linked transactions. A chosen app also posts notifications that
+aren't payments, such as sign-in codes, and the sheet's warning says so. Its report holds only counts. It
+covers all notification sources of the phone, so the sheet's sentence on what is never included is one of
+its own. `struct/external/notificationDiagnosticsBundle.dart` builds the bundle.
 
 Never in the bundle: the statement's password, the Gemini key, any token, and the data of other
 accounts. The report is built from facts the parser states, and the tests check that the password appears

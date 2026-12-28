@@ -341,6 +341,7 @@ void main() {
       "scan-diagnostics-warning": "scan-diagnostics-understood",
       "diagnostics-warning-reconcile": "diagnostics-understood-reconcile",
       "diagnostics-warning-reconcile-shown": "diagnostics-understood-reconcile",
+      "diagnostics-warning-notifications": "diagnostics-understood-notifications",
     };
     for (var (String language, String readers, String tools) in [
       ("en", "People and automated tools, including AI coding assistants", "people and automated tools, including AI"),

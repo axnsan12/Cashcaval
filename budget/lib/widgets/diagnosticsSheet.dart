@@ -16,7 +16,8 @@ import 'package:flutter/material.dart';
 
 // The confirmation before a diagnostics bundle leaves the app (docs/diagnostics.md). It says in plain
 // words what is sent, lists the files, and does nothing until the user ticks the acknowledgement
-// and presses a button. Statements, the accessibility scan and the reconciliation all use it.
+// and presses a button. Statements, the accessibility scan, the reconciliation and the notification
+// log all use it.
 
 // The words a bundle's mail carries. They hold no data from the bundle: the developers read them
 // before they open the file.
@@ -31,13 +32,15 @@ String diagnosticsMailBody(
     : "Please attach the encrypted diagnostics file ${bundle.encryptedFileName} before sending. Only the developers can open it.";
 
 // Opens the sheet for `bundle`. `warning` says what the files hold and that people and automated tools
-// may read them, and `acknowledgement` is the line to tick. Returns the delivery result when
-// the user sent or saved the file, and null when the user closed the sheet.
+// may read them, and `acknowledgement` is the line to tick. `neverIncluded` replaces the sentence on
+// what the files never hold, for a bundle that the usual one doesn't fit. Returns the delivery result
+// when the user sent or saved the file, and null when the user closed the sheet.
 Future<DiagnosticsDeliveryResult?> openSendToDevelopers(
   BuildContext context, {
   required DiagnosticsBundle bundle,
   required String warning,
   required String acknowledgement,
+  String? neverIncluded,
   List<int>? recipientPublicKey,
 }) async {
   dynamic result = await openBottomSheet(
@@ -47,6 +50,7 @@ Future<DiagnosticsDeliveryResult?> openSendToDevelopers(
       bundle: bundle,
       warning: warning,
       acknowledgement: acknowledgement,
+      neverIncluded: neverIncluded,
       recipientPublicKey: recipientPublicKey,
     ),
   );
@@ -58,6 +62,7 @@ class SendToDevelopersSheet extends StatefulWidget {
     required this.bundle,
     required this.warning,
     required this.acknowledgement,
+    this.neverIncluded,
     this.recipientPublicKey,
     super.key,
   });
@@ -65,6 +70,7 @@ class SendToDevelopersSheet extends StatefulWidget {
   final DiagnosticsBundle bundle;
   final String warning;
   final String acknowledgement;
+  final String? neverIncluded;
   // Replaces the developers' key, for tests.
   final List<int>? recipientPublicKey;
 
@@ -190,7 +196,7 @@ class _SendToDevelopersSheetState extends State<SendToDevelopersSheet> {
         const SizedBox(height: 10),
         TextFont(
           key: const ValueKey("diagnostics-never-included"),
-          text: "diagnostics-never-included".tr(),
+          text: widget.neverIncluded ?? "diagnostics-never-included".tr(),
           fontSize: 13,
           maxLines: 8,
           textColor: secondary,

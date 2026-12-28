@@ -120,7 +120,8 @@
   <p>If you give Cashcaval access to notifications, it reads notifications from the apps you choose,
     such as your bank or wallet app, to record transactions. Reading happens on your device. Cashcaval
     keeps the most recent notifications on the device so you can write rules for them, and a
-    diagnostics log you can share yourself. Neither leaves the device unless you share it.</p>
+    diagnostics log you can <a href="#diagnostics">send to the developers</a> or share yourself. Neither
+    leaves the device unless you send or share it.</p>
 
   <h2 id="bank">Bank connection (optional, Android)</h2>
   <p>The bank connection fetches your transactions and balances through
@@ -140,17 +141,20 @@
     website, handles them like any other request (see below).</p>
 
   <h2 id="diagnostics">Diagnostics you send (optional)</h2>
-  <p>When Cashcaval can't read a statement, a scan of your bank's app or an AI model's answer, you can send
-    a diagnostics file to its developers so they can find out why. Nothing is sent automatically: the app
-    lists what's in the file, and you send it yourself, by email or any other way you like.</p>
+  <p>When Cashcaval can't read a statement, a scan of your bank's app or an AI model's answer, or gets your
+    notifications wrong, you can send a diagnostics file to its developers so they can find out why. Nothing
+    is sent automatically: the app lists what's in the file, and you send it yourself, by email or any other
+    way you like.</p>
   <p>The file can hold real names, account numbers, amounts and transactions: your statement without its
-    password, what your bank's app showed during the scan, or the questions that went to the AI model and
-    its answers. It never includes the statement's password, your API keys or your sign-in tokens. The app
+    password, what your bank's app showed during the scan, the questions that went to the AI model and its
+    answers, or the notifications from the apps you chose, with their full text and the transactions made
+    from them. It never includes the statement's password, your API keys or your sign-in tokens. The app
     encrypts it so that only the developers can open it.</p>
   <p>Diagnostics you send may be viewed by people and by automated tools, including but not limited to AI
     coding assistants. Other companies run some of these tools, and what the tools view is processed by
-    those companies too. The same goes for the notification diagnostics log if you share it with the
-    developers; the app doesn't encrypt that one.</p>
+    those companies too.</p>
+  <p>The app can also save or share the recording of a scan and the notification log without encryption, for
+    you to look at. If you send one of those to the developers, the same goes for it.</p>
 
   <h2 id="website">This website</h2>
   <p>This website loads nothing from other sites. Its pages set no cookies; the web app sets one,
