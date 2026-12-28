@@ -40,30 +40,20 @@ class BalanceHistoryPage extends StatelessWidget {
         title: "balance-history".tr(),
         dragDownToDismiss: true,
         horizontalPaddingConstrained: true,
-        listWidgets: [
-          if (data != null) _BalanceHistoryList(data: data),
-        ],
+        slivers: data == null ? const [] : _slivers(context, data),
       ),
     );
   }
-}
 
-class _BalanceHistoryList extends StatelessWidget {
-  const _BalanceHistoryList({required this.data});
-
-  final BalanceCheckData data;
-
-  @override
-  Widget build(BuildContext context) {
+  List<Widget> _slivers(BuildContext context, BalanceCheckData data) {
     BalanceCheck check = data.check;
     // The balances of the balance lines: every reading and clean slate, and at most one a day from the sources.
     List<BalanceLine> lines = data.reconciler.lines.lines.reversed.toList();
     BalanceRowInput? basis = check.basis;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (basis != null && check.carried && basis.type == ExternalBalanceType.reading)
-          ExternalCard(
+    return [
+      if (basis != null && check.carried && basis.type == ExternalBalanceType.reading)
+        SliverToBoxAdapter(
+          child: ExternalCard(
             key: const ValueKey("balance-history-summary"),
             borderColor: Theme.of(context).colorScheme.primary,
             child: Column(
@@ -92,10 +82,15 @@ class _BalanceHistoryList extends StatelessWidget {
               ],
             ),
           ),
-        if (lines.every((line) => line.row.startOnly))
-          NoResults(message: "balance-history-empty".tr()),
-        for (BalanceLine line in lines) BalanceHistoryRow(data: data, line: line),
-        Padding(
+        ),
+      if (lines.every((line) => line.row.startOnly))
+        SliverToBoxAdapter(child: NoResults(message: "balance-history-empty".tr())),
+      SliverList.builder(
+        itemCount: lines.length,
+        itemBuilder: (context, index) => BalanceHistoryRow(data: data, line: lines[index]),
+      ),
+      SliverToBoxAdapter(
+        child: Padding(
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 10),
           child: Button(
             key: const ValueKey("balance-history-record"),
@@ -104,9 +99,9 @@ class _BalanceHistoryList extends StatelessWidget {
             onTap: () => openRecordBalanceSheet(context, data.account),
           ),
         ),
-        SizedBox(height: 20),
-      ],
-    );
+      ),
+      SliverToBoxAdapter(child: SizedBox(height: 20)),
+    ];
   }
 }
 

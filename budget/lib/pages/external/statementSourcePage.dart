@@ -23,6 +23,7 @@ import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/util/longColumn.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
@@ -194,8 +195,7 @@ class _ImportsListState extends State<_ImportsList> {
             ),
           );
         }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        return LongColumn(
           children: [
             for (ExternalImport i in applied) StatementImportRow(import: i),
           ],

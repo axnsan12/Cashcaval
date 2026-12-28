@@ -12,6 +12,7 @@ import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/transactionPicker.dart';
+import 'package:budget/widgets/util/longColumn.dart';
 import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart' show setEquals;
@@ -331,7 +332,7 @@ class _LinkPickerSheetState extends State<LinkPickerSheet> {
                 PickerEmpty(search.trim().isEmpty
                     ? "no-link-candidates".tr(args: [days.toString()])
                     : "external-transactions-no-match".tr()),
-              PickerRows(
+              LongColumn(
                 children: _sections(context, list),
                 end: !snapshot.hasData || search.trim().isNotEmpty
                     ? null

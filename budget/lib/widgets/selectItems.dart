@@ -3,6 +3,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/widgets/fadeIn.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/util/longColumn.dart';
 import 'package:flutter/material.dart';
 
 class SelectItems extends StatefulWidget {
@@ -59,7 +60,7 @@ class _SelectItemsState extends State<SelectItems> {
   @override
   Widget build(BuildContext context) {
     double borderRadius = getPlatform() == PlatformOS.isIOS ? 10 : 15;
-    return Column(
+    return LongColumn(
       children: <Widget>[
         for (int i = 0; i < widget.items.length; i++)
           Builder(builder: (context) {

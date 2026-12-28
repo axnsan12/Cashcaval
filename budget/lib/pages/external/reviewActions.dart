@@ -54,6 +54,7 @@ import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/struct/textSearch.dart';
 import 'package:budget/widgets/transactionPicker.dart';
+import 'package:budget/widgets/util/longColumn.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -790,7 +791,7 @@ class _EntryPickerSheetState extends State<_EntryPickerSheet> {
             PickerEmpty(searching
                 ? "external-transactions-no-match".tr()
                 : "review-link-none".tr(args: [walletName, days.toString()])),
-          PickerRows(
+          LongColumn(
             children: [
               if (best.isNotEmpty) PickerSectionTitle("best-match".tr()),
               for (ReviewEntryChoice c in best) rowsOf(c, sameAmount: true),

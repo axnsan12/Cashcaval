@@ -24,6 +24,7 @@ import 'package:provider/provider.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 
 import 'package:budget/pages/addButton.dart';
+import 'package:budget/widgets/util/longColumn.dart';
 import 'package:budget/widgets/util/tabStreamBuilder.dart';
 import 'sliverStickyLabelDivider.dart';
 import 'tappableTextEntry.dart';
@@ -167,10 +168,13 @@ class _CategoryLimitsState extends State<CategoryLimits> {
               sliver: ColumnSliver(
                 children: [
                   SizedBox(height: 5),
-                  for (TransactionCategory category in snapshot.data!)
-                    database.isInCategoryCheck(category.categoryPk,
-                            widget.categoryFks, widget.categoryFksExclude)
-                        ? _LimitOfCategory(
+                  LongColumn(
+                    children: [
+                      for (TransactionCategory category in snapshot.data!)
+                        if (database.isInCategoryCheck(category.categoryPk,
+                            widget.categoryFks, widget.categoryFksExclude))
+                          _LimitOfCategory(
+                            key: ValueKey(category.categoryPk),
                             budgetPk: widget.budgetPk,
                             categoryPk: category.categoryPk,
                             ownLimits: widget.ownLimits,
@@ -190,11 +194,9 @@ class _CategoryLimitsState extends State<CategoryLimits> {
                                     widget.isAbsoluteSpendingLimit,
                               );
                             },
-                          )
-                        : Container(
-                            key: ValueKey(
-                                category.categoryPk.toString() + "Container"),
                           ),
+                    ],
+                  ),
                   widget.showAddCategoryButton == false
                       ? SizedBox.shrink()
                       : Padding(
@@ -713,6 +715,7 @@ class _LimitOfCategory extends StatelessWidget {
     required this.categoryPk,
     required this.ownLimits,
     required this.builder,
+    super.key,
   });
   final String budgetPk;
   final String categoryPk;

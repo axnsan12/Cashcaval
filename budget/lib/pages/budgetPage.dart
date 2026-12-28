@@ -37,6 +37,7 @@ import 'package:budget/widgets/pieChart.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntries.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
+import 'package:budget/widgets/util/longColumn.dart';
 import 'package:budget/widgets/viewAllTransactionsButton.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -867,7 +868,7 @@ class _BudgetPageContentState extends State<_BudgetPageContent> {
                             ),
                           // if (snapshot.data!.length > 0)
                           //   SizedBox(height: 35),
-                          ...categoryEntries,
+                          LongColumn(children: categoryEntries),
                           if (categoryWithTotals.length > 0)
                             SizedBox(height: 15),
                           AnimatedExpanded(

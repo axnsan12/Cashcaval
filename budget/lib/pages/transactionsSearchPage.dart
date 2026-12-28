@@ -21,6 +21,7 @@ import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntries.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
 import 'package:budget/widgets/util/debouncer.dart';
+import 'package:budget/widgets/util/longColumn.dart';
 import 'package:budget/widgets/util/scrollToRow.dart';
 import 'package:budget/widgets/util/showDatePicker.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -560,7 +561,7 @@ class _SelectTransactionPopupState extends State<SelectTransactionPopup> {
                   if (snapshot.hasData && snapshot.data!.isEmpty) {
                     return NoResults(message: "no-transactions-found".tr());
                   }
-                  return Column(
+                  return LongColumn(
                     children: [
                       for (Transaction transaction in snapshot.data ?? [])
                         TransactionEntry(

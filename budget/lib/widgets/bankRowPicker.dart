@@ -17,6 +17,7 @@ import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionPicker.dart';
+import 'package:budget/widgets/util/longColumn.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
@@ -286,7 +287,7 @@ class _PickBankRowsSheetState extends State<_PickBankRowsSheet> {
                 textColor: externalSecondaryText(context),
               ),
             ),
-          PickerRows(
+          LongColumn(
             children: [
               for (BankRowChoice c in rows)
                 PickerPart<bool>(

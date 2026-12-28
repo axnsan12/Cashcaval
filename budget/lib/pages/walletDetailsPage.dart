@@ -50,6 +50,7 @@ import 'package:budget/widgets/transactionEntries.dart';
 import 'package:budget/widgets/transactionEntry/incomeAmountArrow.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
 import 'package:budget/widgets/transactionsAmountBox.dart';
+import 'package:budget/widgets/util/longColumn.dart';
 import 'package:budget/widgets/util/sliverPinnedOverlapInjector.dart';
 import 'package:budget/widgets/util/widgetSize.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -2320,7 +2321,7 @@ class _WalletCategoryPieChartState extends State<WalletCategoryPieChart> {
                         enableDoubleColumn(context) == false &&
                             widget.isAllSpending == true,
                   ),
-                  ...categoryEntries,
+                  LongColumn(children: categoryEntries),
                   SizedBox(height: 10),
                 ],
               );

@@ -3,6 +3,7 @@ import 'package:budget/struct/fonts.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/util/longColumn.dart';
 import 'package:flutter/material.dart';
 
 class RadioItems<T> extends StatefulWidget {
@@ -180,9 +181,7 @@ class _RadioItemsState<T> extends State<RadioItems<T>> {
         ),
       );
     }
-    return Column(
-      children: children,
-    );
+    return LongColumn(children: children);
   }
 }
 
@@ -356,9 +355,7 @@ class _CheckItemsState<T> extends State<CheckItems<T>> {
         ),
       );
     }
-    return Column(
-      children: children,
-    );
+    return LongColumn(children: children);
   }
 }
 
