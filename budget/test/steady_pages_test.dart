@@ -1,0 +1,165 @@
+import 'package:budget/database/tables.dart';
+import 'package:budget/pages/external/externalAccountPage.dart';
+import 'package:budget/pages/homePage/homePageExternalAccounts.dart';
+import 'package:budget/pages/homePage/homePageReviewQueue.dart';
+import 'package:budget/struct/external/matchRunner.dart' show runMatchingForAccount;
+import 'package:budget/struct/external/reviewStore.dart';
+import 'package:budget/struct/external/slateKeys.dart';
+import 'package:budget/widgets/util/rememberedSpace.dart';
+import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'helpers/external_pages_harness.dart' show phoneScreen, pumpExternalApp;
+import 'helpers/matching_fixture.dart';
+import 'helpers/review_harness.dart';
+import 'helpers/statement_harness.dart' show setUpStatementTests;
+import 'helpers/widget_harness.dart';
+
+// The page of an external account and the home sections about them don't move under the user's finger while they load.
+
+Finder key(String value) => find.byKey(ValueKey(value));
+
+/// Where `finder` is in each frame until the queries have ended, null in the frames without it.
+Future<List<double?>> places(WidgetTester tester, Finder finder, {required Finder until, Finder? from}) async {
+  List<double?> seen = [];
+  for (int after = 0; after < 20;) {
+    await tester.runAsync(pumpEventQueue);
+    await tester.pump(const Duration(milliseconds: 16));
+    double top = from == null ? 0 : tester.getTopLeft(from).dy;
+    seen.add(finder.evaluate().isEmpty ? null : tester.getTopLeft(finder).dy - top);
+    if (until.evaluate().isNotEmpty) after++;
+    if (seen.length > 2000) fail("$until never came");
+  }
+  return seen;
+}
+
+void main() {
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+
+  setUpAll(() async {
+    await setUpStatementTests();
+    await loadAppFonts();
+  });
+
+  // An account with a statement, a clean slate, and something to review before and after it.
+  Future<void> fill(MatchingFixture f) async {
+    await f.cashcaval("salary", "Salary", 1250.50, daysAgo(30));
+    await f.notify([
+      MatchingFixture.row(daysAgo(20), -40, "OLD PARKING"),
+      MatchingFixture.row(daysAgo(2), -25, "BOOKNOOK"),
+    ]);
+    await f.statement([MatchingFixture.row(daysAgo(20), -40, "OLD PARKING")], daysAgo(25), daysAgo(15));
+    await f.db.externalAccountsDao.saveSlate(
+      accountPk: f.accountPk,
+      type: ExternalBalanceType.reading,
+      amount: 1200,
+      referenceDate: daysAgo(10),
+    );
+    await runMatchingForAccount(f.db, f.accountPk);
+  }
+
+  testWidgets("the sections of an account's page show together, and stay where they are", (tester) async {
+    phoneScreen(tester, width: 360, height: 1600);
+    MatchingFixture f = await openReviewFixture(tester);
+    await dbWork(tester, () => fill(f));
+    String slate = await dbWork(tester, () async =>
+        (await f.db.select(f.db.externalBalances).get()).firstWhere((b) => b.cleanSlate && b.amount == 1200).externalBalancePk);
+    await pumpExternalApp(
+      tester,
+      ExternalAccountPage(externalAccountPk: f.accountPk, initialAccount: f.account),
+      allWallets: reviewWallets,
+    );
+    Finder header = key("external-account-header");
+    expect(header, findsOneWidget);
+    expect(key("external-account-transactions"), findsNothing);
+    List<double?> rows = await places(
+      tester,
+      key("external-account-transactions"),
+      until: key("external-account-add-source"),
+      from: header,
+    );
+    expect(rows.whereType<double>().toSet(), hasLength(1));
+    expect(key("slate-before-" + slate), findsOneWidget);
+    expect(key("external-account-review"), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets("a second visit opens complete, with what lies before the clean slate", (tester) async {
+    phoneScreen(tester, width: 360, height: 1600);
+    MatchingFixture f = await openReviewFixture(tester);
+    await dbWork(tester, () => fill(f));
+    ReviewStore store = ReviewStore.of(f.db);
+    await dbWork(tester, () => store.loadForPage(f.accountPk));
+    String slate = stretchSlateOf(store.last(accountPk: f.accountPk)!.queues.single)!;
+    expect(isSlateCorrection(correctionKey(slate)), true);
+    expect(store.last(accountPk: f.accountPk, beforeSlate: slate), isNotNull);
+    Map<String, int> before = {...store.computed};
+    await dbWork(tester, () => store.loadForPage(f.accountPk));
+    expect(store.computed, before);
+  });
+
+  Future<List<double?>> openHome(WidgetTester tester) async {
+    ValueNotifier<bool> opened = ValueNotifier(false);
+    await pumpExternalApp(
+      tester,
+      Scaffold(
+        body: ValueListenableBuilder<bool>(
+          valueListenable: opened,
+          builder: (context, open, _) => ListView(
+            children: [
+              if (open) ...const [HomePageReviewQueue(), HomePageExternalAccounts()],
+              const SizedBox(key: ValueKey("below"), height: 40),
+            ],
+          ),
+        ),
+      ),
+      allWallets: reviewWallets,
+    );
+    opened.value = true;
+    await tester.pump();
+    double first = tester.getTopLeft(key("below")).dy;
+    return [first, ...await places(tester, key("below"), until: key("home-external-account-link"))];
+  }
+
+  testWidgets("what stands below the home sections stays in place from the second start on", (tester) async {
+    phoneScreen(tester, width: 360, height: 1600);
+    late List<double?> starts;
+    for (int start = 0; start < 2; start++) {
+      // A database that was just opened has nothing in memory, as after a start of the app.
+      MatchingFixture f = await openReviewFixture(tester);
+      await dbWork(tester, () => fill(f));
+      starts = await openHome(tester);
+      expect(starts.last, greaterThan(150));
+      // The first start knows nothing yet.
+      if (start == 0) expect(starts.first, 0);
+      await tester.pumpWidget(Container());
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(starts.toSet(), {starts.last});
+  });
+
+  testWidgets("a space holds for the width and the text size that it was measured with", (tester) async {
+    phoneScreen(tester, width: 360, height: 800);
+    Future<double> height(Widget? child, {double scale = 1}) async {
+      await tester.pumpWidget(MaterialApp(
+        home: MediaQuery(
+          data: MediaQueryData(size: const Size(360, 800), textScaler: TextScaler.linear(scale)),
+          child: Column(children: [RememberedSpace(id: "test", child: child)]),
+        ),
+      ));
+      await tester.pump();
+      double shown = tester.getSize(find.byType(RememberedSpace)).height;
+      await tester.pumpWidget(Container());
+      return shown;
+    }
+
+    expect(await height(null), 0);
+    expect(await height(const SizedBox(height: 120)), 120);
+    expect(await height(null), 120);
+    expect(await height(null, scale: 1.5), 0);
+    // A part that is empty now takes no space the next time.
+    expect(await height(const SizedBox.shrink()), 0);
+    expect(await height(null), 0);
+  });
+}

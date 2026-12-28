@@ -421,19 +421,29 @@ class _BankSourceDetailsState extends State<_BankSourceDetails> {
 // The renewal banner of an external account's page (EA-33): its bank sources whose access ended or
 // ends within 14 days, with Renew. Shows nothing otherwise.
 class BankAccessBanner extends StatelessWidget {
-  const BankAccessBanner({required this.account, super.key});
+  const BankAccessBanner({
+    required this.account,
+    this.initialSources,
+    this.initialStates = const {},
+    super.key,
+  });
 
   final ExternalAccount account;
+  // The account's sources and the states of its bank connections, for the first frame.
+  final List<ExternalSource>? initialSources;
+  final Map<String, ExternalSourceState?> initialStates;
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<ExternalSource>>(
       stream: database.externalAccountsDao.watchSources(account.externalAccountPk),
+      initialData: initialSources,
       builder: (context, snapshot) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (ExternalSource s in snapshot.data ?? const <ExternalSource>[])
-            if (s.kind == ExternalSourceKind.psd2 && !s.paused) _BankAccessNotice(account, s),
+            if (s.kind == ExternalSourceKind.psd2 && !s.paused)
+              _BankAccessNotice(account, s, initialStates[s.externalSourcePk]),
         ],
       ),
     );
@@ -441,15 +451,17 @@ class BankAccessBanner extends StatelessWidget {
 }
 
 class _BankAccessNotice extends StatelessWidget {
-  const _BankAccessNotice(this.account, this.source);
+  const _BankAccessNotice(this.account, this.source, this.initialState);
 
   final ExternalAccount account;
   final ExternalSource source;
+  final ExternalSourceState? initialState;
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<ExternalSourceState?>(
       stream: database.externalAccountsDao.watchSourceState(source.externalSourcePk),
+      initialData: initialState,
       builder: (context, snapshot) {
         ExternalSourceState? state = snapshot.data;
         DateTime? until = state?.consentValidUntil;

@@ -187,7 +187,7 @@ of a statement, a period or a balance.
   them the newest suggestion card, with the same actions as in the queue. While nothing needs
   review, it reads "Balances match" over "in N external accounts" (or "Nothing to review" when no balance
   matches yet) and opens the External Accounts list. While no account is linked, it invites the user to link
-  one and opens the same, empty, list. It takes no space only while it loads.
+  one and opens the same, empty, list. While it loads, it keeps the space that it had the last time (§7.10).
 - **Home page, External Accounts** (EA-58): a row with a card per external account, drawn like the row of
   accounts. It is on by default, directly under the accounts and above the Review Queue; in the double column
   layout the Review Queue is at the top of the right column. A card shows:
@@ -3420,7 +3420,14 @@ one result per account, which the `ReviewStore` (`reviewStore.dart`) keeps. The 
 **A screen opens with the last result**, in its first frame. The store then checks whether it still holds, and the screen
 changes only when it doesn't. The review page then moves to the segment that it would have opened on with the new result,
 unless the user has touched it. The last results stay in memory after their screens close. On Android the store also
-brings them up to date after each matching run (§7.4.5), so a queue is usually ready before the user opens it.
+brings them up to date after each matching run (§7.4.5), with the stretch before each clean slate, so a queue is usually
+ready before the user opens it.
+
+**Nothing moves while it loads.** Right after a start of the app there is no last result. A part that then came late would
+push the rows below it down, under the user's finger. So the page of an external account shows its name and a loading
+bar until the store and the account's sources have answered, and then all of its sections at once. The home sections
+stand among parts that show at once, so they keep a place: `RememberedSpace` (`widgets/util/rememberedSpace.dart`) stores
+the height that a section had last, on the device, and is as high until the section comes.
 
 **A result is worked out again only when what it read has changed.** A write names the table that changed, not the
 account. So a `ReadSession` (`recordedReads.dart`) records each query of the computation with a fingerprint of the rows

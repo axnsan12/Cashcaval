@@ -11,6 +11,7 @@ import 'package:budget/widgets/accountCard.dart';
 import 'package:budget/widgets/balanceCheckCard.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/util/keepAliveClientMixin.dart';
+import 'package:budget/widgets/util/rememberedSpace.dart';
 import 'package:budget/widgets/walletEntry.dart' show AmountAccount;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -20,7 +21,8 @@ import 'package:provider/provider.dart';
 /// docs/features/external-accounts.md §5.1), drawn like the accounts of
 /// HomePageWalletSwitcher but without a color. The row ends with a card that links another account.
 /// While there is no external account to show, the section takes no space: the
-/// review queue's section then invites the user to link one.
+/// review queue's section then invites the user to link one. While the accounts
+/// load, it keeps the space of the last time.
 ///
 /// Like the accounts, an external account whose Cashcaval account is archived
 /// stays off the home page.
@@ -35,9 +37,13 @@ class HomePageExternalAccounts extends StatefulWidget {
 class _HomePageExternalAccountsState extends State<HomePageExternalAccounts>
     with HomeExternalDataState {
   @override
-  Widget build(BuildContext context) {
-    HomeExternalData? loaded = externalData;
-    if (loaded == null) return SizedBox.shrink();
+  Widget build(BuildContext context) => RememberedSpace(
+        id: "home-external-accounts",
+        margin: const EdgeInsetsDirectional.only(start: 13, end: 13, bottom: 13),
+        child: externalData == null ? null : _cards(context, externalData!),
+      );
+
+  Widget _cards(BuildContext context, HomeExternalData loaded) {
     AllWallets wallets = Provider.of<AllWallets>(context);
     List<ReviewAccountQueue> shown = [
       for (ReviewAccountQueue q in loaded.queues.queues)

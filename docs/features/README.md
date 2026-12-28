@@ -67,6 +67,8 @@ The mockups show layout and behaviour. The built screens use Cashcaval's own wid
 finished to the standard of the rest of the app:
 
 - Nothing is squeezed, clipped or overlapping; rows that don't fit wrap or scroll.
+- Nothing that loads late moves what the user can already tap. A page waits until everything that decides its layout is
+  known, or a part keeps its place while it loads (`RememberedSpace`).
 - Icons, dots and chevrons are vertically centred on the text they belong to, in a fixed-width column.
 - Amounts follow the Number Format setting: they come from `convertToMoney`, or from `signedMoneyText` when they
   carry a sign. Its Currency Label shows the symbol ("lei123") or the code ("RON 123"). Only the total on an account's

@@ -19,11 +19,13 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/reviewStore.dart';
+import 'package:budget/struct/logging.dart' show logService;
 import 'package:budget/widgets/balanceCheckCard.dart';
 import 'package:budget/widgets/balanceNumbersCard.dart' show LinkedAccountName;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
+import 'package:budget/widgets/globalLoadingProgress.dart' show IndeterminateProgressBar;
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/settingsContainers.dart';
@@ -77,25 +79,71 @@ class _ExternalAccountPageState extends State<ExternalAccountPage> {
   }
 }
 
-// The sections of the external account page.
-class ExternalAccountDetails extends StatelessWidget {
+// The sections of the external account page. They show together, once everything that decides their height is known. A part
+// that came later would move the rows below it under the user's finger.
+class ExternalAccountDetails extends StatefulWidget {
   const ExternalAccountDetails({required this.account, super.key});
 
   final ExternalAccount account;
 
   @override
+  State<ExternalAccountDetails> createState() => _ExternalAccountDetailsState();
+}
+
+class _ExternalAccountDetailsState extends State<ExternalAccountDetails> {
+  ExternalAccount get account => widget.account;
+
+  // The states of the bank connections as the page showed them last, by source.
+  static final Map<String, ExternalSourceState?> _bankStates = {};
+
+  bool ready = false;
+  // The account's last result, with its sources and imports. Null when loading it failed.
+  ReviewAccountQueue? known;
+
+  static Iterable<ExternalSource> _banksOf(ReviewAccountQueue known) =>
+      known.sources.where((s) => s.kind == ExternalSourceKind.psd2);
+
+  @override
+  void initState() {
+    super.initState();
+    known = ReviewStore.of(database).lastForPage(account.externalAccountPk);
+    ready = known != null && _banksOf(known!).every((s) => _bankStates.containsKey(s.externalSourcePk));
+    if (!ready) load();
+  }
+
+  Future<void> load() async {
+    try {
+      known = await ReviewStore.of(database).loadForPage(account.externalAccountPk);
+      for (ExternalSource bank in known == null ? const <ExternalSource>[] : _banksOf(known!)) {
+        _bankStates[bank.externalSourcePk] =
+            await database.externalAccountsDao.getSourceState(bank.externalSourcePk);
+      }
+    } catch (error, stackTrace) {
+      // Each section still loads by itself.
+      logService.logError(error, stackTrace);
+    }
+    if (mounted) setState(() => ready = true);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    if (!ready) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [_HeaderLine(account: account), SizedBox(height: 6), IndeterminateProgressBar()],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _HeaderLine(account: account),
         SizedBox(height: 6),
-        BankAccessBanner(account: account),
+        BankAccessBanner(account: account, initialSources: known?.sources, initialStates: _bankStates),
         BalanceCheckCard(account: account),
         ExternalReviewSummaryRow(account: account),
         _TransactionsRow(account: account),
         SettingsHeader(title: "external-account-sources".tr()),
-        _SourcesSection(account: account),
+        _SourcesSection(account: account, initialSources: known?.sources, initialImports: known?.imports),
         SettingsHeader(title: "settings".tr()),
         _AccountSettings(account: account),
         SizedBox(height: 20),
@@ -201,14 +249,18 @@ class _TransactionsRowState extends State<_TransactionsRow> {
 
 // One row per source with its status line, then Add Source and Upload Statement.
 class _SourcesSection extends StatelessWidget {
-  const _SourcesSection({required this.account});
+  const _SourcesSection({required this.account, this.initialSources, this.initialImports});
 
   final ExternalAccount account;
+  final List<ExternalSource>? initialSources;
+  final List<ExternalImport>? initialImports;
 
   @override
   Widget build(BuildContext context) {
     return ExternalAccountWatch(
       accountPk: account.externalAccountPk,
+      initialSources: initialSources,
+      initialImports: initialImports,
       builder: (context, sources, imports) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

@@ -11,6 +11,7 @@ import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/externalMatchCard.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/util/keepAliveClientMixin.dart';
+import 'package:budget/widgets/util/rememberedSpace.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
@@ -26,7 +27,7 @@ const int homeReviewQueueCardCount = 1;
 /// While nothing needs review, it states how many external accounts have a
 /// matching balance and opens the External Accounts list. While no external
 /// account is linked, it invites the user to link one and opens that same
-/// (empty) list. It takes no space while the queue is loading.
+/// (empty) list. While the queue loads, it keeps the space of the last time.
 class HomePageReviewQueue extends StatefulWidget {
   const HomePageReviewQueue({super.key});
 
@@ -82,9 +83,13 @@ class _HomePageReviewQueueState extends State<HomePageReviewQueue>
   }
 
   @override
-  Widget build(BuildContext context) {
-    HomeExternalData? home = externalData;
-    if (home == null) return SizedBox.shrink();
+  Widget build(BuildContext context) => RememberedSpace(
+        id: "home-review-queue",
+        margin: const EdgeInsetsDirectional.only(start: 13, end: 13, bottom: 9),
+        child: externalData == null ? null : _section(context, externalData!),
+      );
+
+  Widget _section(BuildContext context, HomeExternalData home) {
     ReviewQueues loaded = home.queues;
     if (loaded.queues.isEmpty) return _shortcut(
       key: const ValueKey("home-review-queue-link"),

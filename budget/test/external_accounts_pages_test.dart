@@ -19,6 +19,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers/external_pages_harness.dart';
+import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
 
 // The external account screens of EA3: the link sheet (EA-03), the account list (EA-04), the account
@@ -148,7 +149,7 @@ void main() {
       expect(find.text("Oct 6 – Nov 5, 2026 · totals ✓"), findsOneWidget);
       expect(find.text("Add Source"), findsOneWidget);
       expect(find.text("Upload Statement"), findsOneWidget);
-      expect(find.text("Automatic · 5 days for now"), findsOneWidget);
+      await settleIo(tester, until: appears(find.text("Automatic · 5 days for now")));
 
       // Renaming the account updates the page through the database.
       await dbRun(

@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/datedRates.dart';
 import 'package:budget/struct/external/backgroundReads.dart';
-import 'package:budget/struct/external/reconcile.dart' show BalanceCheckData;
+import 'package:budget/struct/external/reconcile.dart' show BalanceCheckData, BalanceRowInput;
 import 'package:budget/struct/external/recordedReads.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/external/statementFiles.dart' show lastStatementExtension;
@@ -21,10 +21,15 @@ class ReviewAccountQueue {
     required this.queue,
     this.statementExtension,
     this.kindHints = const {},
+    this.sources = const [],
+    this.imports = const [],
   });
 
   final ExternalAccount account;
   final ReviewQueue queue;
+  // The account's sources and applied imports, which its page shows beside the queue.
+  final List<ExternalSource> sources;
+  final List<ExternalImport> imports;
   // The file type of the account's statements, for the statement badge.
   final String? statementExtension;
   // The kind hint of each refund suggestion's primary source row, by external transaction.
@@ -82,10 +87,19 @@ Future<ReviewAccountQueue?> _loadAccountQueue(
     account: account,
     queue: queue,
     statementExtension: await lastStatementExtension(db, account.externalAccountPk),
+    sources: await db.externalAccountsDao.getSources(account.externalAccountPk),
+    imports: await db.externalAccountsDao.getAccountImports(account.externalAccountPk),
     kindHints: {
       for (MapEntry<String, String> refund in refundRows.entries) refund.key: hints[refund.value],
     },
   );
+}
+
+// Returns the key of the clean slate whose stretch the account's page tells of, or null when the account has none with a
+// balance.
+String? stretchSlateOf(ReviewAccountQueue q) {
+  BalanceRowInput? slate = q.queue.balances.input.slate;
+  return slate == null || slate.startOnly ? null : slate.key;
 }
 
 // What a screen shows: every account, one of them, or the one that is linked to a Cashcaval account. With a clean
@@ -253,11 +267,35 @@ class ReviewStore {
     return question.answer.future;
   }
 
-  // Brings the queues of every account up to date, so that the next screen opens with them. The web app leaves it to
-  // the screens, because it has only one thread.
+  // Brings the queues of every account up to date, with what lies before its clean slate, so that the next screen opens
+  // with them. The web app leaves it to the screens, because it has only one thread.
   Future<void> keepReady() async {
     if (!await canReadInBackground(_db)) return;
-    await _ask((accountPk: null, walletPk: null, beforeSlate: null), _freshToKeep);
+    ReviewQueues all = await _ask((accountPk: null, walletPk: null, beforeSlate: null), _freshToKeep);
+    await Future.wait([
+      for (ReviewAccountQueue q in all.queues)
+        if (stretchSlateOf(q) case String slate)
+          _ask((accountPk: q.account.externalAccountPk, walletPk: null, beforeSlate: slate), _freshToKeep),
+    ]);
+  }
+
+  // Returns the last result of an account when all that its page shows is known: the queue, and that of the stretch
+  // before its clean slate.
+  ReviewAccountQueue? lastForPage(String accountPk) {
+    ReviewAccountQueue? own = last(accountPk: accountPk)?.queues.firstOrNull;
+    if (own == null) return null;
+    String? slate = stretchSlateOf(own);
+    return slate == null || last(accountPk: accountPk, beforeSlate: slate) != null ? own : null;
+  }
+
+  // Loads what `lastForPage` returns, and returns it. Null when the account is gone.
+  Future<ReviewAccountQueue?> loadForPage(String accountPk) async {
+    ReviewAccountQueue? own = (last(accountPk: accountPk) ?? await load(accountPk: accountPk)).queues.firstOrNull;
+    String? slate = own == null ? null : stretchSlateOf(own);
+    if (slate != null && last(accountPk: accountPk, beforeSlate: slate) == null) {
+      await load(accountPk: accountPk, beforeSlate: slate);
+    }
+    return own;
   }
 
   void _join(_Listener listener) {

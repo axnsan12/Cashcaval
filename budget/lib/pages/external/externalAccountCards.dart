@@ -7,6 +7,7 @@ import 'package:budget/pages/external/linkExternalAccountSheet.dart';
 import 'package:budget/struct/external/statementFiles.dart' show statementExtensionOf;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/widgets/balanceCheckCard.dart';
 import 'package:budget/widgets/balanceNumbersCard.dart' show LinkedAccountName;
 import 'package:budget/widgets/button.dart';
@@ -304,6 +305,9 @@ class _ExternalAccountStatusCardState extends State<ExternalAccountStatusCard> {
   Widget build(BuildContext context) {
     return TabStreamBuilder<ExternalAccount?>(
       stream: account,
+      // The last review of the account knows it already, so the page of the Cashcaval account opens with the card.
+      initialData:
+          ReviewStore.of(database).last(walletPk: widget.walletPk)?.queues.firstOrNull?.account,
       builder: (context, snapshot) {
         ExternalAccount? linked = snapshot.data;
         if (linked == null) return SizedBox.shrink();

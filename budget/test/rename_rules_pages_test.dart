@@ -21,6 +21,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers/external_pages_harness.dart';
+import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
 
 // The rule list (RR-01) and the rule editor (RR-05) of R3, with the guards of RR-11. The tester,
@@ -688,6 +689,7 @@ void main() {
       tester,
       ExternalAccountPage(externalAccountPk: account.externalAccountPk),
     );
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("external-account-rename-rules"))));
     Finder row = find.byKey(const ValueKey("external-account-rename-rules"));
     expect(
       find.descendant(of: row, matching: find.text("Rename Rules")),

@@ -452,15 +452,18 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
       .watch();
 
   // Emits the applied imports of every source of an account, the latest period first.
-  Stream<List<ExternalImport>> watchAccountImports(String accountPk) => (select(externalImports)
+  SimpleSelectStatement<$ExternalImportsTable, ExternalImport> _accountImports(String accountPk) => (select(externalImports)
         ..where((i) =>
             i.externalAccountFk.equals(accountPk) &
             i.status.equalsValue(ExternalImportStatus.applied))
         ..orderBy([
           (i) => OrderingTerm.desc(i.periodEnd),
           (i) => OrderingTerm.desc(i.dateCreated),
-        ]))
-      .watch();
+        ]));
+
+  Stream<List<ExternalImport>> watchAccountImports(String accountPk) => _accountImports(accountPk).watch();
+
+  Future<List<ExternalImport>> getAccountImports(String accountPk) => _accountImports(accountPk).get();
 
   // Counts what removing an import takes away: the rows it last wrote, and the external
   // transactions whose every row came from it.
