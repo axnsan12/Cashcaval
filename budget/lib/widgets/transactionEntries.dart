@@ -40,6 +40,7 @@ import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:budget/struct/randomConstants.dart';
 import 'package:sticky_and_expandable_list/sticky_and_expandable_list.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
+import 'package:budget/widgets/util/keptRows.dart';
 import 'package:budget/widgets/util/tabStreamBuilder.dart';
 
 enum TransactionEntriesRenderType {
@@ -161,14 +162,45 @@ class _TransactionEntriesState extends State<TransactionEntries> {
   Map<String, ListGroupedEntry<TransactionWithCategory>> groupedRoles = {};
   // The single rows with linked rows under them, by transaction key.
   Set<String> rowsWithLinked = {};
-  AllComposites composites = AllComposites.empty();
+  AllComposites composites = const AllComposites.empty();
+
+  // The rows by transaction key.
+  final KeptRows _keptRows = KeptRows();
+  // The transactions listed right before and after each one in its day, by transaction key. The animated lists build a
+  // row at its old place once more before they move it, so its place doesn't tell its neighbours.
+  Map<String, (Transaction?, Transaction?)> _neighbours = {};
 
   bool get groupsByDay => widget.sort?.groupsByDay ?? true;
 
+  // Lists the neighbours of the transactions of one day, or of a whole flat list.
+  void _noteNeighbours(List<TransactionWithCategory> entries) {
+    for (int i = 0; i < entries.length; i++) {
+      _neighbours[entries[i].transaction.transactionPk] = (
+        nullIfIndexOutOfRange(entries, i - 1)?.transaction,
+        nullIfIndexOutOfRange(entries, i + 1)?.transaction,
+      );
+    }
+  }
+
   Widget createTransactionEntry(
-    List<TransactionWithCategory> transactionListForDay,
     TransactionWithCategory item,
-    int index,
+    bool enableFutureTransactionsDivider,
+  ) {
+    String pk = item.transaction.transactionPk;
+    // Everything that _buildTransactionEntry reads apart from the widget and the composites.
+    Object from = (
+      item,
+      _neighbours[pk],
+      groupedRoles[pk],
+      rowsWithLinked.contains(pk),
+      enableFutureTransactionsDivider,
+    );
+    return _keptRows.row(
+        pk, from, () => _buildTransactionEntry(item, enableFutureTransactionsDivider));
+  }
+
+  Widget _buildTransactionEntry(
+    TransactionWithCategory item,
     bool enableFutureTransactionsDivider,
   ) {
     ListGroupedEntry<TransactionWithCategory>? grouped =
@@ -229,10 +261,8 @@ class _TransactionEntriesState extends State<TransactionEntries> {
       onOpen: compositePk == null
           ? null
           : () => openCompositeEditor(context, compositePk, itemPk: itemPk),
-      transactionBefore:
-          nullIfIndexOutOfRange(transactionListForDay, index - 1)?.transaction,
-      transactionAfter:
-          nullIfIndexOutOfRange(transactionListForDay, index + 1)?.transaction,
+      transactionBefore: _neighbours[item.transaction.transactionPk]?.$1,
+      transactionAfter: _neighbours[item.transaction.transactionPk]?.$2,
       categoryTintColor: widget.categoryTintColor,
       useHorizontalPaddingConstrained: widget.useHorizontalPaddingConstrained,
       containerColor: widget.transactionBackgroundColor,
@@ -420,7 +450,11 @@ class _TransactionEntriesState extends State<TransactionEntries> {
 
           groupedRoles = {};
           rowsWithLinked = {};
-          composites = allCompositesOf(context);
+          _neighbours = {};
+          AllComposites newComposites = allCompositesOf(context);
+          if (!identical(newComposites, composites)) _keptRows.clear();
+          composites = newComposites;
+          _keptRows.keepOnly(data.map((entry) => entry.transaction.transactionPk));
           List<TransactionWithCategory> transactionListForDay = [];
           double totalSpentForDay = 0;
           double totalSpentForDayWithBalanceCorrection = 0;
@@ -502,6 +536,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
                 }
               }
               if (transactionListForDay.length > 0) {
+                _noteNeighbours(transactionListForDay);
                 if (oldestFirst) {
                   netSpent += totalSpentForDayWithBalanceCorrection;
                 }
@@ -582,14 +617,8 @@ class _TransactionEntriesState extends State<TransactionEntries> {
                         child: dateDividerWidget,
                       )
                       ..items = [
-                        for (int index = 0;
-                            index < transactionListForDay.length;
-                            index++)
-                          createTransactionEntry(
-                              transactionListForDay,
-                              transactionListForDay[index],
-                              index,
-                              enableFutureTransactionsDivider),
+                        for (TransactionWithCategory item in transactionListForDay)
+                          createTransactionEntry(item, enableFutureTransactionsDivider),
                       ],
                   );
                 } else if (widget.renderType ==
@@ -598,23 +627,12 @@ class _TransactionEntriesState extends State<TransactionEntries> {
                     widgetsOut.add(pastTransactionsDivider);
                   }
                   widgetsOut.add(dateDividerWidget);
-                  for (int index = 0;
-                      index < transactionListForDay.length;
-                      index++) {
+                  for (TransactionWithCategory item in transactionListForDay) {
                     widgetsOut.add(
-                      createTransactionEntry(
-                        transactionListForDay,
-                        transactionListForDay[index],
-                        index,
-                        enableFutureTransactionsDivider,
-                      ),
-                    );
+                        createTransactionEntry(item, enableFutureTransactionsDivider));
                   }
                 } else if (widget.renderType ==
                     TransactionEntriesRenderType.implicitlyAnimatedSlivers) {
-                  List<TransactionWithCategory> transactionListForDayCopy = [
-                    ...transactionListForDay
-                  ];
                   if (pastTransactionsDivider != null)
                     widgetsOut.add(
                         SliverToBoxAdapter(child: pastTransactionsDivider));
@@ -632,6 +650,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
                           SliverImplicitlyAnimatedList<TransactionWithCategory>(
                         spawnIsolate: false,
                         items: transactionListForDay,
+                        itemKey: (item) => ValueKey(item.transaction.transactionPk),
                         areItemsTheSame: (a, b) =>
                             a.transaction.transactionPk ==
                             b.transaction.transactionPk,
@@ -646,11 +665,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
                             sizeFraction: 0.7,
                             curve: Curves.easeInOut,
                             animation: animation,
-                            child: createTransactionEntry(
-                                transactionListForDayCopy,
-                                item,
-                                index,
-                                enableFutureTransactionsDivider),
+                            child: createTransactionEntry(item, enableFutureTransactionsDivider),
                           );
                         },
                       ),
@@ -664,10 +679,9 @@ class _TransactionEntriesState extends State<TransactionEntries> {
                   if (pastTransactionsDivider != null)
                     widgetsOut.add(pastTransactionsDivider);
                   widgetsOut.add(dateDividerWidget);
-                  for (int i = 0; i < transactionListForDay.length; i++) {
-                    TransactionWithCategory item = transactionListForDay[i];
-                    widgetsOut.add(createTransactionEntry(transactionListForDay,
-                        item, i, enableFutureTransactionsDivider));
+                  for (TransactionWithCategory item in transactionListForDay) {
+                    widgetsOut.add(
+                        createTransactionEntry(item, enableFutureTransactionsDivider));
                   }
                 }
 
@@ -819,6 +833,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
             return ImplicitlyAnimatedList<Widget>(
               spawnIsolate: false,
               items: widgetsOut,
+              itemKey: (item) => item.key,
               areItemsTheSame: (a, b) => a.key.toString() == b.key.toString(),
               insertDuration: Duration(milliseconds: 500),
               removeDuration: Duration(milliseconds: 500),
@@ -876,6 +891,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
 
   @override
   Widget build(BuildContext context) {
+    _keptRows.clear();
     if (appStateSettings["netSpendingDayTotal"] == false ||
         groupsByDay == false) return transactionEntryListBuilder(null);
     return TabStreamBuilder<double?>(

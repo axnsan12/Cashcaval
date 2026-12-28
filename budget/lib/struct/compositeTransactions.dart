@@ -29,6 +29,7 @@ import 'package:budget/struct/transactionLinks.dart'
         withLink;
 import 'package:drift/drift.dart' hide Column;
 import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/foundation.dart' show mapEquals;
 
 // Composite transactions: one payment split into items. Each item is a row in `transactions` whose
 // `compositeFk` names a row of `composite_transactions`, the header. A transfer item is a Balance
@@ -2467,7 +2468,7 @@ Future<bool> repairComposites(FinanceDatabase db) async {
 // (the chosen one, or else the one that holds most of its items' value), and for each leg the item it
 // belongs to.
 class AllComposites {
-  AllComposites({
+  const AllComposites({
     required this.byPk,
     required this.totals,
     required this.itemCounts,
@@ -2475,7 +2476,7 @@ class AllComposites {
     required this.itemByLegPk,
     this.legAccountByItemPk = const {},
   });
-  AllComposites.empty()
+  const AllComposites.empty()
       : byPk = const {},
         totals = const {},
         itemCounts = const {},
@@ -2495,8 +2496,19 @@ class AllComposites {
   // The amount a composite stands for: its kept total, or the sum of its items.
   double totalOf(String compositePk) =>
       byPk[compositePk]?.total ?? totals[compositePk] ?? 0;
+
+  // Whether both hold the same, so that lists can stay as they are.
+  bool sameAs(AllComposites other) =>
+      mapEquals(byPk, other.byPk) &&
+      mapEquals(totals, other.totals) &&
+      mapEquals(itemCounts, other.itemCounts) &&
+      mapEquals(categoryByComposite, other.categoryByComposite) &&
+      mapEquals(itemByLegPk, other.itemByLegPk) &&
+      mapEquals(legAccountByItemPk, other.legAccountByItemPk);
 }
 
+// Emits the composites, and again when one of them changes. Every write to the transactions runs the queries, and every
+// list of transactions reads the composites, so a write that changes none of them emits nothing.
 Stream<AllComposites> watchAllCompositesIndexed(FinanceDatabase db) {
   return db
       .customSelect(
@@ -2505,7 +2517,8 @@ Stream<AllComposites> watchAllCompositesIndexed(FinanceDatabase db) {
         readsFrom: {db.transactions, db.compositeTransactions, db.categories},
       )
       .watch()
-      .asyncMap((_) => loadAllComposites(db));
+      .asyncMap((_) => loadAllComposites(db))
+      .distinct((a, b) => a.sameAs(b));
 }
 
 Future<AllComposites> loadAllComposites(FinanceDatabase db) async {

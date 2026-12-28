@@ -121,8 +121,12 @@ class ImplicitlyAnimatedList<E extends Object> extends StatelessWidget {
 
   /// Creates a Flutter ListView that implicitly animates between the changes
   /// of two lists.
+  /// See [SliverImplicitlyAnimatedList.itemKey].
+  final Key? Function(E item)? itemKey;
+
   const ImplicitlyAnimatedList({
     Key? key,
+    this.itemKey,
     required this.items,
     required this.itemBuilder,
     required this.areItemsTheSame,
@@ -154,6 +158,7 @@ class ImplicitlyAnimatedList<E extends Object> extends StatelessWidget {
         SliverPadding(
           padding: padding ?? const EdgeInsets.all(0),
           sliver: SliverImplicitlyAnimatedList<E>(
+            itemKey: itemKey,
             items: items,
             itemBuilder: itemBuilder,
             areItemsTheSame: areItemsTheSame,
@@ -197,6 +202,7 @@ class SliverImplicitlyAnimatedList<E extends Object>
   /// {@endtemplate}
   const SliverImplicitlyAnimatedList({
     Key? key,
+    this.itemKey,
     required List<E> items,
     required AnimatedItemBuilder<Widget, E> itemBuilder,
     required ItemDiffUtil<E> areItemsTheSame,
@@ -219,6 +225,10 @@ class SliverImplicitlyAnimatedList<E extends Object>
           spawnIsolate: spawnIsolate,
         );
 
+  /// Returns a key that no other item has, or null for an item without one. An item with a key keeps its element, and
+  /// its widget when the builder returns the same one, while others are inserted or removed before it.
+  final Key? Function(E item)? itemKey;
+
   @override
   _SliverImplicitlyAnimatedListState<E> createState() =>
       _SliverImplicitlyAnimatedListState<E>();
@@ -227,10 +237,26 @@ class SliverImplicitlyAnimatedList<E extends Object>
 class _SliverImplicitlyAnimatedListState<E extends Object>
     extends ImplicitlyAnimatedListBaseState<Widget,
         SliverImplicitlyAnimatedList<E>, E> {
+  // The places of the items in `_indexed`, by their key.
+  Map<Key, int> _indexByKey = const {};
+  List<E>? _indexed;
+
+  int? _findItemIndex(Key key) {
+    if (!identical(_indexed, data)) {
+      _indexed = data;
+      _indexByKey = {
+        for (int i = 0; i < data.length; i++)
+          if (widget.itemKey!(data[i]) case final Key itemKey) itemKey: i,
+      };
+    }
+    return _indexByKey[key];
+  }
+
   @override
   Widget build(BuildContext context) {
     return CustomSliverAnimatedList(
       key: animatedListKey,
+      findItemIndex: widget.itemKey == null ? null : _findItemIndex,
       initialItemCount: newList.length,
       itemBuilder: (context, index, animation) {
         final E? item = data.getOrNull(index) ??
@@ -243,7 +269,9 @@ class _SliverImplicitlyAnimatedListState<E extends Object>
         } else if (updateItemBuilder != null && didChange) {
           return buildUpdatedItemWidget(item);
         } else {
-          return itemBuilder(context, animation, item, index);
+          final Widget child = itemBuilder(context, animation, item, index);
+          final Key? key = widget.itemKey?.call(item);
+          return key == null ? child : KeyedSubtree(key: key, child: child);
         }
       },
     );

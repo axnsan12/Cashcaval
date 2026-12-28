@@ -20,6 +20,7 @@ import 'package:budget/struct/depositsCategory.dart';
 import 'package:budget/struct/textSearch.dart';
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:sqlite3/common.dart' hide Row;
 import 'package:sqlite3/common.dart' as sqlite show Row;
 
@@ -276,6 +277,16 @@ class MoneyBack {
 
   // The sum in the currency that it counts in: `currency`, or the account's when that is null.
   double get amount => original ?? account;
+
+  @override
+  bool operator ==(Object other) =>
+      other is MoneyBack &&
+      other.account == account &&
+      other.original == original &&
+      other.currency == currency;
+
+  @override
+  int get hashCode => Object.hash(account, original, currency);
 }
 
 // Returns how much came back for the main transaction with the key `key`, unsigned, in the currency of its account.
@@ -857,10 +868,13 @@ class AllLinks {
   final Map<String, Transaction> targets;
 
   Transaction? targetOf(Transaction t) => targets[mainKeyOf(t)];
+
+  bool sameAs(AllLinks other) =>
+      mapEquals(backByTarget, other.backByTarget) && mapEquals(targets, other.targets);
 }
 
-// Emits the links again after each change to transactions or accounts, so a renamed purchase and
-// a changed currency show at once.
+// Emits the links again when a change to transactions or accounts shows in them, so a renamed purchase and
+// a changed currency show at once. Any other write leaves the lists that read the links alone.
 Stream<AllLinks> watchAllLinks(FinanceDatabase db) {
   return db
       .customSelect(
@@ -868,7 +882,8 @@ Stream<AllLinks> watchAllLinks(FinanceDatabase db) {
         readsFrom: {db.transactions, db.wallets, db.compositeTransactions},
       )
       .watch()
-      .asyncMap((_) => loadAllLinks(db));
+      .asyncMap((_) => loadAllLinks(db))
+      .distinct((a, b) => a.sameAs(b));
 }
 
 Future<AllLinks> loadAllLinks(FinanceDatabase db) async {

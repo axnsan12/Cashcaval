@@ -193,7 +193,7 @@ AllComposites allCompositesOf(BuildContext context, {bool listen = true}) {
   try {
     return Provider.of<AllComposites>(context, listen: listen);
   } on ProviderNotFoundException {
-    return AllComposites.empty();
+    return const AllComposites.empty();
   }
 }
 

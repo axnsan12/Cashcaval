@@ -2,6 +2,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/transactionLinks.dart' show isFee, isLinked, mainKeyOf, wholeCompositeKey;
 import 'package:budget/struct/transferPairs.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 
 /// Says how an entry of a list renders after grouping.
 enum ListEntryRole {
@@ -64,6 +65,21 @@ class ListGroupedEntry<T> {
 
   /// Whether this is a linked row under a composite that is linked to one of its items.
   final bool namesItem;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ListGroupedEntry<T> &&
+      other.item == item &&
+      other.role == role &&
+      other.partner == partner &&
+      other.compositePk == compositePk &&
+      listEquals(other.listedItems, listedItems) &&
+      other.lastItem == lastItem &&
+      other.linkedBelow == linkedBelow &&
+      other.namesItem == namesItem;
+
+  @override
+  int get hashCode => Object.hash(item, role, compositePk);
 
   bool get isTransferRow =>
       role == ListEntryRole.transferFirst ||

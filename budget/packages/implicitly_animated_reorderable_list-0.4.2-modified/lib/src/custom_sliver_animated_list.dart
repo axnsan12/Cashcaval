@@ -13,6 +13,7 @@ class CustomSliverAnimatedList extends StatefulWidget {
     Key? key,
     required this.itemBuilder,
     this.initialItemCount = 0,
+    this.findItemIndex,
   })  : assert(initialItemCount >= 0),
         super(key: key);
 
@@ -33,6 +34,10 @@ class CustomSliverAnimatedList extends StatefulWidget {
 
   /// {@macro flutter.widgets.animatedList.initialItemCount}
   final int initialItemCount;
+
+  /// Returns the index of the item whose widget has [Key], or null. With it, the items after one that is inserted or
+  /// removed keep their elements. The list otherwise builds each of them anew at its next place.
+  final int? Function(Key key)? findItemIndex;
 
   @override
   CustomSliverAnimatedListState createState() =>
@@ -153,7 +158,16 @@ class CustomSliverAnimatedListState extends State<CustomSliverAnimatedList>
   }
 
   SliverChildDelegate _createDelegate() {
-    return SliverChildBuilderDelegate(_itemBuilder, childCount: _itemsCount);
+    return SliverChildBuilderDelegate(
+      _itemBuilder,
+      childCount: _itemsCount,
+      findChildIndexCallback: widget.findItemIndex == null
+          ? null
+          : (Key key) {
+              final int? index = widget.findItemIndex!(key);
+              return index == null ? null : _indexToItemIndex(index);
+            },
+    );
   }
 
   /// Insert an item at [index] and start an animation that will be passed to

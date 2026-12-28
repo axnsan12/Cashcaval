@@ -39,6 +39,7 @@ export 'package:budget/database/externalAccountsDao.dart';
 import 'dart:convert';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/external/slateKeys.dart' show firstSlatePrefix;
+import 'package:collection/collection.dart' show ListEquality, MapEquality;
 import 'package:flutter/foundation.dart';
 import 'schema_versions.dart';
 import 'package:budget/database/datedRatesSql.dart';
@@ -968,6 +969,21 @@ class TransactionWithCategory {
     this.subCategory,
     required this.objectiveLoan,
   });
+
+  // A list keeps the row of an entry that equals the one before a write.
+  @override
+  bool operator ==(Object other) =>
+      other is TransactionWithCategory &&
+      other.transaction == transaction &&
+      other.category == category &&
+      other.wallet == wallet &&
+      other.budget == budget &&
+      other.objective == objective &&
+      other.subCategory == subCategory &&
+      other.objectiveLoan == objectiveLoan;
+
+  @override
+  int get hashCode => transaction.transactionPk.hashCode;
 }
 
 class TransactionActivityLog {
@@ -2059,7 +2075,10 @@ class FinanceDatabase extends _$FinanceDatabase {
         transactionTags.sort((a, b) => a.order.compareTo(b.order));
       }
       return AllTags(list: allTags, byTransactionPk: byTransactionPk);
-    });
+    }).distinct((a, b) =>
+        listEquals(a.list, b.list) &&
+        const MapEquality<String, List<Tag>>(values: ListEquality())
+            .equals(a.byTransactionPk, b.byTransactionPk));
   }
 
   // Gives each copy the tags, the people and the dismissed hashtags of its original. `copyPks` holds the
@@ -2261,7 +2280,10 @@ class FinanceDatabase extends _$FinanceDatabase {
         transactionPeople.sort((a, b) => a.order.compareTo(b.order));
       }
       return AllPeople(list: allPeople, byTransactionPk: byTransactionPk);
-    });
+    }).distinct((a, b) =>
+        listEquals(a.list, b.list) &&
+        const MapEquality<String, List<Person>>(values: ListEquality())
+            .equals(a.byTransactionPk, b.byTransactionPk));
   }
 
   // Applies the changes of Cashew's schema versions 47 and 48. Cashew's backups do not show which of

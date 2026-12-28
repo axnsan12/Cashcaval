@@ -26,6 +26,7 @@ import 'package:budget/widgets/fadeIn.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/slidingSelectorIncomeExpense.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
+import 'package:budget/widgets/util/keptRows.dart';
 import 'package:budget/widgets/util/sliverPinnedOverlapInjector.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -143,7 +144,10 @@ class CreditDebtTransactionsState extends State<CreditDebtTransactions>
     );
   }
 
+  final KeptRows _keptRows = KeptRows();
+
   List<Widget> oneTimeLoanList() {
+    _keptRows.clear();
     return [
       TabStreamBuilder<List<Transaction>>(
         stream: database.watchAllCreditDebtTransactions(
@@ -158,32 +162,44 @@ class CreditDebtTransactionsState extends State<CreditDebtTransactions>
               );
             }
 
+            List<Transaction> loans = snapshot.data!;
+            Map<String, int> places = {
+              for (int i = 0; i < loans.length; i++) loans[i].transactionPk: i
+            };
+            _keptRows.keepOnly(places.keys);
             return SliverImplicitlyAnimatedList<Transaction>(
               spawnIsolate: false,
-              items: snapshot.data!,
+              items: loans,
+              itemKey: (item) => ValueKey(item.transactionPk),
               areItemsTheSame: (a, b) => a.transactionPk == b.transactionPk,
               insertDuration: Duration(milliseconds: 500),
               removeDuration: Duration(milliseconds: 500),
               updateDuration: Duration(milliseconds: 500),
               itemBuilder: (BuildContext context, Animation<double> animation,
-                  Transaction item, int index) {
+                  Transaction item, int _) {
+                // A row that was just deleted has no place.
+                int place = places[item.transactionPk] ?? -2;
+                Transaction? before = nullIfIndexOutOfRange(loans, place - 1);
+                Transaction? after = nullIfIndexOutOfRange(loans, place + 1);
                 return SizeFadeTransition(
                   sizeFraction: 0.7,
                   key: ValueKey(item.transactionPk),
                   curve: Curves.easeInOut,
                   animation: animation,
-                  child: TransactionEntry(
-                    openPage: AddTransactionPage(
+                  child: _keptRows.row(
+                    item.transactionPk,
+                    (item, before, after),
+                    () => TransactionEntry(
+                      openPage: AddTransactionPage(
+                        transaction: item,
+                        routesToPopAfterDelete: RoutesToPopAfterDelete.One,
+                      ),
                       transaction: item,
-                      routesToPopAfterDelete: RoutesToPopAfterDelete.One,
+                      listID: "CreditDebt",
+                      key: ValueKey(item.transactionPk),
+                      transactionAfter: after,
+                      transactionBefore: before,
                     ),
-                    transaction: item,
-                    listID: "CreditDebt",
-                    key: ValueKey(item.transactionPk),
-                    transactionAfter:
-                        nullIfIndexOutOfRange(snapshot.data!, index + 1),
-                    transactionBefore:
-                        nullIfIndexOutOfRange(snapshot.data!, index - 1),
                   ),
                 );
               },
