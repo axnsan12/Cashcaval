@@ -229,7 +229,7 @@ void main() {
     }
 
     testWidgets('shows the scan read with the typed patterns, row by row, and saves the template', (tester) async {
-      phoneScreen(tester, width: 360, height: 2600);
+      phoneScreen(tester, width: 360, height: 4000);
       EditedScanTemplate? saved;
       await pumpExternalApp(
         tester,
@@ -305,6 +305,47 @@ void main() {
       expect(saved!.template.fields["amount"], contains("(?<amount>"));
       expect(tester.takeException(), isNull);
     });
+
+    for (double scale in [1.0, 1.5]) {
+      testWidgets('every filled field shows its label above it, at text scale $scale', (tester) async {
+        phoneScreen(tester, width: 360, height: 5000);
+        await pumpExternalApp(
+          tester,
+          ScanTemplateEditorPage(
+            scanContext: testScanContext(),
+            template: ScanTemplate(
+              fields: {
+                for (String field in scanTemplateFields.keys) field: "(?<${scanTemplateFields[field]!.first}>$field)",
+              },
+              headingPattern: "(?<date>heading)",
+              ignorePatterns: const ["ignored"],
+              listViewId: "list",
+              listClass: "ListView",
+              debitWords: const ["out"],
+              creditWords: const ["in"],
+              pendingWords: const ["pending"],
+              voidWords: const ["void"],
+            ),
+          ),
+          textScale: scale,
+        );
+        await tester.pumpAndSettle();
+        double above = 0;
+        for (String key in [
+          for (String name in ["amount", "original-amount", "date", "merchant", "note", "status", "mcc", "balance-after"])
+            name,
+          ...["heading", "ignore", "list-id", "list-class", "debit-words", "credit-words", "pending-words", "void-words"],
+        ]) {
+          Rect label = tester.getRect(find.text("scan-editor-$key".tr()));
+          Rect field = tester.getRect(find.byKey(ValueKey("scan-editor-scan-editor-$key")));
+          expect(label.top, greaterThanOrEqualTo(above), reason: key);
+          expect(label.bottom, lessThanOrEqualTo(field.top), reason: key);
+          expect(label.right, lessThanOrEqualTo(360), reason: key);
+          above = field.bottom;
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
 
     testWidgets('tells the user to run a scan when there is nothing to test on', (tester) async {
       phoneScreen(tester, width: 360, height: 2600);
@@ -460,7 +501,7 @@ void main() {
     }
 
     testWidgets('leaving with unsaved patterns asks first, by Back and by the swipe down', (tester) async {
-      phoneScreen(tester, width: 360, height: 1200);
+      phoneScreen(tester, width: 360, height: 1500);
       int closed = 0;
       EditedScanTemplate? saved;
       Future<void> open(BuildContext context) async {
@@ -605,7 +646,7 @@ void main() {
 
     for (double scale in [1.0, 1.5]) {
       testWidgets('removing a stored template asks first, at text scale $scale', (tester) async {
-        phoneScreen(tester, width: 360, height: 3200);
+        phoneScreen(tester, width: 360, height: 4600);
         int removed = 0;
         await pumpAndOpen(
           tester,

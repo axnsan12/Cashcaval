@@ -344,15 +344,30 @@ class _ScanTemplateEditorPageState extends State<ScanTemplateEditorPage> {
       ? "scan-diagnostics-unreadable".tr()
       : (session == null ? "scan-editor-no-scan" : "scan-screens-none").tr();
 
-  Widget input(TextEditingController controller, String labelKey, {int lines = 1}) => TextInput(
-    key: ValueKey("scan-editor-$labelKey"),
-    labelText: labelKey.tr(),
-    controller: controller,
-    onChanged: (_) => changed(),
-    minLines: lines,
-    maxLines: lines == 1 ? 1 : lines + 2,
-    autocorrect: false,
-    padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 4),
+  // Returns a field under its label, which stays readable when the field is filled in.
+  Widget input(TextEditingController controller, String labelKey, {int lines = 1}) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(22, 8, 22, 5),
+        child: TextFont(
+          text: labelKey.tr(),
+          fontSize: 14,
+          maxLines: 4,
+          textColor: externalSecondaryText(context),
+        ),
+      ),
+      TextInput(
+        key: ValueKey("scan-editor-$labelKey"),
+        labelText: "",
+        controller: controller,
+        onChanged: (_) => changed(),
+        minLines: lines,
+        maxLines: lines == 1 ? 1 : lines + 2,
+        autocorrect: false,
+        padding: const EdgeInsetsDirectional.fromSTEB(18, 0, 18, 4),
+      ),
+    ],
   );
 
   // Returns the rows the result lists. When no screen of the scan was taken for a transaction list,
