@@ -397,18 +397,20 @@ class ExternalAmountRow extends StatelessWidget {
     required this.leading,
     required this.trailing,
     this.trailingShare = 0.45,
+    this.crossAxisAlignment = CrossAxisAlignment.start,
     super.key,
   });
 
   final Widget leading;
   final Widget trailing;
   final double trailingShare;
+  final CrossAxisAlignment crossAxisAlignment;
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) => Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: crossAxisAlignment,
         children: [
           Expanded(child: leading),
           SizedBox(width: 10),

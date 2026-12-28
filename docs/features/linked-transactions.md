@@ -107,7 +107,7 @@ Why columns and not a link table:
   the plain income or expense Cashew would have had.
 
 A link table would allow one refund row for several purchases. Splitting the refund into items, each
-linked to one purchase, covers that case (question 10). "Refund Several Items" (L8) builds
+linked to one purchase, covers that case (question 10). "Refund 2 Items" (L8) builds
 such a refund for items of one receipt.
 
 ## UX
@@ -153,27 +153,34 @@ The transaction's long-press menu gains "Add Refund" too.
 
 ### Linking from the linked side: the picker (screen 2)
 
-On the add page, More Options gets a row "Linked To" with "None" or the target's name and date, the
-same row the composite plan's item sheet shows. A tap opens the **link picker** sheet:
+On the add page, More Options gets a chip "Linked To" with "None" or the target's name and date. It has the shape of
+the bank row's chip (EA-30 of [external-accounts.md](external-accounts.md)), so the two line up. A tap opens the
+**link picker** sheet, which is built like "Link to Existing" of a bank row (`transactionPicker.dart`):
 
 - Title "Link To…", subtitle "Money that comes back for an earlier transaction".
 - Kind chips: Refund, Cashback, Reimbursement. The chosen kind is stored in `link_type`.
-- A search field (title, note, amount, merchant).
-- Candidates, newest first, after a "Best match" group:
+- A search field (title, note, amount, merchant). A search looks through all earlier days. Below it are the same order
+  chips as in Link to Existing: Best match, Date and Amount. The order stays for the next time.
+- Candidates, newest first, after a "Best match" group. By date or amount, they are one list without groups:
   - opposite sign to the row being edited; not transfers, loans or credit/debt; not themselves linked;
-  - within 120 days before the row's date, with "Show Older" at the end;
+  - within 120 days before the row's date, with "Show Older" as a small button at the end;
   - best match: the same category and an amount at least as large, within 60 days; an exact amount
     match goes to the top with "same amount".
   - Each candidate shows its category icon, title, account, date and category, the amount, and how much
     already came back for it ("18.00 back").
-  - Each row ends with its selection mark, after the amount, so amounts line up in one column.
-  - Composites show as their header with a chevron in place of the mark; expanding lists the items,
-    and one item is chosen. The header itself is not selectable (a link names one row).
-  - For income, an expanded receipt with two or more items ends with "Refund Several Items" (L8).
-    It turns the receipt's items, in both groups, into check boxes, and "Link" becomes "Refund 2
-    Items". The row being edited then becomes a receipt of its own, with one item per chosen item,
-    each linked to it (see below).
-- Buttons: "Show Older" and "Link"; "Remove Link" takes the place of "Show Older" when a link exists.
+  - Each row ends with a radio button, and a tap chooses the row. The chosen one is tinted, and stays in the list
+    when a search or the days leave it out. The amounts of all rows line up in one column.
+  - A composite shows once, in the place of its best item, and its radio button has an arrow in it. A tap chooses the
+    whole composite and folds its items open below it, and the next taps fold them and open them again. The button is
+    filled while the whole composite is chosen, and outlined in the same colour while items of it are. A tap on it then
+    folds the items without changing the choice. A composite that can't be chosen as a whole has the arrow alone.
+  - For income, the items of a composite have check boxes, because money can come back for several of them (L8). One
+    checked item is the link. With two, "Link" becomes "Refund 2 Items", and the row being edited then becomes a
+    receipt of its own, with one item per chosen item, each linked to it (see below). A check mark under another
+    composite, or another row, takes the place of what was chosen. A fee belongs to one item, so its items have radio
+    buttons.
+- Buttons: "Link" stores the choice. "Remove Link" stands beside it when a link exists, and "Link" then waits for a
+  change.
 
 Choosing a target copies its category, subcategory and budget exclusions to the row being edited,
 with a snackbar "Category set to Clothing, as the purchase" and Undo. The user can change them
@@ -184,7 +191,7 @@ afterwards.
 A link names one row, so money back for several items of one receipt is a receipt itself: one income
 item per returned item, each linked to the item it pays back. Two ways lead there:
 
-- **From the money back.** "Refund Several Items" in the picker closes the add page and opens the
+- **From the money back.** "Refund 2 Items" in the picker closes the add page and opens the
   receipt editor on the row, as "Split into Items" does. The row keeps its amount as the total; each
   item starts with what has not come back for its purchase item yet, and "Not itemized" takes any
   difference and keeps the row's own link, if it had one. A row without an amount yet takes the items'

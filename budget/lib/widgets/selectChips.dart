@@ -115,7 +115,7 @@ class SelectChipsState<T> extends State<SelectChips<T>> {
   double _alignmentOf(int index) => index == 0
       ? 0
       : _hasStickyBox
-          ? _chipMargin / (_listKey.currentContext?.size?.width ?? 330)
+          ? selectChipMargin / (_listKey.currentContext?.size?.width ?? 330)
           : 0.06;
 
   // Moves the row to its first selected chip. A row without one stays where it is, and so does a wrapped row.
@@ -157,7 +157,7 @@ class SelectChipsState<T> extends State<SelectChips<T>> {
             opacity: opacity,
             child: Padding(
               padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: _chipMargin),
+                  horizontal: selectChipMargin),
               child: Material(
                 color: Colors.transparent,
                 child: _ChipLongPress(
@@ -261,7 +261,7 @@ class SelectChipsState<T> extends State<SelectChips<T>> {
     // The first chip is as far from a sticky box as the chips are from each other. The space belongs to the
     // chip, because the list has no padding in a right-to-left language.
     const EdgeInsetsDirectional afterBox =
-        EdgeInsetsDirectional.only(start: _chipMargin);
+        EdgeInsetsDirectional.only(start: selectChipMargin);
     if (_hasStickyBox && widget.wrapped == false && children.isNotEmpty) {
       children[0] = Padding(padding: afterBox, child: children[0]);
     }
@@ -340,7 +340,7 @@ class SelectChipsState<T> extends State<SelectChips<T>> {
                             enableStart: _hasStickyBox,
                             // Fades the chips in the gap after the box, so that the
                             // first chip in view is whole.
-                            gradientSize: 2 * _chipMargin,
+                            gradientSize: 2 * selectChipMargin,
                             child: SizedBox(
                               key: _listKey,
                               height: heightOfScroll,
@@ -388,7 +388,7 @@ class SelectChipsState<T> extends State<SelectChips<T>> {
 }
 
 // The space on each side of a chip, half of the gap between two chips.
-const double _chipMargin = 5;
+const double selectChipMargin = 5;
 
 // Adds a long press to a chip, and a right click with a mouse. It draws no ink of its own: the chip
 // draws its highlight in its rounded shape, and a second one behind it would show at the corners.
@@ -427,7 +427,7 @@ class SelectChipsAddButtonExtraWidget extends StatelessWidget {
     required this.openPage,
     this.onTap,
     this.iconData,
-    this.margin = const EdgeInsetsDirectional.symmetric(horizontal: _chipMargin),
+    this.margin = const EdgeInsetsDirectional.symmetric(horizontal: selectChipMargin),
     super.key,
   });
   final Widget? openPage;

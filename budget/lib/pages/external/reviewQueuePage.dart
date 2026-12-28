@@ -491,18 +491,8 @@ class _ReviewQueuePageState extends State<ReviewQueuePage> {
             return true;
           }),
         ),
-        DropdownItemMenu(
-          id: "link",
-          label: "review-link-to-existing".tr(),
-          icon: externalLinkIcon(),
-          action: () => run(() => reviewLinkSeveral(context, rows)),
-        ),
-        DropdownItemMenu(
-          id: "ignore",
-          label: "review-ignore".tr(),
-          icon: externalIcon(Icons.visibility_off_outlined, Icons.visibility_off_rounded),
-          action: () => run(() => reviewIgnoreSeveral(context, rows)),
-        ),
+        ReviewSelectionBar.linkAction(() => run(() => reviewLinkSeveral(context, rows))),
+        ReviewSelectionBar.ignoreAction(() => run(() => reviewIgnoreSeveral(context, rows))),
         ReviewSelectionBar.deleteAction(() => run(() => openDeleteExternals(context, rows))),
       ],
     );
@@ -672,7 +662,8 @@ class ReviewSegmentTabs extends StatelessWidget {
 
 // An unmatched bank row (EA-25): the name, the source badges and the date and account, and the
 // amount. A selected row is tinted, and one tint covers selected rows that follow each other. In a
-// sheet that picks rows, `checkbox` puts a check box before the name.
+// sheet that picks rows, `checkbox` puts a check box after the amount, and the row says when it is in conflict and which
+// transaction has it now.
 class ReviewUnmatchedRow extends StatelessWidget {
   const ReviewUnmatchedRow({
     required this.row,
@@ -684,6 +675,8 @@ class ReviewUnmatchedRow extends StatelessWidget {
     this.selectedAbove = false,
     this.selectedBelow = false,
     this.checkbox = false,
+    this.state,
+    this.linkedTo,
     super.key,
   });
 
@@ -693,6 +686,10 @@ class ReviewUnmatchedRow extends StatelessWidget {
   final bool selectedAbove;
   final bool selectedBelow;
   final bool checkbox;
+  // The match state, or null for none.
+  final ExternalMatchState? state;
+  // The name of the transaction that the row is linked to.
+  final String? linkedTo;
   final VoidCallback onToggle;
   final VoidCallback onTap;
   final String? statementExtension;
@@ -704,29 +701,25 @@ class ReviewUnmatchedRow extends StatelessWidget {
     String note = (x.note ?? "").trim();
     String meta = [
       externalDateText(x.eventDate),
-      if (row.fromPerson && note.isNotEmpty) "“" + note + "”" else account.name,
+      if (linkedTo != null)
+        "external-pick-linked-to".tr(args: [linkedTo!])
+      else if (row.fromPerson && note.isNotEmpty)
+        "“" + note + "”"
+      else
+        account.name,
     ].join(" · ");
     bool tinted = selected && !checkbox;
     Widget content = Padding(
       padding: checkbox
-          ? const EdgeInsetsDirectional.only(start: 6, end: 18, top: 4, bottom: 4)
+          // The names and the check boxes line up with the edges of the search field above. The button of a check box
+          // has 12 of room around it.
+          ? const EdgeInsetsDirectional.only(start: 18, end: 6, top: 4, bottom: 4)
           : const EdgeInsetsDirectional.symmetric(horizontal: 10, vertical: 8),
       child: Row(
         children: [
-          if (checkbox)
-            IconButton(
-              key: ValueKey("review-select-" + row.pk),
-              tooltip: "review-select".tr(),
-              onPressed: onToggle,
-              icon: Icon(
-                selected
-                    ? Icons.check_box_rounded
-                    : Icons.check_box_outline_blank_rounded,
-                color: selected ? Theme.of(context).colorScheme.primary : faint,
-              ),
-            ),
           Expanded(
             child: ExternalAmountRow(
+              crossAxisAlignment: checkbox ? CrossAxisAlignment.center : CrossAxisAlignment.start,
               leading: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -775,17 +768,42 @@ class ReviewUnmatchedRow extends StatelessWidget {
                   ),
                 ],
               ),
-              trailing: TextFont(
-                key: ValueKey("review-row-amount-" + row.pk),
-                text: externalRowAmountText(context, x, account: account),
-                fontSize: 15,
-                fontWeight: FontWeight.bold,
-                textAlign: TextAlign.end,
-                maxLines: 2,
-                textColor: externalRowAmountColor(context, x),
+              trailing: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  TextFont(
+                    key: ValueKey("review-row-amount-" + row.pk),
+                    text: externalRowAmountText(context, x, account: account),
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    textAlign: TextAlign.end,
+                    maxLines: 2,
+                    textColor: externalRowAmountColor(context, x),
+                  ),
+                  if (state != null)
+                    TextFont(
+                      text: externalMatchStateLabel(state!),
+                      fontSize: 12,
+                      textAlign: TextAlign.end,
+                      maxLines: 2,
+                      textColor: externalMatchStateColor(context, state!),
+                    ),
+                ],
               ),
             ),
           ),
+          if (checkbox)
+            IconButton(
+              key: ValueKey("review-select-" + row.pk),
+              tooltip: "review-select".tr(),
+              onPressed: onToggle,
+              icon: Icon(
+                selected
+                    ? Icons.check_box_rounded
+                    : Icons.check_box_outline_blank_rounded,
+                color: selected ? Theme.of(context).colorScheme.primary : faint,
+              ),
+            ),
         ],
       ),
     );

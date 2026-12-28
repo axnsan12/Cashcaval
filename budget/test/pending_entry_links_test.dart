@@ -284,6 +284,7 @@ void main() {
     expect(find.textContaining("Linking a transaction that is still due marks it paid."),
         findsOneWidget);
     await tapKey(tester, "review-entry-t:bill");
+    await tapKey(tester, "review-link-confirm");
     Transaction paid = (await all(tester, f))["bill"]!;
     expect((paid.paid, paid.amount, paid.dateCreated), (true, -61, noon(2)));
     expect(await linkedTo(tester, f, "PAYPOINT"), "t:bill");
@@ -331,6 +332,7 @@ void main() {
     await pumpAndRun(tester,
         (context) async => reviewLinkSeveral(context, [for (ExternalTransaction x in rows) (x, f.account)]));
     await tapKey(tester, "review-entry-t:rent");
+    await tapKey(tester, "review-link-confirm");
     Transaction paid = (await all(tester, f))["rent"]!;
     expect((paid.paid, paid.amount, paid.dateCreated), (true, -910, noon(1)));
     expect(await linkedTo(tester, f, "FIRST"), "t:rent");
@@ -364,6 +366,7 @@ void main() {
     expect(find.textContaining("2 bank rows"), findsOneWidget);
     expect(find.textContaining("100"), findsNothing);
     await tapKey(tester, "review-entry-t:rent");
+    await tapKey(tester, "review-link-confirm");
     Transaction paid = (await all(tester, f))["rent"]!;
     expect((paid.paid, paid.amount, paid.dateCreated), (true, -900, noon(1)));
     expect(await linkedTo(tester, f, "FIRST"), "t:rent");
@@ -415,6 +418,7 @@ void main() {
           replacing: const CashcavalEntryRef(transactionPk: "lunch")),
     );
     await tapKey(tester, "review-entry-t:bill");
+    await tapKey(tester, "review-link-confirm");
     expect(await linkedTo(tester, f, "PAYPOINT"), "t:bill");
     await undo(tester);
     expect(await linkedTo(tester, f, "PAYPOINT"), "t:lunch");
@@ -546,6 +550,7 @@ void main() {
         () => (f.db.update(f.db.transactions)..where((t) => t.transactionPk.equals("bill")))
             .write(const TransactionsCompanion(walletFk: Value("savings"))));
     await tapKey(tester, "review-entry-t:bill");
+    await tapKey(tester, "review-link-confirm");
     expect((await all(tester, f))["bill"]!.paid, isFalse);
     expect(await linkedTo(tester, f, "PAYPOINT"), "t:lunch");
     expect(snackbars().single.description, "Different account");

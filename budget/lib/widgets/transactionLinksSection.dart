@@ -16,6 +16,7 @@ import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/linkPickerSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
+import 'package:budget/widgets/linkChip.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -102,13 +103,14 @@ class LinkedToRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     bool outlined = appStateSettings["outlinedIcons"] == true;
-    return SettingsContainer(
+    return LinkChip(
       key: const ValueKey("linked-to-row"),
+      linked: target != null,
+      icon: outlined ? Icons.link_outlined : Icons.link_rounded,
       title: "linked-to".tr(),
       description: target == null
           ? "none".tr()
           : describeLink(type, target!, rowDate: rowDate),
-      icon: outlined ? Icons.link_outlined : Icons.link_rounded,
       onTap: onTap,
     );
   }

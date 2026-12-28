@@ -6,7 +6,7 @@ import 'package:budget/pages/external/cleanSlateSheet.dart';
 import 'package:budget/pages/external/deleteExternalSheet.dart';
 import 'package:budget/pages/external/externalTransactionPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
-import 'package:budget/pages/external/reviewActions.dart' show runReviewAction;
+import 'package:budget/pages/external/reviewActions.dart' show reviewIgnoreSeveral, reviewLinkSeveral, runReviewAction;
 import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/pages/external/reviewSelectionBar.dart';
 import 'package:budget/pages/external/slateReview.dart' show stretchTitle;
@@ -50,20 +50,6 @@ bool externalFilterMatches(ExternalTransaction transaction, String filter) {
       .any((kind) => kind.name == filter);
 }
 
-// Turns a typed amount into the digits of `toStringAsFixed`: "1.204,50" and "1,204.50" both give
-// "1204.50". Returns null when the text holds no digits.
-String? _searchedAmount(String query) {
-  String text = query.replaceAll(RegExp(r'[^0-9.,]'), "");
-  if (!text.contains(RegExp(r'[0-9]'))) return null;
-  int dot = text.lastIndexOf(".");
-  int comma = text.lastIndexOf(",");
-  if (dot >= 0 && comma >= 0) {
-    String grouping = dot < comma ? "." : ",";
-    text = text.replaceAll(grouping, "");
-  }
-  return text.replaceAll(",", ".");
-}
-
 // Returns whether `transaction` matches the search: its merchant names contain the text, or one of
 // its amounts starts with the typed number.
 bool externalSearchMatches(ExternalTransaction transaction, String query) {
@@ -72,13 +58,7 @@ bool externalSearchMatches(ExternalTransaction transaction, String query) {
     transaction.counterparty,
     transaction.note,
   ])) return true;
-  String? digits = _searchedAmount(query);
-  if (digits == null) return false;
-  for (double? amount in [transaction.amount, transaction.originalAmount]) {
-    if (amount != null && amount.abs().toStringAsFixed(2).startsWith(digits))
-      return true;
-  }
-  return false;
+  return amountMatchesSearch([transaction.amount, transaction.originalAmount], query);
 }
 
 // The external transactions of one account, grouped by day (EA-22): the merchant name with the raw
@@ -292,17 +272,21 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
         busy: false,
         onClear: () => setState(() => selected = {}),
         actions: [
-          ReviewSelectionBar.deleteAction(
-            () => runReviewAction(() async {
-              bool deleted = await openDeleteExternals(
-                context,
-                [for (ExternalTransaction t in chosen) (t, account)],
-              );
-              if (deleted && mounted) setState(() => selected = {});
-            }),
-          ),
+          ReviewSelectionBar.deleteAction(() => runOn(chosen, openDeleteExternals)),
+          ReviewSelectionBar.linkAction(() => runOn(chosen, reviewLinkSeveral)),
+          ReviewSelectionBar.ignoreAction(() => runOn(chosen, reviewIgnoreSeveral)),
         ],
       );
+
+  // Runs an action on the selected rows. The selection stays when the user backs out of it.
+  Future<void> runOn(
+    List<ExternalTransaction> chosen,
+    Future<bool> Function(BuildContext context, List<(ExternalTransaction, ExternalAccount)> rows) action,
+  ) =>
+      runReviewAction(() async {
+        bool done = await action(context, [for (ExternalTransaction t in chosen) (t, account)]);
+        if (done && mounted) setState(() => selected = {});
+      });
 
   void toggle(String pk) => setState(() {
         if (!selected.remove(pk)) selected.add(pk);

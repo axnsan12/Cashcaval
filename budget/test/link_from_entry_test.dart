@@ -1,12 +1,14 @@
 import 'dart:async';
 
+import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/entryCallbacks.dart';
 import 'package:budget/struct/external/linkState.dart';
-import 'package:budget/struct/external/reviewQueue.dart';
+import 'package:budget/widgets/bankRowPicker.dart';
 import 'package:budget/widgets/externalTransactionChip.dart';
+import 'package:budget/widgets/transactionPicker.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -48,11 +50,69 @@ void main() {
       total: 125.69,
       name: "Interest",
     );
-    List<ReviewRow> rows = await unlinkedRowsNear(f.db, f.account, entry);
-    List<String> names = [for (ReviewRow r in rows) r.x.counterparty ?? ""];
+    List<BankRowChoice> all =
+        await bankRowChoices(f.db, f.account, const CashcavalEntryRef(transactionPk: "int"), entry);
+    List<String> namesOf(List<BankRowChoice> rows) => [for (BankRowChoice c in rows) c.row.x.counterparty ?? ""];
+    List<String> names = namesOf(listedBankRows(all, entry));
     // Zipride is linked already, and the far shop is more than 31 days away.
     expect(names.first, "REFUND DESK");
     expect(names.skip(1), unorderedEquals(["INTEREST CREDIT", "INTEREST TAX"]));
+  });
+
+  test("offers rows in conflict too, with the transaction that has them", () async {
+    await f.notify([
+      MatchingFixture.row(nov(20), -30, "ZIPRIDE *TRIP"),
+      MatchingFixture.row(nov(21), -12, "KIOSK"),
+      MatchingFixture.row(nov(22), -44, "GROCER"),
+    ]);
+    await f.cashcaval("zip", "Zipride", -28, nov(20));
+    await f.cashcaval("kiosk", "Kiosk", -12, nov(21));
+    await f.cashcaval("kiosk2", "Kiosk", -12, nov(21));
+    await f.cashcaval("dinner", "Dinner", -44, nov(24));
+    ExternalTransaction ride = await f.external("ZIPRIDE");
+    await linkExternal(f.db, ride.externalTransactionPk, const CashcavalEntryRef(transactionPk: "zip"));
+    CashcavalEntryRef dinner = const CashcavalEntryRef(transactionPk: "dinner");
+    await linkExternal(f.db, (await f.external("GROCER")).externalTransactionPk, dinner);
+
+    ResolvedEntry entry = (await resolveEntry(f.db, dinner))!;
+    List<BankRowChoice> rows = listedBankRows(await bankRowChoices(f.db, f.account, dinner, entry), entry);
+    // Its own row comes first and is checked. The ride's amounts differ, and two kiosk payments fit one row.
+    expect([for (BankRowChoice c in rows) (c.row.x.counterparty, c.linkedHere, c.inConflict, c.linkedTo?.name)], [
+      ("GROCER", true, false, null),
+      ("KIOSK", false, true, "Kiosk"),
+      ("ZIPRIDE *TRIP", false, true, "Zipride"),
+    ]);
+  });
+
+  test("sorts by the field the user picks, and a search finds rows of any day", () async {
+    await f.notify([
+      MatchingFixture.row(nov(10), -30, "ZIPRIDE"),
+      MatchingFixture.row(nov(20), -12, "KIOSK"),
+      MatchingFixture.row(nov(25), -44, "GROCER"),
+      MatchingFixture.row(DateTime(2026, 10, 2), -7, "OLD PARKING"),
+    ]);
+    ResolvedEntry entry = ResolvedEntry(date: nov(21), walletPk: "card", total: -30, name: "Ride");
+    List<BankRowChoice> all =
+        await bankRowChoices(f.db, f.account, const CashcavalEntryRef(transactionPk: "ride"), entry);
+    List<String?> listed(PickerSort sort, {String search = "", Set<String> picked = const {}}) => [
+          for (BankRowChoice c in listedBankRows(all, entry, sort: sort, search: search, picked: picked))
+            c.row.x.counterparty,
+        ];
+    PickerSort sort = PickerSort.defaultSort;
+    expect(listed(sort), ["ZIPRIDE", "KIOSK", "GROCER"]);
+    sort = sort.afterTap(PickerSortField.date);
+    expect(listed(sort), ["GROCER", "KIOSK", "ZIPRIDE"]);
+    sort = sort.afterTap(PickerSortField.date);
+    expect(listed(sort), ["ZIPRIDE", "KIOSK", "GROCER"]);
+    sort = sort.afterTap(PickerSortField.amount);
+    expect(listed(sort), ["GROCER", "ZIPRIDE", "KIOSK"]);
+    expect(PickerSort.decode(sort.encode()).encode(), "amount:desc");
+    expect(PickerSort.decode("nonsense").field, PickerSortField.bestMatch);
+
+    expect(listed(sort, search: "parking"), ["OLD PARKING"]);
+    expect(listed(sort, search: "7.0"), ["OLD PARKING"]);
+    // A row that the search found stays in the list once it is picked.
+    expect(listed(sort, picked: {(await f.external("PARKING")).externalTransactionPk}), hasLength(4));
   });
 
   test("the linked entries follow a link while another query of the same kind is watched", () async {

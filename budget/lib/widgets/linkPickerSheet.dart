@@ -2,21 +2,19 @@ import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/compositeTransactions.dart';
+import 'package:budget/struct/currencyFunctions.dart' show amountRatioToPrimaryCurrencyGivenPk;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/widgets/button.dart';
-import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openSnackbar.dart';
-import 'package:budget/widgets/selectChips.dart';
-import 'package:budget/widgets/tappable.dart';
-import 'package:budget/widgets/textInput.dart';
-import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/transactionPicker.dart';
 import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -61,7 +59,7 @@ class LinkPick {
 
 // Opens the link picker for `row`, the transaction being edited, unsaved. `current` is the
 // transaction it is linked to now. An expense starts with the fees, and an income with refunds.
-// `severalItems` offers "Refund Several Items".
+// With `severalItems`, money that comes back can be for several items of one receipt.
 Future<LinkPick?> openLinkPicker(
   BuildContext context, {
   required Transaction row,
@@ -69,20 +67,26 @@ Future<LinkPick?> openLinkPicker(
   TransactionLinkType? currentType,
   bool severalItems = true,
 }) async {
+  // Never disposed, because the sheet still builds rows with it while it slides out.
   LinkPickerController controller = LinkPickerController(
     selected: current,
     type: currentType ??
         (row.income ? TransactionLinkType.refund : TransactionLinkType.fee),
-    canChooseSeveral: severalItems,
+    canChooseSeveral: severalItems && row.income,
   );
   dynamic result = await openBottomSheet(
     context,
     LinkPickerSheet(row: row, current: current, controller: controller),
     fullSnap: true,
-    footer: (context) =>
-        _LinkPickerFooter(controller: controller, hasLink: current != null),
+    footer: (context) => PickerFooter(
+      listenable: controller,
+      builder: (context) => _LinkPickerButtons(
+        controller: controller,
+        current: current,
+        currentType: currentType,
+      ),
+    ),
   );
-  controller.dispose();
   return result is LinkPick ? result : null;
 }
 
@@ -108,9 +112,7 @@ Future<List<Transaction>?> openRefundItemsSheet(
     ));
     return null;
   }
-  LinkPickerController controller = LinkPickerController(
-    type: TransactionLinkType.refund,
-  )..severalCompositePk = compositePk;
+  LinkPickerController controller = LinkPickerController(type: TransactionLinkType.refund);
   dynamic result = await openBottomSheet(
     context,
     PopupFramework(
@@ -125,111 +127,80 @@ Future<List<Transaction>?> openRefundItemsSheet(
               _CandidateRow(
                 candidate: c,
                 category: categories[c.transaction.categoryFk],
-                selected: controller.isChosen(c.transaction),
-                several: true,
-                onTap: () => controller.toggleItem(c.transaction),
+                check: PickerCheck(controller.isChosen(c.transaction), several: true),
+                onTap: () => controller.choose(c.transaction),
               ),
           ],
         ),
       ),
     ),
     fullSnap: true,
-    footer: (context) => _RefundItemsFooter(controller: controller),
+    // Add Refund for one item, Refund N Items for more.
+    footer: (context) => PickerFooter(
+      listenable: controller,
+      builder: (context) {
+        int count = controller.items.length;
+        return Button(
+          key: const ValueKey("refund-items-confirm"),
+          label: count < 2
+              ? "add-refund".tr()
+              : "refund-n-items".tr(args: [count.toString()]),
+          expandedLayout: true,
+          disabled: count == 0,
+          onTap: () => popRoute(context, controller.items),
+        );
+      },
+    ),
   );
   controller.dispose();
   return result is List<Transaction> ? result : null;
 }
 
-// The pinned button of "Refund Items": Add Refund for one item, Refund N Items for more.
-class _RefundItemsFooter extends StatelessWidget {
-  const _RefundItemsFooter({required this.controller});
-  final LinkPickerController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Padding(
-          padding: EdgeInsetsDirectional.fromSTEB(
-            18,
-            10,
-            18,
-            10 + MediaQuery.paddingOf(context).bottom,
-          ),
-          child: ListenableBuilder(
-            listenable: controller,
-            builder: (context, _) {
-              int count = controller.severalItems.length;
-              return Button(
-                key: const ValueKey("refund-items-confirm"),
-                label: count < 2
-                    ? "add-refund".tr()
-                    : "refund-n-items".tr(args: [count.toString()]),
-                expandedLayout: true,
-                disabled: count == 0,
-                onTap: () => popRoute(context, controller.severalItems),
-              );
-            },
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-// What the picker's list and its pinned buttons share: the chosen transaction and kind, and the
-// list's Show Older.
+// What the picker's list and its pinned buttons share: the kind, and what is chosen. That is one transaction, or items
+// of one receipt.
 class LinkPickerController extends ChangeNotifier {
-  LinkPickerController({this.selected, required this.type, this.canChooseSeveral = true});
+  LinkPickerController({Transaction? selected, required this.type, this.canChooseSeveral = true}) {
+    if (selected != null) choose(selected);
+  }
   final bool canChooseSeveral;
   Transaction? selected;
   TransactionLinkType type;
-  VoidCallback? showOlder;
-  // The receipt whose items "Refund Several Items" is choosing, and the items chosen so far.
-  String? severalCompositePk;
-  List<Transaction> severalItems = [];
+  List<Transaction> items = [];
 
-  void select(Transaction transaction) {
-    selected = transaction;
-    severalCompositePk = null;
-    severalItems = [];
-    notifyListeners();
-  }
+  // Whether the items of a receipt have check boxes. A fee belongs to one of them only.
+  bool get severalItems => canChooseSeveral && type != TransactionLinkType.fee;
 
-  // Starts choosing several items of the receipt `compositePk`, or stops when it is chosen already.
-  void toggleSeveral(String compositePk) {
-    bool start = severalCompositePk != compositePk;
-    severalCompositePk = start ? compositePk : null;
-    severalItems = [];
-    if (start) selected = null;
-    notifyListeners();
-  }
+  // The transaction to link to, or null for none and for several items.
+  Transaction? get target => selected ?? (items.length == 1 ? items.single : null);
 
-  void toggleItem(Transaction item) {
-    if (severalItems.any((t) => t.transactionPk == item.transactionPk)) {
-      severalItems = [
-        for (Transaction t in severalItems)
-          if (t.transactionPk != item.transactionPk) t,
+  // Everything that is chosen.
+  List<Transaction> get chosen => [?selected, ...items];
+
+  bool isChosen(Transaction? t) => t != null && chosen.any((c) => c.transactionPk == t.transactionPk);
+
+  // Chooses `t` in place of what was chosen. An item that has a check box can be joined by others of its receipt, and a
+  // second tap takes it off.
+  void choose(Transaction t) {
+    if (severalItems && t.compositeFk != null && !isWholeComposite(t)) {
+      List<Transaction> others = [
+        for (Transaction i in items)
+          if (i.compositeFk == t.compositeFk && i.transactionPk != t.transactionPk) i,
       ];
+      items = isChosen(t) ? others : [...others, t];
+      selected = null;
     } else {
-      severalItems = [...severalItems, item];
+      selected = t;
+      items = [];
     }
     notifyListeners();
   }
 
-  bool isChosen(Transaction item) => severalCompositePk == null
-      ? selected?.transactionPk == item.transactionPk
-      : severalItems.any((t) => t.transactionPk == item.transactionPk);
-
   // Changes the kind of link. Fees have other candidates than money that comes back, so the choice goes when it
   // changes between the two.
   void setType(TransactionLinkType value) {
-    bool fee = TransactionLinkType.fee == type;
-    if ((value == TransactionLinkType.fee) != fee) {
+    if ((value == TransactionLinkType.fee) != (type == TransactionLinkType.fee)) {
       selected = null;
-      severalCompositePk = null;
-      severalItems = [];
+      items = [];
     }
     type = value;
     notifyListeners();
@@ -253,23 +224,23 @@ class LinkPickerSheet extends StatefulWidget {
 
 class _LinkPickerSheetState extends State<LinkPickerSheet> {
   String search = "";
+  PickerSort sort = PickerSort.of(PickerSort.linksKey);
   int days = linkCandidateDays;
-  Set<String> expanded = {};
+  final PickerExpanded expanded = PickerExpanded();
+  late final Listenable changes = Listenable.merge([widget.controller, expanded]);
   // The composites of the listed items that can be chosen as a whole, by key.
   Map<String, LinkCandidate> wholes = {};
   late bool listsFees = widget.controller.type == TransactionLinkType.fee;
+  // The kind in the chips, the transactions of the list, and the chosen ones that stand above it, as last built.
+  late TransactionLinkType shownType = widget.controller.type;
+  Set<String> listed = {};
+  Set<String> shownApart = {};
   late Future<List<LinkCandidate>> candidates = load();
   Map<String, TransactionCategory> categories = {};
-
-  String? get selectedPk => widget.controller.selected?.transactionPk;
 
   @override
   void initState() {
     super.initState();
-    widget.controller.showOlder = () {
-      days += 365;
-      reload();
-    };
     widget.controller.addListener(onControllerChanged);
     database.getAllCategories(includeSubCategories: true).then((list) {
       if (!mounted) return;
@@ -283,9 +254,15 @@ class _LinkPickerSheetState extends State<LinkPickerSheet> {
   @override
   void dispose() {
     widget.controller.removeListener(onControllerChanged);
-    widget.controller.showOlder = null;
+    expanded.dispose();
     super.dispose();
   }
+
+  // What is chosen stays in sight when the days or the search leave it out.
+  List<Transaction> get apart => [
+        for (Transaction t in widget.controller.chosen)
+          if (!listed.contains(t.transactionPk)) t,
+      ];
 
   void onControllerChanged() {
     if (!mounted) return;
@@ -293,17 +270,18 @@ class _LinkPickerSheetState extends State<LinkPickerSheet> {
     if (fees != listsFees) {
       listsFees = fees;
       reload();
-    } else {
+    } else if (widget.controller.type != shownType ||
+        !setEquals({for (Transaction t in apart) t.transactionPk}, shownApart)) {
+      // The rows of the list follow the choice by themselves.
       setState(() {});
     }
   }
 
-  void select(Transaction transaction) => widget.controller.select(transaction);
-
   Future<List<LinkCandidate>> load() async {
     TransactionLinkType type = widget.controller.type;
+    // A search looks through all days.
     List<LinkCandidate> found = await linkCandidates(database, widget.row,
-        search: search, days: days, type: type);
+        search: search, days: search.trim().isEmpty ? days : null, type: type);
     wholes = await wholeCandidates(database, widget.row, found, type);
     return found;
   }
@@ -314,6 +292,7 @@ class _LinkPickerSheetState extends State<LinkPickerSheet> {
 
   @override
   Widget build(BuildContext context) {
+    shownType = widget.controller.type;
     return PopupFramework(
       title: "link-to".tr(),
       subtitle: (listsFees ? "link-to-subtitle-fee" : "link-to-subtitle").tr(),
@@ -324,43 +303,43 @@ class _LinkPickerSheetState extends State<LinkPickerSheet> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SelectChips<TransactionLinkType>(
+              PickerChips<TransactionLinkType>(
                 items: [
                   for (TransactionLinkType type in TransactionLinkType.values)
                     if (type != TransactionLinkType.fee || !widget.row.income) type,
                 ],
-                allowMultipleSelected: false,
-                wrapped: true,
+                selected: widget.controller.type,
                 getLabel: linkTypeName,
-                getSelected: (t) => t == widget.controller.type,
                 onSelected: widget.controller.setType,
               ),
               SizedBox(height: 8),
-              TextInput(
+              PickerSearchField(
                 key: const ValueKey("link-search"),
-                labelText: "link-search".tr(),
-                icon: appStateSettings["outlinedIcons"] == true
-                    ? Icons.search_outlined
-                    : Icons.search_rounded,
-                padding: EdgeInsetsDirectional.zero,
+                label: "link-search".tr(),
                 onChanged: (value) {
                   search = value;
                   reload();
                 },
               ),
-              SizedBox(height: 10),
+              PickerSortChips(
+                key: const ValueKey("link-sort"),
+                sort: sort,
+                settingsKey: PickerSort.linksKey,
+                onChanged: (value) => setState(() => sort = value),
+              ),
               if (snapshot.hasData && list.isEmpty)
-                Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(vertical: 16),
-                  child: TextFont(
-                    text: "no-link-candidates".tr(args: [days.toString()]),
-                    fontSize: 14,
-                    maxLines: 4,
-                    textAlign: TextAlign.center,
-                    textColor: getColor(context, "textLight"),
-                  ),
-                ),
-              ..._sections(context, list),
+                PickerEmpty(search.trim().isEmpty
+                    ? "no-link-candidates".tr(args: [days.toString()])
+                    : "external-transactions-no-match".tr()),
+              PickerRows(
+                children: _sections(context, list),
+                end: !snapshot.hasData || search.trim().isNotEmpty
+                    ? null
+                    : PickerShowOlder(onTap: () {
+                        days += 365;
+                        reload();
+                      }),
+              ),
             ],
           );
         },
@@ -368,287 +347,205 @@ class _LinkPickerSheetState extends State<LinkPickerSheet> {
     );
   }
 
-  // The best matches, then the other candidates. In each, the items of a composite follow its header,
-  // shown when the header is expanded.
+  // The best matches, then the other candidates, or all of them by date or amount. A receipt stands once, in the place
+  // of its best item or in its own, and shows all of its items below it while it is expanded.
   List<Widget> _sections(BuildContext context, List<LinkCandidate> list) {
     AllComposites composites = allCompositesOf(context);
-    // How many items of each receipt the list holds, in either section. Money that comes back can
-    // name several of them.
-    Map<String, int> receiptItems = {};
+    LinkPickerController controller = widget.controller;
+    Map<String, List<LinkCandidate>> receipts = {};
     for (LinkCandidate c in list) {
-      String? compositePk = c.transaction.compositeFk;
-      if (compositePk != null) {
-        receiptItems[compositePk] = (receiptItems[compositePk] ?? 0) + 1;
-      }
+      if (c.transaction.compositeFk case String pk) receipts.putIfAbsent(pk, () => []).add(c);
     }
-    bool canChooseSeveral =
-        widget.row.income && !listsFees && widget.controller.canChooseSeveral;
-    List<Widget> out = [];
-    void section(String? title, Iterable<LinkCandidate> rows) {
-      List<LinkCandidate> items = rows.toList();
-      if (items.isEmpty) return;
-      if (title != null) {
-        out.add(
-          Padding(
-            padding: const EdgeInsetsDirectional.only(
-              top: 6,
-              bottom: 4,
-              start: 4,
-            ),
-            child: TextFont(
-              text: title,
-              fontSize: 13,
-              fontWeight: FontWeight.bold,
-              textColor: getColor(context, "textLight"),
-            ),
-          ),
+    for (List<LinkCandidate> items in receipts.values) {
+      items.sort((a, b) => (a.transaction.compositeOrder ?? 0).compareTo(b.transaction.compositeOrder ?? 0));
+    }
+    Widget candidateRow(LinkCandidate c, {bool item = false}) => _CandidateRow(
+          candidate: c,
+          category: categories[c.transaction.categoryFk],
+          check: PickerCheck(controller.isChosen(c.transaction), several: item && controller.severalItems),
+          onTap: () => controller.choose(c.transaction),
         );
-      }
-      Set<String> headersShown = {};
-      Map<String, int> itemsLeft = {};
-      for (LinkCandidate c in items) {
-        String? compositePk = c.transaction.compositeFk;
-        if (compositePk != null) {
-          itemsLeft[compositePk] = (itemsLeft[compositePk] ?? 0) + 1;
-        }
-      }
-      for (LinkCandidate c in items) {
-        String? compositePk = c.transaction.compositeFk;
-        if (compositePk == null) {
-          out.add(
-            _CandidateRow(
-              candidate: c,
-              category: categories[c.transaction.categoryFk],
-              selected: c.transaction.transactionPk == selectedPk,
-              onTap: () => select(c.transaction),
-            ),
-          );
-          continue;
-        }
-        bool several = widget.controller.severalCompositePk == compositePk;
-        String key = (title ?? "") + compositePk;
-        if (headersShown.add(compositePk)) {
-          out.add(
-            _CompositeHeaderRow(
-              key: ValueKey("link-composite-" + key),
-              name: composites.byPk[compositePk]?.name ?? "",
-              date: c.transaction.dateCreated,
-              walletPk: c.transaction.walletFk,
-              total: composites.totalOf(compositePk),
-              expanded: expanded.contains(key),
-              amountBack: wholes[compositePk]?.amountBack ?? 0,
-              selected: wholes[compositePk] != null &&
-                  selectedPk == wholes[compositePk]!.transaction.transactionPk,
-              onSelect: wholes[compositePk] == null
-                  ? null
-                  : () => select(wholes[compositePk]!.transaction),
-              onExpand: () => setState(() {
-                if (!expanded.remove(key)) expanded.add(key);
-              }),
-              expandKey: ValueKey("link-expand-" + key),
-            ),
-          );
-        }
-        if (expanded.contains(key)) {
-          out.add(
-            Padding(
-              padding: const EdgeInsetsDirectional.only(start: 20),
-              child: _CandidateRow(
-                candidate: c,
-                category: categories[c.transaction.categoryFk],
-                selected: widget.controller.isChosen(c.transaction),
-                several: several,
-                onTap: () => several
-                    ? widget.controller.toggleItem(c.transaction)
-                    : select(c.transaction),
-              ),
-            ),
-          );
-        }
-        // After a receipt's last item: the button that chooses several of them.
-        int left = itemsLeft[compositePk] = itemsLeft[compositePk]! - 1;
-        if (left == 0 &&
-            expanded.contains(key) &&
-            canChooseSeveral &&
-            (receiptItems[compositePk]! > 1 || several)) {
-          out.add(
-            Padding(
-              padding: const EdgeInsetsDirectional.only(start: 20, bottom: 4),
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: TextButton.icon(
-                  key: ValueKey("link-several-" + compositePk),
-                  icon: Icon(
-                    several ? Icons.close_rounded : Icons.checklist_rounded,
-                    size: 18,
-                  ),
-                  label: TextFont(
-                    text: several ? "cancel".tr() : "refund-several-items".tr(),
-                    fontSize: 14,
-                    textColor: Theme.of(context).colorScheme.primary,
-                  ),
-                  onPressed: () => widget.controller.toggleSeveral(compositePk),
-                ),
-              ),
-            ),
-          );
-        }
-      }
+    Widget candidate(LinkCandidate c, {bool item = false}) => PickerPart<bool>(
+          key: ValueKey("link-part-" + c.transaction.transactionPk),
+          listenable: controller,
+          value: () => controller.isChosen(c.transaction),
+          builder: (context, _) => candidateRow(c, item: item),
+        );
+    List<Widget> receiptRows(String pk) {
+      List<LinkCandidate> items = receipts[pk]!;
+      LinkCandidate? whole = wholes[pk];
+      bool chosen = controller.isChosen(whole?.transaction);
+      bool open = expanded.contains(pk);
+      return [
+        _ReceiptRow(
+          key: ValueKey("link-composite-" + pk),
+          name: composites.byPk[pk]?.name ?? "",
+          date: items.first.transaction.dateCreated,
+          walletPk: items.first.transaction.walletFk,
+          total: composites.totalOf(pk),
+          expanded: open,
+          amountBack: whole?.amountBack ?? 0,
+          checked: chosen,
+          partly: items.any((c) => controller.isChosen(c.transaction)),
+          onSelect: whole == null || chosen
+              ? null
+              : () {
+                  expanded.open(pk);
+                  controller.choose(whole.transaction);
+                },
+          choosable: whole != null,
+          onFold: () => expanded.toggle(pk),
+          foldKey: ValueKey("link-expand-" + pk),
+        ),
+        if (open)
+          for (LinkCandidate c in items) PickerItem(child: candidateRow(c, item: true)),
+      ];
     }
 
+    Widget receipt(String pk) => PickerPart<(bool, String)>(
+          key: ValueKey("link-part-" + pk),
+          listenable: changes,
+          value: () => (
+            expanded.contains(pk),
+            [
+              for (Transaction t in controller.chosen)
+                if (t.compositeFk == pk) t.transactionPk,
+            ].join(" "),
+          ),
+          builder: (context, _) =>
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: receiptRows(pk)),
+        );
+
+    listed = {
+      for (LinkCandidate c in [...list, ...wholes.values]) c.transaction.transactionPk,
+    };
+    shownApart = {for (Transaction t in apart) t.transactionPk};
+    List<Widget> out = [
+      for (Transaction t in apart)
+        isWholeComposite(t)
+            ? _ReceiptRow(
+                key: const ValueKey("link-chosen"),
+                name: composites.byPk[t.compositeFk]?.name ?? t.name,
+                date: t.dateCreated,
+                walletPk: t.walletFk,
+                total: composites.totalOf(t.compositeFk!),
+                checked: true,
+              )
+            : candidate(LinkCandidate(transaction: t), item: t.compositeFk != null),
+    ];
+    Widget rowOf(LinkCandidate c) => switch (c.transaction.compositeFk) {
+          String pk => receipt(pk),
+          null => candidate(c),
+        };
+    Set<String> shown = {};
+    // Each transaction and, by its best item, each receipt.
+    List<LinkCandidate> rows = [
+      for (bool best in [true, false])
+        for (LinkCandidate c in list)
+          if (c.bestMatch == best && (c.transaction.compositeFk == null || shown.add(c.transaction.compositeFk!))) c,
+    ];
+    if (sort.field != PickerSortField.bestMatch) {
+      AllWallets wallets = Provider.of<AllWallets>(context);
+      List<LinkCandidate> sorted = sort.sorted(
+        rows,
+        date: (c) => c.transaction.dateCreated,
+        // The candidates can be in accounts of different currencies.
+        amount: (c) =>
+            switch (c.transaction.compositeFk) {
+              String pk => composites.totalOf(pk),
+              null => c.transaction.amount,
+            } *
+            amountRatioToPrimaryCurrencyGivenPk(wallets, c.transaction.walletFk),
+      );
+      return [...out, for (LinkCandidate c in sorted) rowOf(c)];
+    }
     bool anyBest = list.any((c) => c.bestMatch);
-    section(anyBest ? "best-match".tr() : null, list.where((c) => c.bestMatch));
-    section(
-      anyBest ? "earlier-transactions".tr() : null,
-      list.where((c) => !c.bestMatch),
-    );
+    for (bool best in [true, false]) {
+      List<Widget> group = [
+        for (LinkCandidate c in rows)
+          if (c.bestMatch == best) rowOf(c),
+      ];
+      if (group.isEmpty) continue;
+      if (anyBest) out.add(PickerSectionTitle((best ? "best-match" : "earlier-transactions").tr()));
+      out.addAll(group);
+    }
     return out;
   }
 }
-
-// The size of a row's icon and of the room around it, the same for a transaction and a receipt.
-const double _rowIconSize = 22;
-const double _rowIconPadding = 14;
 
 class _CandidateRow extends StatelessWidget {
   const _CandidateRow({
     required this.candidate,
     required this.category,
-    required this.selected,
+    required this.check,
     required this.onTap,
-    this.several = false,
   });
   final LinkCandidate candidate;
   final TransactionCategory? category;
-  final bool selected;
+  final PickerCheck check;
   final VoidCallback onTap;
-  // Whether the row is one of several to choose, with a check box in place of a radio button.
-  final bool several;
 
   @override
   Widget build(BuildContext context) {
     AllWallets wallets = Provider.of<AllWallets>(context);
     Transaction t = candidate.transaction;
     TransactionWallet? account = wallets.indexedByPk[t.walletFk];
-    String title = t.name.trim() != "" ? t.name : category?.name ?? "";
-    List<String> meta = [
-      if (wallets.list.length > 1 && account != null) account.name,
-      getWordedDateShort(
-        t.dateCreated,
-        includeYear: t.dateCreated.year != DateTime.now().year,
-        showTodayTomorrow: false,
-      ),
-      if (category != null && t.name.trim() != "") category!.name,
-    ];
-    return Tappable(
+    return PickerRow(
       key: ValueKey("link-candidate-" + t.transactionPk),
-      color: selected
-          ? Theme.of(context).colorScheme.secondaryContainer
-          : Colors.transparent,
-      borderRadius: 12,
+      categoryPk: t.categoryFk,
+      category: category,
+      title: t.name.trim() != "" ? t.name : category?.name ?? "",
+      meta: [
+        if (wallets.list.length > 1 && account != null) account.name,
+        _dayText(t.dateCreated),
+        if (category != null && t.name.trim() != "") category!.name,
+      ].join(" · "),
+      highlight: [
+        if (candidate.sameAmount) "same-amount".tr(),
+        if (candidate.amountBack > 0)
+          "amount-back".tr(args: [
+            convertToMoney(
+              wallets,
+              candidate.amountBack,
+              currencyKey: candidate.back?.currency ?? account?.currency,
+              decimals: candidate.back?.currency == null ? account?.decimals : 2,
+            ),
+          ]),
+      ].join(" · "),
+      amount: _signedText(wallets, t.amount, account),
+      amountColor: getColor(context, t.income ? "incomeAmount" : "expenseAmount"),
+      control: check,
       onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 8,
-          vertical: 6,
-        ),
-        child: Row(
-          children: [
-            CategoryIcon(
-              categoryPk: t.categoryFk,
-              category: category,
-              size: _rowIconSize,
-              sizePadding: _rowIconPadding,
-              margin: EdgeInsetsDirectional.zero,
-              borderRadius: 100,
-              canEditByLongPress: false,
-              onTap: onTap,
-            ),
-            SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  TextFont(text: title, fontSize: 15, maxLines: 2),
-                  TextFont(
-                    text: meta.join(" · "),
-                    fontSize: 12,
-                    maxLines: 2,
-                    textColor: getColor(context, "textLight"),
-                  ),
-                  if (candidate.sameAmount || candidate.amountBack > 0)
-                    TextFont(
-                      text: [
-                        if (candidate.sameAmount) "same-amount".tr(),
-                        if (candidate.amountBack > 0)
-                          "amount-back".tr(
-                            args: [
-                              convertToMoney(
-                                wallets,
-                                candidate.amountBack,
-                                currencyKey: candidate.back?.currency ?? account?.currency,
-                                decimals: candidate.back?.currency == null ? account?.decimals : 2,
-                              ),
-                            ],
-                          ),
-                      ].join(" · "),
-                      fontSize: 12,
-                      maxLines: 2,
-                      textColor: getColor(context, "incomeAmount"),
-                    ),
-                ],
-              ),
-            ),
-            SizedBox(width: 8),
-            TextFont(
-              text:
-                  signOf(t.amount) +
-                  convertToMoney(
-                    wallets,
-                    t.amount.abs(),
-                    currencyKey: account?.currency,
-                    decimals: account?.decimals,
-                  ),
-              fontSize: 15,
-              fontWeight: FontWeight.bold,
-              textColor: t.income
-                  ? getColor(context, "incomeAmount")
-                  : getColor(context, "expenseAmount"),
-            ),
-            SizedBox(width: 8),
-            Icon(
-              several
-                  ? (selected
-                        ? Icons.check_box_rounded
-                        : Icons.check_box_outline_blank_rounded)
-                  : selected
-                  ? Icons.radio_button_checked_rounded
-                  : Icons.radio_button_off_rounded,
-              size: 22,
-              color: selected
-                  ? Theme.of(context).colorScheme.primary
-                  : getColor(context, "textLight"),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
 
-// A composite's header in the picker. A tap chooses the whole composite, and the arrow shows or hides its items. A
-// tap does that too when the composite can't be chosen.
-class _CompositeHeaderRow extends StatelessWidget {
-  const _CompositeHeaderRow({
+String _dayText(DateTime day) => getWordedDateShort(
+      day,
+      includeYear: day.year != DateTime.now().year,
+      showTodayTomorrow: false,
+    );
+
+String _signedText(AllWallets wallets, double amount, TransactionWallet? account) =>
+    signOf(amount) +
+    convertToMoney(wallets, amount.abs(), currencyKey: account?.currency, decimals: account?.decimals);
+
+// A receipt in the picker. A tap chooses the whole receipt and shows its items. The next taps hide them and show them
+// again, as every tap does when the receipt can't be chosen. While items of it are chosen, a tap on the button leaves
+// them chosen and only hides or shows them.
+class _ReceiptRow extends StatelessWidget {
+  const _ReceiptRow({
     required this.name,
     required this.date,
     required this.walletPk,
     required this.total,
-    required this.expanded,
-    required this.selected,
-    required this.onSelect,
-    required this.onExpand,
-    required this.expandKey,
+    required this.checked,
+    this.partly = false,
+    this.choosable = true,
+    this.onSelect,
+    this.expanded = false,
+    this.onFold,
+    this.foldKey,
     this.amountBack = 0,
     super.key,
   });
@@ -656,212 +553,89 @@ class _CompositeHeaderRow extends StatelessWidget {
   final DateTime date;
   final String walletPk;
   final double total;
-  final bool expanded;
-  final bool selected;
+  final bool checked;
+  // Whether items of the receipt are chosen.
+  final bool partly;
+  final bool choosable;
+  // Chooses the receipt and shows its items. Null while it is chosen, and when it can't be.
   final VoidCallback? onSelect;
-  final VoidCallback onExpand;
-  final Key expandKey;
+  final bool expanded;
+  // Shows or hides the items. Null for a receipt whose items the list doesn't hold.
+  final VoidCallback? onFold;
+  final Key? foldKey;
   final double amountBack;
 
   @override
   Widget build(BuildContext context) {
     AllWallets wallets = Provider.of<AllWallets>(context);
     TransactionWallet? account = wallets.indexedByPk[walletPk];
-    bool outlined = appStateSettings["outlinedIcons"] == true;
-    return Tappable(
-      color: selected
-          ? Theme.of(context).colorScheme.secondaryContainer
-          : Colors.transparent,
-      borderRadius: 12,
-      onTap: onSelect ?? onExpand,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 8,
-          vertical: 6,
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: _rowIconSize + _rowIconPadding,
-              height: _rowIconSize + _rowIconPadding,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Theme.of(context).colorScheme.secondaryContainer,
-              ),
-              child: Icon(
-                outlined
-                    ? Icons.receipt_long_outlined
-                    : Icons.receipt_long_rounded,
-                size: _rowIconSize,
-                color: Theme.of(context).colorScheme.onSecondaryContainer,
-              ),
+    return PickerRow(
+      title: name,
+      meta: _dayText(date),
+      highlight: amountBack <= 0
+          ? ""
+          : "amount-back".tr(args: [
+              convertToMoney(wallets, amountBack,
+                  currencyKey: account?.currency, decimals: account?.decimals),
+            ]),
+      amount: _signedText(wallets, total, account),
+      amountColor: getColor(context, total < 0 ? "expenseAmount" : "incomeAmount"),
+      control: onFold == null
+          ? PickerCheck(checked)
+          : PickerFoldCheck(
+              key: foldKey,
+              checked: checked,
+              partly: partly,
+              choosable: choosable,
+              expanded: expanded,
+              onTap: partly ? onFold : null,
             ),
-            SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  TextFont(text: name, fontSize: 15, maxLines: 2),
-                  TextFont(
-                    text: getWordedDateShort(
-                      date,
-                      includeYear: date.year != DateTime.now().year,
-                      showTodayTomorrow: false,
-                    ),
-                    fontSize: 12,
-                    textColor: getColor(context, "textLight"),
-                  ),
-                  if (amountBack > 0)
-                    TextFont(
-                      text: "amount-back".tr(args: [
-                        convertToMoney(wallets, amountBack,
-                            currencyKey: account?.currency,
-                            decimals: account?.decimals),
-                      ]),
-                      fontSize: 12,
-                      textColor: getColor(context, "incomeAmount"),
-                    ),
-                ],
-              ),
-            ),
-            SizedBox(width: 8),
-            TextFont(
-              text:
-                  signOf(total) +
-                  convertToMoney(
-                    wallets,
-                    total.abs(),
-                    currencyKey: account?.currency,
-                    decimals: account?.decimals,
-                  ),
-              fontSize: 15,
-              fontWeight: FontWeight.bold,
-              textColor: total < 0
-                  ? getColor(context, "expenseAmount")
-                  : getColor(context, "incomeAmount"),
-            ),
-            Tappable(
-              key: expandKey,
-              color: Colors.transparent,
-              borderRadius: 100,
-              onTap: onExpand,
-              child: Padding(
-                padding: const EdgeInsets.all(6),
-                child: Icon(
-                  expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
-                  size: 22,
-                  color: getColor(context, "textLight"),
-                ),
-              ),
-            ),
-            if (onSelect != null)
-              Icon(
-                selected
-                    ? Icons.radio_button_checked_rounded
-                    : Icons.radio_button_off_rounded,
-                size: 22,
-                color: selected
-                    ? Theme.of(context).colorScheme.primary
-                    : getColor(context, "textLight"),
-              ),
-          ],
-        ),
-      ),
+      onTap: onSelect ?? onFold,
     );
   }
 }
 
-// The picker's buttons, pinned under its list: Show Older, or Remove Link for a transaction that has
-// a link, and Link.
-class _LinkPickerFooter extends StatelessWidget {
-  const _LinkPickerFooter({required this.controller, required this.hasLink});
+// The picker's pinned buttons: Remove Link for a transaction that has a link, and Link.
+class _LinkPickerButtons extends StatelessWidget {
+  const _LinkPickerButtons({required this.controller, required this.current, required this.currentType});
   final LinkPickerController controller;
-  final bool hasLink;
+  final Transaction? current;
+  final TransactionLinkType? currentType;
 
   @override
   Widget build(BuildContext context) {
-    // The column keeps the buttons at their own height; the sheet gives its footer the full height.
-    return Column(
-      mainAxisSize: MainAxisSize.min,
+    ColorScheme colors = Theme.of(context).colorScheme;
+    List<Transaction> items = controller.items;
+    Transaction? target = controller.target;
+    bool unchanged = target?.transactionPk == current?.transactionPk && controller.type == currentType;
+    return Row(
       children: [
-        Padding(
-          padding: EdgeInsetsDirectional.fromSTEB(
-            18,
-            10,
-            18,
-            10 + MediaQuery.paddingOf(context).bottom,
+        if (current != null) ...[
+          Expanded(
+            child: Button(
+              key: const ValueKey("link-remove"),
+              label: "remove-link".tr(),
+              expandedLayout: true,
+              color: colors.tertiaryContainer,
+              textColor: colors.onTertiaryContainer,
+              onTap: () => popRoute(context, const LinkPick.remove()),
+            ),
           ),
-          child: ListenableBuilder(
-            listenable: controller,
-            builder: (context, _) => Row(
-              children: [
-                Expanded(
-                  child: hasLink
-                      ? Button(
-                          key: const ValueKey("link-remove"),
-                          label: "remove-link".tr(),
-                          expandedLayout: true,
-                          color: Theme.of(context)
-                              .colorScheme
-                              .tertiaryContainer,
-                          textColor: Theme.of(context)
-                              .colorScheme
-                              .onTertiaryContainer,
-                          onTap: () =>
-                              popRoute(context, const LinkPick.remove()),
-                        )
-                      : Button(
-                          key: const ValueKey("link-show-older"),
-                          label: "show-older".tr(),
-                          expandedLayout: true,
-                          color: Theme.of(context)
-                              .colorScheme
-                              .secondaryContainer,
-                          textColor: Theme.of(context)
-                              .colorScheme
-                              .onSecondaryContainer,
-                          onTap: () => controller.showOlder?.call(),
-                        ),
-                ),
-                SizedBox(width: 10),
-                Expanded(
-                  child: Button(
-                    key: const ValueKey("link-confirm"),
-                    label:
-                        controller.severalCompositePk == null ||
-                            controller.severalItems.length < 2
-                        ? "link".tr()
-                        : "refund-n-items".tr(
-                            args: [controller.severalItems.length.toString()],
-                          ),
-                    expandedLayout: true,
-                    disabled: controller.severalCompositePk == null
-                        ? controller.selected == null
-                        : controller.severalItems.isEmpty,
-                    onTap: () {
-                      List<Transaction> items = controller.severalItems;
-                      Transaction? selected =
-                          controller.severalCompositePk == null
-                          ? controller.selected
-                          : items.length == 1
-                          ? items.first
-                          : null;
-                      if (selected != null) {
-                        popRoute(
-                          context,
-                          LinkPick(target: selected, type: controller.type),
-                        );
-                      } else if (items.length > 1) {
-                        popRoute(
-                          context,
-                          LinkPick.items(items, type: controller.type),
-                        );
-                      }
-                    },
-                  ),
-                ),
-              ],
+          SizedBox(width: 10),
+        ],
+        Expanded(
+          child: Button(
+            key: const ValueKey("link-confirm"),
+            label: items.length < 2
+                ? "link".tr()
+                : "refund-n-items".tr(args: [items.length.toString()]),
+            expandedLayout: true,
+            disabled: items.length < 2 && (target == null || unchanged),
+            onTap: () => popRoute(
+              context,
+              target == null
+                  ? LinkPick.items(items, type: controller.type)
+                  : LinkPick(target: target, type: controller.type),
             ),
           ),
         ),

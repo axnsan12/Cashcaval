@@ -1,0 +1,352 @@
+import 'package:budget/colors.dart';
+import 'package:budget/database/tables.dart';
+import 'package:budget/functions.dart';
+import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
+import 'package:budget/pages/external/externalTransactionPage.dart' show externalDateText;
+import 'package:budget/pages/external/externalTransactionsPage.dart' show externalSearchMatches;
+import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/external/reviewActions.dart' show reviewLinkRows, runReviewAction;
+import 'package:budget/pages/external/reviewQueuePage.dart' show ExternalMatchState, ReviewUnmatchedRow;
+import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, ResolvedEntry, resolveEntries;
+import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/links.dart';
+import 'package:budget/struct/external/reviewQueue.dart';
+import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/framework/popupFramework.dart';
+import 'package:budget/widgets/openBottomSheet.dart';
+import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/transactionPicker.dart';
+import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/foundation.dart' show setEquals;
+import 'package:flutter/material.dart';
+
+// "Link Bank Rows" (EA-30): picks the bank rows of a Cashcaval entry, the other way round from the review queue. It
+// opens from the faded chip of an entry without a bank row, and with a long press on the chip of a linked one, whose
+// rows are then checked already.
+
+// The days around an entry whose bank rows the picker offers. A search finds rows of any day.
+const int pickBankRowDays = 31;
+
+// A bank row that the picker offers.
+class BankRowChoice {
+  const BankRowChoice(this.row, {this.linkedHere = false, this.inConflict = false, this.linkedTo});
+  final ReviewRow row;
+  // Whether the entry has it already.
+  final bool linkedHere;
+  final bool inConflict;
+  // The other entry that a row in conflict is linked to. Picking the row takes it from there.
+  final ResolvedEntry? linkedTo;
+
+  String get pk => row.pk;
+}
+
+// Returns the bank rows of the account that can be linked to `entry`: its own ones, those that no entry has, and
+// those in conflict, whatever they are linked to. With `income`, only the rows that go that way.
+Future<List<BankRowChoice>> bankRowChoices(
+  FinanceDatabase db,
+  ExternalAccount account,
+  CashcavalEntryRef ref,
+  ResolvedEntry entry, {
+  bool? income,
+}) async {
+  ReviewQueue queue = await loadReviewQueue(db, account);
+  String key = entryKey(ref);
+  Map<String, ReviewRow> conflicts = {
+    for (ConflictCard card in queue.conflicts)
+      for (ReviewRow r in [card.row, ...card.groupRows]) r.pk: r,
+  };
+  Map<String, ReviewRow> open = {
+    for (SuggestionCard card in queue.suggested)
+      for (ReviewRow r in card.rows) r.pk: r,
+    for (ReviewRow r in queue.unmatched) r.pk: r,
+  };
+  Map<CashcavalEntryRef, ResolvedEntry> others = await resolveEntries(db, {
+    for (ReviewRow r in conflicts.values)
+      if (r.link != null) r.link!.ref,
+  });
+  bool fits(ReviewRow r) =>
+      (r.x.amount != null || _inCurrencyOf(entry, r)) &&
+      (income == null || (r.x.amount ?? r.x.originalAmount ?? 0) > 0 == income);
+  return [
+    for (String pk in queue.state.externalsByEntry[key] ?? const <String>[])
+      BankRowChoice(
+        ReviewRow(x: queue.state.transactions[pk]!, link: queue.state.links[pk]),
+        linkedHere: true,
+        inConflict: conflicts.containsKey(pk),
+      ),
+    for (ReviewRow r in {...open, ...conflicts}.values)
+      if (r.link?.key != key && fits(r))
+        BankRowChoice(r, inConflict: conflicts.containsKey(r.pk), linkedTo: others[r.link?.ref]),
+  ];
+}
+
+bool _inCurrencyOf(ResolvedEntry entry, ReviewRow r) =>
+    entry.originalCurrency != null && r.x.originalCurrency?.toLowerCase() == entry.originalCurrency;
+
+// Returns what the picker lists, in order: the entry's own rows first, then the others by `sort`. Without a search,
+// those are the rows near the entry's date and the ones that are `picked`. A search finds rows of any day.
+List<BankRowChoice> listedBankRows(
+  List<BankRowChoice> choices,
+  ResolvedEntry entry, {
+  String search = "",
+  PickerSort sort = PickerSort.defaultSort,
+  Set<String> picked = const {},
+}) {
+  DateTime day = entry.date.justDay();
+  int gap(BankRowChoice c) => c.row.x.eventDate.justDay().difference(day).inDays.abs();
+  bool sameAmount(BankRowChoice c) => _inCurrencyOf(entry, c.row)
+      ? ((c.row.x.originalAmount ?? 0) - entry.originalAmount!).abs() < 0.005
+      : c.row.x.amount != null && (c.row.amount - entry.total).abs() < 0.005;
+  int byMatch(BankRowChoice a, BankRowChoice b) {
+    int bySame = (sameAmount(a) ? 0 : 1).compareTo(sameAmount(b) ? 0 : 1);
+    if (bySame != 0) return bySame;
+    // A row that no entry has fits better than one that is taken from another.
+    int byFree = (a.linkedTo == null ? 0 : 1).compareTo(b.linkedTo == null ? 0 : 1);
+    if (byFree != 0) return byFree;
+    int byGap = gap(a).compareTo(gap(b));
+    return byGap != 0 ? byGap : a.pk.compareTo(b.pk);
+  }
+
+  int bySort(BankRowChoice a, BankRowChoice b) => sort.compare(
+        a,
+        b,
+        date: (c) => c.row.x.eventDate,
+        amount: (c) => c.row.amount,
+        byMatch: byMatch,
+      );
+
+  bool searching = search.trim().isNotEmpty;
+  return [
+    for (BankRowChoice c in choices)
+      if (searching
+          ? externalSearchMatches(c.row.x, search)
+          : c.linkedHere || picked.contains(c.pk) || gap(c) <= pickBankRowDays)
+        c,
+  ]..sort((a, b) {
+      int byOwn = (a.linkedHere ? 0 : 1).compareTo(b.linkedHere ? 0 : 1);
+      return byOwn != 0 ? byOwn : bySort(a, b);
+    });
+}
+
+// Opens the picker for an entry and stores what the user picks: one row as a link, several as a group. Rows that the
+// user unchecks are unlinked. Rows for an entry that is still `due` mark it paid, after `beforePaying`, which returns
+// whether to go on. They fit the stored entry, so an entry that `beforePaying` moved to another account or turned
+// around isn't paid.
+Future<void> pickBankRowsFor(
+  BuildContext context,
+  CashcavalEntryRef ref,
+  ExternalAccount account,
+  ResolvedEntry entry, {
+  Transaction? due,
+  Future<bool> Function()? beforePaying,
+}) async {
+  // Money that goes the other way can't pay the entry.
+  List<BankRowChoice> choices = await bankRowChoices(database, account, ref, entry, income: due?.income);
+  if (!context.mounted) return;
+  // Never disposed, because the sheet still builds rows with it while it slides out.
+  _BankRowPick pick = _BankRowPick(choices);
+  dynamic saved = await openBottomSheet(
+    context,
+    _PickBankRowsSheet(account: account, entry: entry, pick: pick, pending: due != null),
+    fullSnap: true,
+    footer: (context) =>
+        _PickBankRowsFooter(account: account, entry: entry, pick: pick, pending: due != null),
+  );
+  Set<String> picked = pick.picked;
+  if (saved != true) return;
+  if (due != null && beforePaying != null && !await beforePaying()) return;
+  await runReviewAction(() => reviewLinkRows(
+        [...picked.difference(pick.linked)],
+        ref,
+        name: entry.name,
+        asPayment: due != null,
+        unlink: [...pick.linked.difference(picked)],
+      ));
+}
+
+// What the picker's list and its pinned button share.
+class _BankRowPick extends ChangeNotifier {
+  _BankRowPick(this.choices);
+  final List<BankRowChoice> choices;
+  // The rows that the entry has already.
+  late final Set<String> linked = {
+    for (BankRowChoice c in choices)
+      if (c.linkedHere) c.pk,
+  };
+  // In the order the user picked them.
+  late final Set<String> picked = {...linked};
+
+  bool get changed => !setEquals(picked, linked);
+
+  double get sum => choices.fold(0, (sum, c) => picked.contains(c.pk) ? sum + c.row.amount : sum);
+
+  void toggle(String pk) {
+    if (!picked.remove(pk)) picked.add(pk);
+    notifyListeners();
+  }
+}
+
+class _PickBankRowsSheet extends StatefulWidget {
+  const _PickBankRowsSheet({
+    required this.account,
+    required this.entry,
+    required this.pick,
+    required this.pending,
+  });
+
+  final ExternalAccount account;
+  final ResolvedEntry entry;
+  final _BankRowPick pick;
+  final bool pending;
+
+  @override
+  State<_PickBankRowsSheet> createState() => _PickBankRowsSheetState();
+}
+
+class _PickBankRowsSheetState extends State<_PickBankRowsSheet> {
+  String search = "";
+  PickerSort sort = PickerSort.of(PickerSort.bankRowsKey);
+
+  @override
+  Widget build(BuildContext context) {
+    ExternalAccount account = widget.account;
+    ResolvedEntry entry = widget.entry;
+    String day = externalDateText(entry.date);
+    List<BankRowChoice> rows = listedBankRows(
+      widget.pick.choices,
+      entry,
+      search: search,
+      sort: sort,
+      picked: widget.pick.picked,
+    );
+    return PopupFramework(
+      title: "external-pick-title".tr(),
+      subtitle: [
+        [
+          entry.title,
+          widget.pending ? "review-due".tr(args: [day]) : day,
+          externalAmountText(context, entry.total, account: account),
+        ].join(" · "),
+        if (widget.pending) "external-pick-marks-paid".tr(),
+      ].join("\n"),
+      hasPadding: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (widget.pick.choices.isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  PickerSearchField(
+                    key: const ValueKey("external-pick-search"),
+                    label: "external-transactions-search".tr(),
+                    onChanged: (value) => setState(() => search = value),
+                  ),
+                  PickerSortChips(
+                    key: const ValueKey("external-pick-sort"),
+                    sort: sort,
+                    settingsKey: PickerSort.bankRowsKey,
+                    onChanged: (value) => setState(() => sort = value),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (rows.isEmpty)
+            Padding(
+              padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 8),
+              child: TextFont(
+                key: const ValueKey("external-pick-none"),
+                text: search.trim().isNotEmpty
+                    ? "external-transactions-no-match".tr()
+                    : "external-pick-none".tr(args: [account.name]),
+                fontSize: 15,
+                maxLines: 4,
+                textColor: externalSecondaryText(context),
+              ),
+            ),
+          PickerRows(
+            children: [
+              for (BankRowChoice c in rows)
+                PickerPart<bool>(
+                  key: ValueKey("external-pick-part-" + c.pk),
+                  listenable: widget.pick,
+                  value: () => widget.pick.picked.contains(c.pk),
+                  builder: (context, picked) => ReviewUnmatchedRow(
+                    key: ValueKey("external-pick-row-" + c.pk),
+                    row: c.row,
+                    account: account,
+                    state: c.inConflict ? ExternalMatchState.conflict : null,
+                    linkedTo: c.linkedTo?.title,
+                    selected: picked,
+                    checkbox: true,
+                    onToggle: () => widget.pick.toggle(c.pk),
+                    onTap: () => widget.pick.toggle(c.pk),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// The pinned end of the picker: the total of the picked rows against the entry's, and the button that stores them.
+class _PickBankRowsFooter extends StatelessWidget {
+  const _PickBankRowsFooter({
+    required this.account,
+    required this.entry,
+    required this.pick,
+    required this.pending,
+  });
+
+  final ExternalAccount account;
+  final ResolvedEntry entry;
+  final _BankRowPick pick;
+  final bool pending;
+
+  String get label {
+    if (pending) return "external-pick-mark-paid".tr();
+    if (pick.linked.isNotEmpty) return (pick.picked.isEmpty ? "review-unlink" : "save-changes").tr();
+    return pick.picked.length < 2
+        ? "external-pick-link-one".tr()
+        : "external-pick-link-many".tr(args: [pick.picked.length.toString()]);
+  }
+
+  @override
+  Widget build(BuildContext context) => PickerFooter(
+        listenable: pick,
+        builder: (context) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (pick.picked.isNotEmpty)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(bottom: 8),
+                child: TextFont(
+                  key: const ValueKey("external-pick-sum"),
+                  text: "external-pick-sum".tr(args: [
+                    externalAmountText(context, pick.sum, account: account),
+                    externalAmountText(context, entry.total, account: account),
+                  ]),
+                  fontSize: 14,
+                  maxLines: 3,
+                  textColor: (pick.sum - entry.total).abs() < 0.005
+                      ? getColor(context, "incomeAmount")
+                      : getColor(context, "warningOrange"),
+                ),
+              ),
+            Button(
+              key: const ValueKey("external-pick-link"),
+              label: label,
+              expandedLayout: true,
+              disabled: !pick.changed,
+              onTap: () => popRoute(context, true),
+            ),
+          ],
+        ),
+      );
+}

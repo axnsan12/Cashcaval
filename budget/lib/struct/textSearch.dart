@@ -142,3 +142,24 @@ class SearchQuery {
   // Returns whether one of the texts holds what the user typed.
   bool matchesAny(Iterable<String?> texts) => isEmpty || texts.any(matches);
 }
+
+// Turns a typed amount into the digits of `toStringAsFixed`: "1.204,50" and "1,204.50" both give
+// "1204.50". Returns null when the text holds no digits.
+String? _searchedAmount(String query) {
+  String text = query.replaceAll(RegExp(r'[^0-9.,]'), "");
+  if (!text.contains(RegExp(r'[0-9]'))) return null;
+  int dot = text.lastIndexOf(".");
+  int comma = text.lastIndexOf(",");
+  if (dot >= 0 && comma >= 0) {
+    String grouping = dot < comma ? "." : ",";
+    text = text.replaceAll(grouping, "");
+  }
+  return text.replaceAll(",", ".");
+}
+
+// Returns whether one of `amounts` starts with the number that the user typed.
+bool amountMatchesSearch(Iterable<double?> amounts, String query) {
+  String? digits = _searchedAmount(query);
+  return digits != null &&
+      amounts.any((amount) => amount != null && amount.abs().toStringAsFixed(2).startsWith(digits));
+}

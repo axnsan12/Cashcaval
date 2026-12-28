@@ -843,10 +843,25 @@ A list per external account, grouped by day like the transactions list:
 **Transaction page chip** (EA-30): "Seen by Northbank card · Bank · Notif". A tap opens the external
 transaction. When several external transactions map to one Cashcaval entry, the chip reads "2 bank
 rows". A composite shows the chip in its editor, not on each item. A paid entry that no external
-transaction maps to, dated after the clean slate of an account with an external account, shows a
-faded chip, "No bank row linked". A tap lists that account's unlinked rows within 31 days of the
-entry, those of the same amount first; one picked row links to the entry, several link as a group.
-A pending entry (§7.4.1) shows the faded chip too, once its due date is at most 31 days ahead. The list
+transaction maps to, dated after the clean slate of an account with an external account, shows an
+outline instead, "No bank row linked · Tap to pick". Both have the shape of the "Linked To" chip
+([linked-transactions.md](linked-transactions.md)), so the chips of the page line up (`linkChip.dart`).
+
+**Link Bank Rows** (`bankRowPicker.dart`) opens with a tap on the outline, or with a long press on the chip of a
+linked entry. The rows of the entry then come first and are checked already.
+
+- It lists the account's rows within 31 days of the entry that no entry has, and those in conflict, which say
+  "⚠ Conflict" and, when another entry has them, "Linked to Lunch". A row that is picked from there turns the other
+  entry down, as Change does.
+- A search by merchant or amount finds rows of any day. A picked row stays in the list after the search.
+- Chips set the order: Best match (the same amount first, then rows that no entry has, then the nearest day), Date or
+  Amount. A second tap turns
+  Date and Amount around. The order stays for the next time.
+- One picked row links to the entry, several link as a group. With rows linked before, the button is Save Changes, and
+  a row that is unchecked is unlinked. The total of the picked rows shows against the entry's. One snackbar with Undo
+  covers all of it.
+
+A pending entry (§7.4.1) shows the outline too, once its due date is at most 31 days ahead. The list
 then leaves out money that goes the other way, says that linking marks the transaction paid, and has a
 Mark Paid button. The edit page saves and closes first, because its fields still hold the unpaid entry. When
 the saved edits moved the entry to another account or turned it from an expense into income, the rows no
@@ -904,8 +919,14 @@ A tap on a row under Unmatched opens the row actions sheet, which offers:
 
 - Add: opens the prefilled add page (EA-26).
 - Link to existing…: Cashcaval entries (transactions and composites) of this account within 30 days,
-  closest amount first, or nearest date first for a row without an amount in the account's currency. The
-  subtitle says which. Pending entries of the same direction are among them, with their due date
+  closest amount first, or nearest date first for a row without an amount in the account's currency. Those of the
+  same amount stand under "Best match". The chips of Link Bank Rows (§5.5) set another order, Date or Amount, which
+  stays for the next time. A search by title, note, item or amount finds entries of any day, and Show Older, a small
+  button at the end of the list, adds a year each time. A tap chooses an entry with the radio button at its end, and
+  Link stores the choice. The radio button of a composite has an arrow in it: the tap that chooses the composite also
+  folds its items open, and the next one folds them again. A bank row belongs to the whole composite, so a tap on an
+  item chooses that. The sheet is built like the "Link To" picker of a transaction
+  (`transactionPicker.dart`). Pending entries of the same direction are among them, with their due date
   ("Due Dec 28") and a light amount. When there are any, a line above the list says that linking one
   marks it paid.
 - Link to its refund…, or to its payment…: the other half of a pair ([cancelled-pairs.md](cancelled-pairs.md)).
@@ -1507,7 +1528,7 @@ Sources add rows that never happened: a declined payment, a notification that ar
 line.
 
 - **Where:** a long press on a row selects it, as in the review queue. A tap then selects more, and the bar
-  over the page shows the count, the sum and Delete. Delete is also in the detail's menu (EA-23),
+  over the page shows the count, the sum and Delete, and ⋮ with Link to Existing and Ignore (§5.6). Delete is also in the detail's menu (EA-23),
   in the row actions of the queue (EA-25), under ⋮ in its bar of selected rows, and on the sheet of a red line.
 - **It asks first** (EA-53). The sheet names the row and says what changes: "Balance Dec 14 • matches
   afterwards", or "Balance Dec 14 • +84.00 afterwards", with the amount that the line will show.

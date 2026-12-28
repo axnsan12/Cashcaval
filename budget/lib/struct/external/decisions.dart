@@ -930,13 +930,12 @@ Future<PaymentMisfit?> _misfitOf(
 //
 // Returns why the external transactions can't pay the entry, and then changes nothing. The entry may have
 // changed since the user picked it. `asPayment` also checks an entry that isn't pending anymore.
-// `replacing` is the entry that a single external transaction is linked to now, which it turns down first.
+// An external transaction that is linked to another entry turns that one down first.
 Future<PaymentMisfit?> linkRowsToEntry(
   FinanceDatabase db,
   List<String> externalTransactionPks,
   CashcavalEntryRef ref, {
   required Future<void> Function(Transaction due, double? paidAmount, DateTime paidDate) markPaid,
-  CashcavalEntryRef? replacing,
   bool asPayment = false,
 }) async {
   Transaction? t = ref.compositePk != null
@@ -950,7 +949,10 @@ Future<PaymentMisfit?> linkRowsToEntry(
     PaymentMisfit? misfit = await _misfitOf(db, rows, t);
     if (misfit != null) return misfit;
   }
-  if (replacing != null) await rejectCandidate(db, externalTransactionPks.single, replacing);
+  for (String pk in externalTransactionPks) {
+    EffectiveLink? link = await linkOf(db, pk);
+    if (link != null && link.key != entryKey(ref)) await rejectCandidate(db, pk, link.ref);
+  }
   if (pending) {
     await markPaid(
       t,

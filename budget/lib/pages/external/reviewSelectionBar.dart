@@ -1,5 +1,6 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/pages/external/externalAccountCards.dart' show externalLinkIcon;
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/widgets/countNumber.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
@@ -33,6 +34,20 @@ class ReviewSelectionBar extends StatelessWidget {
         label: "delete".tr(),
         icon: externalIcon(Icons.delete_outlined, Icons.delete_rounded),
         action: onDelete,
+      );
+
+  static DropdownItemMenu linkAction(VoidCallback onLink) => DropdownItemMenu(
+        id: "link",
+        label: "review-link-to-existing".tr(),
+        icon: externalLinkIcon(),
+        action: onLink,
+      );
+
+  static DropdownItemMenu ignoreAction(VoidCallback onIgnore) => DropdownItemMenu(
+        id: "ignore",
+        label: "review-ignore".tr(),
+        icon: externalIcon(Icons.visibility_off_outlined, Icons.visibility_off_rounded),
+        action: onIgnore,
       );
 
   @override

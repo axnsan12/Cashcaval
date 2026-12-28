@@ -210,6 +210,7 @@ void main() {
     expect(top("near"), lessThan(top("one")));
     expect(find.textContaining("same amount"), findsOneWidget);
     await tapKey(tester, "review-entry-t:sum");
+    await tapKey(tester, "review-link-confirm");
     for (String name in ["GAS STATION", "OLD PARKING"]) {
       ExternalMatchDecision? d = await dbWork(tester, () => f.decisionOf(name));
       expect(d?.kind, ExternalDecisionKind.confirmed);
@@ -285,6 +286,7 @@ void main() {
     // The proposed entry isn't among the others.
     expect(find.byKey(const ValueKey("review-entry-t:taxi")), findsNothing);
     await tapKey(tester, "review-entry-t:bus");
+    await tapKey(tester, "review-link-confirm");
     ExternalMatchDecision? d = await dbWork(tester, () => f.decisionOf("ZIPRIDE"));
     expect(d?.entryRef?.transactionPk, "bus");
     expect(tester.takeException(), isNull);

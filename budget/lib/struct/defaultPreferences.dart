@@ -415,6 +415,10 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "pinAccountFilters": true,
     // The Transactions page's order, written by TransactionSort.encode
     "transactionsListPageSort": "dateCreated:desc",
+    // The orders of "Link Bank Rows" and of "Link to Existing", written by PickerSort.encode
+    "bankRowPickerSort": "bestMatch:desc",
+    "entryPickerSort": "bestMatch:desc",
+    "linkPickerSort": "bestMatch:desc",
     // The budget pages' order, written by TransactionSort.encode
     "budgetTransactionsSort": "dateCreated:desc",
     "increaseTextContrast": false,

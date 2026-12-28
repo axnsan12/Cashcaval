@@ -10,13 +10,16 @@ import 'package:budget/struct/depositsCategory.dart';
 import 'package:budget/struct/files/namedFile.dart';
 import 'package:budget/struct/sharedFiles/sharedFile.dart';
 import 'package:budget/struct/external/decisions.dart' show SettledRow;
+import 'package:budget/struct/settings.dart' show appStateSettings;
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/functions.dart' show pushRoute;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/balanceCheckCard.dart' show openCashcavalEntry;
 import 'package:budget/widgets/compositeItemSheet.dart';
 import 'package:budget/widgets/incomeExpenseTabSelector.dart';
+import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/linkPickerSheet.dart';
+import 'package:budget/widgets/transactionPicker.dart' show PickerFoldCheck, PickerSectionTitle, PickerSort, PickerSortField;
 import 'package:budget/widgets/textWidgets.dart' show TextFont;
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart'
@@ -208,45 +211,103 @@ void main() {
       );
 
   group('link picker', () {
-    testWidgets('best matches come first, the same amount at the top, marks after the amounts',
+    testWidgets('best matches come first, the same amount at the top, amounts in one column',
         (tester) async {
       await seed(tester);
       await pumpAndOpen(tester, (context) => openLinkPicker(context, row: refund()));
       expect(find.text("Link To…"), findsOneWidget);
-      expect(find.text("Best match"), findsOneWidget);
+      expect(find.widgetWithText(PickerSectionTitle, "Best match"), findsOneWidget);
       expect(find.text("Earlier"), findsOneWidget);
       double top(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
       // Shoes have the same amount; socks are newer than the mall's jacket.
       expect(top("link-candidate-shoes"), lessThan(top("link-candidate-socks")));
       expect(top("link-candidate-socks"),
-          lessThan(top("link-composite-Best match$mallPk")));
-      expect(top("link-composite-Best match$mallPk"), lessThan(top("link-candidate-market")));
+          lessThan(top("link-composite-$mallPk")));
+      expect(top("link-composite-$mallPk"), lessThan(top("link-candidate-market")));
       expect(tester.getTopLeft(find.text("Earlier")).dy,
           lessThan(top("link-candidate-market")));
       // The market run has the same amount too, in another category.
       expect(find.text("same amount"), findsNWidgets(2));
       // The coat is older than the window until Show Older.
       expect(find.byKey(const ValueKey("link-candidate-coat")), findsNothing);
-      // Each mark sits after the row's amount.
-      Finder shoes = find.byKey(const ValueKey("link-candidate-shoes"));
-      Finder amount = find.descendant(of: shoes, matching: find.textContaining("40"));
-      Finder mark = find.descendant(
-          of: shoes, matching: find.byIcon(Icons.radio_button_off_rounded));
-      expect(tester.getTopLeft(mark).dx, greaterThan(tester.getTopRight(amount.last).dx));
-      double end(String key) => tester.getTopRight(find.byKey(ValueKey(key))).dx;
-      expect(end("link-candidate-shoes"), closeTo(end("link-candidate-market"), 0.5));
+      // The amounts end at one edge, also beside the button of a receipt.
+      double amountEnd(String key) => tester
+          .getTopRight(find.descendant(
+              of: find.byKey(ValueKey(key)), matching: find.byWidgetPredicate(
+                  (w) => w is TextFont && w.fontSize == 15 && w.fontWeight == FontWeight.bold)))
+          .dx;
+      expect(amountEnd("link-candidate-shoes"), closeTo(amountEnd("link-candidate-market"), 0.5));
+      expect(amountEnd("link-candidate-shoes"), closeTo(amountEnd("link-composite-$mallPk"), 0.5));
       // A receipt's icon is as wide as a category's, so the names start at one edge.
       double nameStart(String key) => tester
           .getTopLeft(find.descendant(
               of: find.byKey(ValueKey(key)), matching: find.byType(TextFont)).first)
           .dx;
-      expect(nameStart("link-composite-Best match$mallPk"),
+      expect(nameStart("link-composite-$mallPk"),
           closeTo(nameStart("link-candidate-shoes"), 0.01));
-      // Link stays off until a row is chosen.
+      // Each row ends with its radio button, and the amount stands in the middle of the row's height. Link stays off
+      // until one is chosen.
+      Finder shoes = find.byKey(const ValueKey("link-candidate-shoes"));
+      Finder radio = find.descendant(of: shoes, matching: find.byIcon(Icons.radio_button_off_rounded));
+      expect(tester.getTopLeft(radio).dx, greaterThan(amountEnd("link-candidate-shoes")));
+      Finder button = find.byKey(ValueKey("link-expand-$mallPk"));
+      expect(tester.getCenter(button).dx, closeTo(tester.getCenter(radio).dx, 0.5));
+      Finder amount = find.descendant(
+          of: shoes,
+          matching: find.byWidgetPredicate(
+              (w) => w is TextFont && w.fontSize == 15 && w.fontWeight == FontWeight.bold));
+      expect(tester.getCenter(amount).dy, closeTo(tester.getCenter(shoes).dy, 0.5));
+      expect(tester.getCenter(radio).dy, closeTo(tester.getCenter(shoes).dy, 0.5));
+      // The icon is as far from the edge of the tint as in a list of transactions.
+      Finder icon = find.descendant(of: shoes, matching: find.byType(CategoryIcon));
+      expect(tester.getTopLeft(icon).dx - tester.getTopLeft(shoes).dx, 10);
       expect(find.byIcon(Icons.radio_button_checked_rounded), findsNothing);
-      await tester.tap(find.byKey(const ValueKey("link-show-older")));
+      expect(tester.widget<Button>(find.byKey(const ValueKey("link-confirm"))).disabled, true);
+      await tester.tap(shoes);
+      await settle(tester);
+      expect(find.byIcon(Icons.radio_button_checked_rounded), findsOneWidget);
+      expect(tester.widget<Button>(find.byKey(const ValueKey("link-confirm"))).disabled, false);
+      // Show Older is the last thing in the list.
+      Finder older = find.byKey(const ValueKey("link-show-older"));
+      expect(tester.getTopLeft(older).dy, greaterThan(top("link-candidate-market")));
+      await tester.ensureVisible(older);
+      await settle(tester);
+      await tester.tap(older);
       await settle(tester);
       expect(find.byKey(const ValueKey("link-candidate-coat")), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the list goes by date or amount too, and keeps the order for the next time', (tester) async {
+      await seed(tester);
+      Future<void> open() => pumpAndOpen(tester, (context) => openLinkPicker(context, row: refund()));
+      List<String> rows() {
+        Map<String, double> tops = {
+          for (String key in ["link-candidate-shoes", "link-candidate-socks", "link-candidate-market",
+              "link-composite-$mallPk"])
+            key.split("-").sublist(2).join("-"): tester.getTopLeft(find.byKey(ValueKey(key))).dy,
+        };
+        return tops.keys.toList()..sort((a, b) => tops[a]!.compareTo(tops[b]!));
+      }
+
+      Future<void> tap(String chip) async {
+        await tester.tap(find.text(chip));
+        await settle(tester);
+      }
+
+      await open();
+      expect(rows(), ["shoes", "socks", mallPk, "market"]);
+      await tap("Date");
+      expect(rows(), ["socks", "shoes", mallPk, "market"]);
+      // One order, so nothing stands apart.
+      expect(find.text("Earlier"), findsNothing);
+      await tap("Date ↓");
+      expect(rows(), ["market", mallPk, "shoes", "socks"]);
+      // A receipt counts with its total. Equal amounts keep the better match first.
+      await tap("Amount");
+      expect(rows(), [mallPk, "socks", "shoes", "market"]);
+      expect(appStateSettings[PickerSort.linksKey], "amount:desc");
+      expect(PickerSort.of(PickerSort.entriesKey).field, PickerSortField.bestMatch);
       expect(tester.takeException(), isNull);
     });
 
@@ -262,23 +323,24 @@ void main() {
               .getSingle())))!;
       Finder jacketRow = find.byKey(ValueKey("link-candidate-${jacket.transactionPk}"));
       expect(jacketRow, findsNothing);
-      expect(find.text("Mall"), findsNWidgets(2));
-      await tester.ensureVisible(find.byKey(ValueKey("link-expand-Best match$mallPk")));
+      // The receipt stands once, in the place of its best item.
+      expect(find.text("Mall"), findsOneWidget);
+      await tester.ensureVisible(find.byKey(ValueKey("link-expand-$mallPk")));
       await settle(tester);
-      await tester.tap(find.byKey(ValueKey("link-expand-Best match$mallPk")));
+      await tester.tap(find.byKey(ValueKey("link-expand-$mallPk")));
       await settle(tester);
       expect(jacketRow, findsOneWidget);
       await tester.ensureVisible(jacketRow);
       await settle(tester);
-      // The snack stays under the collapsed header in Earlier.
-      expect(find.text("Snack"), findsNothing);
+      // All of its items show, also the snack, which is no best match.
+      expect(find.text("Snack"), findsOneWidget);
       await tester.tap(jacketRow);
+      await settle(tester);
+      await tester.ensureVisible(find.text("Cashback"));
       await settle(tester);
       await tester.tap(find.text("Cashback"));
       await settle(tester);
-      expect(find.byIcon(Icons.radio_button_checked_rounded), findsOneWidget);
-      await tester.ensureVisible(find.byKey(const ValueKey("link-confirm")));
-      await settle(tester);
+      expect(find.byIcon(Icons.check_box_rounded), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey("link-confirm")));
       await settle(tester);
       expect(find.byType(LinkPickerSheet), findsNothing);
@@ -296,20 +358,41 @@ void main() {
             row: refund(), current: shoes, currentType: TransactionLinkType.refund);
       });
       expect(find.byIcon(Icons.radio_button_checked_rounded), findsOneWidget);
-      await tester.enterText(
-          find.descendant(
-              of: find.byKey(const ValueKey("link-search")),
-              matching: find.byType(TextField)),
-          "sock");
+      Finder search = find.descendant(
+          of: find.byKey(const ValueKey("link-search")), matching: find.byType(TextField));
+      // The coat is older than the days that the list covers.
+      await tester.enterText(search, "coat");
+      await settle(tester);
+      expect(find.byKey(const ValueKey("link-candidate-coat")), findsOneWidget);
+      await tester.enterText(search, "sock");
       await settle(tester);
       expect(find.byKey(const ValueKey("link-candidate-socks")), findsOneWidget);
       expect(find.byKey(const ValueKey("link-candidate-market")), findsNothing);
+      // The search covers every day, and what is chosen stays in sight.
       expect(find.byKey(const ValueKey("link-show-older")), findsNothing);
+      expect(find.byKey(const ValueKey("link-candidate-shoes")), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey("link-remove")));
       await settle(tester);
       expect(pick?.remove, isTrue);
       expect(tester.takeException(), isNull);
     });
+  });
+
+  testWidgets('Link waits for a change of a link that is there, and another kind is one', (tester) async {
+    await seed(tester);
+    LinkPick? pick;
+    Transaction shoes = (await tester.runAsync<Transaction?>(() => db.tryGetTransactionFromPk("shoes")))!;
+    await pumpAndOpen(tester, (context) async {
+      pick = await openLinkPicker(context,
+          row: refund(), current: shoes, currentType: TransactionLinkType.refund);
+    });
+    expect(tester.widget<Button>(find.byKey(const ValueKey("link-confirm"))).disabled, true);
+    await tester.tap(find.text("Cashback"));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey("link-confirm")));
+    await settle(tester);
+    expect([pick?.target?.transactionPk, pick?.type], ["shoes", TransactionLinkType.cashback]);
+    expect(tester.takeException(), isNull);
   });
 
   group('refunds card', () {
@@ -646,28 +729,12 @@ void main() {
         (await tester.runAsync(() =>
             (db.select(db.transactions)..where((t) => t.name.equals(name))).getSingle()))!;
 
-    // Opens the Mall receipt in both sections of the picker and chooses its jacket and snack.
+    // Unfolds the Mall receipt in the picker and checks its jacket and snack.
     Future<void> chooseBoth(WidgetTester tester, Transaction jacket, Transaction snack) async {
-      // The arrow in the receipt's header, in each section that holds one of its items.
-      List<Key> headers = tester
-          .widgetList(find.byWidgetPredicate((w) =>
-              w.key is ValueKey<String> &&
-              (w.key as ValueKey<String>).value.startsWith("link-expand-") &&
-              (w.key as ValueKey<String>).value.endsWith(mallPk)))
-          .map((w) => w.key!)
-          .toList();
-      expect(headers, isNotEmpty);
-      for (Key key in headers) {
-        await tester.ensureVisible(find.byKey(key));
-        await settle(tester);
-        await tester.tap(find.byKey(key));
-        await settle(tester);
-      }
-      Finder several = find.byKey(ValueKey("link-several-$mallPk")).first;
-      await tester.ensureVisible(several);
+      Finder arrow = find.byKey(ValueKey("link-expand-$mallPk"));
+      await tester.ensureVisible(arrow);
       await settle(tester);
-      expect(find.text("Refund Several Items"), findsWidgets);
-      await tester.tap(several);
+      await tester.tap(arrow);
       await settle(tester);
       for (Transaction t in [jacket, snack]) {
         Finder row = find.byKey(ValueKey("link-candidate-${t.transactionPk}"));
@@ -680,7 +747,77 @@ void main() {
       expect(find.text("Refund 2 Items"), findsOneWidget);
     }
 
-    testWidgets('the picker chooses several items of one receipt, in either section',
+    testWidgets('a check mark stays among the items of one receipt, and a fee takes one item',
+        (tester) async {
+      await seed(tester);
+      await tester.runAsync(() => saveComposite(
+            db,
+            CompositeDraft(name: "Outlet", walletPk: "card", date: daysAgo(12), items: [
+              CompositeItemDraft(name: "Hat", amount: -45, kind: CompositeItemKind.expense, categoryPk: "clothing"),
+              CompositeItemDraft(name: "Belt", amount: -50, kind: CompositeItemKind.expense, categoryPk: "clothing"),
+            ]),
+          ));
+      LinkPick? pick;
+      await pumpAndOpen(tester, (context) async {
+        pick = await openLinkPicker(context, row: refund());
+      });
+      Transaction hat = await itemNamed(tester, "Hat");
+      Future<void> tap(String key) async {
+        await tester.ensureVisible(find.byKey(ValueKey(key)));
+        await settle(tester);
+        await tester.tap(find.byKey(ValueKey(key)));
+        await settle(tester);
+      }
+
+      Finder checks = find.byIcon(Icons.check_box_rounded), radios = find.byIcon(Icons.radio_button_checked_rounded);
+      Transaction jacket = await itemNamed(tester, "Jacket");
+      await chooseBoth(tester, jacket, await itemNamed(tester, "Snack"));
+      // The button of their receipt folds them and leaves them chosen.
+      PickerFoldCheck fold(String compositePk) =>
+          tester.widget<PickerFoldCheck>(find.byKey(ValueKey("link-expand-" + compositePk)));
+      Finder jacketRow = find.byKey(ValueKey("link-candidate-${jacket.transactionPk}"));
+      await tap("link-expand-$mallPk");
+      expect(jacketRow, findsNothing);
+      expect([fold(mallPk).partly, fold(mallPk).checked], [true, false]);
+      expect(find.text("Refund 2 Items"), findsOneWidget);
+      await tap("link-expand-$mallPk");
+      expect(checks, findsNWidgets(2));
+      // A tap on the receipt itself chooses all of it in their place, where that is possible.
+      if (fold(mallPk).choosable) {
+        await tap("link-composite-$mallPk");
+        expect([fold(mallPk).partly, fold(mallPk).checked], [false, true]);
+        expect(checks, findsNothing);
+        expect(jacketRow, findsOneWidget);
+      }
+      // An item of another receipt takes the place of what was chosen.
+      await tap("link-expand-${hat.compositeFk}");
+      await tap("link-candidate-${hat.transactionPk}");
+      expect([checks, find.text("Link")], everyElement(findsOneWidget));
+      // So does another transaction, and the other way round.
+      await tap("link-candidate-shoes");
+      expect([checks.evaluate().length, radios.evaluate().length], [0, 1]);
+      await tap("link-candidate-${hat.transactionPk}");
+      expect([checks.evaluate().length, radios.evaluate().length], [1, 0]);
+      // A second tap takes the check mark off, and nothing is left to link.
+      await tap("link-candidate-${hat.transactionPk}");
+      expect(tester.widget<Button>(find.byKey(const ValueKey("link-confirm"))).disabled, true);
+      await tap("link-candidate-${hat.transactionPk}");
+      await tap("link-confirm");
+      expect([pick?.target?.transactionPk, pick?.items], [hat.transactionPk, isEmpty]);
+      expect(tester.takeException(), isNull);
+
+      // A fee is for one of them, so the items have radio buttons.
+      await tester.pumpWidget(Container());
+      await pumpAndOpen(
+          tester, (context) => openLinkPicker(context, row: refund().copyWith(income: false, amount: -1)));
+      await tap("link-expand-${hat.compositeFk}");
+      expect(find.byIcon(Icons.check_box_outline_blank_rounded), findsNothing);
+      await tap("link-candidate-${hat.transactionPk}");
+      expect(radios, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the picker chooses several items of one receipt',
         (tester) async {
       await seed(tester);
       LinkPick? pick;

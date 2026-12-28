@@ -614,7 +614,7 @@ class LinkCandidate {
 }
 
 // Returns the transactions `row` can name as `type`, for the link picker and the suggestions. Candidates follow the
-// rules and are dated up to `days` before the row's day (or on it). A paid row gets paid ones only. Money that
+// rules and are dated up to `days` before the row's day (or on it), or any time before without `days`. A paid row gets paid ones only. Money that
 // comes back needs the opposite sign. A fee can name any sign and a side of a transfer, and the candidates of its
 // own account and day are its best matches. The best matches come first, an exact amount at the top; then the rest,
 // newest first. `search` keeps the rows whose title or note contains it, or whose amount starts with it.
@@ -622,14 +622,13 @@ Future<List<LinkCandidate>> linkCandidates(
   FinanceDatabase db,
   Transaction row, {
   String search = "",
-  int days = linkCandidateDays,
+  int? days = linkCandidateDays,
   TransactionLinkType type = TransactionLinkType.refund,
 }) async {
   bool fee = type == TransactionLinkType.fee;
   DateTime day = DateTime(row.dateCreated.year, row.dateCreated.month,
       row.dateCreated.day);
   DateTime end = day.add(const Duration(days: 1));
-  DateTime start = day.subtract(Duration(days: days));
   List<Transaction> rows = await (db.select(db.transactions)
         ..where((t) =>
             (fee
@@ -641,7 +640,9 @@ Future<List<LinkCandidate>> linkCandidates(
             t.linkedTransactionFk.isNull() &
             coalesce([t.linkedCompositeFk, const Constant(linkTakenOff)]).equals(linkTakenOff) &
             (row.paid ? t.paid.equals(true) : const Constant(true)) &
-            t.dateCreated.isBiggerOrEqualValue(start) &
+            (days == null
+                ? const Constant(true)
+                : t.dateCreated.isBiggerOrEqualValue(day.subtract(Duration(days: days)))) &
             t.dateCreated.isSmallerThanValue(end))
         ..orderBy([(t) => OrderingTerm.desc(t.dateCreated)]))
       .get();
