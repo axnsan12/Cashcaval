@@ -128,15 +128,16 @@ Future<Set<String>> walletsInCurrency(FinanceDatabase db, String currency) async
 // months that have both, for the learned posting delay.
 Future<List<(DateTime, DateTime)>> postingDelayPairs(FinanceDatabase db, String accountPk) async {
   DateTime since = DateTime.now().subtract(const Duration(days: 365));
+  $ExternalSourceRowsTable r = db.externalSourceRows;
   return [
-    for (ExternalSourceRow row in await (db.select(db.externalSourceRows)
-          ..where((r) =>
-              r.externalAccountFk.equals(accountPk) &
+    for (TypedResult row in await (db.selectOnly(r)
+          ..addColumns([r.eventDate, r.bookingDate])
+          ..where(r.externalAccountFk.equals(accountPk) &
               r.bookingDate.isNotNull() &
               r.eventDateFromBooking.equals(false) &
               r.eventDate.isBiggerOrEqualValue(since)))
         .get())
-      (row.eventDate, row.bookingDate!),
+      (row.read(r.eventDate)!, row.read(r.bookingDate)!),
   ];
 }
 

@@ -2,7 +2,7 @@ import 'dart:math';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart'
-    show CashcavalEntryRef, ResolvedEntry, entryRefOf, resolveEntries, resolvedTransaction;
+    show CashcavalEntryRef, EntryRow, ResolvedEntry, readEntryRows, resolveEntries;
 import 'package:budget/struct/exchangeRateHistory.dart' show StatementAmounts;
 import 'package:budget/struct/external/cancelledPairs.dart' show cancelOut;
 import 'package:budget/struct/external/decisions.dart';
@@ -155,28 +155,25 @@ class _Entries {
 
   final Map<CashcavalEntryRef, ReviewEntry> _byRef;
   // The linked account's paid transactions on the days of the external transactions, by date.
-  final List<Transaction> _byDate;
+  final List<EntryRow> _byDate;
 
   // Reads the entries on the days of `current`, and the ones that links and matches name.
   static Future<_Entries> load(
       FinanceDatabase db, AccountLinkState state, List<ExternalTransaction> current) async {
-    List<Transaction> byDate = [];
+    List<EntryRow> byDate = [];
     if (current.isNotEmpty) {
       Iterable<DateTime> days = current.map((x) => _day(x.eventDate));
       DateTime first = days.reduce((a, b) => b.isBefore(a) ? b : a);
       DateTime last = days.reduce((a, b) => b.isAfter(a) ? b : a);
-      byDate = await (db.select(db.transactions)
-            ..where((t) =>
-                t.walletFk.equals(state.account.walletFk) &
-                t.paid.equals(true) &
-                t.dateCreated.isBiggerOrEqualValue(first) &
-                t.dateCreated.isSmallerThanValue(_endOf(last)))
-            ..orderBy([(t) => OrderingTerm.asc(t.dateCreated)]))
-          .get();
+      byDate = await readEntryRows(
+        db,
+        "wallet_fk = ? AND paid = 1 AND date_created >= ? AND date_created < ? ORDER BY date_created",
+        [Variable(state.account.walletFk), Variable(first), Variable(_endOf(last))],
+      );
     }
     Set<CashcavalEntryRef> refs = {
-      for (Transaction t in byDate)
-        if (t.compositeFk != null) entryRefOf(t),
+      for (EntryRow t in byDate)
+        if (t.compositePk != null) t.ref,
       for (EffectiveLink link in state.links.values) link.ref,
       for (ExternalMatch m in state.matches.values) ...[
         if (m.entryRef != null) m.entryRef!,
@@ -184,7 +181,10 @@ class _Entries {
       ],
     };
     Map<CashcavalEntryRef, ReviewEntry> byRef = {
-      for (MapEntry<CashcavalEntryRef, ResolvedEntry> e in (await resolveEntries(db, refs)).entries)
+      for (MapEntry<CashcavalEntryRef, ResolvedEntry> e in (await resolveEntries(db, refs, known: {
+        for (EntryRow t in byDate)
+          if (t.compositePk == null) t.transactionPk: t,
+      })).entries)
         e.key: ReviewEntry(ref: e.key, resolved: e.value),
     };
     return _Entries._(byRef, byDate);
@@ -201,7 +201,7 @@ class _Entries {
     int high = _byDate.length;
     while (low < high) {
       int mid = (low + high) >> 1;
-      if (_byDate[mid].dateCreated.isBefore(time)) {
+      if (_byDate[mid].date.isBefore(time)) {
         low = mid + 1;
       } else {
         high = mid;
@@ -216,12 +216,12 @@ class _Entries {
     if (x.amount == null) return [];
     DateTime day = _day(x.eventDate);
     Set<ReviewEntry> found = {};
-    for (Transaction t in _byDate.getRange(_from(day), _from(_endOf(day)))) {
-      if (t.compositeFk == null && (t.amount - x.amount!).abs() >= unit) continue;
-      CashcavalEntryRef ref = entryRefOf(t);
-      ReviewEntry? entry = t.compositeFk != null
+    for (EntryRow t in _byDate.getRange(_from(day), _from(_endOf(day)))) {
+      if (t.compositePk == null && (t.amount - x.amount!).abs() >= unit) continue;
+      CashcavalEntryRef ref = t.ref;
+      ReviewEntry? entry = t.compositePk != null
           ? _byRef[ref]
-          : _byRef.putIfAbsent(ref, () => ReviewEntry(ref: ref, resolved: resolvedTransaction(t)));
+          : _byRef.putIfAbsent(ref, () => ReviewEntry(ref: ref, resolved: t.resolved()));
       if (entry != null && (entry.resolved.total - x.amount!).abs() < unit) found.add(entry);
     }
     return found.toList();
@@ -423,28 +423,42 @@ Future<ReviewQueue> _queueOf(
   SlateStretch? stretch,
 }) async {
   state = state.withPairsWithin(covers);
-  Map<String, TransactionWallet> wallets = {
-    for (TransactionWallet w in await db.select(db.wallets).get()) w.walletPk: w,
+  // Only these columns, so that a change to another one, such as an icon, leaves the queue as it is.
+  Map<String, ({String? currency, int decimals})> wallets = {
+    for (TypedResult w in await (db.selectOnly(db.wallets)
+          ..addColumns([db.wallets.walletPk, db.wallets.currency, db.wallets.decimals]))
+        .get())
+      w.read(db.wallets.walletPk)!: (
+        currency: w.read(db.wallets.currency),
+        decimals: w.read(db.wallets.decimals)!,
+      ),
   };
   int decimals = wallets[account.walletFk]?.decimals ?? 2;
   double unit = 0.5 / pow(10, decimals);
 
-  Map<String, ExternalSourceRow> primary = {
-    for (ExternalSourceRow r in await (db.select(db.externalSourceRows)
-          ..where((r) => r.externalAccountFk.equals(account.externalAccountPk)))
+  // The kind hints of the source rows that have one, by key.
+  $ExternalSourceRowsTable sourceRows = db.externalSourceRows;
+  Map<String, String> kindHints = {
+    for (TypedResult r in await (db.selectOnly(sourceRows)
+          ..addColumns([sourceRows.externalSourceRowPk, sourceRows.kindHint])
+          ..where(sourceRows.externalAccountFk.equals(account.externalAccountPk) &
+              sourceRows.kindHint.isNotNull()))
         .get())
-      r.externalSourceRowPk: r,
+      r.read(sourceRows.externalSourceRowPk)!: r.read(sourceRows.kindHint)!,
   };
+  // Both passes over the rows ask for each of them.
+  Map<String, bool> people = {};
   ReviewRow rowOf(ExternalTransaction x) {
-    ExternalSourceRow? p = primary[x.primaryRowFk];
     return ReviewRow(
       x: x,
       match: state.matches[x.externalTransactionPk],
       decision: state.decisions[x.externalTransactionPk],
       link: state.links[x.externalTransactionPk],
       posting: state.posting[x.externalTransactionPk] ?? PostingStatus.none,
-      fromPerson: looksLikePerson(x.merchantKey ?? x.counterparty ?? "",
-          counterparty: x.counterparty, kindHint: p?.kindHint),
+      fromPerson: people[x.externalTransactionPk] ??= looksLikePerson(
+          x.merchantKey ?? x.counterparty ?? "",
+          counterparty: x.counterparty,
+          kindHint: kindHints[x.primaryRowFk]),
     );
   }
 

@@ -1527,40 +1527,28 @@ class _LinkedTransaction {
 }
 
 // Reads every transaction of an account, with only the columns that the check needs. An account can have
-// thousands of them, and building an object of all forty columns for each blocks the screen while a page
-// opens.
-Future<List<_LinkedTransaction>> _linkedTransactions(FinanceDatabase db, String walletPk) async {
-  $TransactionsTable t = db.transactions;
-  return [
-    for (TypedResult row in await (db.selectOnly(t)
-          ..addColumns([
-            t.transactionPk,
-            t.compositeFk,
-            t.name,
-            t.categoryFk,
-            t.amount,
-            t.dateCreated,
-            t.paid,
-            t.type,
-            t.skipPaid,
-            t.originalAmount,
-          ])
-          ..where(t.walletFk.equals(walletPk)))
-        .get())
-      _LinkedTransaction(
-        pk: row.read(t.transactionPk)!,
-        compositePk: row.read(t.compositeFk),
-        name: row.read(t.name)!,
-        categoryPk: row.read(t.categoryFk)!,
-        amount: row.read(t.amount)!,
-        date: row.read(t.dateCreated)!,
-        paid: row.read(t.paid)!,
-        type: row.readWithConverter<TransactionSpecialType?, int>(t.type),
-        skipPaid: row.read(t.skipPaid)!,
-        inOtherCurrency: row.read(t.originalAmount) != null,
-      ),
-  ];
-}
+// thousands of them. Building an object of all forty columns for each takes long, and so does looking each column up
+// through drift's typed rows.
+Future<List<_LinkedTransaction>> _linkedTransactions(FinanceDatabase db, String walletPk) async => [
+      for (QueryRow row in await db.customSelect(
+        "SELECT transaction_pk, composite_fk, name, category_fk, amount, date_created, paid, type, skip_paid, "
+        "original_amount FROM transactions WHERE wallet_fk = ?",
+        variables: [Variable(walletPk)],
+      ).get())
+        if (row.data case Map<String, Object?> data)
+          _LinkedTransaction(
+            pk: data["transaction_pk"] as String,
+            compositePk: data["composite_fk"] as String?,
+            name: data["name"] as String,
+            categoryPk: data["category_fk"] as String,
+            amount: (data["amount"] as num).toDouble(),
+            date: row.read<DateTime>("date_created"),
+            paid: data["paid"] == 1,
+            type: data["type"] == null ? null : TransactionSpecialType.values[data["type"] as int],
+            skipPaid: data["skip_paid"] == 1,
+            inOtherCurrency: data["original_amount"] != null,
+          ),
+    ];
 
 // Returns the balance corrections among `transactions` whose clean slate went with an account that was
 // unlinked: it isn't stored any more, and unlinking writes no delete log for it.

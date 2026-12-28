@@ -991,7 +991,8 @@ Future<ResolvedEntry?> resolveEntry(FinanceDatabase db, CashcavalEntryRef ref) a
 // Resolves many entries as resolveEntry does, and leaves out the ones that no longer exist. Runs at
 // most four queries, however many entries there are.
 Future<Map<CashcavalEntryRef, ResolvedEntry>> resolveEntries(
-    FinanceDatabase db, Set<CashcavalEntryRef> refs) async {
+    FinanceDatabase db, Set<CashcavalEntryRef> refs,
+    {Map<String, EntryRow> known = const {}}) async {
   Set<String> compositePks = {
     for (CashcavalEntryRef ref in refs)
       if (ref.compositePk != null) ref.compositePk!,
@@ -1028,15 +1029,21 @@ Future<Map<CashcavalEntryRef, ResolvedEntry>> resolveEntries(
       );
     }
   }
-  List<Transaction> plain = [
-    if (transactionPks.isNotEmpty)
-      ...await (db.select(db.transactions)
-            ..where((t) => t.transactionPk.isIn(transactionPks)))
-          .get()
-  ];
+  Map<String, EntryRow> plain = {
+    for (String pk in transactionPks)
+      if (known[pk] case EntryRow row) pk: row,
+  };
+  Set<String> missing = transactionPks.difference(plain.keys.toSet());
+  if (missing.isNotEmpty) {
+    for (EntryRow row in await readEntryRows(
+        db, "transaction_pk IN (${List.filled(missing.length, "?").join(", ")})",
+        [for (String pk in missing) Variable(pk)])) {
+      plain[row.transactionPk] = row;
+    }
+  }
   Set<String> unnamed = {
-    for (Transaction t in plain)
-      if (t.name.trim() == "") t.subCategoryFk ?? t.categoryFk
+    for (EntryRow row in plain.values)
+      if (row.name.trim() == "") row.shownCategoryPk
   };
   Map<String, String> categoryNames = {
     if (unnamed.isNotEmpty)
@@ -1046,11 +1053,9 @@ Future<Map<CashcavalEntryRef, ResolvedEntry>> resolveEntries(
         c.categoryPk: c.name
   };
   Map<String, ResolvedEntry> transactions = {
-    for (Transaction t in plain)
-      t.transactionPk: resolvedTransaction(t,
-          categoryName: t.name.trim() == ""
-              ? categoryNames[t.subCategoryFk ?? t.categoryFk]
-              : null),
+    for (EntryRow row in plain.values)
+      row.transactionPk: row.resolved(
+          categoryName: row.name.trim() == "" ? categoryNames[row.shownCategoryPk] : null),
   };
   Map<CashcavalEntryRef, ResolvedEntry> resolved = {};
   for (CashcavalEntryRef ref in refs) {
@@ -1061,6 +1066,64 @@ Future<Map<CashcavalEntryRef, ResolvedEntry>> resolveEntries(
   }
   return resolved;
 }
+
+// What an entry needs of a transaction. A review queue resolves hundreds of them, and reading all forty columns of each
+// takes most of its time.
+class EntryRow {
+  EntryRow._(QueryRow row)
+      : transactionPk = row.data["transaction_pk"] as String,
+        compositePk = row.data["composite_fk"] as String?,
+        date = row.read<DateTime>("date_created"),
+        walletPk = row.data["wallet_fk"] as String,
+        amount = (row.data["amount"] as num).toDouble(),
+        name = row.data["name"] as String,
+        shownCategoryPk = (row.data["sub_category_fk"] ?? row.data["category_fk"]) as String,
+        originalAmount = (row.data["original_amount"] as num?)?.toDouble(),
+        originalCurrency = row.data["original_currency"] as String?,
+        source = row.data["amount_source"] == null
+            ? null
+            : AccountAmountSource.values[row.data["amount_source"] as int];
+
+  final String transactionPk;
+  final String? compositePk;
+  final DateTime date;
+  final String walletPk;
+  final double amount;
+  final String name;
+  // The subcategory, or else the category.
+  final String shownCategoryPk;
+  final double? originalAmount;
+  final String? originalCurrency;
+  final AccountAmountSource? source;
+
+  CashcavalEntryRef get ref => compositePk != null
+      ? CashcavalEntryRef(compositePk: compositePk)
+      : CashcavalEntryRef(transactionPk: transactionPk);
+
+  ResolvedEntry resolved({String? categoryName}) => ResolvedEntry(
+        date: date,
+        walletPk: walletPk,
+        total: amount,
+        name: name,
+        categoryName: categoryName,
+        originalAmount: originalAmount,
+        originalCurrency: originalCurrency,
+        source: source,
+      );
+}
+
+// Reads the transactions that pass the SQL condition `where`.
+Future<List<EntryRow>> readEntryRows(
+        FinanceDatabase db, String where, List<Variable> variables) async =>
+    [
+      for (QueryRow row in await db
+          .customSelect(
+              "SELECT transaction_pk, composite_fk, date_created, wallet_fk, amount, name, category_fk, "
+              "sub_category_fk, original_amount, original_currency, amount_source FROM transactions WHERE $where",
+              variables: variables)
+          .get())
+        EntryRow._(row),
+    ];
 
 // A transaction as the entry it is on its own.
 ResolvedEntry resolvedTransaction(Transaction t, {String? categoryName}) => ResolvedEntry(
