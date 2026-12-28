@@ -69,11 +69,14 @@ class _LineChartState extends State<_LineChart> with WidgetsBindingObserver {
       padding: EdgeInsets.only(
           right: 15 + extraHorizontalPadding, top: 8, bottom: 0),
       child: GestureDetector(
-        child: LineChart(
-          data,
-          duration: const Duration(milliseconds: 2000),
-          curve: Curves.fastLinearToSlowEaseIn,
-          chartRendererKey: ValueKey(1),
+        // The graph paints again only when it changes itself, and not with each number that counts up beside it.
+        child: RepaintBoundary(
+          child: LineChart(
+            data,
+            duration: const Duration(milliseconds: 2000),
+            curve: Curves.fastLinearToSlowEaseIn,
+            chartRendererKey: ValueKey(1),
+          ),
         ),
       ),
     );

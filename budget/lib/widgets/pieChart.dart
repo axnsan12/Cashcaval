@@ -195,7 +195,10 @@ class PieChartDisplay extends StatefulWidget {
 class PieChartDisplayState extends State<PieChartDisplay> {
   int touchedIndex = -1;
   bool scaleIn = false;
+  // How many slices show their icon.
   int showLabels = 0;
+  // Slices that come after the first ones show their icon at once.
+  bool allLabelsShown = false;
   @override
   void initState() {
     super.initState();
@@ -205,14 +208,15 @@ class PieChartDisplayState extends State<PieChartDisplay> {
       });
     });
     Future.delayed(Duration(milliseconds: 500), () async {
-      int numCategories = (await database.getAllCategories()).length;
-      for (int i = 1; i <= numCategories + 25; i++) {
+      // The icons come one after the other. Each step starts the animation of the chart again.
+      while (mounted && showLabels < widget.data.length) {
         await Future.delayed(const Duration(milliseconds: 70));
         if (mounted)
           setState(() {
             showLabels = showLabels + 1;
           });
       }
+      allLabelsShown = true;
     });
   }
 
@@ -239,8 +243,11 @@ class PieChartDisplayState extends State<PieChartDisplay> {
       setTouchedIndex(index);
   }
 
+  // The chart paints again only when it changes itself, and not with each number that counts up beside it.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => RepaintBoundary(child: buildChart(context));
+
+  Widget buildChart(BuildContext context) {
     return PinWheelReveal(
       delay: Duration(milliseconds: 0),
       duration: Duration(milliseconds: 850),
@@ -315,11 +322,12 @@ class PieChartDisplayState extends State<PieChartDisplay> {
         value: widget.totalSpent == 0
             ? 5
             : (widget.data[i].total / widget.totalSpent).abs(),
-        title: "",
+        // The chart lays out a title in each frame, also an empty one.
+        showTitle: false,
         radius: radius,
         badgeWidget: _Badge(
           totalPercentAccumulated: totalPercentAccumulated,
-          showLabels: i < showLabels,
+          showLabels: allLabelsShown || i < showLabels,
           scale: widgetScale,
           color: color,
           iconName: widget.data[i].category.iconName ?? "",
@@ -329,7 +337,6 @@ class PieChartDisplayState extends State<PieChartDisplay> {
           percent: percent,
           isTouched: isTouched,
         ),
-        titlePositionPercentageOffset: 1.4,
         badgePositionPercentageOffset: .98,
       );
     });

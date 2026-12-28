@@ -284,8 +284,11 @@ class _BudgetHistoryLineGraphState extends State<_BudgetHistoryLineGraph> {
     });
   }
 
+  // The graph paints again only when it changes itself, and not with each number that counts up beside it.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => RepaintBoundary(child: buildGraph(context));
+
+  Widget buildGraph(BuildContext context) {
     final lineBarsData = [
       for (int i = 0; i < widget.spots.length; i++)
         LineChartBarData(
