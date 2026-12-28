@@ -134,6 +134,13 @@
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>
             </intent-filter>
 
+            <!-- The app_links plugin hands app links to the app (lib/widgets/util/appLinks.dart). Flutter would
+                 also open each one as a named page, which the app doesn't have. -->
+            <meta-data
+              android:name="flutter_deeplinking_enabled"
+              android:value="false"
+              />
+
             <!-- Specifies an Android theme to apply to this Activity as soon as
                  the Android process has started. This theme is visible to the user
                  while the Flutter UI initializes. After that, this theme continues

@@ -909,6 +909,13 @@ void main() {
     });
   });
 
+  test("Flutter doesn't open the app's links as pages of its own", () {
+    String manifest = File("android/app/src/main/AndroidManifest.xml").readAsStringSync();
+    String activity = RegExp(r'<activity\s+android:exported="true"\s+android:name="\.MainActivity".*?</activity>', dotAll: true)
+        .firstMatch(manifest)![0]!;
+    expect(activity, matches(RegExp(r'android:name="flutter_deeplinking_enabled"\s+android:value="false"')));
+  });
+
   testWidgets('a link that starts the app runs once', (tester) async {
     await loadTestSettings({"hasOnboarded": true});
     // Android keeps the link that started the app as the initial link, and the stream delivers it too.
