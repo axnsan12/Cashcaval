@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:budget/database/placeholderTransaction.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/activityPage.dart'
@@ -456,6 +458,39 @@ class CompositeDraft {
           if (!item.isTransfer && item.categoryPk != null) item.categoryPk!,
       };
 }
+
+// Describes everything the user can change in a draft, so the editor can tell whether there is
+// anything to discard. The order of tags, people and excluded budgets doesn't count, and neither does the
+// whitespace around a text, which a save removes.
+String draftSignature(CompositeDraft d) => jsonEncode({
+      "name": d.name.trim(),
+      "note": d.note.trim(),
+      "wallet": d.walletPk,
+      "date": d.date.toIso8601String(),
+      "paid": d.paid,
+      "total": d.total,
+      "rate": [d.exchangeRate, d.exchangeRateCurrency, d.exchangeRateOrigin?.index],
+      if (d.currency case TransactionCurrency c)
+        "currency": [
+          c.originalCurrency,
+          c.source.index,
+          // An estimate follows the items, and its rate says which one it is.
+          c.isEstimate ? c.rate : c.accountAmount.abs(),
+        ],
+      "category": [d.categoryPk, d.subCategoryPk],
+      "rest": [d.restCategoryPk, d.restSubCategoryPk],
+      "schedule": [
+        d.schedule.type?.index,
+        d.schedule.reoccurrence?.index,
+        d.schedule.periodLength,
+        d.schedule.repeatDay,
+        d.schedule.endDate?.toIso8601String(),
+      ],
+      // Once there are items, these are the tags and people of the items.
+      if (d.items.isEmpty)
+        "labels": [[...d.newItemTagPks]..sort(), [...d.newItemPersonPks]..sort()],
+      "items": [for (CompositeItemDraft i in d.items) itemSignature(i)],
+    });
 
 // The categories and amounts of the expense and income items, for largestCategory.
 List<(CategoryChoice, double)> categoryParts(Iterable<CompositeItemDraft> items) => [

@@ -2,7 +2,6 @@ import 'package:budget/struct/exchangeRateHistory.dart' show loadMissingRatesOn;
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/uploadAttachment.dart';
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
@@ -14,7 +13,7 @@ import 'package:budget/struct/logging.dart';
 import 'package:budget/struct/noteLabels.dart';
 import 'package:budget/struct/settingsTables.dart' show dayOf;
 import 'package:budget/struct/transactionCurrency.dart';
-import 'package:budget/struct/transactionLinks.dart' show MoneyBack;
+import 'package:budget/struct/transactionItems.dart';
 import 'package:budget/widgets/noteLabelWidgets.dart';
 import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/database/placeholderTransaction.dart';
@@ -32,7 +31,6 @@ import 'package:budget/widgets/bottomButtonBar.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/categoryHeading.dart';
 import 'package:budget/widgets/categoryIcon.dart';
-import 'package:budget/widgets/compositeItemSheet.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/externalTransactionChip.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
@@ -49,15 +47,14 @@ import 'package:budget/widgets/attachedReceiptSources.dart';
 import 'package:budget/widgets/receiptScanFlow.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
-import 'package:budget/widgets/transactionEntry/compositeRows.dart';
-import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
 import 'package:budget/widgets/transactionExchangeRate.dart';
+import 'package:budget/widgets/transactionItems/itemActions.dart';
+import 'package:budget/widgets/transactionItems/itemsBox.dart';
 import 'package:budget/widgets/transactionLinksSection.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTypeButton.dart';
 import 'package:budget/widgets/repeatBlock.dart';
 import 'package:budget/widgets/unusualDatePopup.dart';
 import 'package:budget/widgets/viewAllTransactionsButton.dart' show LowKeyButton;
-import 'package:budget/widgets/watchAllWallets.dart' show allLinksOf;
 import 'package:drift/drift.dart' show Value;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -127,41 +124,6 @@ Future<void> openSplitEditor(BuildContext? context, Transaction transaction,
   );
 }
 
-// Describes everything the user can change in a draft, so the editor can tell whether there is
-// anything to discard. The order of tags, people and excluded budgets doesn't count, and neither does the
-// whitespace around a text, which a save removes.
-String draftSignature(CompositeDraft d) => jsonEncode({
-      "name": d.name.trim(),
-      "note": d.note.trim(),
-      "wallet": d.walletPk,
-      "date": d.date.toIso8601String(),
-      "paid": d.paid,
-      "total": d.total,
-      "rate": [d.exchangeRate, d.exchangeRateCurrency, d.exchangeRateOrigin?.index],
-      if (d.currency case TransactionCurrency c)
-        "currency": [
-          c.originalCurrency,
-          c.source.index,
-          // An estimate follows the items, and its rate says which one it is.
-          c.isEstimate ? c.rate : c.accountAmount.abs(),
-        ],
-      "category": [d.categoryPk, d.subCategoryPk],
-      "rest": [d.restCategoryPk, d.restSubCategoryPk],
-      "schedule": [
-        d.schedule.type?.index,
-        d.schedule.reoccurrence?.index,
-        d.schedule.periodLength,
-        d.schedule.repeatDay,
-        d.schedule.endDate?.toIso8601String(),
-      ],
-      // Once there are items, these are the tags and people of the items.
-      if (d.items.isEmpty)
-        "labels": [_sorted(d.newItemTagPks), _sorted(d.newItemPersonPks)],
-      "items": [for (CompositeItemDraft i in d.items) itemSignature(i)],
-    });
-
-List<String> _sorted(List<String> pks) => [...pks]..sort();
-
 // The editor of a composite transaction: its total, title, date, account and shared tags and note,
 // and its items, each edited in a sheet of its own.
 class CompositeTransactionPage extends StatefulWidget {
@@ -199,7 +161,8 @@ class CompositeTransactionPage extends StatefulWidget {
 }
 
 class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
-  late CompositeDraft draft = widget.draft;
+  late final TransactionItems items = TransactionItems(widget.draft);
+  CompositeDraft get draft => items.draft;
   // Taken as the page opens, because the page changes the draft itself.
   late String savedSignature;
   late TextEditingController titleController =
@@ -209,10 +172,8 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
   // The tags and people that every item shares, and the words of the composite's note that name them.
   late NoteLabels noteLabels = NoteLabels(
     noteController: noteController,
-    tagPks: draft.items.isEmpty ? draft.newItemTagPks : sharedTags(draft.items),
-    personPks: draft.items.isEmpty
-        ? draft.newItemPersonPks
-        : sharedPeople(draft.items),
+    tagPks: items.tagPks,
+    personPks: items.personPks,
     onSelectionChanged: sharedLabelsChanged,
     unsaved: draft.unsavedLabels,
     follower: labelHolder,
@@ -286,20 +247,8 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
     setSchedule(choice: choice.endingFrom(date), date: date);
   }
 
-  // The link that all items share, except those of transfers: the composite is then linked as a whole.
-  String? get sharedMainKey {
-    Set<String?> keys = {
-      for (CompositeItemDraft item in draft.items)
-        if (!item.isTransfer) item.mainKey
-    };
-    return keys.length == 1 ? keys.single : null;
-  }
-
   // Opens the link picker for the whole composite, and gives the chosen link to every item without one of its own.
   Future<void> pickLink() async {
-    String? shared = sharedMainKey;
-    TransactionLinkType? type =
-        draft.items.where((i) => !i.isTransfer).firstOrNull?.linkType;
     LinkPick? pick = await openLinkPicker(
       context,
       row: withLink(
@@ -307,20 +256,15 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
               .copyWith(amount: shownTotal, income: shownTotal > 0, dateCreated: draft.date),
           null,
           null),
-      current: linkTargets[shared],
-      currentType: shared == null ? null : type,
+      current: linkTargets[items.sharedMainKey],
+      currentType: items.sharedLinkType,
       severalItems: false,
     );
     if (pick == null || !mounted) return;
-    setState(() {
-      for (CompositeItemDraft item in draft.items) {
-        if (item.isTransfer || item.mainKey != shared) continue;
-        item.linkTo(pick.target, pick.type);
-        if (pick.target case Transaction target) {
-          linkTargets = {...linkTargets, target.transactionPk: target};
-        }
-      }
-    });
+    if (pick.target case Transaction target) {
+      linkTargets = {...linkTargets, target.transactionPk: target};
+    }
+    items.linkAll(pick.target, pick.type);
   }
 
   // The draft as one transaction, for a composite that isn't saved yet.
@@ -339,9 +283,8 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
       );
 
   Widget linkedToRow() => LinkedToRow(
-        target: linkTargets[sharedMainKey],
-        type: draft.items.where((i) => !i.isTransfer).firstOrNull?.linkType ??
-            TransactionLinkType.refund,
+        target: linkTargets[items.sharedMainKey],
+        type: items.sharedLinkType ?? TransactionLinkType.refund,
         rowDate: draft.date,
         onTap: pickLink,
       );
@@ -358,6 +301,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
   void initState() {
     super.initState();
     savedSignature = widget.unsavedEdits ? "" : draftSignature(draft);
+    items.addListener(itemsChanged);
     draft.unsavedLabels.addListener(unsavedLabelsChanged);
     draft.unsavedLabels.addHolder(labelHolder);
     openedExcluded = !draft.paid;
@@ -376,13 +320,17 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
     }
   }
 
+  void itemsChanged() {
+    if (mounted) setState(() {});
+  }
+
   // Puts the selection of the note's rows on every item.
   void sharedLabelsChanged() {
     if (!mounted) return;
-    setState(() {
-      setSharedTags(noteLabels.selectedPks(LabelKind.tag));
-      setSharedPeople(noteLabels.selectedPks(LabelKind.person));
-    });
+    items.setLabels(
+      tagPks: noteLabels.selectedPks(LabelKind.tag),
+      personPks: noteLabels.selectedPks(LabelKind.person),
+    );
   }
 
   // Takes a tag or person that is gone off the items, also those that don't share it. A deletion already
@@ -402,14 +350,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
 
   // Shows the tags and people that the items share, after the items changed.
   void showSharedLabels() {
-    noteLabels.showSelection(
-      tagPks: draft.items.isEmpty
-          ? draft.newItemTagPks
-          : sharedTags(draft.items),
-      personPks: draft.items.isEmpty
-          ? draft.newItemPersonPks
-          : sharedPeople(draft.items),
-    );
+    noteLabels.showSelection(tagPks: items.tagPks, personPks: items.personPks);
     draft.unsavedLabels.dropUnheld();
   }
 
@@ -421,13 +362,14 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
     titleController.dispose();
     noteLabels.dispose();
     noteController.dispose();
+    items.dispose();
     super.dispose();
   }
 
   TransactionWallet? get account =>
       Provider.of<AllWallets>(context, listen: false).indexedByPk[draft.walletPk];
 
-  double get shownTotal => draft.keepTotal ? draft.total! : draft.itemsSum;
+  double get shownTotal => items.total;
 
   // The currency of the total and the items: the receipt's own when it is in another one than its account.
   String? get currency => draft.currencyIn(account);
@@ -586,28 +528,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
         ),
       ),
     );
-    if (entered == null) return;
-    setState(() {
-      bool income = draft.itemsSum > 0 || (draft.total ?? 0) > 0;
-      draft.total = income ? entered!.abs() : -entered!.abs();
-      draft.ownTotal = draft.total;
-      applyKeepTotal(draft, null);
-    });
-  }
-
-  // The total whose Not itemized amount went when Keep Total was turned off on this page. Turning it on
-  // again brings both back.
-  KeptTotal? totalBeforeOff;
-
-  void setKeepTotal(bool on) {
-    setState(() {
-      if (on) {
-        keepTotalOf(draft, before: totalBeforeOff);
-        totalBeforeOff = null;
-      } else {
-        totalBeforeOff = stopKeepingTotal(draft);
-      }
-    });
+    if (entered != null) items.setTotal(entered!);
   }
 
   // Asks for the category of the whole receipt with the picker of the add page. The items keep theirs.
@@ -641,14 +562,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
   // user's, so leaving doesn't ask about it. `mains` holds every main category.
   void dropDeletedCategories(Map<String, TransactionCategory> mains) {
     bool unchanged = draftSignature(draft) == savedSignature;
-    if (draft.categoryPk != null && !mains.containsKey(draft.categoryPk)) {
-      draft.setRootCategory(null);
-    }
-    if (draft.restCategoryPk != null &&
-        !mains.containsKey(draft.restCategoryPk)) {
-      draft.restCategoryPk = null;
-      draft.restSubCategoryPk = null;
-    }
+    items.dropDeletedCategories(mains.keys.toSet());
     if (unchanged) savedSignature = draftSignature(draft);
   }
 
@@ -664,80 +578,10 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
   }
 
   Future<void> editItem(int? index) async {
-    bool isNewItem = index == null;
-    // A new item starts in the receipt's category. It takes its kind from what the total lacks, or
-    // else from the category.
-    CategoryChoice? root = isNewItem ? draft.rootCategory : null;
-    bool income = draft.notItemized > 0;
-    if (root != null && draft.notItemized == 0) {
-      TransactionCategory? category =
-          await database.getCategoryInstanceOrNull(root.categoryPk);
-      if (!mounted) return;
-      income = category?.income == true;
-    }
-    CompositeItemDraft item = isNewItem
-        ? CompositeItemDraft(
-            amount: draft.notItemized != 0 ? draft.notItemized : 0,
-            kind: income
-                ? CompositeItemKind.income
-                : CompositeItemKind.expense,
-            categoryPk: root?.categoryPk,
-            subCategoryPk: root?.subCategoryPk,
-            tagPks: [...sharedTags(draft.items), ...draft.newItemTagPks],
-            personPks: [
-              ...sharedPeople(draft.items),
-              ...draft.newItemPersonPks,
-            ],
-          )
-        : draft.items[index];
-    if (isNewItem) item.takeGoalAndBudgets(goalAndBudgetsOfNewItem(draft));
-    CompositeItemSheetResult? result = await openCompositeItemSheet(
-      context,
-      item: item,
-      draft: draft,
-      isNew: isNewItem,
-      canDelete: index != draft.notItemizedIndex,
-    );
-    if (!mounted) return;
-    if (result == null) {
-      // The closed sheet may have made a label that no item has.
-      draft.unsavedLabels.dropUnheld();
-      return;
-    }
-    int? rest;
-    setState(() {
-      if (result.deleted) {
-        shareWithNewItems(draft);
-        draft.items.removeAt(index!);
-        applyKeepTotal(draft, null);
-      } else if (isNewItem) {
-        draft.items.add(result.item!);
-        applyKeepTotal(draft, draft.items.length - 1);
-      } else {
-        draft.items[index] = result.item!;
-        applyKeepTotal(draft, index);
-      }
-      rest = draft.restIndex;
-    });
-    showSharedLabels();
-    if (draft.keepTotal && rest != null && !result.deleted) {
-      openSnackbar(SnackbarMessage(
-        title: "rest-amount".tr(args: [
-          convertToMoney(Provider.of<AllWallets>(context, listen: false),
-              draft.items[rest!].amount,
-              currencyKey: currency)
-        ]),
-        icon: appStateSettings["outlinedIcons"]
-            ? Icons.receipt_long_outlined
-            : Icons.receipt_long_rounded,
-      ));
+    if (await editTransactionItem(context, items, index) && mounted) {
+      showSharedLabels();
     }
   }
-
-  void setSharedTags(List<String> tagPks) => setSharedTagsOf(draft, tagPks);
-
-  void setSharedPeople(List<String> personPks) =>
-      setSharedPeopleOf(draft, personPks);
 
   // Saves the composite, then uploads the receipt photos and closes the page. The photos come second, so
   // an upload that fails or never ends can't keep the transaction from being saved.
@@ -1099,7 +943,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
                         icon: linkTypeIcon(TransactionLinkType.fee),
                         action: () => openAddFee(context, savedMain!),
                       ),
-                    if (linkedRows.isEmpty && sharedMainKey == null)
+                    if (linkedRows.isEmpty && items.sharedMainKey == null)
                       DropdownItemMenu(
                         id: "link-to",
                         label: "link-to".tr(),
@@ -1232,7 +1076,20 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
                   entry: CashcavalEntryRef(compositePk: draft.compositePk!),
                   beforePaying: save,
                 ),
-              itemsCard(wallets, categories, mainCategoryPk),
+              TransactionItemsBox(
+                items: items,
+                categories: categories,
+                onEdit: editItem,
+                onPickRestCategory: (current) =>
+                    pickRestCategory(context, items, current: current),
+                onScan: scanReceipt,
+                linkTargets: linkTargets,
+                unsavedTags: [
+                  for (Label label in draft.unsavedLabels.of(LabelKind.tag))
+                    if (noteLabels.isUnsaved(LabelKind.tag, label.pk)) label,
+                ],
+                photosToAttach: receiptPhotos.length,
+              ),
               if (linkedRows.isNotEmpty && savedMain != null)
                 LinkedCard(
                   target: savedMain!,
@@ -1242,7 +1099,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
                       if (item.transactionPk != null) item.transactionPk!: item.name
                   },
                 ),
-              if (sharedMainKey != null) linkedToRow(),
+              if (items.sharedMainKey != null) linkedToRow(),
               SizedBox(height: 12),
               NoteLabelRow(labels: noteLabels, kind: LabelKind.tag),
               SizedBox(height: 4),
@@ -1419,176 +1276,6 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
       ),
     );
   }
-
-  Widget itemsCard(AllWallets wallets, Map<String, TransactionCategory> categories,
-      String? mainCategoryPk) {
-    int? rest = draft.restIndex;
-    int categoryCount = draft.categoryPks.length;
-    List<String> counts = [
-      draft.items.length == 1
-          ? "one-item".tr()
-          : "n-items".tr(args: [draft.items.length.toString()]),
-      if (categoryCount > 0)
-        categoryCount == 1
-            ? "one-category".tr()
-            : "n-categories".tr(args: [categoryCount.toString()]),
-      if (draft.transferCount > 0)
-        draft.transferCount == 1
-            ? "one-transfer".tr()
-            : "n-transfers".tr(args: [draft.transferCount.toString()]),
-    ];
-    double notItemized = draft.notItemized;
-    return Container(
-      margin: const EdgeInsetsDirectional.symmetric(horizontal: 13),
-      decoration: BoxDecoration(
-        color: appStateSettings["materialYou"]
-            ? Theme.of(context).colorScheme.secondaryContainer.withOpacity(0.5)
-            : getColor(context, "canvasContainer"),
-        borderRadius: BorderRadius.circular(15),
-      ),
-      padding: const EdgeInsetsDirectional.only(top: 10, bottom: 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsetsDirectional.only(start: 15, end: 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      TextFont(
-                          text: "items".tr(),
-                          fontSize: 17,
-                          fontWeight: FontWeight.bold),
-                      TextFont(
-                        text: counts.join(" · "),
-                        fontSize: 13,
-                        maxLines: 2,
-                        textColor: getColor(context, "textLight"),
-                      ),
-                    ],
-                  ),
-                ),
-                TextFont(text: "keep-total".tr(), fontSize: 14),
-                Switch(
-                  key: const ValueKey("keep-total"),
-                  value: draft.keepTotal,
-                  onChanged: setKeepTotal,
-                ),
-              ],
-            ),
-          ),
-          SizedBox(height: 4),
-          ReorderableListView(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            buildDefaultDragHandles: false,
-            onReorder: (from, to) => setState(() {
-              if (to > from) to--;
-              draft.items.insert(to, draft.items.removeAt(from));
-            }),
-            children: [
-              for (int i = 0; i < draft.items.length; i++)
-                _EditorItemRow(
-                  key: ValueKey("item-$i-${draft.items[i].transactionPk}"),
-                  index: i,
-                  item: draft.items[i],
-                  unsavedTags: [
-                    for (Label label in draft.unsavedLabels.of(LabelKind.tag))
-                      if (noteLabels.isUnsaved(LabelKind.tag, label.pk)) label,
-                  ],
-                  category: categories[draft.items[i].categoryPk ??
-                      balanceCorrectionCategoryPk],
-                  mainCategoryPk: mainCategoryPk,
-                  isRest: draft.keepTotal && rest == i,
-                  account: account,
-                  currency: currency,
-                  decimals: decimals,
-                  linkTarget: linkTargets[draft.items[i].mainKey],
-                  back: allLinksOf(context)
-                      .backByTarget[draft.items[i].transactionPk],
-                  onTap: () => editItem(i),
-                ),
-            ],
-          ),
-          if (notItemized != 0)
-            _NotItemizedRow(
-              amount: notItemized,
-              exceeds: draft.itemsExceedTotal,
-              category: categories[draft.restCategory?.categoryPk],
-              currency: currency,
-              decimals: decimals,
-              onTap: () async {
-                MainAndSubcategory selected = await selectCategorySequence(
-                  context,
-                  selectedCategory: categories[draft.restCategory?.categoryPk],
-                  setSelectedCategory: (_) {},
-                  selectedSubCategory: null,
-                  setSelectedSubCategory: (_) {},
-                  skipIfSet: false,
-                  selectedIncomeInitial: notItemized > 0,
-                  hideCategoryFks: const [balanceCorrectionCategoryPk],
-                );
-                if (selected.main != null) {
-                  setState(() {
-                    draft.restCategoryPk = selected.main!.categoryPk;
-                    draft.restSubCategoryPk = selected.sub?.categoryPk;
-                  });
-                }
-              },
-            ),
-          Padding(
-            padding: const EdgeInsetsDirectional.only(start: 10, end: 10, top: 6),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                Button(
-                  key: const ValueKey("add-item"),
-                  label: "add-item".tr(),
-                  icon: appStateSettings["outlinedIcons"]
-                      ? Icons.add_outlined
-                      : Icons.add_rounded,
-                  flexibleLayout: true,
-                  color: Theme.of(context).colorScheme.secondaryContainer,
-                  textColor: Theme.of(context).colorScheme.onSecondaryContainer,
-                  onTap: () => editItem(null),
-                ),
-                Button(
-                  key: const ValueKey("scan-receipt"),
-                  label: "scan-receipt".tr(),
-                  icon: appStateSettings["outlinedIcons"]
-                      ? Icons.document_scanner_outlined
-                      : Icons.document_scanner_rounded,
-                  flexibleLayout: true,
-                  color: Theme.of(context).colorScheme.secondaryContainer,
-                  textColor: Theme.of(context).colorScheme.onSecondaryContainer,
-                  onTap: scanReceipt,
-                ),
-              ],
-            ),
-          ),
-          if (receiptPhotos.isNotEmpty)
-            Padding(
-              padding:
-                  const EdgeInsetsDirectional.only(start: 15, end: 15, top: 8),
-              child: TextFont(
-                key: const ValueKey("receipt-photos-pending"),
-                text: (receiptPhotos.length == 1
-                        ? "receipt-photo-attaches-on-save"
-                        : "receipt-photos-attach-on-save")
-                    .tr(args: [receiptPhotos.length.toString()]),
-                fontSize: 13,
-                maxLines: 3,
-                textColor: getColor(context, "textLight"),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
 }
 
 // The row of the Merge Items sheet with the category that the merged transaction gets. A tap opens the
@@ -1649,274 +1336,6 @@ class _MergeCategoryRow extends StatelessWidget {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-// One item in the editor's Items card: drag handle, icon, name and meta line, and amount.
-class _EditorItemRow extends StatelessWidget {
-  const _EditorItemRow({
-    required this.index,
-    required this.item,
-    required this.category,
-    required this.mainCategoryPk,
-    required this.isRest,
-    required this.account,
-    required this.currency,
-    required this.decimals,
-    required this.onTap,
-    this.unsavedTags = const [],
-    this.linkTarget,
-    this.back,
-    super.key,
-  });
-  final int index;
-  // The transaction the item gives money back for.
-  final Transaction? linkTarget;
-  // The money that came back for the item, when rows are linked to it.
-  final MoneyBack? back;
-  final CompositeItemDraft item;
-  // The tags made in the editor, which the list of all tags lacks until the composite is saved.
-  final List<Label> unsavedTags;
-  final TransactionCategory? category;
-  final String? mainCategoryPk;
-  final bool isRest;
-  final TransactionWallet? account;
-  // The currency of the item's amount, and the decimals it shows.
-  final String? currency;
-  final int decimals;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    AllWallets wallets = Provider.of<AllWallets>(context);
-    bool unnamed = item.name.trim() == "";
-    String? transferAccount = wallets.indexedByPk[item.transferWalletPk]?.name;
-    bool outgoing = !item.income;
-    String title = !unnamed
-        ? item.name
-        : item.isTransfer
-            ? (transferAccount == null
-                ? "transfer".tr()
-                : (outgoing ? "to-account" : "from-account")
-                    .tr(args: [transferAccount]))
-            : category?.name ?? "";
-    List<Widget> chips = [
-      if (isRest)
-        TransactionTag(
-          color: Theme.of(context).colorScheme.tertiary,
-          name: "rest".tr(),
-        ),
-      if (item.isTransfer && transferAccount != null && !unnamed)
-        TransactionTag(
-          color: Theme.of(context).colorScheme.secondary,
-          name: (outgoing ? "→ " : "← ") + transferAccount,
-        ),
-      if (!item.isTransfer &&
-          category != null &&
-          !unnamed &&
-          item.categoryPk != mainCategoryPk)
-        TransactionTag(
-          color: HexColor(category!.colour,
-              defaultColor: Theme.of(context).colorScheme.primary),
-          name: category!.name,
-        ),
-      if (linkTarget != null)
-        KeyedSubtree(
-          key: const ValueKey("item-link-chip"),
-          child: TransactionTag(
-            color: getColor(context, "incomeAmount"),
-            name: linkChipName(linkTarget!, item.name),
-          ),
-        ),
-      if (back != null && back!.amount != 0)
-        KeyedSubtree(
-          key: const ValueKey("item-back-chip"),
-          child: TransactionTag(
-            color: getColor(context, "incomeAmount"),
-            name: backChipName(wallets, back!, account),
-          ),
-        ),
-      if (item.quantity != null && item.unitPrice != null)
-        TransactionTag(
-          color: Colors.grey,
-          name: formatQuantity(item.quantity!, item.quantityUnit) +
-              " × " +
-              convertToMoney(wallets, item.unitPrice!,
-                  currencyKey: currency,
-                  addCurrencyName: false,
-                  allDecimals: true),
-        ),
-      for (Tag tag in Provider.of<AllTags>(context)
-          .list
-          .where((t) => item.tagPks.contains(t.tagPk)))
-        UserTagChip(tag: tag),
-      for (Label label in unsavedTags)
-        if (item.tagPks.contains(label.pk))
-          UserTagChip(tag: (label as TagLabel).tag),
-    ];
-    // Starts at the edge of the chips below it, which have a margin of 3.
-    Widget name = Padding(
-      padding: const EdgeInsetsDirectional.only(start: 3),
-      child: TextFont(
-        text: title,
-        fontSize: 15,
-        maxLines: 1,
-        textColor: unnamed ? getColor(context, "textLight") : null,
-      ),
-    );
-    return Tappable(
-      color: Colors.transparent,
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.only(end: 15, top: 4, bottom: 4),
-        child: Row(
-          children: [
-            ReorderableDragStartListener(
-              index: index,
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(horizontal: 8),
-                child: Icon(
-                  Icons.drag_indicator_rounded,
-                  size: 20,
-                  color: getColor(context, "textLight").withOpacity(0.5),
-                ),
-              ),
-            ),
-            CategoryIcon(
-              categoryPk: item.categoryPk ?? balanceCorrectionCategoryPk,
-              category: category,
-              size: 22,
-              sizePadding: 14,
-              margin: EdgeInsetsDirectional.zero,
-              borderRadius: 100,
-              canEditByLongPress: false,
-              onTap: onTap,
-            ),
-            SizedBox(width: 7),
-            Expanded(
-              child: chips.isEmpty
-                  ? NameWithoutChips(name: name, gap: 2)
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        name,
-                        Padding(
-                          padding: const EdgeInsetsDirectional.only(top: 2),
-                          child: Wrap(runSpacing: 2, children: chips),
-                        ),
-                      ],
-                    ),
-            ),
-            SizedBox(width: 8),
-            TextFont(
-              text: signOf(item.amount) +
-                  convertToMoney(wallets, item.amount.abs(),
-                      currencyKey: currency, decimals: decimals),
-              fontSize: 15,
-              fontWeight: FontWeight.bold,
-              textColor: getColor(context, item.income ? "incomeAmount" : "expenseAmount"),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// The line for the part of a kept total that no item covers yet. It turns amber when the items add
-// up to more than the total. A tap picks the category the difference is saved in.
-class _NotItemizedRow extends StatelessWidget {
-  const _NotItemizedRow({
-    required this.amount,
-    required this.exceeds,
-    required this.category,
-    required this.currency,
-    required this.decimals,
-    required this.onTap,
-  });
-  final double amount;
-  final bool exceeds;
-  final TransactionCategory? category;
-  final String? currency;
-  final int decimals;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    AllWallets wallets = Provider.of<AllWallets>(context);
-    Color warning = getColor(context, "warningOrange");
-    String money = convertToMoney(wallets, amount.abs(),
-        currencyKey: currency, decimals: decimals);
-    return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 10, vertical: 6),
-      child: Tappable(
-        key: const ValueKey("not-itemized"),
-        color: Colors.transparent,
-        borderRadius: 12,
-        onTap: exceeds ? null : onTap,
-        child: Container(
-          padding: const EdgeInsetsDirectional.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: exceeds
-                  ? warning
-                  : getColor(context, "textLight").withOpacity(0.4),
-              width: 1.2,
-            ),
-          ),
-          child: Row(
-            children: [
-              if (!exceeds && category != null)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(end: 10),
-                  child: CategoryIcon(
-                    categoryPk: category!.categoryPk,
-                    category: category,
-                    size: 22,
-                    sizePadding: 14,
-                    margin: EdgeInsetsDirectional.zero,
-                    borderRadius: 100,
-                    canEditByLongPress: false,
-                  ),
-                ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TextFont(
-                      text: exceeds
-                          ? "items-exceed-total-by".tr(args: [money])
-                          : "not-itemized".tr(),
-                      fontSize: 15,
-                      maxLines: 2,
-                      textColor: exceeds ? warning : null,
-                    ),
-                    if (!exceeds)
-                      TextFont(
-                        text: (category?.name ?? "select-category".tr()) +
-                            " · " +
-                            "tap-to-change".tr(),
-                        fontSize: 12,
-                        textColor: getColor(context, "textLight"),
-                      ),
-                  ],
-                ),
-              ),
-              if (!exceeds)
-                TextFont(
-                  text: (amount < 0 ? "−" : "+") + money,
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                  textColor: amount < 0
-                      ? getColor(context, "expenseAmount")
-                      : getColor(context, "incomeAmount"),
-                ),
-            ],
-          ),
         ),
       ),
     );

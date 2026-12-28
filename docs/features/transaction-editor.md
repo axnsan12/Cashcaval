@@ -1,6 +1,7 @@
 # One editor for plain and itemized transactions
 
-Status: design, agreed with the maintainer. Nothing is built.
+Status: agreed with the maintainer. TE1 (§8) is built: the items have files of their own, and a user sees no difference
+yet. The rest of this document is a design.
 
 Mockups: [mockups/transaction-editor.html](mockups/transaction-editor.html), screens TE-01 to TE-12. They follow
 screenshots of the pages on `main` at schema 1017. A page changes only where a caption or this document says so.
@@ -294,22 +295,26 @@ A device that still has the two pages reads what the one page saves, and the oth
 
 ## 7. How the code is divided
 
-`addTransactionPage.dart` comes from Cashew and has 6,400 lines. It gets as few edits as possible, and the items live in
+`addTransactionPage.dart` comes from Cashew and has 6,500 lines. It gets as few edits as possible, and the items live in
 files of their own.
 
-- `struct/transactionItems.dart`, new: the items that a page edits. It holds a list of `CompositeItemDraft`, Keep Total,
-  the category of the rest and the items of an undone merge. It has the rules of §5 and builds the `CompositeDraft` that
-  `saveComposite` takes. It needs no widgets, so its tests are quick.
-- `widgets/transactionItems/`, new: the box, its rows, the "Not itemized" line, the sheet of §3.7 and the ⋮ menu. The
-  first three move over from `compositeTransactionPage.dart`.
-- `widgets/compositeItemSheet.dart` stays, with the row of budgets.
+- `struct/transactionItems.dart` (TE1): `TransactionItems`, the items that a page edits. It holds the `CompositeDraft` that
+  `saveComposite` takes, with the items, Keep Total and the category of the rest. The sheet of an item, the receipt scan
+  and the check before a save read the same draft. It has the rules of §5, and TE3 adds the items of an undone merge. It
+  needs no widgets, so its tests are quick.
+- `widgets/transactionItems/`: `itemsBox.dart` with the box, `itemRows.dart` with an item's row and the "Not itemized"
+  line, and `itemActions.dart`, which opens the sheets and takes over their results (TE1). The ⋮ menu comes with TE2, and
+  the sheet of §3.7 with TE3.
+- `widgets/compositeItemSheet.dart` stays, and gets the row of budgets. `itemSignature` then counts a new budget as a
+  change, so that leaving the sheet asks about it.
 - `pages/compositeTransactionPage.dart` goes. The functions that open a transaction move to
   `pages/openTransaction.dart`.
 
 **One owner for each value.** The page owns what holds for the whole transaction, in the fields it has today. The items
-own the rest. While there are items, the page's amount and direction are copies of what the items come to, updated by
-one callback. The header, the rate line, the link picker, the snackbars and the bottom buttons read the same fields as
-for a plain transaction, so they need no second version.
+own the rest. The page copies its fields to the draft when a sheet needs them and before a save. While there are items,
+the page's amount and direction are copies of what the items come to, updated by one callback. The header, the rate line,
+the link picker, the snackbars and the bottom buttons read the same fields as for a plain transaction, so they need no
+second version.
 
 An itemized transaction already has the shape of a plain one: `wholeComposite` returns it as one `Transaction`, with its
 total, category, date, schedule and rate. The page opens on that row, and its `initState` fills the fields as for any
@@ -325,7 +330,7 @@ What changes in `addTransactionPage.dart`:
 | App bar | The ⋮ menu beside the bin. Its entries are built in a file of their own |
 | More Options | "Duplicate and Edit", "Add Fee" and "Add Refund" go. "Split into Items" shows while adding |
 | Loan row, type chips, Transfer tab | Hidden or shorter with items |
-| `addTransactionLocked` | One branch where the row is written |
+| `writeInOneStep` | One branch where the row is written |
 | `hasUnsavedChanges`, the bin, `duplicateAndEdit`, the bottom button | One branch each |
 | `splitIntoItems`, `scanReceipt`, `refundSeveralItems` | Go, or get shorter |
 
@@ -333,8 +338,7 @@ The changes in this file add about as many lines as they remove.
 
 ## 8. Parts
 
-Each part is one pull request and leaves `main` ready to release. They start from a `main` that has the open changes to
-`addTransactionPage.dart`: saving in one database step, and opening the page faster.
+Each part is one pull request and leaves `main` ready to release.
 
 | Part | Content | What a user sees |
 |---|---|---|
@@ -347,8 +351,9 @@ release.
 
 ## 9. Tests
 
-- `test/transaction_items_test.dart`: the tables of §5, splitting and merging back without a save, merging twice, and
-  the note that is full.
+- `test/transaction_items_test.dart`: the total, the rest, new items, shared tags and links (TE1). TE2 and TE3 add the
+  tables of §5, splitting and merging back without a save, merging twice, and the note that is full.
+- `test/transaction_items_box_test.dart`: the box alone, on 360 dp at text scale 1.0 and 1.5, and dragging an item (TE1).
 - `test/transaction_items_page_test.dart`: adding with items, a repeating one, a budget and a tag for all items, the order of the
   fields with and without items, scanning on the page, and leaving without saving. Text scale 1.0 and 1.5 on 360 dp.
 - `test/composite_editor_test.dart` moves to the new page. What it checks today still has to hold.
@@ -363,7 +368,6 @@ release.
   wrong total. Only the callback of the items writes the page's copy while there are items.
 - **Changes of a transaction that is open.** The itemized page reacts to a category or a tag that is deleted while it is
   open. The box has to do the same.
-- **Open branches.** Other work changes `addTransactionPage.dart` and the item sheet at the same time. TE1 waits for it.
 - **The loans design** adds a card and a row to the same page. It leaves items alone, because a loan has none.
 
 ## 11. Decisions
