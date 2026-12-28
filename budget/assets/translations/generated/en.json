@@ -3907,5 +3907,10 @@
   "merge-goals-differ": "Items have different goals. None is kept.",
   "merge-links-differ": "Items are linked to different transactions. No link is kept.",
   "changelog-external-filters": "More Filters for Bank Rows",
-  "changelog-external-filters-description": "Choose several sources at once, and only the rows that are linked, unmatched or in conflict"
+  "changelog-external-filters-description": "Choose several sources at once, and only the rows that are linked, unmatched or in conflict",
+  "filter-bank-row": "Linked bank row",
+  "filter-bank-row-any": "Any",
+  "filter-bank-row-linked": "Bank row linked",
+  "changelog-bank-row-filter": "Find Transactions Without a Bank Row",
+  "changelog-bank-row-filter-description": "Transactions and Search can show only what is linked to a bank row, or only what isn't. The choice is in the list of accounts."
 }

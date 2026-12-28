@@ -549,14 +549,12 @@ void main() {
     await tester.tap(box);
     await settle(tester);
     expectPicker(tester, multi: true);
-    // "All" has no account's colour.
-    expect(checkbox(tester, "All").color, isNot(checkbox(tester, "Card").color));
+    // No account stands for all of them, so there is no row for that.
+    expect(row("All"), findsNothing);
     expect(row("Old card"), findsNothing);
-    // "a" also matches "All", which would clear the selection.
     Finder search = find.byKey(const ValueKey("picker-search"));
     await tester.enterText(search, "a");
     await settle(tester);
-    expect(row("All"), findsOneWidget);
     expect(row("Trip"), findsNothing);
     // The match in a name is bold.
     InlineSpan name = tester
@@ -572,13 +570,13 @@ void main() {
     await tester.tap(find.byKey(const ValueKey("picker-select-shown")));
     await settle(tester);
     expect(selected, unorderedEquals(["cash", "card", "bank-a", "bank-b", "bank-c"]));
-    await tester.tap(row("All"));
+    await tester.tap(find.byKey(const ValueKey("picker-clear")));
     await settle(tester);
     expect(selected, isEmpty);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('the search field stays when a tap takes the list below its limit', (tester) async {
+  testWidgets('the search text stays when a tap takes the row that it found off the list', (tester) async {
     // Five active accounts, and an archived one that is listed only while it is selected.
     await seed(tester);
     phoneScreen(tester, width: 360, height: 900);

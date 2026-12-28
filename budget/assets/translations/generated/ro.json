@@ -3907,5 +3907,10 @@
   "merge-goals-differ": "Articolele au obiective diferite. Nu se păstrează niciunul.",
   "merge-links-differ": "Articolele sunt legate de tranzacții diferite. Nu se păstrează nicio legătură.",
   "changelog-external-filters": "Mai multe filtre pentru rândurile bancare",
-  "changelog-external-filters-description": "Alege mai multe surse deodată și doar rândurile legate, fără pereche sau în conflict"
+  "changelog-external-filters-description": "Alege mai multe surse deodată și doar rândurile legate, fără pereche sau în conflict",
+  "filter-bank-row": "Rând bancar legat",
+  "filter-bank-row-any": "Oricare",
+  "filter-bank-row-linked": "Cu rând bancar legat",
+  "changelog-bank-row-filter": "Găsește tranzacțiile fără rând bancar",
+  "changelog-bank-row-filter-description": "Tranzacțiile și Căutarea pot arăta doar ce este legat de un rând bancar sau doar ce nu este. Alegerea este în lista de conturi."
 }

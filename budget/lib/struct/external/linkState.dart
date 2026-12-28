@@ -100,8 +100,10 @@ Future<Set<String>> linkedEntryKeys(FinanceDatabase db, {bool checkExisting = tr
 
 // The Cashcaval entries that a bank row links, which lists mark with a small link.
 class LinkedEntries {
-  const LinkedEntries(this.keys);
+  const LinkedEntries(this.keys, {this.anyAccount = false});
   final Set<String> keys;
+  // Whether there is an external account at all, so that a list can offer to filter by them.
+  final bool anyAccount;
 
   bool contains(CashcavalEntryRef entry) => keys.contains(entryKey(entry));
 }
@@ -111,11 +113,13 @@ class LinkedEntries {
 // text of its own, because queries with the same text share the watch of the first one's tables.
 Stream<LinkedEntries> watchLinkedEntries(FinanceDatabase db) => db
     .customSelect("SELECT 1 AS linked_entries",
-        readsFrom: {db.externalMatches, db.externalMatchDecisions})
+        readsFrom: {db.externalMatches, db.externalMatchDecisions, db.externalAccounts})
     .watch()
-    .asyncMap((_) => linkedEntryKeys(db, checkExisting: false))
-    .distinct(setEquals)
-    .map(LinkedEntries.new);
+    .asyncMap((_) async => LinkedEntries(
+          await linkedEntryKeys(db, checkExisting: false),
+          anyAccount: await (db.select(db.externalAccounts)..limit(1)).getSingleOrNull() != null,
+        ))
+    .distinct((a, b) => a.anyAccount == b.anyAccount && setEquals(a.keys, b.keys));
 
 // Returns the keys of the Cashcaval accounts in `currency`, ignoring case. Only their transactions can
 // move into an external account of that currency: a move keeps the number and not its value.

@@ -187,6 +187,16 @@ bool isLinkedEntry(BuildContext context, CashcavalEntryRef entry) {
   }
 }
 
+// Returns whether there is an external account, and rebuilds the calling widget when that changes. False when no
+// provider is above `context`.
+bool hasExternalAccounts(BuildContext context) {
+  try {
+    return context.select<LinkedEntries, bool>((linked) => linked.anyAccount);
+  } on ProviderNotFoundException {
+    return false;
+  }
+}
+
 // The composites from the provider, or none when no provider is above `context`, as in tests that
 // build a single widget.
 AllComposites allCompositesOf(BuildContext context, {bool listen = true}) {

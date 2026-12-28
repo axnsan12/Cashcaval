@@ -27,6 +27,7 @@ import 'package:budget/widgets/noteLabelWidgets.dart' show LabelFilterRow;
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/amountRangeSlider.dart';
 import 'package:budget/widgets/util/tabStreamBuilder.dart';
+import 'package:budget/widgets/watchAllWallets.dart' show hasExternalAccounts;
 
 class SearchFilters {
   SearchFilters({
@@ -46,6 +47,7 @@ class SearchFilters {
     this.methodAdded = const [],
     this.tagPks = const [],
     this.personPks = const [],
+    this.linkedToBank,
     this.amountRange,
     this.dateTimeRange,
     this.searchQuery,
@@ -96,6 +98,8 @@ class SearchFilters {
   List<String> tagPks;
   // Transactions with any of these people. A transaction must match the tags and the people both.
   List<String> personPks;
+  // Transactions with a linked bank row, or those that a bank row could be linked to and isn't. Null for all.
+  bool? linkedToBank;
   RangeValues? amountRange;
   DateTimeRange? dateTimeRange;
   String? searchQuery;
@@ -142,6 +146,7 @@ class SearchFilters {
       methodAdded: methodAdded ?? this.methodAdded,
       tagPks: tagPks ?? this.tagPks,
       personPks: personPks ?? this.personPks,
+      linkedToBank: this.linkedToBank,
       amountRange: amountRange ?? this.amountRange,
       dateTimeRange: forceSetDateTimeRange == true
           ? dateTimeRange
@@ -169,6 +174,7 @@ class SearchFilters {
     methodAdded = [];
     tagPks = [];
     personPks = [];
+    linkedToBank = null;
     amountRange = null;
     dateTimeRange = null;
     searchQuery = null;
@@ -193,6 +199,7 @@ class SearchFilters {
         methodAdded.isEmpty &&
         tagPks.isEmpty &&
         personPks.isEmpty &&
+        linkedToBank == null &&
         amountRange == null &&
         (ignoreDateTimeRange == true || dateTimeRange == null) &&
         (ignoreSearchQuery == true || searchQuery == null) &&
@@ -286,6 +293,9 @@ class SearchFilters {
             break;
           case 'personPks':
             personPks.add(value);
+            break;
+          case 'linkedToBank':
+            linkedToBank = bool.tryParse(value);
             break;
           case 'amountRange':
             if (value == "null") {
@@ -397,6 +407,9 @@ class SearchFilters {
     }
     for (String element in personPks) {
       outString += "personPks:-:" + element + ":-:";
+    }
+    if (linkedToBank != null) {
+      outString += "linkedToBank:-:" + linkedToBank.toString() + ":-:";
     }
     outString += "amountRange:-:" + amountRange.toString() + ":-:";
     outString += "dateTimeRange:-:" + dateTimeRange.toString() + ":-:";
@@ -865,6 +878,15 @@ class _TransactionFiltersSelectionState
             }
             setSearchFilters();
           },
+          bankRow: !hasExternalAccounts(context)
+              ? null
+              : BankRowChoice(
+                  linked: selectedFilters.linkedToBank,
+                  onChanged: (linked) {
+                    selectedFilters.linkedToBank = linked;
+                    setSearchFilters();
+                  },
+                ),
         ),
 
         TabStreamBuilder<List<Budget>>(
@@ -1482,6 +1504,12 @@ class AppliedFilterChips extends StatelessWidget {
           allWallets.indexedByPk[walletPk]?.colour,
           defaultColor: Theme.of(context).colorScheme.primary,
         ),
+        openFiltersSelection: openFiltersSelection,
+      ));
+    }
+    if (searchFilters.linkedToBank case bool linked) {
+      out.add(AppliedFilterChip(
+        label: bankRowLabel(linked),
         openFiltersSelection: openFiltersSelection,
       ));
     }

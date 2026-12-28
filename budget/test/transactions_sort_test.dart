@@ -169,7 +169,6 @@ void main() {
 
   group('account chip helpers', () {
     test('All clears the selection and an account toggles its key', () {
-      expect(walletPksAfterChipTap(["a", "b"], null), isEmpty);
       expect(walletPksAfterChipTap([], "a"), ["a"]);
       expect(walletPksAfterChipTap(["a"], "b"), ["a", "b"]);
       expect(walletPksAfterChipTap(["a", "b"], "a"), ["b"]);
@@ -306,34 +305,23 @@ void main() {
       return changes;
     }
 
-    testWidgets('an account chip adds its key and All clears them',
+    testWidgets('an account chip toggles its key',
         (tester) async {
       List<List<String>> changes = await pumpChips(tester,
           wallets: [wallet("a"), wallet("b"), wallet("c")], selected: ["a"]);
       SelectChips<TransactionWallet?> chips =
           tester.widget(find.byType(SelectChips<TransactionWallet?>));
-      expect(chips.items.map((w) => w?.walletPk), [null, "a", "b", "c"]);
-      expect(chips.getSelected(null), isFalse);
+      expect(chips.items.map((w) => w?.walletPk), ["a", "b", "c"]);
       expect(chips.getSelected(wallet("a")), isTrue);
+      expect(chips.getSelected(wallet("b")), isFalse);
       // SelectChips keeps an invisible copy of its first chip to measure the
       // row height, so only hit-testable labels are tapped.
       await tester.tap(find.text("Account b").hitTestable());
-      await tester.tap(find.text("all").hitTestable());
       await tester.tap(find.text("Account a").hitTestable());
       expect(changes, [
         ["a", "b"],
         [],
-        [],
       ]);
-      await tester.pump(const Duration(seconds: 2));
-    });
-
-    testWidgets('All is selected when no account is', (tester) async {
-      await pumpChips(tester, wallets: [wallet("a"), wallet("b")]);
-      SelectChips<TransactionWallet?> chips =
-          tester.widget(find.byType(SelectChips<TransactionWallet?>));
-      expect(chips.getSelected(null), isTrue);
-      expect(chips.getSelected(wallet("a")), isFalse);
       await tester.pump(const Duration(seconds: 2));
     });
 

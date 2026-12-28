@@ -42,6 +42,7 @@ import 'package:budget/struct/external/slateKeys.dart' show firstSlatePrefix;
 import 'package:collection/collection.dart' show ListEquality, MapEquality;
 import 'package:flutter/foundation.dart';
 import 'schema_versions.dart';
+import 'package:budget/database/bankRowSql.dart';
 import 'package:budget/database/datedRatesSql.dart';
 import 'package:budget/database/transferLinks.dart';
 import 'package:flutter/material.dart' show DateTimeRange;
@@ -7235,6 +7236,15 @@ class FinanceDatabase extends _$FinanceDatabase {
           ..addColumns([transactionToPersonLinks.transactionPk])
           ..where(transactionToPersonLinks.personPk.isIn(searchFilters.personPks)));
 
+    Expression<bool> isLinkedToBank = switch (searchFilters.linkedToBank) {
+      null => Constant(true),
+      true => CustomExpression(linkedToBankRowSql(tbl.aliasedName),
+          watchedTables: [externalMatches, externalMatchDecisions]),
+      false => CustomExpression(
+          "(${expectsBankRowSql(tbl.aliasedName)} AND NOT ${linkedToBankRowSql(tbl.aliasedName)})",
+          watchedTables: [externalMatches, externalMatchDecisions, externalAccounts, externalBalances]),
+    };
+
     // Cashcaval: what was paid in another currency counts as well as what the account paid.
     Expression<bool> inAmountRange(Expression<double> amount) =>
         amount.isBiggerOrEqualValue(searchFilters.amountRange?.start ?? 0) &
@@ -7300,6 +7310,7 @@ class FinanceDatabase extends _$FinanceDatabase {
         isMethodAdded &
         hasTag &
         hasPerson &
+        isLinkedToBank &
         isInTitleContains &
         isInNoteContains;
   }

@@ -18,8 +18,6 @@ import 'package:flutter/material.dart';
 // A list of items shows its searchable sheet from this many items on.
 const int browseChipsFrom = 4;
 const int browseCategoriesFrom = 8;
-// "Select account" shows its search field from this many accounts on.
-const int accountSearchFrom = 6;
 
 // Whether a list of `itemCount` items offers the chevron box.
 bool showsBrowseBox(
@@ -57,8 +55,8 @@ class ItemPickerConfig<T> {
     this.suggestedTitle,
     this.listTitle,
     this.autofocusSearch = false,
-    this.searchFrom = 0,
     this.emptyMessage,
+    this.control,
   });
 
   final String title;
@@ -102,9 +100,9 @@ class ItemPickerConfig<T> {
   final String? suggestedTitle;
   final String? listTitle;
   final bool autofocusSearch;
-  // The search field shows from this many items on, and stays when the open list gets shorter.
-  final int searchFrom;
   final String? emptyMessage;
+  // Something else to set, above the search field.
+  final Widget? control;
 }
 
 // Opens the sheet. Returns the item that a single-select list picked, or null.
@@ -136,9 +134,6 @@ class ItemPickerSheet<T> extends StatefulWidget {
 class _ItemPickerSheetState<T> extends State<ItemPickerSheet<T>> {
   String query = "";
   bool archivedOpen = false;
-  // Whether the list has had enough items for the search field. The field then stays, because a tap can take
-  // items off the list while the field's text still filters it.
-  bool hasSearch = false;
 
   final TextEditingController _searchController = TextEditingController();
 
@@ -191,7 +186,6 @@ class _ItemPickerSheetState<T> extends State<ItemPickerSheet<T>> {
   Widget build(BuildContext context) {
     ItemPickerConfig<T> c = config;
     bool searching = query.trim().isNotEmpty;
-    hasSearch = hasSearch || c.items.length >= c.searchFrom;
     List<SearchHit<T>> hits = searchItems<T>(
       c.items,
       query,
@@ -457,35 +451,35 @@ class _ItemPickerSheetState<T> extends State<ItemPickerSheet<T>> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (hasSearch || c.multiSelect)
-          Row(
-            children: [
-              if (hasSearch)
-                Expanded(
-                  child: TextInput(
-                    key: const ValueKey("picker-search"),
-                    controller: _searchController,
-                    labelText: "search".tr(),
-                    icon: appStateSettings["outlinedIcons"]
-                        ? Icons.search_outlined
-                        : Icons.search_rounded,
-                    autoFocus: c.autofocusSearch,
-                    onChanged: setQuery,
-                    padding: EdgeInsetsDirectional.zero,
-                  ),
-                )
-              else
-                const Spacer(),
-              if (c.multiSelect) ...[
-                const SizedBox(width: 10),
-                Button(
-                  key: const ValueKey("picker-done"),
-                  label: "done".tr(),
-                  onTap: () => popRoute(context),
-                ),
-              ],
+        if (c.control != null) ...[
+          c.control!,
+          const SizedBox(height: 6),
+        ],
+        Row(
+          children: [
+            Expanded(
+              child: TextInput(
+                key: const ValueKey("picker-search"),
+                controller: _searchController,
+                labelText: "search".tr(),
+                icon: appStateSettings["outlinedIcons"]
+                    ? Icons.search_outlined
+                    : Icons.search_rounded,
+                autoFocus: c.autofocusSearch,
+                onChanged: setQuery,
+                padding: EdgeInsetsDirectional.zero,
+              ),
+            ),
+            if (c.multiSelect) ...[
+              const SizedBox(width: 10),
+              Button(
+                key: const ValueKey("picker-done"),
+                label: "done".tr(),
+                onTap: () => popRoute(context),
+              ),
             ],
-          ),
+          ],
+        ),
         belowSearch,
       ],
     );

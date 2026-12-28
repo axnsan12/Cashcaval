@@ -112,7 +112,7 @@ two groups):
 | Filter sheet | Budgets included, budgets excluded | multi | chips |
 | Filter sheet | Goals, loans | multi | chips |
 | Filter sheet | Categories (`SelectCategory`, a horizontal strip of category icons) | multi | strip |
-| Transactions list | Account chips (`AccountFilterChips`: All, then accounts) | multi | chips |
+| Transactions list | Account chips (`AccountFilterChips`; none selected means all) | multi | chips |
 | Add transaction | Account row | single | chips, chevron box above 3 accounts |
 | Add transaction | Budget, goal, loan, "exclude from budget" | single, multi for exclude | chips |
 | Add transaction | Tags | multi | chips + add button |
@@ -474,7 +474,7 @@ Tags and people, which can number hundreds, show selected items first (§6.5). T
 
 **Select account** (`openAccountPicker` in `widgets/accountPicker.dart`, TP-34): the one list that accounts
 are picked from. Each row has a radio button in the account's colour, the name, and the balance with its
-currency at the right. The selected row is filled with a tint of that colour. The search field shows from 6 accounts on, and matches the name and the currency.
+currency at the right. The selected row is filled with a tint of that colour. The search field matches the name and the currency.
 It stays while the list is open, also when a tap takes an account off the list, such as an unticked archived one.
 
 - **Where it opens**: `selectWalletPopup` opens it for one account, such as from a transfer's account cards.
@@ -483,7 +483,7 @@ It stays while the list is open, also when a tap takes an account off the list, 
   budget page. The accounts page of a bank login (EA-14) opens it with "Don't link" as its first row.
 - **One or several**: where several accounts can be selected, the title is "Select Accounts", the rows have
   checkboxes in the accounts' colours, and Done closes the sheet. A first row such as "All Accounts" stands for an empty selection, so
-  "Selected" and "Select all shown" leave it out.
+  "Selected" and "Select all shown" leave it out. The Transactions list has no such row: "Clear" beside "Selected" empties it.
 - **Each place keeps its own rules**: which accounts it offers, and whether a long press edits an account.
   Archived accounts, where a place offers them, are in the "Archived" section at the end, as archived budgets
   and goals are. The selected account of a single-select list stays among the others.

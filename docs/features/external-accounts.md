@@ -852,6 +852,12 @@ transaction maps to, dated after the clean slate of an account with an external 
 outline instead, "No bank row linked · Tap to pick". Both have the shape of the "Linked To" chip
 ([linked-transactions.md](linked-transactions.md)), so the chips of the page line up (`linkChip.dart`).
 
+**Linked Bank Row** is a filter of Transactions and Search. When there is an external account, the list of accounts that
+their chips open has a box for it above the search. Each tap goes on to the next choice: any, "Bank row linked", and "No
+bank row linked". The last one leaves the entries whose page shows the outline, by the same rule: paid, in an account with
+an external account, and after its clean slate (`database/bankRowSql.dart`). An entry that waits to be paid never counts,
+although its page can show the outline.
+
 **Link Bank Rows** (`bankRowPicker.dart`) opens with a tap on the outline, or with a long press on the chip of a
 linked entry. The rows of the entry then come first and are checked already.
 

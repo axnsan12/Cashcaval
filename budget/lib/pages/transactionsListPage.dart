@@ -118,6 +118,15 @@ class TransactionsListPageState extends State<TransactionsListPage>
 
   void setAccountFilters(List<String> walletPks) {
     searchFilters.walletPks = walletPks;
+    saveFilters();
+  }
+
+  void setLinkedToBank(bool? linked) {
+    searchFilters.linkedToBank = linked;
+    saveFilters();
+  }
+
+  void saveFilters() {
     updateSettings(
       "transactionsListPageSetFiltersString",
       searchFilters.getFilterString(),
@@ -271,6 +280,8 @@ class TransactionsListPageState extends State<TransactionsListPage>
                           child: AccountFilterChips(
                             selectedWalletPks: searchFilters.walletPks,
                             onChanged: setAccountFilters,
+                            linkedToBank: searchFilters.linkedToBank,
+                            onLinkedToBank: setLinkedToBank,
                           ),
                         ),
                         SliverToBoxAdapter(

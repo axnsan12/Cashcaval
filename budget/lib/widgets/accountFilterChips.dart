@@ -1,8 +1,7 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/accountPicker.dart';
-import 'package:budget/widgets/browsableChips.dart' show browseChipsFrom;
-import 'package:easy_localization/easy_localization.dart';
+import 'package:budget/widgets/watchAllWallets.dart' show hasExternalAccounts;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -17,11 +16,9 @@ List<TransactionWallet> accountFilterChipWallets(
       .toList();
 }
 
-/// Returns the selected account keys after a tap on the chip of [walletPk].
-/// A null [walletPk] stands for "All" and clears the selection; an account
-/// chip toggles its key.
-List<String> walletPksAfterChipTap(List<String> selected, String? walletPk) {
-  if (walletPk == null) return [];
+/// Returns the selected account keys after a tap on the chip of [walletPk],
+/// which toggles its key.
+List<String> walletPksAfterChipTap(List<String> selected, String walletPk) {
   if (selected.contains(walletPk)) {
     return selected.where((pk) => pk != walletPk).toList();
   }
@@ -34,18 +31,25 @@ bool showAccountFilterChips(Map<String, dynamic> settings, int accountCount) {
   return settings["pinAccountFilters"] != false && accountCount > 1;
 }
 
-/// A row of chips that filters a list by account: "All" first, then one chip
-/// per account, bordered in the account's colour. Several accounts can be
-/// selected at once. The row is empty while [showAccountFilterChips] is false.
+/// A row of chips that filters a list by account: one chip per account,
+/// bordered in the account's colour. Several accounts can be selected at once,
+/// and none stands for all. The row is empty while [showAccountFilterChips] is false.
 class AccountFilterChips extends StatelessWidget {
   const AccountFilterChips({
     required this.selectedWalletPks,
     required this.onChanged,
+    this.linkedToBank,
+    this.onLinkedToBank,
     super.key,
   });
 
   final List<String> selectedWalletPks;
   final void Function(List<String> walletPks) onChanged;
+
+  /// Whether only transactions with a linked bank row show, or only those without. The account picker offers the choice
+  /// when there is an external account and [onLinkedToBank] is set.
+  final bool? linkedToBank;
+  final void Function(bool? linked)? onLinkedToBank;
 
   @override
   Widget build(BuildContext context) {
@@ -57,22 +61,19 @@ class AccountFilterChips extends StatelessWidget {
     }
     return AccountChips(
       accounts: wallets,
-      noAccountLabel: "all".tr(),
-      // The first chip is "All".
-      browseFrom: browseChipsFrom + 1,
       multiSelect: true,
-      getSelected: (TransactionWallet? wallet) {
-        if (wallet == null) return selectedWalletPks.isEmpty;
-        return selectedWalletPks.contains(wallet.walletPk);
-      },
-      onSelected: (TransactionWallet? wallet) {
-        onChanged(walletPksAfterChipTap(selectedWalletPks, wallet?.walletPk));
-      },
+      getSelected: (wallet) => selectedWalletPks.contains(wallet?.walletPk),
+      onSelected: (wallet) =>
+          onChanged(walletPksAfterChipTap(selectedWalletPks, wallet!.walletPk)),
+      onClear: () => onChanged([]),
       onSelectAll: (List<TransactionWallet?> wallets) => onChanged([
         ...selectedWalletPks,
         for (TransactionWallet? wallet in wallets)
           if (wallet != null) wallet.walletPk,
       ]),
+      bankRow: onLinkedToBank == null || !hasExternalAccounts(context)
+          ? null
+          : BankRowChoice(linked: linkedToBank, onChanged: onLinkedToBank!),
     );
   }
 }

@@ -210,8 +210,8 @@ void main() {
     return db;
   }
 
-  for (int count in [5, 6]) {
-    testWidgets('Select account has its search field from 6 accounts ($count accounts)', (tester) async {
+  for (int count in [3, 6]) {
+    testWidgets('Select account has a search field, however few accounts there are ($count accounts)', (tester) async {
       phoneScreen(tester, width: 360, height: 900);
       await accounts(tester, count);
       TransactionWallet? picked;
@@ -219,19 +219,14 @@ void main() {
         tester,
         (context) async => picked = await selectWalletPopup(context, allowEditWallet: false),
       );
-      expect(find.byKey(const ValueKey("picker-search")),
-          count >= accountSearchFrom ? findsOneWidget : findsNothing);
       expect(find.byKey(const ValueKey("picker-row-Card")), findsOneWidget);
-      if (count >= accountSearchFrom) {
-        await tester.enterText(find.byKey(const ValueKey("picker-search")), "account 5");
-        await settle(tester);
-        expect(find.byKey(const ValueKey("picker-row-Card")), findsNothing);
-        await tester.tap(find.byKey(const ValueKey("picker-row-Account 5")));
-      } else {
-        await tester.tap(find.byKey(const ValueKey("picker-row-Cash")));
-      }
+      String last = "Account ${count - 1}";
+      await tester.enterText(find.byKey(const ValueKey("picker-search")), last.toLowerCase());
       await settle(tester);
-      expect(picked?.name, count >= accountSearchFrom ? "Account 5" : "Cash");
+      expect(find.byKey(const ValueKey("picker-row-Card")), findsNothing);
+      await tester.tap(find.byKey(ValueKey("picker-row-" + last)));
+      await settle(tester);
+      expect(picked?.name, last);
     });
   }
 

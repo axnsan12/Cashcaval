@@ -10,6 +10,8 @@ import 'package:budget/widgets/noResults.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
 import 'package:budget/widgets/selectChips.dart';
+import 'package:budget/widgets/tappable.dart';
+import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -35,6 +37,8 @@ class AccountPicker {
     this.getDescription,
     this.onLongPress,
     this.onSelectAll,
+    this.onClear,
+    this.bankRow,
   });
 
   final bool Function(TransactionWallet? wallet) getSelected;
@@ -55,6 +59,77 @@ class AccountPicker {
   final void Function(TransactionWallet wallet)? onLongPress;
   // Selects several accounts in one change. See `ItemPickerConfig.onSelectAll`.
   final void Function(List<TransactionWallet?> wallets)? onSelectAll;
+  // Clears the selection of a multi-select list that has no row for it.
+  final VoidCallback? onClear;
+  // A choice above the accounts, for a list that filters transactions.
+  final BankRowChoice? bankRow;
+}
+
+// Whether a filter leaves only transactions with a linked bank row, only those without one, or all.
+class BankRowChoice {
+  const BankRowChoice({required this.linked, required this.onChanged});
+  final bool? linked;
+  final void Function(bool? linked) onChanged;
+}
+
+String bankRowLabel(bool? linked) => switch (linked) {
+      null => "filter-bank-row".tr(),
+      true => "filter-bank-row-linked".tr(),
+      false => "external-chip-ghost-title".tr(),
+    };
+
+// The box of a BankRowChoice. Each tap goes on to the next of the three: all, with a bank row, without one.
+class _BankRowBox extends StatefulWidget {
+  const _BankRowBox({required this.choice});
+  final BankRowChoice choice;
+
+  @override
+  State<_BankRowBox> createState() => _BankRowBoxState();
+}
+
+class _BankRowBoxState extends State<_BankRowBox> {
+  late bool? linked = widget.choice.linked;
+
+  void next() {
+    setState(() => linked = linked == null ? true : linked! ? false : null);
+    widget.choice.onChanged(linked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ColorScheme colors = Theme.of(context).colorScheme;
+    return Semantics(
+      checked: linked == true,
+      mixed: linked == false,
+      button: true,
+      child: Tappable(
+        key: const ValueKey("account-picker-bank-row"),
+        color: Colors.transparent,
+        borderRadius: 10,
+        onTap: next,
+        child: Padding(
+          // The box and its label stand above those of the accounts.
+          padding: const EdgeInsetsDirectional.only(start: 9, end: 12, top: 10, bottom: 10),
+          child: Row(
+            children: [
+              Icon(
+                switch (linked) {
+                  null => Icons.check_box_outline_blank_rounded,
+                  true => Icons.check_box_rounded,
+                  false => Icons.disabled_by_default_rounded,
+                },
+                color: linked == null ? colors.secondary : colors.primary,
+              ),
+              SizedBox(width: 9),
+              Expanded(child: TextFont(text: bankRowLabel(linked), fontSize: 16, maxLines: 2)),
+              if (linked == null)
+                TextFont(text: "filter-bank-row-any".tr(), fontSize: 14, textColor: getColor(context, "textLight")),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 // Opens the account picker. `picker` is read again on every build of the sheet.
@@ -98,11 +173,12 @@ class _AccountPickerSheet extends StatelessWidget {
       title: _title(p),
       items: [if (hasNoAccountRow) null, ...accounts],
       multiSelect: p.multiSelect,
-      searchFrom: accountSearchFrom + (hasNoAccountRow ? 1 : 0),
       emptyMessage: "no-accounts-found".tr(),
+      control: p.bankRow == null ? null : _BankRowBox(choice: p.bankRow!),
       getSelected: p.getSelected,
       onSelect: p.multiSelect ? p.onSelect : onPick,
       onSelectAll: p.onSelectAll,
+      onClear: p.onClear,
       standsForNone: (wallet) => wallet == null,
       // The selected account of a single-select list stays among the others, where its mark shows.
       isArchived: (wallet) =>
@@ -218,7 +294,9 @@ class AccountChips extends StatefulWidget {
     this.browseFrom = browseChipsFrom,
     this.wrapped = false,
     this.onSelectAll,
+    this.onClear,
     this.onPickerClosed,
+    this.bankRow,
     super.key,
   });
 
@@ -238,8 +316,11 @@ class AccountChips extends StatefulWidget {
   final int browseFrom;
   final bool wrapped;
   final void Function(List<TransactionWallet?> wallets)? onSelectAll;
+  final VoidCallback? onClear;
   // Runs whenever the picker closes, after a pick is applied.
   final VoidCallback? onPickerClosed;
+  // Offers the choice in the picker, whose chevron box then always shows.
+  final BankRowChoice? bankRow;
 
   @override
   State<AccountChips> createState() => _AccountChipsState();
@@ -256,7 +337,9 @@ class _AccountChipsState extends State<AccountChips> {
           if (mounted) widget.onSelected(wallet);
         },
         onSelectAll: widget.onSelectAll,
+        onClear: widget.onClear,
         onLongPress: widget.canEdit ? edit : null,
+        bankRow: widget.bankRow,
       );
 
   void edit(TransactionWallet? wallet) {
@@ -280,6 +363,7 @@ class _AccountChipsState extends State<AccountChips> {
     return BrowsableChips<TransactionWallet?>(
       items: [if (widget.noAccountLabel != null) null, ...widget.accounts],
       browseFrom: widget.browseFrom,
+      alwaysBrowse: widget.bankRow != null,
       onBrowse: browse,
       allowMultipleSelected: widget.multiSelect,
       wrapped: widget.wrapped,
