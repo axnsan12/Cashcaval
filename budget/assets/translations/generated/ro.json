@@ -3927,6 +3927,8 @@
   "filter-bank-row-linked": "Cu rând bancar legat",
   "changelog-bank-row-filter": "Găsește tranzacțiile fără rând bancar",
   "changelog-bank-row-filter-description": "Tranzacțiile și Căutarea pot arăta doar ce este legat de un rând bancar sau doar ce nu este. Alegerea este în lista de conturi.",
+  "changelog-linked-accounts": "Conturile legate pe pagina principală",
+  "changelog-linked-accounts-description": "Un lanț marchează conturile legate de un cont extern, iar o pictogramă de bancă marchează conturile externe. Pagina oricărui alt cont oferă legarea unuia.",
   "slate-review-list": "Arată în listă",
   "notification-diagnostics-send-description": "Pentru rânduri duble sau lipsă. Criptează jurnalul de notificări pentru dezvoltatori. Vezi mai întâi ce conține și nimic nu este trimis până nu confirmi.",
   "diagnostics-warning-notifications": "Aceasta trimite textul complet al fiecărei notificări din jurnal de la aplicațiile alese de tine, inclusiv al celor care nu sunt plăți, cum ar fi codurile de autentificare. Conține și tranzacțiile create din ele, cu nume și sume reale. Poate fi citit de oameni și de instrumente automate, inclusiv de asistenți AI pentru programare.",

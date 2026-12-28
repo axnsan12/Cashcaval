@@ -535,6 +535,38 @@ class BalanceCheckLine extends StatelessWidget {
   }
 }
 
+// The amber triangle beside the bold amount of an account's card or row, with what is wrong as its tooltip.
+class BalanceWarningIcon extends StatelessWidget {
+  const BalanceWarningIcon({required this.message, this.fontSize = 17, super.key});
+
+  final String message;
+  // The font size of the amount that the triangle is centered beside.
+  final double fontSize;
+
+  // Returns the width of a triangle beside an amount of `fontSize`.
+  static double widthOf(BuildContext context, double fontSize) =>
+      MediaQuery.textScalerOf(context).scale(fontSize);
+
+  @override
+  Widget build(BuildContext context) {
+    // Icons don't follow the text scale by themselves. At the amount's font size, the triangle is as
+    // tall as its capitals. The triangle's middle lies 1/48 of the size below the icon's.
+    double size = widthOf(context, fontSize);
+    double offset = textFontCapOffset(context, fontSize, fontWeight: FontWeight.bold) - size / 48;
+    return Tooltip(
+      message: message,
+      child: Transform.translate(
+        offset: Offset(0, offset),
+        child: Icon(
+          Icons.warning_amber_rounded,
+          size: size,
+          color: getColor(context, "warningOrange"),
+        ),
+      ),
+    );
+  }
+}
+
 // A warning mark for a Cashcaval account whose external account's balance differs from Cashcaval's,
 // for the account cards and rows of the home page. Shows nothing for an account without an external
 // account, or whose balance matches or differs only by timing.
@@ -552,10 +584,6 @@ class BalanceMismatchMark extends StatefulWidget {
   // Builds what surrounds the mark, for a place whose layout depends on it. `mark` is null while the
   // account needs none. What it returns keeps its state when the mark comes or goes.
   final Widget Function(BuildContext context, Widget? mark)? builder;
-
-  // Returns the width of a mark beside an amount of `fontSize`.
-  static double widthOf(BuildContext context, double fontSize) =>
-      MediaQuery.textScalerOf(context).scale(fontSize);
 
   @override
   State<BalanceMismatchMark> createState() => _BalanceMismatchMarkState();
@@ -584,33 +612,17 @@ class _BalanceMismatchMarkState extends State<BalanceMismatchMark> {
             Widget? mark =
                 linked == null || check == null || check.kind != BalanceCheckKind.difference
                     ? null
-                    : buildMark(context, linked, check);
+                    : BalanceWarningIcon(
+                        key: ValueKey("balance-mismatch-mark-" + widget.walletPk),
+                        fontSize: widget.fontSize,
+                        message: "balance-line-differs".tr(
+                          args: [balanceDifferenceMoney(context, linked, check.differenceToExplain)],
+                        ),
+                      );
             return widget.builder?.call(context, mark) ?? mark ?? SizedBox.shrink();
           },
         );
       },
-    );
-  }
-
-  Widget buildMark(BuildContext context, ExternalAccount linked, BalanceCheck check) {
-    // Icons don't follow the text scale by themselves. At the amount's font size, the triangle is as
-    // tall as its capitals. The triangle's middle lies 1/48 of the size below the icon's.
-    double size = BalanceMismatchMark.widthOf(context, widget.fontSize);
-    double offset =
-        textFontCapOffset(context, widget.fontSize, fontWeight: FontWeight.bold) - size / 48;
-    return Tooltip(
-      message: "balance-line-differs".tr(
-        args: [balanceDifferenceMoney(context, linked, check.differenceToExplain)],
-      ),
-      child: Transform.translate(
-        offset: Offset(0, offset),
-        child: Icon(
-          key: ValueKey("balance-mismatch-mark-" + widget.walletPk),
-          Icons.warning_amber_rounded,
-          size: size,
-          color: getColor(context, "warningOrange"),
-        ),
-      ),
     );
   }
 }

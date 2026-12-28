@@ -19,7 +19,7 @@ import 'package:provider/provider.dart';
 
 /// The home section with a card per external account (EA-58,
 /// docs/features/external-accounts.md §5.1), drawn like the accounts of
-/// HomePageWalletSwitcher but without a color. The row ends with a card that links another account.
+/// HomePageWalletSwitcher with a bank icon in the place of the color. The row ends with a card that links another account.
 /// While there is no external account to show, the section takes no space: the
 /// review queue's section then invites the user to link one. While the accounts
 /// load, it keeps the space of the last time.
@@ -85,7 +85,9 @@ class _HomePageExternalAccountsState extends State<HomePageExternalAccounts>
 
 /// The card of one external account: its name, the bank's balance as the
 /// balance check has it, and one line of status. External accounts have no
-/// color of their own, so the card has no dot. A tap opens the account's page.
+/// color of their own. A bank icon stands in the place of the dot, which tells the
+/// card from that of a Cashcaval account with the same name. A tap opens the
+/// account's page.
 class HomeExternalAccountCard extends StatelessWidget {
   const HomeExternalAccountCard({
     required this.account,
@@ -101,7 +103,7 @@ class HomeExternalAccountCard extends StatelessWidget {
   // The Cashcaval account it is linked to.
   final TransactionWallet? wallet;
 
-  // The part of the screen's width that a card leaves free, so that the row shows it goes on.
+  // The part of the screen's width that the status leaves free, so that the row shows it goes on.
   static const double _nextCardWidth = 48;
 
   // The status: rows to review first, then the balance check's result, then the day of the last
@@ -136,21 +138,40 @@ class HomeExternalAccountCard extends StatelessWidget {
     var (String line, Color? lineColor) = _status(context);
     return AccountCard(
       name: account.name,
-      maxNameWidth: 220,
-      maxWidth: MediaQuery.sizeOf(context).width - _nextCardWidth,
+      topIcon: externalSourceKindIcon(ExternalSourceKind.psd2),
+      maxLineWidth: MediaQuery.sizeOf(context).width -
+          _nextCardWidth -
+          AccountCard.extraWidth,
       amount: balance == null
           ? TextFont(
               text: "external-home-no-balance".tr(),
               fontSize: 17,
               textColor: getColor(context, "black").withValues(alpha: 0.65),
             )
-          : AmountAccount(
-              walletWithDetails: WalletWithDetails(
-                wallet: _amountWallet,
-                totalSpent: balance,
-              ),
-              textAlign: TextAlign.start,
-              fontSize: 17,
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AmountAccount(
+                  walletWithDetails: WalletWithDetails(
+                    wallet: _amountWallet,
+                    totalSpent: balance,
+                  ),
+                  textAlign: TextAlign.start,
+                  fontSize: 17,
+                ),
+                // The external transactions don't add up to the balances. The status below can be about
+                // something else.
+                if (!check.transactionsMatch)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(start: 4),
+                    child: BalanceWarningIcon(
+                      key: ValueKey("transactions-mismatch-mark-" +
+                          account.externalAccountPk),
+                      message: externalCount("balance-lines-off",
+                          check.lines!.differing.length),
+                    ),
+                  ),
+              ],
             ),
       line: line,
       lineColor: lineColor,

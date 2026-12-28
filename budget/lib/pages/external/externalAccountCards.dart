@@ -63,6 +63,30 @@ String? externalStatementExtension(
 Stream<ExternalAccount?> watchLinkedAccount(String walletPk) =>
     database.externalAccountsDao.watchAccountOfWallet(walletPk);
 
+// Builds with the keys of the Cashcaval accounts that an external account is linked to, and with null until they are
+// loaded.
+class LinkedWalletsWatch extends StatefulWidget {
+  const LinkedWalletsWatch({required this.builder, super.key});
+
+  final Widget Function(BuildContext context, Set<String>? walletPks) builder;
+
+  @override
+  State<LinkedWalletsWatch> createState() => _LinkedWalletsWatchState();
+}
+
+class _LinkedWalletsWatchState extends State<LinkedWalletsWatch> {
+  late final Stream<List<ExternalAccount>> accounts = database.externalAccountsDao.watchAccounts();
+
+  @override
+  Widget build(BuildContext context) => TabStreamBuilder<List<ExternalAccount>>(
+        stream: accounts,
+        builder: (context, snapshot) => widget.builder(
+          context,
+          snapshot.hasData ? {for (ExternalAccount a in snapshot.data!) a.walletFk} : null,
+        ),
+      );
+}
+
 // Builds with the sources that the user set up for an account and their applied imports, the latest period
 // first, and builds again when either changes.
 class ExternalAccountWatch extends StatefulWidget {
@@ -278,12 +302,12 @@ class ExternalAccountCard extends StatelessWidget {
 }
 
 // The status card under the totals of a linked account's page (EA-01): the external account, its
-// source badges and its last statement. A tap opens the external account's page. Shows nothing
-// while the account isn't linked.
+// source badges and its last statement. A tap opens the external account's page. While no external account is
+// linked, it offers to link one.
 class ExternalAccountStatusCard extends StatefulWidget {
-  const ExternalAccountStatusCard({required this.walletPk, super.key});
+  const ExternalAccountStatusCard({required this.wallet, super.key});
 
-  final String walletPk;
+  final TransactionWallet wallet;
 
   @override
   State<ExternalAccountStatusCard> createState() =>
@@ -291,33 +315,41 @@ class ExternalAccountStatusCard extends StatefulWidget {
 }
 
 class _ExternalAccountStatusCardState extends State<ExternalAccountStatusCard> {
-  late Stream<ExternalAccount?> account = watchLinkedAccount(widget.walletPk);
+  late Stream<ExternalAccount?> account = watchLinkedAccount(widget.wallet.walletPk);
 
   @override
   void didUpdateWidget(ExternalAccountStatusCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.walletPk != widget.walletPk) {
-      account = watchLinkedAccount(widget.walletPk);
+    if (oldWidget.wallet.walletPk != widget.wallet.walletPk) {
+      account = watchLinkedAccount(widget.wallet.walletPk);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    // The last review knows already which accounts are linked, so the page of the Cashcaval account opens with the
+    // card or the offer.
+    ReviewQueues? known = ReviewStore.of(database).last(walletPk: widget.wallet.walletPk);
     return TabStreamBuilder<ExternalAccount?>(
       stream: account,
-      // The last review of the account knows it already, so the page of the Cashcaval account opens with the card.
-      initialData:
-          ReviewStore.of(database).last(walletPk: widget.walletPk)?.queues.firstOrNull?.account,
+      initialData: known?.queues.firstOrNull?.account,
       builder: (context, snapshot) {
         ExternalAccount? linked = snapshot.data;
-        if (linked == null) return SizedBox.shrink();
+        if (linked == null && known == null && snapshot.connectionState == ConnectionState.waiting) {
+          return SizedBox.shrink();
+        }
         return Padding(
           padding: EdgeInsetsDirectional.only(
             start: 13 + getHorizontalPaddingConstrained(context),
             end: 13 + getHorizontalPaddingConstrained(context),
             top: 10,
           ),
-          child: _StatusCardBody(account: linked),
+          child: linked == null
+              ? ExternalLinkOffer(
+                  key: const ValueKey("external-account-link-offer"),
+                  onLink: () => openLinkExternalAccountSheet(context, widget.wallet),
+                )
+              : _StatusCardBody(account: linked),
         );
       },
     );
@@ -394,6 +426,7 @@ class ExternalOutlinedRow extends StatelessWidget {
     required this.onTap,
     this.description,
     this.trailing,
+    this.endPadding = 8,
     super.key,
   });
 
@@ -401,6 +434,8 @@ class ExternalOutlinedRow extends StatelessWidget {
   final String title;
   final Widget? description;
   final Widget? trailing;
+  // The room after `trailing`. An icon brings some of its own.
+  final double endPadding;
   final VoidCallback onTap;
 
   @override
@@ -419,9 +454,9 @@ class ExternalOutlinedRow extends StatelessWidget {
           ),
           borderRadius: BorderRadiusDirectional.circular(10),
         ),
-        padding: const EdgeInsetsDirectional.only(
+        padding: EdgeInsetsDirectional.only(
           start: 13,
-          end: 8,
+          end: endPadding,
           top: 12,
           bottom: 12,
         ),
@@ -454,6 +489,38 @@ class ExternalOutlinedRow extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+// Says that an account has no external account, and offers to link one: on the account's page (EA-01) and in its
+// editor (EA-02).
+class ExternalLinkOffer extends StatelessWidget {
+  const ExternalLinkOffer({required this.onLink, super.key});
+
+  final VoidCallback onLink;
+
+  @override
+  Widget build(BuildContext context) {
+    return ExternalOutlinedRow(
+      icon: externalLinkIcon(),
+      title: "external-account".tr(),
+      description: TextFont(
+        text: "external-account-not-linked".tr(),
+        fontSize: 13,
+        maxLines: 5,
+        textColor: externalSecondaryText(context),
+      ),
+      trailing: Button(
+        label: "link".tr(),
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: 14,
+          vertical: 9,
+        ),
+        onTap: onLink,
+      ),
+      endPadding: 13,
+      onTap: onLink,
     );
   }
 }
@@ -506,28 +573,7 @@ class _ExternalAccountWalletRowState extends State<ExternalAccountWalletRow> {
             return SizedBox.shrink();
           }
           ExternalAccount? linked = snapshot.data;
-          if (linked == null) {
-            return ExternalOutlinedRow(
-              icon: externalLinkIcon(),
-              title: "external-account".tr(),
-              description: TextFont(
-                text: "external-account-not-linked".tr(),
-                fontSize: 13,
-                maxLines: 5,
-                textColor: externalSecondaryText(context),
-              ),
-              trailing: Button(
-                label: "link".tr(),
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 14,
-                  vertical: 9,
-                ),
-                onTap: link,
-              ),
-              onTap: link,
-            );
-          }
-          return _LinkedWalletRow(account: linked);
+          return linked == null ? ExternalLinkOffer(onLink: link) : _LinkedWalletRow(account: linked);
         },
       ),
     );

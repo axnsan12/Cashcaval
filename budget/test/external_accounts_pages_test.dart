@@ -1,7 +1,9 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/addWalletPage.dart';
+import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
 import 'package:budget/pages/external/addSourceSheet.dart';
+import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalAccountPage.dart';
 import 'package:budget/pages/external/externalAccountsPage.dart';
 import 'package:budget/pages/external/linkExternalAccountSheet.dart';
@@ -382,6 +384,46 @@ void main() {
       });
     },
   );
+
+  for (double textScale in [1, 1.5]) {
+    testWidgets('an account without an external one offers to link one, at text scale $textScale',
+        (tester) async {
+      phoneScreen(tester);
+      await openTestDatabase(tester);
+      Finder offer = find.byKey(const ValueKey("external-account-link-offer"));
+      Finder status = find.byKey(const ValueKey("external-account-status-card"));
+      await pumpExternalApp(
+        tester,
+        Scaffold(body: ListView(children: [ExternalAccountStatusCard(wallet: testWallets[0])])),
+        textScale: textScale,
+      );
+      await settleIo(tester, until: appears(offer));
+      expect(status, findsNothing);
+      expect(tester.takeException(), isNull);
+      // The button is as far from the edge as the icon on the other side.
+      Rect box = tester.getRect(offer);
+      Rect icon = tester.getRect(find.descendant(of: offer, matching: find.byIcon(Icons.link_rounded)));
+      Rect button = tester.getRect(find.descendant(of: offer, matching: find.byType(Button)));
+      expect(box.right - button.right, closeTo(icon.left - box.left, 0.01));
+
+      await tester.tap(find.text("Link"));
+      await settleIo(tester, until: appears(find.byType(LinkExternalAccountSheet)));
+      expect(find.text("RON · the currency of Card"), findsOneWidget);
+    });
+  }
+
+  testWidgets('a linked account shows its card in the place of the offer', (tester) async {
+    phoneScreen(tester);
+    FinanceDatabase db = await openTestDatabase(tester);
+    await dbRun(tester, () => seedCardAccount(db));
+    await pumpExternalApp(
+      tester,
+      Scaffold(body: ListView(children: [ExternalAccountStatusCard(wallet: testWallets[0])])),
+    );
+    await settleIo(tester,
+        until: appears(find.byKey(const ValueKey("external-account-status-card"))));
+    expect(find.byKey(const ValueKey("external-account-link-offer")), findsNothing);
+  });
 
   // The account editor queries the database while it shows, so the data is in place before it opens.
   testWidgets(

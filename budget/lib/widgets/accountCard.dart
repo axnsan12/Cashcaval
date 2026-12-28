@@ -10,7 +10,8 @@ import 'package:flutter/material.dart';
 // accounts (HomePageExternalAccounts) are both built from them, so the two rows keep the same shape,
 // height, type sizes and spacing.
 
-// A card with an account's name, a dot in the account's color, its amount, and a faded line under it.
+// A card with an account's name, a dot in the account's color or an icon in its place, its amount, and a faded line
+// under it.
 class AccountCard extends StatelessWidget {
   const AccountCard({
     super.key,
@@ -20,9 +21,10 @@ class AccountCard extends StatelessWidget {
     required this.openPage,
     required this.onTap,
     this.color,
+    this.topIcon,
+    this.bottomIcon,
     this.lineColor,
-    this.maxNameWidth,
-    this.maxWidth,
+    this.maxLineWidth,
     this.selected = false,
     this.onLongPress,
   });
@@ -30,19 +32,37 @@ class AccountCard extends StatelessWidget {
   final String name;
   final Widget amount;
   final String line;
-  // The account's color. A card without one has no dot.
+  // The account's color, for the dot in the top corner.
   final Color? color;
+  // Stands in the place of the dot, on the card of an account that has no color.
+  final IconData? topIcon;
+  // Stands in the bottom corner, below the dot.
+  final IconData? bottomIcon;
   final Color? lineColor;
-  // Cuts a longer name off. The card is as wide as its name without it.
-  final double? maxNameWidth;
-  // The most the card takes, with the space of 6 on both sides. An amount or a line that doesn't fit
-  // shrinks. The card is as wide as its text without it.
-  final double? maxWidth;
+  // The most the line under the amount takes. A longer line shrinks. The name and the amount always decide the
+  // width of the card, so two cards with the same name are of the same size.
+  final double? maxLineWidth;
   // Outlines the card in the account's color.
   final bool selected;
   final Widget openPage;
   final void Function(VoidCallback openContainer) onTap;
   final VoidCallback? onLongPress;
+
+  // The size of the dot and the icons, and the room that the text beside them leaves free.
+  static const double _markSize = 20;
+  static const double _markRoom = 17;
+
+  // What a card adds to the width of its text: the space beside it, the outline and the padding.
+  static const double _margin = 6;
+  static const double _border = 2;
+  static const double _padding = 18;
+  static const double extraWidth = 2 * (_margin + _border + _padding);
+
+  Widget _icon(BuildContext context, IconData icon) => Icon(
+        icon,
+        size: _markSize,
+        color: Theme.of(context).colorScheme.secondary,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -54,9 +74,7 @@ class AccountCard extends StatelessWidget {
       textColor: lineColor ?? getColor(context, "black").withValues(alpha: 0.65),
     );
     return Container(
-      constraints:
-          maxWidth == null ? null : BoxConstraints(maxWidth: maxWidth!),
-      padding: const EdgeInsetsDirectional.only(start: 6, end: 6),
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: _margin),
       decoration: BoxDecoration(
         borderRadius: BorderRadiusDirectional.circular(15),
         boxShadow: boxShadowCheck(boxShadowGeneral(context)),
@@ -74,7 +92,7 @@ class AccountCard extends StatelessWidget {
               decoration: BoxDecoration(
                 borderRadius: BorderRadiusDirectional.circular(15),
                 border: Border.all(
-                  width: 2,
+                  width: _border,
                   color: selected && accountColor != null
                       ? accountColor
                       : Colors.transparent,
@@ -83,22 +101,31 @@ class AccountCard extends StatelessWidget {
               duration: Duration(milliseconds: 450),
               child: Padding(
                 padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: 18, vertical: 13),
+                    horizontal: _padding, vertical: 13),
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    if (accountColor != null)
+                    if (accountColor != null || topIcon != null)
                       PositionedDirectional(
                         end: -11,
                         top: -5,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadiusDirectional.circular(100),
-                            color: accountColor,
-                          ),
-                          width: 20,
-                          height: 20,
-                        ),
+                        child: topIcon != null
+                            ? _icon(context, topIcon!)
+                            : Container(
+                                decoration: BoxDecoration(
+                                  borderRadius:
+                                      BorderRadiusDirectional.circular(100),
+                                  color: accountColor,
+                                ),
+                                width: _markSize,
+                                height: _markSize,
+                              ),
+                      ),
+                    if (bottomIcon != null)
+                      PositionedDirectional(
+                        end: -11,
+                        bottom: -5,
+                        child: _icon(context, bottomIcon!),
                       ),
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -106,24 +133,27 @@ class AccountCard extends StatelessWidget {
                       children: [
                         Padding(
                           padding: EdgeInsetsDirectional.only(
-                              end: accountColor == null ? 0 : 17),
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(
-                                maxWidth: maxNameWidth ?? double.infinity),
-                            child: TextFont(
-                              text: name,
-                              fontWeight: FontWeight.bold,
-                              maxLines: maxNameWidth == null ? null : 1,
-                            ),
+                              end: accountColor == null && topIcon == null
+                                  ? 0
+                                  : _markRoom),
+                          child: TextFont(
+                            text: name,
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
-                        if (maxWidth == null) ...[
-                          amount,
-                          lineText,
-                        ] else ...[
-                          _ShrinkToWidth(fontSize: 17, child: amount),
-                          _ShrinkToWidth(fontSize: 14, child: lineText),
-                        ],
+                        amount,
+                        Padding(
+                          padding: EdgeInsetsDirectional.only(
+                              end: bottomIcon == null ? 0 : _markRoom),
+                          child: maxLineWidth == null
+                              ? lineText
+                              : ConstrainedBox(
+                                  constraints:
+                                      BoxConstraints(maxWidth: maxLineWidth!),
+                                  child: _ShrinkToWidth(
+                                      fontSize: 14, child: lineText),
+                                ),
+                        ),
                       ],
                     ),
                   ],

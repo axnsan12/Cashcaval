@@ -112,10 +112,12 @@ void main() {
     expect(textIn(card, "Meridian Savings"), findsOneWidget);
     expect(textIn(card, "1,250.50"), findsOneWidget);
     expect(textIn(card, "Balance matches"), findsOneWidget);
-    // External accounts have no color of their own.
+    // External accounts have no color of their own, so a bank icon stands in its place.
     AccountCard shown = tester
         .widget(find.descendant(of: card, matching: find.byType(AccountCard)));
     expect(shown.color, isNull);
+    expect(find.descendant(of: card, matching: find.byIcon(Icons.account_balance_rounded)),
+        findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -149,6 +151,32 @@ void main() {
     expect(textIn(card, "2 to review"), findsOneWidget);
     expect(textIn(card, "108.77"), findsOneWidget);
     expect(textIn(card, "Balance"), findsNothing);
+  });
+
+  testWidgets('transactions that do not add up to the balance get a warning sign', (tester) async {
+    MatchingFixture f = await openReviewFixture(tester);
+    ExternalAccount savings = await dbWork(tester, () async {
+      ExternalAccount a = await linkSavings(f);
+      await read(f, a.externalAccountPk, 500);
+      await read(f, f.accountPk, 100, minutesAgo: 5 * 24 * 60);
+      await f.notify([MatchingFixture.row(daysAgo(2), -31.00, "BAKERY ROSE")]);
+      await f.run();
+      // 100 - 31 is 69.
+      await read(f, f.accountPk, 64);
+      return a;
+    });
+    await pumpSection(tester);
+    Finder mark(String pk) => find.byKey(ValueKey("transactions-mismatch-mark-" + pk));
+    Finder card = cardOf(f.accountPk);
+    expect(find.descendant(of: card, matching: mark(f.accountPk)), findsOneWidget);
+    // The status is about the review, and the sign says what else is wrong.
+    expect(textIn(card, "1 to review"), findsOneWidget);
+    expect(find.byTooltip("1 balance doesn't match"), findsOneWidget);
+    Rect amount = tester.getRect(textIn(card, "64"));
+    expect(tester.getRect(mark(f.accountPk)).left, greaterThan(amount.right));
+    // The balance of the other account has no transactions to check it.
+    expect(textIn(cardOf(savings.externalAccountPk), "500 RON"), findsOneWidget);
+    expect(mark(savings.externalAccountPk), findsNothing);
   });
 
   testWidgets('an account without a balance says so instead of showing 0', (tester) async {
@@ -411,10 +439,13 @@ void main() {
       expect(long.height, wallet.height);
       expect(link.height, wallet.height);
       expect(long.top, external.top);
-      // A long name is cut off, and a long amount or status shrinks, so a card never fills the
-      // screen: part of the next one shows beside it.
-      expect(long.width, lessThanOrEqualTo(360 - 48));
+      // A name is never cut off, as on the card of an account. A long status shrinks.
       Finder status = textIn(cardOf(savings.externalAccountPk), "Balance differs by");
+      expect(tester.getRect(status).width, lessThanOrEqualTo(360 - 48 - AccountCard.extraWidth));
+      RenderParagraph name = tester.renderObject(find.descendant(
+          of: textIn(cardOf(savings.externalAccountPk), "Meridian International"),
+          matching: find.byType(RichText)));
+      expect(name.didExceedMaxLines, isFalse);
       for (Finder line in [
         find.descendant(
             of: cardOf(savings.externalAccountPk), matching: find.byType(AmountAccount)),
@@ -436,6 +467,65 @@ void main() {
       expect(label.left, greaterThanOrEqualTo(link.left + 6));
       expect(label.right, lessThanOrEqualTo(link.right - 6));
       expect(label.bottom, lessThanOrEqualTo(link.bottom));
+    });
+  }
+
+  for (double textScale in [0.72, 1.0, 1.3, 1.5, 2.0]) {
+    testWidgets('a linked account has a chain, and a card of the same size, at text scale $textScale',
+        (tester) async {
+      MatchingFixture f = await openReviewFixture(tester);
+      await dbWork(tester, () async {
+        // The name is the widest line of both cards.
+        await f.db.update(f.db.wallets).write(const WalletsCompanion(
+            name: Value("Everyday Spending"),
+            homePageWidgetDisplay: Value([HomePageWidgetDisplay.WalletSwitcher])));
+        ExternalAccount card = (await f.db.externalAccountsDao.getAccount(f.accountPk))!;
+        await f.db.externalAccountsDao.updateAccount(card.copyWith(name: "Everyday Spending"));
+        await f.cashcaval("salary", "Salary", 45, daysAgo(3));
+        await read(f, f.accountPk, 45);
+      });
+      await pumpSection(
+        tester,
+        textScale: textScale,
+        size: const Size(360, 1200),
+        section: ListenableProvider<SelectedWalletPk>.value(
+          value: SelectedWalletPk(selectedWalletPk: "cash"),
+          child: Column(children: [HomePageWalletSwitcher(), HomePageExternalAccounts()]),
+        ),
+      );
+      await settleIo(tester, until: appears(find.byType(WalletEntry)));
+      await settleIo(tester, until: appears(textIn(cardOf(f.accountPk), "45")));
+      Finder walletOf(String pk) => find.byWidgetPredicate(
+          (w) => w is WalletEntry && w.walletWithDetails.wallet.walletPk == pk);
+      Finder iconIn(Finder card, IconData icon) =>
+          find.descendant(of: card, matching: find.byIcon(icon));
+      Finder card = walletOf("card");
+      Finder external = cardOf(f.accountPk);
+      expect(tester.getSize(external), tester.getSize(card));
+
+      // Only the account with an external one has the chain.
+      expect(iconIn(card, Icons.link_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.link_rounded), findsOneWidget);
+      expect(iconIn(external, Icons.account_balance_rounded), findsOneWidget);
+      // The bank icon is where the dot is, and the chain is below it, clear of the line beside it.
+      Rect box = tester.getRect(card);
+      Rect chain = tester.getRect(iconIn(card, Icons.link_rounded));
+      Rect bank = tester.getRect(iconIn(external, Icons.account_balance_rounded));
+      Rect externalBox = tester.getRect(external);
+      Rect dot = tester.getRect(find.descendant(
+          of: card,
+          matching: find.byWidgetPredicate((w) =>
+              w is Container &&
+              w.constraints == BoxConstraints.tightFor(width: 20, height: 20))));
+      expect(bank.shift(box.topLeft - externalBox.topLeft), dot);
+      expect(chain.center.dx, dot.center.dx);
+      expect(box.bottom - chain.bottom, closeTo(dot.top - box.top, 0.01));
+      expect(chain.top, greaterThan(dot.bottom));
+      expect(tester.getRect(textIn(card, "transaction")).right, lessThanOrEqualTo(chain.left));
+
+      await dbWork(tester, () => f.db.externalAccountsDao.unlinkAccount(f.accountPk));
+      await settleIo(tester, until: disappears(find.byIcon(Icons.link_rounded)));
+      expect(card, findsOneWidget);
     });
   }
 

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addWalletPage.dart';
+import 'package:budget/pages/external/externalAccountCards.dart' show externalLinkIcon;
 import 'package:budget/pages/homePage/homePageWalletSwitcher.dart';
 import 'package:budget/pages/transactionFilters.dart';
 import 'package:budget/struct/exchangeRateUpdates.dart';
@@ -10,7 +11,7 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/styleSettings.dart';
 import 'package:budget/widgets/accountCard.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
-import 'package:budget/widgets/balanceCheckCard.dart' show BalanceMismatchMark;
+import 'package:budget/widgets/balanceCheckCard.dart' show BalanceMismatchMark, BalanceWarningIcon;
 import 'package:budget/widgets/fadeIn.dart';
 import 'package:budget/widgets/nameAmountRow.dart';
 import 'package:budget/widgets/navigationFramework.dart';
@@ -59,9 +60,14 @@ class AccountTaps {
 
 class WalletEntry extends StatelessWidget {
   const WalletEntry(
-      {super.key, required this.walletWithDetails, required this.selected});
+      {super.key,
+      required this.walletWithDetails,
+      required this.selected,
+      this.linked = false});
   final WalletWithDetails walletWithDetails;
   final bool selected;
+  // Whether an external account is linked to the account. The card then has a chain in its bottom corner.
+  final bool linked;
 
   @override
   Widget build(BuildContext context) {
@@ -69,24 +75,27 @@ class WalletEntry extends StatelessWidget {
       name: walletWithDetails.wallet.name,
       color: HexColor(walletWithDetails.wallet.colour,
           defaultColor: Theme.of(context).colorScheme.primary),
+      bottomIcon: linked ? externalLinkIcon() : null,
       selected: selected,
-      amount: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Flexible(
-            child: AmountAccount(
-              walletWithDetails: walletWithDetails,
-              textAlign: TextAlign.start,
-              fontSize: 17,
+      amount: BalanceMismatchMark(
+        walletPk: walletWithDetails.wallet.walletPk,
+        builder: (context, mark) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: AmountAccount(
+                walletWithDetails: walletWithDetails,
+                textAlign: TextAlign.start,
+                fontSize: 17,
+              ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsetsDirectional.only(start: 4),
-            child: BalanceMismatchMark(
-              walletPk: walletWithDetails.wallet.walletPk,
-            ),
-          ),
-        ],
+            if (mark != null)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 4),
+                child: mark,
+              ),
+          ],
+        ),
       ),
       line: walletWithDetails.numberTransactions.toString() +
           " " +
@@ -225,7 +234,7 @@ class WalletEntryRow extends StatelessWidget {
       amountWidth: amount.finalWidth(context) +
           (mark == null
               ? 0
-              : BalanceMismatchMark.widthOf(context, 18) + _markEnd),
+              : BalanceWarningIcon.widthOf(context, 18) + _markEnd),
       amount: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

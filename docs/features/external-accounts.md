@@ -191,19 +191,24 @@ of a statement, a period or a balance.
 - **Home page, External Accounts** (EA-58): a row with a card per external account, drawn like the row of
   accounts. It is on by default, directly under the accounts and above the Review Queue; in the double column
   layout the Review Queue is at the top of the right column. A card shows:
-  - the external account's name. Unlike an account's card it has no coloured dot, because external accounts
-    have no colour of their own;
+  - the external account's name. External accounts have no colour of their own, so a bank icon stands where an
+    account's card has its coloured dot. It tells the two cards apart when they have the same name, and
+    they are then of the same size;
   - the bank's balance as the balance check has it (§5.7), so the same value as on the external account's
     page: the balance and not the available credit, with the rows seen after a reading counted in. "No
-    balance yet" when no source reported one and the user recorded none;
+    balance yet" when no source reported one and the user recorded none. A yellow warning sign stands beside
+    it while Transactions ± differs from it (§5.11), whatever the status line says;
   - one status line: "3 to review" while rows wait for review; else "✓ Balance matches", "⚠ Balance differs by
     12.50", or "⚠ 1 balance doesn't match" when only a balance line doesn't (§5.11); else, while the difference
     is only waiting, the day of the last balance ("Balance from Nov 30"). Without a balance, "No transactions
     yet" or "Nothing to review".
 
+  In the row of accounts above, the card of an account with a linked external account has a chain in its bottom
+  corner.
+
   A tap opens the external account's page (EA-05). The row ends with Link External Account, which starts
-  linking (§5.2). A card is always narrower than the screen, so part of the next one shows: a long name is
-  cut off, and a balance or a status line that doesn't fit shrinks. As in the row of accounts, archived
+  linking (§5.2). A card is as wide as its name or its balance, like the card of an account, and a status line
+  shrinks when it would make the card as wide as the screen. As in the row of accounts, archived
   Cashcaval accounts are left out. With no external account to show, the section takes no space, and the
   Review Queue's invitation is the only one.
 - **Home layouts stored by an older version** get both sections once, on the first start after the update, or
@@ -218,7 +223,8 @@ of a statement, a period or a balance.
   equals the old defaults gets the new ones.
 - **Account page** (`pages/walletDetailsPage.dart`): when the account is linked, a status card sits
   under the totals (EA-01). It shows the external account, its sources as badges, the balance check
-  and "N to review". A tap opens the external account page.
+  and "N to review". A tap opens the external account page. When the account isn't linked, the outlined row of
+  the account editor (EA-02) stands in its place and offers to link one.
 - **Edit account** (`pages/addWalletPage.dart`): a new "External account" row next to Correct
   Balance and Transfer Balance (EA-02). Not linked, it reads "Not linked. Mirror a bank account, card
   statement, bank app or other external API." with "Link". Linked: its name and sources, and a tap

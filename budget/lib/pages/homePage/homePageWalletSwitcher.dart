@@ -5,6 +5,8 @@ import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/addWalletPage.dart';
 import 'package:budget/pages/editBudgetPage.dart';
 import 'package:budget/pages/editWalletsPage.dart';
+import 'package:budget/pages/external/externalAccountCards.dart'
+    show LinkedWalletsWatch;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/accountCard.dart';
@@ -30,40 +32,46 @@ class HomePageWalletSwitcher extends StatelessWidget {
     return KeepAliveClientMixin(
       child: Padding(
         padding: const EdgeInsetsDirectional.only(bottom: 13.0),
-        child: TabStreamBuilder<List<WalletWithDetails>>(
-          stream: database.watchAllWalletsWithDetails(
-              homePageWidgetDisplay: HomePageWidgetDisplay.WalletSwitcher,
-              hideArchived: true),
-          builder: (context, snapshot) {
-            if (snapshot.hasData) {
-              return AccountCardRow(
-                children: [
-                  for (WalletWithDetails walletDetails in snapshot.data!)
-                    WalletEntry(
-                      selected: Provider.of<SelectedWalletPk>(context)
-                              .selectedWalletPk ==
-                          walletDetails.wallet.walletPk,
-                      walletWithDetails: walletDetails,
+        // Waits for the links too, so that no card changes its size once they come.
+        child: LinkedWalletsWatch(
+          builder: (context, linkedWalletPks) =>
+              TabStreamBuilder<List<WalletWithDetails>>(
+            stream: database.watchAllWalletsWithDetails(
+                homePageWidgetDisplay: HomePageWidgetDisplay.WalletSwitcher,
+                hideArchived: true),
+            builder: (context, snapshot) {
+              if (snapshot.hasData && linkedWalletPks != null) {
+                return AccountCardRow(
+                  children: [
+                    for (WalletWithDetails walletDetails in snapshot.data!)
+                      WalletEntry(
+                        selected: Provider.of<SelectedWalletPk>(context)
+                                .selectedWalletPk ==
+                            walletDetails.wallet.walletPk,
+                        linked: linkedWalletPks
+                            .contains(walletDetails.wallet.walletPk),
+                        walletWithDetails: walletDetails,
+                      ),
+                    AccountAddCard(
+                      onTap: () {
+                        openBottomSheet(
+                          context,
+                          EditHomePagePinnedWalletsPopup(
+                            homePageWidgetDisplay:
+                                HomePageWidgetDisplay.WalletSwitcher,
+                          ),
+                          useCustomController: true,
+                        );
+                      },
+                      label: "account".tr(),
+                      icon: Icons.format_list_bulleted_add,
                     ),
-                  AccountAddCard(
-                    onTap: () {
-                      openBottomSheet(
-                        context,
-                        EditHomePagePinnedWalletsPopup(
-                          homePageWidgetDisplay:
-                              HomePageWidgetDisplay.WalletSwitcher,
-                        ),
-                        useCustomController: true,
-                      );
-                    },
-                    label: "account".tr(),
-                    icon: Icons.format_list_bulleted_add,
-                  ),
-                ],
-              );
-            }
-            return Container();
-          },
+                  ],
+                );
+              }
+              return Container();
+            },
+          ),
         ),
       ),
     );

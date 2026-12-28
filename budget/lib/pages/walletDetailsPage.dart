@@ -1531,11 +1531,11 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
                                 ),
                               ),
                             ),
-                          // Cashcaval: the external account's status card (EA-01).
+                          // Cashcaval: the external account's status card, or the offer to link one (EA-01).
                           if (widget.wallet != null)
                             SliverToBoxAdapter(
                               child: ExternalAccountStatusCard(
-                                  walletPk: widget.wallet!.walletPk),
+                                  wallet: widget.wallet!),
                             ),
                           // Cashcaval: the linked external account's review count (EA-01).
                           if (widget.wallet != null)

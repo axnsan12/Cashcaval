@@ -3927,6 +3927,8 @@
   "filter-bank-row-linked": "Bank row linked",
   "changelog-bank-row-filter": "Find Transactions Without a Bank Row",
   "changelog-bank-row-filter-description": "Transactions and Search can show only what is linked to a bank row, or only what isn't. The choice is in the list of accounts.",
+  "changelog-linked-accounts": "Linked Accounts on Home",
+  "changelog-linked-accounts-description": "A chain marks the accounts with a linked external account, and a bank icon marks the external accounts. The page of any other account offers to link one.",
   "slate-review-list": "Show in List",
   "notification-diagnostics-send-description": "For duplicate or missing rows. Encrypts the notification log to the developers. You see what goes in it first, and nothing is sent until you confirm.",
   "diagnostics-warning-notifications": "This sends the full text of every logged notification from the apps you picked, also the ones that aren't payments, such as sign-in codes. The transactions made from them are in it too, with their real names and amounts. People and automated tools, including AI coding assistants, may read it.",
