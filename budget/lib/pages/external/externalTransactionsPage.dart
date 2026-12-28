@@ -27,6 +27,7 @@ import 'package:budget/widgets/dateDivider.dart';
 import 'package:budget/widgets/fab.dart';
 import 'package:budget/widgets/fadeIn.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
+import 'package:budget/widgets/globalLoadingProgress.dart' show IndeterminateProgressBar;
 import 'package:budget/widgets/noResults.dart';
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/tappable.dart';
@@ -38,20 +39,10 @@ import 'package:budget/widgets/util/scrollToRow.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
-// The filter chips of the list: every row, only the balances, the rows that the bank lists as pending
-// when there are any, or those that a source of one kind saw. Rows to review are the review queue's.
-const String _allFilter = "all";
+// The filter chips that stand for neither a kind of source nor a match state: the balances, next to the sources, and the
+// payments that the bank lists as pending, next to the states.
 const String _balancesFilter = "balances";
 const String _pendingFilter = "pending";
-
-// Returns whether `transaction` passes the filter chip `filter`.
-bool externalFilterMatches(ExternalTransaction transaction, String filter) {
-  if (filter == _allFilter) return true;
-  if (filter == _balancesFilter) return false;
-  if (filter == _pendingFilter) return pendingAtBank(transaction);
-  return externalSourceKindsOf(transaction.sourceKinds)
-      .any((kind) => kind.name == filter);
-}
 
 // Returns whether `transaction` matches the search: its merchant names contain the text, or one of
 // its amounts starts with the typed number.
@@ -67,10 +58,11 @@ bool externalSearchMatches(ExternalTransaction transaction, String query) {
 // The external transactions of one account, grouped by day (EA-22): the merchant name with the raw
 // text below it, the badges of the sources that saw it, a tag on a payment that the bank lists as
 // pending, voided rows struck through, and the amount with the match state below it. Rows before the clean
-// slate are faint and carry no state. The balances stand among them as lines (EA-49), each checked
-// against the rows since the line before. Filter chips and a search narrow the list, which hides the
-// lines, because the rows left would not add up to them. A tap opens the detail; a long press selects
-// rows to delete (EA-53). "+" inserts a transaction (EA-52), records a balance or sets
+// slate are faint, and linked or ignored. The balances stand among them as lines (EA-49), each checked
+// against the rows since the line before. Two rows of filter chips, for the sources and for the match state, and a search
+// narrow the list. Each row of chips takes several, and a transaction passes when it fits one of each. This hides the
+// lines, because the rows left would not add up to them, unless the user chose them too. A tap opens the detail; a long
+// press selects rows to delete (EA-53). "+" inserts a transaction (EA-52), records a balance or sets
 // a clean slate.
 class ExternalTransactionsPage extends StatefulWidget {
   const ExternalTransactionsPage({
@@ -97,7 +89,10 @@ class ExternalTransactionsPage extends StatefulWidget {
 
 class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
   String search = "";
-  String filter = _allFilter;
+  // The chosen chips of each row, none for everything: `ExternalSourceKind`s and `_balancesFilter`, and
+  // `ExternalMatchState`s and `_pendingFilter`.
+  Set<Object> chosenSources = {};
+  Set<Object> chosenStates = {};
   ExternalMatchStates states = ExternalMatchStates.empty;
   // Null until the first load.
   BalanceCheckData? balances;
@@ -113,15 +108,18 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
 
   late final StreamSubscription<ReviewQueues> watchStates;
 
-  // The rows of the last queue, for the first frame. The balance lines then never stand there without them.
+  // The rows of the last queue, for the first frame.
   List<ExternalTransaction>? firstRows;
+  // Whether the queue has come. The rows wait for it, because the balance lines and the state chips would move them.
+  bool loaded = false;
   String? statementExtension;
 
   // Takes the match states and the balances of the account's queue. Leaves them empty without one, as for an account
   // that was unlinked.
-  void take(ReviewQueues loaded) {
-    ReviewQueue? queue = loaded.queues.firstOrNull?.queue;
-    statementExtension = loaded.queues.firstOrNull?.statementExtension;
+  void take(ReviewQueues queues) {
+    loaded = true;
+    ReviewQueue? queue = queues.queues.firstOrNull?.queue;
+    statementExtension = queues.queues.firstOrNull?.statementExtension;
     states = queue == null ? ExternalMatchStates.empty : matchStatesOf(queue);
     balances = queue?.balances;
     stretch = queue?.stretch;
@@ -136,16 +134,21 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
     if (last != null) {
       take(last);
       firstRows = last.queues.firstOrNull?.queue.newestFirst;
+    } else {
+      // Without a queue the rows still show, only without their states.
+      store.load(accountPk: account.externalAccountPk, beforeSlate: widget.beforeSlate).then((_) {}, onError: (_) {
+        if (mounted) setState(() => loaded = true);
+      });
     }
     watchStates = store
         .watch(accountPk: account.externalAccountPk, beforeSlate: widget.beforeSlate)
-        .listen((loaded) {
+        .listen((queues) {
       if (!mounted) return;
       // Without its clean slate the page has nothing to show.
-      if (widget.beforeSlate != null && loaded.queues.isEmpty) return popRoute(context);
-      if (identical(loaded, last)) return;
-      last = loaded;
-      setState(() => take(loaded));
+      if (widget.beforeSlate != null && queues.queues.isEmpty) return popRoute(context);
+      if (identical(queues, last)) return;
+      last = queues;
+      setState(() => take(queues));
     });
     if (widget.scrollTo != null) {
       goToTarget(rowKey(widget.scrollTo!.externalTransactionPk), widget.scrollTo!.eventDate);
@@ -156,8 +159,8 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
 
   // Scrolls to the row or the line that the page opens at, then flashes it.
   Future<void> goToTarget(Key key, DateTime date) async {
-    // The lines load after the rows, and the search ends when it passes the day without them.
-    while (widget.scrollToBalance != null && balances == null) {
+    // The search ends when it passes the day without the row or the line.
+    while (!loaded || (widget.scrollToBalance != null && balances == null)) {
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted) return;
     }
@@ -192,7 +195,7 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
     return StreamBuilder<List<ExternalTransaction>>(
       stream: transactions,
       initialData: firstRows,
-      builder: (context, snapshot) => page(snapshot.data),
+      builder: (context, snapshot) => page(loaded ? snapshot.data : null),
     );
   }
 
@@ -211,19 +214,30 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
           if (line.status != BalanceLineStatus.before) line,
       ];
     }
-    List<String> filters = [
-      _allFilter,
-      if (lines.isNotEmpty) _balancesFilter,
-      if ((all ?? const []).any(pendingAtBank)) _pendingFilter,
-      for (ExternalSourceKind k in kinds) k.name,
+    List<Object> sourceChips = [if (lines.isNotEmpty) _balancesFilter, ...kinds];
+    Map<Object, int> rowsOfState = {};
+    for (ExternalTransaction t in all ?? const []) {
+      for (Object state in statesOf(t)) {
+        rowsOfState.update(state, (n) => n + 1, ifAbsent: () => 1);
+      }
+    }
+    List<Object> stateChips = [
+      for (Object state in [...ExternalMatchState.values, _pendingFilter])
+        if (rowsOfState.containsKey(state)) state,
     ];
-    if (!filters.contains(filter)) filter = _allFilter;
+    // A chip that went, such as that of a state without rows, narrows nothing.
+    Set<Object> sources = chosenSources.intersection({...sourceChips});
+    Set<Object> matchStates = chosenStates.intersection({...stateChips});
+    bool passes(ExternalTransaction t) =>
+        (sources.isEmpty || externalSourceKindsOf(t.sourceKinds).any(sources.contains)) &&
+        (matchStates.isEmpty || statesOf(t).any(matchStates.contains)) &&
+        externalSearchMatches(t, search);
     List<ExternalTransaction> shown = [
       for (ExternalTransaction t in all ?? const [])
-        if (externalFilterMatches(t, filter) && externalSearchMatches(t, search))
-          t,
+        if (passes(t)) t,
     ];
-    if (search.trim().isNotEmpty || (filter != _allFilter && filter != _balancesFilter)) lines = [];
+    bool filtered = sources.isNotEmpty || matchStates.isNotEmpty;
+    if (search.trim().isNotEmpty || (filtered && !sources.contains(_balancesFilter))) lines = [];
     bool empty = shown.isEmpty && lines.isEmpty;
     List<ExternalTransaction> chosen = [
       for (ExternalTransaction t in shown)
@@ -251,11 +265,31 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
         ),
         slivers: [
           SliverToBoxAdapter(child: searchField()),
-          SliverToBoxAdapter(child: filterChips(filters)),
-          if (all != null && empty)
+          // A single source, or one state that every row has, narrows nothing.
+          if (sourceChips.length > 1)
+            SliverToBoxAdapter(
+              child: filterChips(
+                key: const ValueKey("external-transactions-filters"),
+                chips: sourceChips,
+                chosen: sources,
+                onChanged: (chosen) => chosenSources = chosen,
+              ),
+            ),
+          if (stateChips.length > 1 || rowsOfState.values.any((n) => n < all!.length))
+            SliverToBoxAdapter(
+              child: filterChips(
+                key: const ValueKey("external-transactions-states"),
+                chips: stateChips,
+                chosen: matchStates,
+                onChanged: (chosen) => chosenStates = chosen,
+              ),
+            ),
+          if (all == null)
+            SliverToBoxAdapter(child: IndeterminateProgressBar())
+          else if (empty)
             SliverToBoxAdapter(
               child: NoResults(
-                message: all.isEmpty && filter == _allFilter && search.trim().isEmpty
+                message: all.isEmpty && !filtered && search.trim().isEmpty
                     ? "external-transactions-none".tr()
                     : "external-transactions-no-match".tr(),
               ),
@@ -307,19 +341,43 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
     );
   }
 
-  Widget filterChips(List<String> filters) {
-    return SelectChips<String>(
-      key: ValueKey("external-transactions-filters"),
-      items: filters,
-      wrapped: true,
-      allowMultipleSelected: false,
-      getSelected: (item) => item == filter,
-      onSelected: (item) => setState(() => filter = item),
+  // What the state chips go by: what the row of `t` says, and both for a linked row that awaits its statement.
+  Set<Object> statesOf(ExternalTransaction t) {
+    String pk = t.externalTransactionPk;
+    ExternalMatchState? state = states.states[pk];
+    return {
+      if (state != null) state,
+      if (state == ExternalMatchState.awaiting && states.linked.contains(pk)) ExternalMatchState.linked,
+      if (pendingAtBank(t)) _pendingFilter,
+    };
+  }
+
+  // A row of chips to choose several of.
+  Widget filterChips({
+    required Key key,
+    required List<Object> chips,
+    required Set<Object> chosen,
+    required ValueChanged<Set<Object>> onChanged,
+  }) {
+    return SelectChips<Object>(
+      key: key,
+      items: chips,
+      getSelected: chosen.contains,
+      onSelected: (item) => setState(() => onChanged({
+            ...chosen.where((o) => o != item),
+            if (!chosen.contains(item)) item,
+          })),
+      // The colours of the badges and of the states on the rows.
+      getCustomBorderColor: (item) => switch (item) {
+        ExternalSourceKind kind => externalSourceColor(kind),
+        ExternalMatchState state => externalMatchStateColor(context, state).withValues(alpha: 0.6),
+        _ => null,
+      },
       getLabel: (item) => switch (item) {
-        _allFilter => "all".tr(),
         _balancesFilter => "external-transactions-filter-balances".tr(),
-        _pendingFilter => "external-transactions-filter-pending".tr(),
-        _ => externalSourceKindName(ExternalSourceKind.values.byName(item)),
+        ExternalSourceKind kind => externalSourceKindName(kind),
+        ExternalMatchState state => externalMatchStateName(state),
+        _ => "external-transactions-filter-pending".tr(),
       },
     );
   }
@@ -624,7 +682,7 @@ class ExternalTransactionRow extends StatelessWidget {
                     maxLines: 2,
                     textColor: faint,
                   ),
-                if (state != null && !beforeSlate)
+                if (state != null)
                   TextFont(
                     key: ValueKey("external-row-state"),
                     text: externalMatchStateLabel(state!),

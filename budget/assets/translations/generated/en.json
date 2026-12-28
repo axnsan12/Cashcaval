@@ -1827,7 +1827,7 @@
   "external-source-statements": "Statements",
   "external-source-bank": "Bank connection",
   "external-source-notifications": "Notifications",
-  "external-source-scan": "Scan of the bank's app",
+  "external-source-scan": "App scan",
   "external-source-api": "Other API",
   "external-source-manual": "By hand",
   "external-badge-bank": "Bank",
@@ -2205,7 +2205,6 @@
   "external-transaction-rule-edit": "Edit Rule",
   "external-transaction-rule-add": "Add a Rule",
   "external-state-linked": "✓ Linked",
-  "external-state-added": "✓ Added",
   "external-state-suggested": "? Suggested",
   "external-state-unmatched": "• Unmatched",
   "external-state-awaiting": "◷ Awaiting statement",
@@ -3906,5 +3905,7 @@
   "merge-lines-fit": "{} of {} lines fit",
   "merge-budgets-differ": "Items have different budgets. None is kept.",
   "merge-goals-differ": "Items have different goals. None is kept.",
-  "merge-links-differ": "Items are linked to different transactions. No link is kept."
+  "merge-links-differ": "Items are linked to different transactions. No link is kept.",
+  "changelog-external-filters": "More Filters for Bank Rows",
+  "changelog-external-filters-description": "Choose several sources at once, and only the rows that are linked, unmatched or in conflict"
 }

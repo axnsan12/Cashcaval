@@ -815,13 +815,18 @@ A list per external account, grouped by day like the transactions list:
 - **Status**: a "pending" tag on a payment that the bank itself lists as pending, in its connection or
   its app; void rows struck through. Neither a notification nor the user tells whether the bank booked the
   payment, so a payment that only they reported carries no status.
-- **Right side**: the amount, and the match state: ✓ Linked, ✓ Added, ? Suggested, • Unmatched,
+- **Right side**: the amount, and the match state: ✓ Linked, ? Suggested, • Unmatched,
   ◷ Awaiting statement, ⚠ Conflict, – Ignored, – Cancelled out ([cancelled-pairs.md](cancelled-pairs.md)). Rows
-  before the clean slate are faint and carry no state. Cancelled-out rows are as faint.
+  before the clean slate are faint. Nothing waits for the user there, so a row that isn't linked says – Ignored, as if the
+  user had ignored it. Cancelled-out rows are as faint. A row that Cashcaval added a
+  transaction from says ✓ Linked too. The detail tells the two apart.
 - **Balances** stand among the rows as lines (EA-49, §5.11).
-- **Filters**: All, Balances while there are any, Pending while the bank lists any payment as pending, and one
-  chip per source. Search by merchant or amount.
-  Rows to review are the review queue's (§5.6), so the list has no filter for them.
+- **Filters**: two rows of chips that scroll sideways, each to choose several from. The first has Balances while
+  there are any, and one chip per source, outlined in the colour of its badge. The second has the match states that the
+  rows have, in their colours, and Pending while the bank lists any payment as pending. A row shows when one of its sources and its state are chosen; a
+  row of chips without a choice lets everything pass. A linked row that awaits its statement counts as both. Search by
+  merchant or amount.
+- **Loading**: the rows wait for their states and the balances, so that nothing moves them (§7.10).
 - **Opened at a row**: "Go to Transaction" of the review queue (§5.6) opens the list scrolled to one row,
   which flashes. The account page opens it in the same way at a balance line that doesn't match. Without the row in the list, the list stops around its date.
 
@@ -1332,8 +1337,8 @@ the status:
 **Balance history** (EA-40) lists the same balances as the lines, clean slates included, and leaves out the
 same ones. It goes on comparing each with Cashcaval's account.
 
-Lines show under All and under a new **Balances** filter, and are left out while another filter or a search
-hides rows, since the rows on screen would not add up to them.
+Lines show without a filter and under the **Balances** filter, and are left out while another filter or a search
+hides rows, since the rows on screen would not add up to them. With Balances and a source chosen, both show.
 
 **A tap on a line** opens its sheet: the clean slate's own (EA-51), or that of the
 balance (EA-50), with the calculation: the balance before, the transactions since, what they add up to, the

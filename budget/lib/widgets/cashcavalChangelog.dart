@@ -129,6 +129,11 @@ const List<CashcavalChange> nextVersionChanges = [
     Icons.flag_rounded,
   ),
   CashcavalChange(
+    "changelog-external-filters",
+    "changelog-external-filters-description",
+    Icons.filter_list_rounded,
+  ),
+  CashcavalChange(
     "changelog-items-on-page",
     "changelog-items-on-page-description",
     Icons.call_split_rounded,

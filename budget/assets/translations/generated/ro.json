@@ -1827,7 +1827,7 @@
   "external-source-statements": "Extrase",
   "external-source-bank": "Conexiune bancară",
   "external-source-notifications": "Notificări",
-  "external-source-scan": "Scanarea aplicației băncii",
+  "external-source-scan": "Scanarea aplicației",
   "external-source-api": "Alt API",
   "external-source-manual": "Manual",
   "external-badge-bank": "Bancă",
@@ -2205,7 +2205,6 @@
   "external-transaction-rule-edit": "Editează regula",
   "external-transaction-rule-add": "Adaugă o regulă",
   "external-state-linked": "✓ Legată",
-  "external-state-added": "✓ Adăugată",
   "external-state-suggested": "? Sugerată",
   "external-state-unmatched": "• Fără pereche",
   "external-state-awaiting": "◷ Așteaptă extrasul",
@@ -3906,5 +3905,7 @@
   "merge-lines-fit": "Încap {} din {} rânduri",
   "merge-budgets-differ": "Articolele au bugete diferite. Nu se păstrează niciunul.",
   "merge-goals-differ": "Articolele au obiective diferite. Nu se păstrează niciunul.",
-  "merge-links-differ": "Articolele sunt legate de tranzacții diferite. Nu se păstrează nicio legătură."
+  "merge-links-differ": "Articolele sunt legate de tranzacții diferite. Nu se păstrează nicio legătură.",
+  "changelog-external-filters": "Mai multe filtre pentru rândurile bancare",
+  "changelog-external-filters-description": "Alege mai multe surse deodată și doar rândurile legate, fără pereche sau în conflict"
 }

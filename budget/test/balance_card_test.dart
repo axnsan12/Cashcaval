@@ -19,6 +19,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'helpers/filter_chips.dart';
 import 'helpers/check_input.dart';
 import 'helpers/slate_fixture.dart';
 import 'helpers/statement_harness.dart';
@@ -408,15 +409,14 @@ void main() {
       phoneScreen(tester, height: 3000);
       await seed(tester);
       await openList(tester);
-      await tester.tap(find.text("Balances"));
-      await settle(tester);
+      await tapChipIn(tester, "external-transactions-filters", "Balances");
       expect(find.byType(BalanceLineRow), findsNWidgets(5));
       expect(find.byType(ExternalTransactionRow), findsNothing);
-      await tester.tap(find.text("Notifications"));
-      await settle(tester);
+      await tapChipIn(tester, "external-transactions-filters", "Balances");
+      await tapChipIn(tester, "external-transactions-filters", "Notifications");
       expect(find.byType(BalanceLineRow), findsNothing);
       expect(find.byType(ExternalTransactionRow), findsNWidgets(3));
-      await tester.tap(find.text("All").last);
+      await tapChipIn(tester, "external-transactions-filters", "Notifications");
       await tester.enterText(find.byType(EditableText).first, "luna");
       await settle(tester);
       expect(find.byType(BalanceLineRow), findsNothing);

@@ -170,6 +170,13 @@ void main() {
       expect(inKey("external-balance-r2", "Before the clean slate"), findsOneWidget);
       ExternalTransactionRow old = tester.widget(find.byType(ExternalTransactionRow).first);
       expect(old.beforeSlate, isTrue);
+      // Nothing waits before it, so a row there is linked or ignored.
+      Finder stateOf(String name) => find.descendant(
+            of: find.ancestor(of: find.text(name), matching: find.byType(ExternalTransactionRow)),
+            matching: find.byKey(const ValueKey("external-row-state")),
+          );
+      expect(find.descendant(of: stateOf("Phone bill"), matching: find.text("✓ Linked")), findsOneWidget);
+      expect(find.descendant(of: stateOf("Card fee"), matching: find.text("– Ignored")), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

@@ -18,6 +18,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'helpers/filter_chips.dart';
 import 'helpers/matching_fixture.dart';
 import 'helpers/review_harness.dart';
 import 'helpers/statement_harness.dart' show setUpStatementTests;
@@ -308,9 +309,21 @@ void main() {
     expect(stateOf(cafe), "? Suggested");
     expect(stateOf(fee), "• Unmatched");
 
-    // Rows to review are the review queue's, so the list has no filter for them.
-    expect(find.widgetWithText(ChoiceChip, "To Review"), findsNothing);
-    expect(find.widgetWithText(ChoiceChip, "Unmatched"), findsNothing);
+    // The chips of the match states take several, with the rows of any of them.
+    Future<void> tapState(String name) => tapChipIn(tester, "external-transactions-states", name);
+
+    List<bool> shown() => [for (ExternalTransaction x in [zip, cafe, fee]) rowOf(x).evaluate().isNotEmpty];
+    await tapState("Unmatched");
+    expect(shown(), [false, false, true]);
+    await tapState("Linked");
+    expect(shown(), [true, false, true]);
+    // Only transactions of a chosen source and of a chosen state are left.
+    await tapChipIn(tester, "external-transactions-filters", "Notifications");
+    expect(shown(), [true, false, true]);
+    await tapState("Linked");
+    await tapState("Unmatched");
+    expect(shown(), [true, true, true]);
+    await tapChipIn(tester, "external-transactions-filters", "Notifications");
 
     // A suggested row's detail shows its suggestion card above Add or Link.
     await tester.tap(rowOf(cafe));

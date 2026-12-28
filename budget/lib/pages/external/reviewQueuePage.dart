@@ -46,7 +46,6 @@ import 'package:flutter/material.dart';
 
 enum ExternalMatchState {
   linked,
-  added,
   suggested,
   unmatched,
   awaiting,
@@ -56,7 +55,7 @@ enum ExternalMatchState {
   cancelledOut,
 }
 
-// The match state of each external transaction that a queue is about. The others have none.
+// The match state of the external transactions of a queue's account. Voided ones have none.
 class ExternalMatchStates {
   const ExternalMatchStates({required this.states, required this.linked});
 
@@ -71,17 +70,27 @@ class ExternalMatchStates {
 }
 
 // Returns the match states of a queue's account. A conflict wins over everything; then cancelled out and ignored;
-// then awaiting the next statement; then linked or added, suggested and unmatched.
+// then awaiting the next statement; then linked, suggested and unmatched.
 ExternalMatchStates matchStatesOf(ReviewQueue queue) {
   Map<String, ExternalMatchState> states = {};
   Set<String> awaiting = {};
   Set<String> linked = {};
   for (ExternalTransaction x in queue.state.transactions.values) {
     String pk = x.externalTransactionPk;
-    if (!queue.covers(pk)) continue;
-    if (queue.state.isAwaiting(pk)) awaiting.add(pk);
     EffectiveLink? link = queue.state.links[pk];
     if (link != null) linked.add(pk);
+    if (!queue.covers(pk)) {
+      // Nothing waits here, such as before the clean slate. What isn't linked is as good as ignored.
+      if (queue.state.pairs.containsKey(pk)) {
+        states[pk] = ExternalMatchState.cancelledOut;
+      } else if (link != null) {
+        states[pk] = ExternalMatchState.linked;
+      } else if (x.status != ExternalRowStatus.voided) {
+        states[pk] = ExternalMatchState.ignored;
+      }
+      continue;
+    }
+    if (queue.state.isAwaiting(pk)) awaiting.add(pk);
     ExternalMatchDecision? decision = queue.state.decisions[pk];
     if (queue.state.pairs.containsKey(pk)) {
       states[pk] = ExternalMatchState.cancelledOut;
@@ -90,9 +99,7 @@ ExternalMatchStates matchStatesOf(ReviewQueue queue) {
     } else if (awaiting.contains(pk)) {
       states[pk] = ExternalMatchState.awaiting;
     } else if (link != null) {
-      states[pk] = link.origin == LinkOrigin.created
-          ? ExternalMatchState.added
-          : ExternalMatchState.linked;
+      states[pk] = ExternalMatchState.linked;
     }
   }
   for (SuggestionCard card in queue.suggested) {
@@ -109,7 +116,7 @@ ExternalMatchStates matchStatesOf(ReviewQueue queue) {
   }
   for (ConflictCard card in queue.conflicts) {
     for (ReviewRow row in [card.row, ...card.groupRows]) {
-      states[row.pk] = ExternalMatchState.conflict;
+      if (queue.covers(row.pk)) states[row.pk] = ExternalMatchState.conflict;
     }
   }
   return ExternalMatchStates(states: states, linked: linked);
@@ -117,7 +124,6 @@ ExternalMatchStates matchStatesOf(ReviewQueue queue) {
 
 String externalMatchStateLabel(ExternalMatchState state) => switch (state) {
   ExternalMatchState.linked => "external-state-linked".tr(),
-  ExternalMatchState.added => "external-state-added".tr(),
   ExternalMatchState.suggested => "external-state-suggested".tr(),
   ExternalMatchState.unmatched => "external-state-unmatched".tr(),
   ExternalMatchState.awaiting => "external-state-awaiting".tr(),
@@ -126,10 +132,13 @@ String externalMatchStateLabel(ExternalMatchState state) => switch (state) {
   ExternalMatchState.cancelledOut => "external-state-cancelled-out".tr(),
 };
 
+// The label without its symbol, for a chip that has a check mark of its own.
+String externalMatchStateName(ExternalMatchState state) =>
+    externalMatchStateLabel(state).replaceFirst(RegExp(r"^\S\s"), "");
+
 Color externalMatchStateColor(BuildContext context, ExternalMatchState state) =>
     switch (state) {
-      ExternalMatchState.linked ||
-      ExternalMatchState.added => getColor(context, "incomeAmount"),
+      ExternalMatchState.linked => getColor(context, "incomeAmount"),
       ExternalMatchState.suggested => Theme.of(context).colorScheme.primary,
       ExternalMatchState.unmatched => getColor(context, "warningOrange"),
       ExternalMatchState.awaiting => getColor(context, "unPaidUpcoming"),

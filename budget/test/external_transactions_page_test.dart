@@ -1,5 +1,6 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart' show pushRoute;
+import 'package:budget/pages/external/balanceLineRow.dart' show BalanceLineRow;
 import 'package:budget/pages/external/externalTransactionPage.dart';
 import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/widgets/dateDivider.dart';
@@ -7,6 +8,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'helpers/filter_chips.dart';
 import 'helpers/statement_harness.dart';
 
 // The external transactions list (EA-22) and the detail (EA-23), on invented rows of "Meridian
@@ -248,10 +250,6 @@ void main() {
         textScale: textScale,
       );
 
-  // SelectChips keeps an invisible copy of its first chip for measuring, so the last match is the
-  // chip on screen.
-  Finder chip(String label) => find.widgetWithText(ChoiceChip, label).last;
-
   Finder rowOf(String pk) => find.byKey(ValueKey("external-row-$pk"));
 
   Set<String> shownRows() => {
@@ -368,14 +366,28 @@ void main() {
     Set<String> all = {"e-cafe", "e-zip", "e-fresh", "e-stream", "e-petro"};
     expect(shownRows(), all);
 
-    await tester.tap(chip("Notifications"));
-    await settle(tester, rounds: 2);
-    expect(shownRows(), {"e-cafe", "e-zip"});
+    Future<void> tapChip(String label) => tapChipIn(tester, "external-transactions-filters", label);
 
-    await tester.tap(chip("All"));
-    await settle(tester, rounds: 2);
+    Finder lines = find.byType(BalanceLineRow);
+    expect(lines, findsWidgets);
+    await tapChip("Notifications");
+    expect(shownRows(), {"e-cafe", "e-zip"});
+    // The rows left would not add up to the balances.
+    expect(lines, findsNothing);
+    // Several sources at once show what any of them saw.
+    await tapChip("Statements");
     expect(shownRows(), all);
-    expect(find.text("Statements"), findsOneWidget);
+    await tapChip("Notifications");
+    expect(shownRows(), all.difference({"e-cafe"}));
+    await tapChip("Balances");
+    expect(shownRows(), all.difference({"e-cafe"}));
+    expect(lines, findsWidgets);
+    await tapChip("Statements");
+    expect(shownRows(), isEmpty);
+    expect(lines, findsWidgets);
+
+    await tapChip("Balances");
+    expect(shownRows(), all);
 
     await searchFor(tester, "fresh");
     expect(shownRows(), {"e-fresh"});
@@ -420,11 +432,10 @@ void main() {
     Finder tag = find.byKey(const ValueKey("external-pending-tag"));
     expect(tag, findsOneWidget);
     expect(find.descendant(of: rowOf("e-hold"), matching: tag), findsOneWidget);
-    await tester.tap(chip("Pending"));
-    await settle(tester, rounds: 2);
+    await tapChipIn(tester, "external-transactions-states", "Pending");
     expect(shownRows(), {"e-hold"});
-    await tester.tap(chip("All"));
-    await settle(tester, rounds: 2);
+    await tapChipIn(tester, "external-transactions-states", "Pending");
+    expect(shownRows(), hasLength(greaterThan(1)));
 
     await tester.tap(rowOf("e-cafe"));
     await settle(tester);
