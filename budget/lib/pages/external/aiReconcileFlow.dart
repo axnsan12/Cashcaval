@@ -1,5 +1,6 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/pages/external/externalTransactionPage.dart' show externalDateText;
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/aiSuggestionsPage.dart';
 import 'package:budget/pages/external/reviewActions.dart' show ReviewOption, reviewSnackbar;
@@ -8,10 +9,12 @@ import 'package:budget/struct/diagnostics/diagnosticsBundle.dart';
 import 'package:budget/struct/external/aiReconcile.dart';
 import 'package:budget/struct/external/aiReconcileDiagnostics.dart';
 import 'package:budget/struct/external/aiSuggestionStore.dart';
-import 'package:budget/struct/external/reconcilePairs.dart';
+import 'package:budget/struct/external/reconcileConversation.dart';
+import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/struct/ai/aiClient.dart';
 import 'package:budget/struct/ai/aiProviders.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
+import 'package:budget/struct/ai/aiSettings.dart' show aiModelNeedsTraining, decisionModelBeside;
 import 'package:budget/widgets/askAiSheet.dart';
 import 'package:budget/widgets/diagnosticsSheet.dart' show openSendToDevelopers;
 import 'package:budget/widgets/framework/popupFramework.dart';
@@ -20,78 +23,74 @@ import 'package:budget/widgets/openPopup.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
-// Asking Gemini which of the rows that Cashcaval could not pair belong together (EA-46,
+// Asking AI which of the rows that Cashcaval could not pair belong together (EA-46,
 // docs/features/external-accounts.md §5.6, §7.8, §11.2). Every request starts from the user's tap on
 // "Ask AI" in the review queue's row actions or in the balance check, and goes through the Ask AI
-// sheet that lists what is sent.
+// sheet that lists what is sent. A text model gets the rows and can ask for more of them
+// (reconcileConversation.dart). Its suggestions stay on the device until the user clears them.
 
-// Thrown when a request still holds the name of a person. Nothing is sent.
-class ReconcileLeakException implements Exception {
-  const ReconcileLeakException(this.names);
-  final List<String> names;
-
-  @override
-  String toString() => "ReconcileLeakException(${names.length} names)";
-}
-
-// Sends the questions of `request`, which ask about `candidates`, and stores the suggestions that follow
-// from the answers on the device. The leak check runs here again, so no path sends a request that holds a
-// person's name, unless the user turned hiding off for this request (`hidden` false). Throws a
-// ReconcileLeakException for a leak and an AiException for a failed call or an unreadable answer.
-// Once `cancellation` is cancelled, nothing of the answer is kept, so the suggestions and the attempt of
-// an earlier request stay.
-Future<ReconcileOutcome> sendReconcileRequest(
-  AiRequest request,
-  List<ReconcileCandidate> candidates,
-  ReconcileInput input, {
-  AiClient? client,
+// Runs `conversation`, or goes on with it, and stores what follows from it for each account that it asks about. Throws an
+// AiException for a failed call or when no findings come, and a ReconcileLeakException before a person's name would go
+// out in the rows that the model asks for. Once `cancellation` is cancelled, nothing of the answer is kept, so the
+// suggestions and the attempt of an earlier question stay.
+Future<Map<String, ReconcileOutcome>> sendReconcileConversation(
+  ReconcileConversation conversation, {
+  ReconcileConverse converse = converseAi,
+  ReconcileDecide decide = decideAi,
   AiSuggestionStore? store,
   DateTime? now,
   AiCancellation? cancellation,
-  bool hidden = true,
 }) async {
   bool cancelled() => cancellation?.isCancelled ?? false;
-  if (hidden) {
-    List<String> leaks = reconcileRequestLeaks(request, input.knownNames);
-    if (leaks.isNotEmpty) throw ReconcileLeakException(leaks);
-  }
   DateTime at = now ?? DateTime.now();
-  AiDecisions decisions;
+  ReconcileCase subject = conversation.scribe.subject;
+  void record(Map<String, ReconcileOutcome>? outcomes, Object? error) {
+    String? said = conversation.transcript;
+    if (said == null && error is AiException) said = error.answer;
+    for (ReconcileAccount account in subject.askedAccounts) {
+      _recordAttempt(conversation.request, account.input, at, said, outcomes?[account.pk], error,
+          conversation.scribe.hidden);
+    }
+  }
+
+  ReconcileAnswer answer;
   try {
-    decisions = await decideAi(request, client: client, cancellation: cancellation);
+    answer = await conversation.run(
+      converse: converse,
+      decide: decide,
+      cancellation: cancellation,
+      onFetched: (rows) =>
+          cancellation?.progress.value = externalCount("gemini-reconcile-more-sent", rows),
+    );
   } catch (error) {
-    String? answer = error is AiException ? error.answer : null;
-    if (!cancelled()) _recordAttempt(request, input, at, answer, null, error, hidden);
+    if (!cancelled()) record(null, error);
     rethrow;
   }
-  ReconcileOutcome outcome = reconcileOutcome(candidates, decisions.yes, input, now: at);
-  if (cancelled()) return outcome;
-  _recordAttempt(request, input, at, decisions.text, outcome, null, hidden);
-  await _keep(outcome, input, decisions.yes.length, store ?? aiSuggestionStore, at);
-  return outcome;
-}
-
-// Stores `outcome` in place of the account's earlier suggestions.
-Future<void> _keep(
-  ReconcileOutcome outcome,
-  ReconcileInput input,
-  int asked,
-  AiSuggestionStore store,
-  DateTime at,
-) =>
-    store.replacePending(
-      input.accountPk,
+  Map<String, ReconcileOutcome> outcomes = subject.outcomesOf(answer.findings, now: at);
+  if (cancelled()) return outcomes;
+  record(outcomes, null);
+  for (ReconcileAccount account in subject.askedAccounts) {
+    ReconcileOutcome outcome = outcomes[account.pk]!;
+    // The earlier suggestions of the account give way.
+    await (store ?? aiSuggestionStore).replacePending(
+      account.pk,
       outcome.suggestions,
       ReconcileRun(
         at: at,
-        bankRows: input.banks.length,
-        cashcavalRows: input.cashcaval.length,
-        asked: asked,
+        bankRows: account.input.banks.length,
+        cashcavalRows: account.input.cashcaval.length,
+        asked: subject.fits.where((fit) => fit.rows.any((row) => row.accountPk == account.pk)).length,
         missing: outcome.missing,
         breakdown: outcome.breakdown,
         difference: outcome.difference,
+        found: outcome.suggestions.length,
+        model: conversation.isReported ? conversation.request.model : conversation.request.first!.model,
+        advice: answer.advice,
       ),
     );
+  }
+  return outcomes;
+}
 
 // Keeps the request and its answer in memory, so that a problem with the answer can be sent to the
 // developers.
@@ -103,7 +102,6 @@ void _recordAttempt(AiRequest request, ReconcileInput input, DateTime at, String
       request: request,
       bankRows: input.banks.length,
       cashcavalRows: input.cashcaval.length,
-      otherRows: input.others.length,
       hadDifference: input.difference != null,
       hidden: hidden,
       at: at,
@@ -146,103 +144,170 @@ Future<void> sendReconcileToDevelopers(BuildContext context, String accountPk) a
   );
 }
 
-// Opens the sheet that offers the suggestions kept on the device, or to ask again. Returns true to open
-// them, false to ask again, and null when the user closes it.
-Future<bool?> _savedOrAsk(BuildContext context, int saved) async {
+// What a tap on "Ask AI" for one account opens or asks about.
+enum _AskScope { saved, account, everyAccount }
+
+// Lets the user pick between the suggestions of `account` kept on the device, a question about it, and one about it and
+// the other accounts of `queues`, the queues with rows to review. Returns null when the user closes the sheet.
+Future<_AskScope?> _pickScope(
+  BuildContext context,
+  ExternalAccount account, {
+  required int saved,
+  required List<ReviewAccountQueue> queues,
+}) async {
+  int rowsOf(Iterable<ReviewAccountQueue> of) => of.fold(0, (sum, q) => sum + q.queue.badgeCount);
+  int own = rowsOf(queues.where((q) => q.account.externalAccountPk == account.externalAccountPk));
+  int others = queues.where((q) => q.account.externalAccountPk != account.externalAccountPk).length;
   dynamic picked = await openBottomSheet(
     context,
     PopupFramework(
-      title: "gemini-reconcile-saved".tr(),
+      title: (others > 0 ? "ask-gemini" : "gemini-reconcile-saved").tr(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ReviewOption(
-            key: const ValueKey("gemini-open-saved"),
-            icon: externalIcon(Icons.auto_awesome_outlined, Icons.auto_awesome_rounded),
-            title: externalCount("gemini-reconcile-open-saved", saved),
-            onTap: () => popRoute(context, true),
-          ),
-          ReviewOption(
-            key: const ValueKey("gemini-ask-new"),
-            icon: externalIcon(Icons.refresh_outlined, Icons.refresh_rounded),
-            title: "gemini-ask-again".tr(),
-            onTap: () => popRoute(context, false),
-          ),
+          if (saved > 0)
+            ReviewOption(
+              key: const ValueKey("gemini-open-saved"),
+              icon: externalIcon(Icons.auto_awesome_outlined, Icons.auto_awesome_rounded),
+              title: externalCount("gemini-reconcile-open-saved", saved),
+              onTap: () => popRoute(context, _AskScope.saved),
+            ),
+          if (others == 0)
+            ReviewOption(
+              key: const ValueKey("gemini-ask-new"),
+              icon: externalIcon(Icons.refresh_outlined, Icons.refresh_rounded),
+              title: "gemini-ask-again".tr(),
+              onTap: () => popRoute(context, _AskScope.account),
+            )
+          else ...[
+            ReviewOption(
+              key: const ValueKey("gemini-ask-account"),
+              icon: externalIcon(Icons.account_balance_outlined, Icons.account_balance_rounded),
+              title: "gemini-ask-this-account".tr(),
+              description: [account.name, if (own > 0) externalCount("review-count", own)].join(" · "),
+              onTap: () => popRoute(context, _AskScope.account),
+            ),
+            ReviewOption(
+              key: const ValueKey("gemini-ask-every-account"),
+              icon: externalIcon(Icons.account_tree_outlined, Icons.account_tree_rounded),
+              title: "gemini-ask-every-account".tr(),
+              description: [
+                "gemini-reconcile-accounts".tr(args: [(others + 1).toString()]),
+                externalCount("review-count", rowsOf(queues)),
+              ].join(" · "),
+              onTap: () => popRoute(context, _AskScope.everyAccount),
+            ),
+          ],
           SizedBox(height: 6),
         ],
       ),
     ),
   );
-  return picked is bool ? picked : null;
+  return picked is _AskScope ? picked : null;
 }
-
-// Describes the questions of a request, for the Ask AI sheet.
-String _questionsSummary(int candidates) => candidates > reconcileQuestionLimit
-    ? "gemini-reconcile-questions-limited".tr(namedArgs: {
-        "asked": reconcileQuestionLimit.toString(),
-        "all": candidates.toString(),
-      })
-    : externalCount("gemini-reconcile-questions", candidates);
 
 const String _hideOption = "hide-names-and-numbers";
 
-// Asks Gemini about the unmatched rows of `account` and opens its suggestions. `focusPk` puts one
-// bank row first. With `showSuggestions` false, the flow returns after storing the answer, for a
-// page that already shows them. Returns whether there is something new to show.
-Future<bool> askAiToReconcile(
+// Asks AI about the unmatched rows of `account`, or of every account with rows to review when the user picks that, and
+// shows the suggestions. `focusPk` puts one bank row first. `onAnswer` shows them in place of a new page, for a page
+// of suggestions that is open already: it gets the account, or null for every one.
+Future<void> askAiToReconcile(
   BuildContext context,
   ExternalAccount account, {
   String? focusPk,
-  bool showSuggestions = true,
+  void Function(String? externalAccountPk)? onAnswer,
 }) async {
-  if (showSuggestions) {
-    int saved = (await aiSuggestionStore.pending(account.externalAccountPk)).length;
-    if (saved > 0 && context.mounted) {
-      bool? open = await _savedOrAsk(context, saved);
-      if (open == null || !context.mounted) return false;
-      if (open) {
-        await pushRoute(context, AiSuggestionsPage(externalAccountPk: account.externalAccountPk));
-        return false;
-      }
-    }
+  String pk = account.externalAccountPk;
+  // The page with the suggestions doesn't offer to open them.
+  int saved = onAnswer == null ? (await aiSuggestionStore.pending(pk)).length : 0;
+  List<ReviewAccountQueue> queues = [
+    for (ReviewAccountQueue q in (await ReviewStore.of(database).load()).queues)
+      if (q.queue.badgeCount > 0) q,
+  ];
+  List<ExternalAccount> others = [
+    for (ReviewAccountQueue q in queues)
+      if (q.account.externalAccountPk != pk) q.account,
+  ];
+  if (!context.mounted) return;
+  _AskScope? scope = saved > 0 || others.isNotEmpty
+      ? await _pickScope(context, account, saved: saved, queues: queues)
+      : _AskScope.account;
+  if (scope == null || !context.mounted) return;
+  bool every = scope == _AskScope.everyAccount;
+  if (scope != _AskScope.saved &&
+      !await askAiAboutAccounts(context, [account, if (every) ...others], focusPk: focusPk)) {
+    return;
   }
-  ReconcileInput input = await loadReconcileInput(database, account, focusPk: focusPk);
+  if (onAnswer != null) return onAnswer(every ? null : pk);
+  if (context.mounted) await pushRoute(context, AiSuggestionsPage(externalAccountPk: every ? null : pk));
+}
+
+// Asks AI about the unmatched rows of `accounts` in one conversation, since money that moves between them only makes
+// sense with all of them in view. Stores an answer for each. Returns whether there is one.
+Future<bool> askAiAboutAccounts(
+  BuildContext context,
+  List<ExternalAccount> accounts, {
+  String? focusPk,
+}) async {
+  ReconcileCase subject = await loadReconcileCase(database, accounts,
+      focusPk: focusPk, rejected: await aiSuggestionStore.rejected());
   if (!context.mounted) return false;
-  if (input.isEmpty) {
-    reviewSnackbar(
-      "gemini-reconcile-nothing".tr(),
-      icon: externalIcon(Icons.auto_awesome_outlined, Icons.auto_awesome_rounded),
-    );
+  if (subject.isEmpty) {
+    _nothingToAsk();
     return false;
   }
-  List<ReconcileCandidate> candidates =
-      reconcileCandidates(input, rejected: await aiSuggestionStore.rejected());
-  if (!context.mounted) return false;
-  if (candidates.isEmpty) {
-    // No amounts fit, so there is nothing to ask. The page still says what explains the difference.
-    await _keep(reconcileOutcome(candidates, const {}, input), input, 0, aiSuggestionStore, DateTime.now());
-    if (showSuggestions && context.mounted) {
-      await pushRoute(context, AiSuggestionsPage(externalAccountPk: account.externalAccountPk));
-    }
-    return true;
+  String language = context.locale.languageCode;
+  int conflicts = subject.gaps.length + subject.questions.length;
+  DateTime first = subject.askedAccounts.map(subject.startOf).reduce((a, b) => a.isBefore(b) ? a : b);
+  String since = "gemini-reconcile-since".tr(args: [externalDateText(first)]);
+  ReconcileConversation open(String model, bool hidden) {
+    ReconcileScribe scribe = ReconcileScribe(subject, hidden: hidden);
+    return ReconcileConversation(
+      buildReconcileConversation(
+        scribe,
+        model: model,
+        decisionModel: aiModelNeedsTraining(decisionModelBeside(model)) ? null : decisionModelBeside(model),
+        language: language,
+        labels: [
+          "gemini-reconcile-send-bank".tr(),
+          "gemini-reconcile-send-transactions".tr(),
+          "gemini-reconcile-send-fits".tr(),
+        ],
+        notes: [
+          externalCount("gemini-suggestions-bank-rows", subject.banks.length) + " · " + since,
+          externalCount("gemini-suggestions-transactions", subject.entries.length) + " · " + since,
+          [
+            "gemini-reconcile-by-amount".tr(args: [subject.fits.length.toString()]),
+            if (conflicts > 0) externalCount("gemini-reconcile-conflicts", conflicts),
+          ].join(" · "),
+        ],
+      ),
+      scribe,
+    );
   }
-  AiRequest built = buildReconcileRequest(candidates, input, model: "");
-  if (reconcileRequestLeaks(built, input.knownNames).isNotEmpty) {
+
+  // The conversation of the request that the sheet shows. One that failed goes on where it stopped when the same request
+  // is sent again.
+  ReconcileConversation conversation;
+  try {
+    conversation = open("", true);
+  } on ReconcileLeakException {
     await _showLeak(context);
     return false;
   }
-  // The sheet builds the request again on every change of the switch, so this is the choice that the
-  // request it sends was built with.
-  bool hidden = true;
-  AiAnswer<ReconcileOutcome>? answer = await askAi(
+  AiAnswer<Map<String, ReconcileOutcome>>? answer = await askAi(
     context,
-    subtitle: account.name,
+    subtitle: accounts.length == 1
+        ? accounts.single.name
+        : "gemini-reconcile-accounts".tr(args: [accounts.length.toString()]),
     askingTitle: "gemini-reconcile-asking".tr(),
-    askingDescription: "gemini-reconcile-asking-description".tr(),
+    askingDescription: "gemini-reconcile-conversing".tr(),
     failedTitle: "gemini-reconcile-failed".tr(),
-    instructionsSummary: "gemini-reconcile-instructions-summary".tr(),
-    questionsSummary: _questionsSummary(candidates.length),
-    modelKind: AiModelKind.decision,
+    instructionsSummary: "gemini-reconcile-rows-instructions-summary".tr(),
+    functionsSummary: "gemini-more-rows-description".tr(namedArgs: {
+      "count": reconcileFetchLimit.toString(),
+      "currency": {for (ExternalAccount a in accounts) a.currency.toUpperCase()}.join(", "),
+    }),
     options: [
       AiSendOption(
         key: _hideOption,
@@ -250,20 +315,28 @@ Future<bool> askAiToReconcile(
         description: "gemini-reconcile-hide-description".tr(),
       ),
     ],
-    buildRequest: (options, model) {
-      hidden = options[_hideOption] ?? true;
-      return buildReconcileRequest(candidates, input, model: model, hidden: hidden);
+    buildRequest: (options, model) =>
+        (conversation = open(model, options[_hideOption] ?? true)).request,
+    send: (request, cancellation) {
+      if (conversation.isOver) conversation = open(request.model, conversation.scribe.hidden);
+      return sendReconcileConversation(conversation, cancellation: cancellation);
     },
-    send: (request, cancellation) =>
-        sendReconcileRequest(request, candidates, input, cancellation: cancellation, hidden: hidden),
-    describeError: (error, request) => _describeFailure(error, request, input.accountPk),
+    describeError: (error, request) =>
+        _describeFailure(error, request, accounts.first.externalAccountPk),
   );
-  if (answer == null || !context.mounted) return false;
-  if (showSuggestions) {
-    await pushRoute(context, AiSuggestionsPage(externalAccountPk: account.externalAccountPk));
+  if (answer != null && !conversation.isReported) {
+    reviewSnackbar(
+      "gemini-reconcile-questions-only".tr(),
+      icon: externalIcon(Icons.info_outlined, Icons.info_rounded),
+    );
   }
-  return true;
+  return answer != null;
 }
+
+void _nothingToAsk() => reviewSnackbar(
+      "gemini-reconcile-nothing".tr(),
+      icon: externalIcon(Icons.auto_awesome_outlined, Icons.auto_awesome_rounded),
+    );
 
 Future<void> _showLeak(BuildContext context) => openPopup(
       context,

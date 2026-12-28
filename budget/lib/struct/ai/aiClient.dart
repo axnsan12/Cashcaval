@@ -17,6 +17,16 @@ abstract class AiClient {
   // `cancellation` is cancelled.
   Future<AiResponse> send(AiRequest request, {AiCancellation? cancellation});
 
+  // Sends the next request of the conversation that `request` opens: the first message, then each turn of the model with
+  // the results of its calls. With `only`, the model has to call that function. Throws as `send` does. A turn that
+  // neither calls a function nor says anything can't be read.
+  Future<AiTurn> converse(
+    AiRequest request,
+    List<(AiTurn, AiFunctionResults)> turns, {
+    String? only,
+    AiCancellation? cancellation,
+  });
+
   // Asks a decision model the questions of `request`. Throws as `send` does. An answer that leaves out a
   // question can't be read.
   Future<AiDecisions> decide(AiRequest request, {AiCancellation? cancellation});
@@ -221,11 +231,38 @@ class AiException implements Exception {
       ")";
 }
 
+// A function that the model calls in a conversation.
+class AiFunctionCall {
+  const AiFunctionCall({required this.name, required this.arguments, this.id});
+
+  // Names the call, so that its result can be matched to it. Null when the provider gives none.
+  final String? id;
+  final String name;
+  // Empty when the model wrote something that is no JSON object.
+  final Map<String, Object?> arguments;
+}
+
+// One answer of the model in a conversation.
+class AiTurn {
+  const AiTurn({required this.content, required this.calls, required this.text});
+
+  // The answer in the provider's own format. The next request sends it back unchanged, because it can hold
+  // signatures that the provider checks.
+  final Map<String, Object?> content;
+  final List<AiFunctionCall> calls;
+  final String text;
+}
+
+// What the app answered to the calls of a turn: each call with its result.
+typedef AiFunctionResults = List<(AiFunctionCall, Map<String, Object?>)>;
+
 // Lets the user stop a request that is on its way. Cancelling closes the connection, and the call ends
 // with an AiCancelledException.
 class AiCancellation {
   // What the request waits for before its next try, or null while a try runs.
   final ValueNotifier<AiWait?> waiting = ValueNotifier(null);
+  // What a conversation is doing, or null for the sheet's own description.
+  final ValueNotifier<String?> progress = ValueNotifier(null);
 
   final Completer<void> _cancelled = Completer<void>();
 

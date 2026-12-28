@@ -34,3 +34,17 @@ Map<String, Object?> standardJsonSchema(Map<String, Object?> schema) {
       "items": standardJsonSchema(items.cast<String, Object?>()),
   };
 }
+
+// Returns the parameters of a function in the standard form. What the model can leave out stays optional.
+Map<String, Object?> plainJsonSchema(Map<String, Object?> schema) => {
+      for (MapEntry<String, Object?> e in schema.entries)
+        e.key: switch ((e.key, e.value)) {
+          ("type", String type) => type.toLowerCase(),
+          ("properties", Map properties) => {
+              for (MapEntry property in properties.entries)
+                property.key: plainJsonSchema((property.value as Map).cast<String, Object?>()),
+            },
+          ("items", Map items) => plainJsonSchema(items.cast<String, Object?>()),
+          _ => e.value,
+        },
+    };

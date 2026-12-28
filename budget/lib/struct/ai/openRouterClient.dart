@@ -46,6 +46,7 @@ class OpenRouterClient implements AiClient {
     bool Function()? allowTraining,
     bool Function(String id)? takesTemperature,
     this.answerTimeout = const Duration(minutes: 3),
+    this.turnTimeout = const Duration(minutes: 8),
     this.timeout = const Duration(seconds: 30),
   })  : _httpClient = httpClient ?? http.Client.new,
         _readKey = readKey ?? (() => secretStore.read(openRouterApiKeySecret)),
@@ -61,6 +62,9 @@ class OpenRouterClient implements AiClient {
   // How long a model has to answer. The free text model can need almost two minutes for a long receipt, and a
   // request that is given up can still count as one of the day's free requests.
   final Duration answerTimeout;
+  // How long a model has for one turn of a conversation, over many rows. The free text model can need almost four
+  // minutes for one.
+  final Duration turnTimeout;
   // How long OpenRouter itself has to answer, about the key or the models.
   final Duration timeout;
 
@@ -126,6 +130,44 @@ class OpenRouterClient implements AiClient {
     };
   }
 
+  // Returns the JSON body of the next request of the conversation that `request` opens.
+  Map<String, Object?> encodeConversation(
+    AiRequest request,
+    List<(AiTurn, AiFunctionResults)> turns, {
+    String? only,
+  }) {
+    Map<String, Object?> body = encodeBody(request);
+    return {
+      ...body,
+      "messages": [
+        ...body["messages"] as List<Object?>,
+        for (var (AiTurn turn, AiFunctionResults results) in turns) ...[
+          turn.content,
+          if (results.isEmpty) {"role": "user", "content": "Call a function to go on."},
+          for (var (AiFunctionCall call, Map<String, Object?> result) in results)
+            {"role": "tool", "tool_call_id": call.id, "content": jsonEncode(result)},
+        ],
+      ],
+      "tools": [
+        for (AiFunction function in request.functions)
+          {
+            "type": "function",
+            "function": {
+              "name": function.name,
+              "description": function.description,
+              "parameters": plainJsonSchema(function.parameters),
+            },
+          },
+      ],
+      "tool_choice": only == null
+          ? "auto"
+          : {
+              "type": "function",
+              "function": {"name": only},
+            },
+    };
+  }
+
   static Map<String, Object?> _attachment(AiAttachment attachment) {
     String url = "data:" + attachment.mimeType + ";base64," + base64Encode(attachment.bytes);
     return attachment.isImage
@@ -162,19 +204,29 @@ class OpenRouterClient implements AiClient {
   }
 
   @override
+  Future<AiTurn> converse(
+    AiRequest request,
+    List<(AiTurn, AiFunctionResults)> turns, {
+    String? only,
+    AiCancellation? cancellation,
+  }) async =>
+      parseTurn(await _post(chatUri, request, cancellation, body: encodeConversation(request, turns, only: only)));
+
+  @override
   Future<AiDecisions> decide(AiRequest request, {AiCancellation? cancellation}) async {
     List<AiQuestion> questions = request.questions ?? const [];
     if (questions.isEmpty) throw ArgumentError("A decision request needs a question");
     return parseDecisions(await _post(decisionsUri, request, cancellation), questions);
   }
 
-  Future<String> _post(Uri uri, AiRequest request, AiCancellation? cancellation) async {
+  Future<String> _post(Uri uri, AiRequest request, AiCancellation? cancellation,
+      {Map<String, Object?>? body}) async {
     String key = await _key();
     http.Response response = await callAiProvider(
       _httpClient,
-      (client) => client.post(uri, headers: _headers(key), body: jsonEncode(encodeBody(request))),
+      (client) => client.post(uri, headers: _headers(key), body: jsonEncode(body ?? encodeBody(request))),
       provider: AiProvider.openRouter,
-      timeout: answerTimeout,
+      timeout: body == null ? answerTimeout : turnTimeout,
       cancellation: cancellation,
     );
     if (response.statusCode == 200) return response.body;
@@ -261,8 +313,58 @@ class OpenRouterClient implements AiClient {
       AiException(AiErrorKind.malformedAnswer,
           provider: AiProvider.openRouter, detail: detail, answer: answer);
 
+  // Reads the model's turn in a conversation.
+  static AiTurn parseTurn(String body) {
+    var (Map message, String text, String? finishReason) = _readMessage(body);
+    Object? tools = message["tool_calls"];
+    List<AiFunctionCall> calls = [
+      if (tools is List)
+        for (Object? tool in tools)
+          if (tool case {"function": {"name": String name} && Map function})
+            AiFunctionCall(
+              id: tool["id"] is String ? tool["id"] as String : null,
+              name: name,
+              arguments: switch (function["arguments"]) {
+                String written => switch (_decode(written)) {
+                    Map arguments => arguments.cast<String, Object?>(),
+                    _ => const {},
+                  },
+                _ => const {},
+              },
+            ),
+    ];
+    if (calls.isEmpty && text.trim().isEmpty) {
+      throw _malformed("empty answer" + (finishReason == null ? "" : " (" + finishReason + ")"), answer: body);
+    }
+    return AiTurn(
+      content: {
+        "role": "assistant",
+        "content": message["content"],
+        // The signed thoughts of a model, which some providers check.
+        for (String key in ["tool_calls", "reasoning_details"])
+          if (message[key] != null) key: message[key],
+      },
+      calls: calls,
+      text: text,
+    );
+  }
+
   // Reads the answer of a text model. With `expectJson`, the text must decode as JSON.
   static AiResponse parseAnswer(String body, {required bool expectJson}) {
+    var (_, String text, String? finishReason) = _readMessage(body);
+    String cutOff = finishReason == "length" ? " (cut off)" : "";
+    if (text.trim().isEmpty) throw _malformed("empty answer" + cutOff);
+    if (!expectJson) return AiResponse(text: text, finishReason: finishReason);
+    try {
+      return AiResponse(text: text, json: jsonDecode(text), finishReason: finishReason);
+    } catch (e) {
+      throw _malformed("answer is not JSON" + cutOff);
+    }
+  }
+
+  // Returns the message of an answer, its text and why it ended. Throws for an error in place of an answer, and for one
+  // that the model withheld.
+  static (Map, String, String?) _readMessage(String body) {
     Object? decoded = _decode(body);
     if (decoded is! Map) throw _malformed("not JSON");
     if (decoded["error"] case Map error) throw _errorOf(error, answered: true);
@@ -289,14 +391,7 @@ class OpenRouterClient implements AiClient {
         ].join(),
       _ => "",
     };
-    String cutOff = finishReason == "length" ? " (cut off)" : "";
-    if (text.trim().isEmpty) throw _malformed("empty answer" + cutOff);
-    if (!expectJson) return AiResponse(text: text, finishReason: finishReason);
-    try {
-      return AiResponse(text: text, json: jsonDecode(text), finishReason: finishReason);
-    } catch (e) {
-      throw _malformed("answer is not JSON" + cutOff);
-    }
+    return (message is Map ? message : const {}, text, finishReason);
   }
 
   // Reads the answers of a decision model to `questions`.

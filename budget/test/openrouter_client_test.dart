@@ -45,7 +45,7 @@ const AiQuestion question =
     AiQuestion(id: "q1", text: "Can both be the same payment?", yes: "The title fits", no: "It doesn't");
 
 AiRequest decisionRequest() => const AiRequest(
-      purpose: AiPurpose.reconcile,
+      purpose: AiPurpose.reconcileRows,
       instructions: "The amounts are equal.",
       questions: [question],
       model: "openrouter:maker/decider:free",
@@ -203,6 +203,99 @@ void main() {
         },
         "provider": {"data_collection": "deny"},
       });
+    });
+  });
+
+  group('conversations', () {
+    AiRequest request() => const AiRequest(
+          purpose: AiPurpose.reconcileRows,
+          instructions: "Find what belongs together.",
+          data: ["b1", "a1"],
+          functions: [
+            AiFunction(name: "report", description: "Hands in.", parameters: {
+              "type": "OBJECT",
+              "properties": {
+                "ids": {"type": "ARRAY", "items": {"type": "STRING"}},
+                "advice": {"type": "STRING", "description": "Optional."},
+              },
+              "required": ["ids"],
+            }),
+          ],
+          model: "openrouter:maker/reader",
+          temperature: 1,
+        );
+    String turn(Map<String, Object?> message, {String finish = "tool_calls"}) => jsonEncode({
+          "choices": [
+            {"finish_reason": finish, "message": {"role": "assistant", ...message}},
+          ],
+        });
+    Map<String, Object?> called(String arguments) => {
+          "content": null,
+          "reasoning_details": [
+            {"type": "reasoning.encrypted", "data": "signed"},
+          ],
+          "tool_calls": [
+            {
+              "id": "c1",
+              "type": "function",
+              "function": {"name": "report", "arguments": arguments},
+            },
+          ],
+        };
+
+    test('the first request has the functions in the standard form, with what is optional left optional', () {
+      Map<String, Object?> body = client((_) => http.Response("", 200)).encodeConversation(request(), const []);
+      expect(body["messages"], hasLength(2));
+      expect(body["tool_choice"], "auto");
+      expect(body["tools"], [
+        {
+          "type": "function",
+          "function": {
+            "name": "report",
+            "description": "Hands in.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "ids": {"type": "array", "items": {"type": "string"}},
+                "advice": {"type": "string", "description": "Optional."},
+              },
+              "required": ["ids"],
+            },
+          },
+        },
+      ]);
+      expect((body["provider"] as Map)["data_collection"], "deny");
+      expect(body.containsKey("response_format"), isFalse);
+    });
+
+    test('a later request sends the turn back with the results of its calls', () async {
+      OpenRouterClient asked = client((_) => http.Response(turn(called('{"ids": ["b1"]}')), 200));
+      AiTurn first = await asked.converse(request(), const []);
+      expect(first.calls.single.arguments, {"ids": ["b1"]});
+      await asked.converse(request(), [(first, [(first.calls.single, {"ok": true})])], only: "report");
+      Map body = jsonDecode(sent.last.body) as Map;
+      expect((body["messages"] as List).sublist(2), [
+        {"role": "assistant", ...called('{"ids": ["b1"]}')},
+        {"role": "tool", "tool_call_id": "c1", "content": '{"ok":true}'},
+      ]);
+      expect(body["tool_choice"], {
+        "type": "function",
+        "function": {"name": "report"},
+      });
+    });
+
+    test('arguments that are no JSON leave the call without any, and words alone are a turn', () {
+      expect(OpenRouterClient.parseTurn(turn(called('{"ids": ["b1"'))).calls.single.arguments, isEmpty);
+      AiTurn words = OpenRouterClient.parseTurn(turn({"content": "Let me think."}, finish: "stop"));
+      expect(words.calls, isEmpty);
+      expect(words.text, "Let me think.");
+    });
+
+    test('an empty turn can not be read, and a withheld one is blocked', () async {
+      expect((await failure(Future(() => OpenRouterClient.parseTurn(turn({"content": ""}, finish: "length"))))).kind,
+          AiErrorKind.malformedAnswer);
+      expect((await failure(Future(() => OpenRouterClient.parseTurn(turn({"content": ""}, finish: "content_filter"))))).kind,
+          AiErrorKind.blocked);
     });
   });
 

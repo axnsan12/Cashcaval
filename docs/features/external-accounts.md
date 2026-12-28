@@ -1106,48 +1106,76 @@ it is and counts as `rejected` while it is read, so the link holds again if the 
 `confirmed` and sets the bit too, so the kept entry doesn't move on to another equal bank row. "Ignore everything before this
 date" writes the clean slate that the user then saves.
 
-**Gemini's suggestions** (EA-46). From Unmatched ("Ask AI") or from a balance check that no
-small set explains (EA-32), the user can ask Gemini about the rows that no link settles yet:
+**AI suggestions** (EA-46). The user can ask AI about the rows that no link settles yet: from Unmatched ("Ask AI"), from a
+balance check that no small set explains (EA-32), and from the review queue, which has "Ask AI" above its tabs while more
+than five suggested, unmatched and conflicting rows are open.
 
-- Cashcaval compares the unlinked external transactions with the unlinked Cashcaval entries (§9) after
-  the balance anchor (at most 100 of each, nearest first), and finds every combination whose amounts and
-  dates fit (§7.8). That includes the rows with an entry in the Suggested segment: the matcher proposes
-  an entry of the same amount whatever the texts say (§7.4.2), so a suggestion can be wrong, or two of them
-  crossed, and only the texts tell. A question about texts can't judge the matcher's other proposals (another
-  amount, a transfer, an unpaid bill, a split, a refund), so their rows stay out, on both sides.
-  For "transactions in the wrong account", it also looks at the unlinked transactions of other accounts in
-  the same currency whose amount equals an unmatched bank row's. An equal number in another currency is
-  another amount, and Move keeps the number.
-- Gemini judges the texts alone: one yes/no question per combination, without amounts or dates, with names
-  hidden as §11.2 says. The Ask AI sheet shows how many possible matches there are, the terms, the
-  switch "Hide Names and Numbers" (on for every request), the decision model and a "See prompt" link
-  (EA-45). With the switch off, the texts go out as they are, because hidden data can make the answer
-  worse, above all for nicknames. When no amounts fit, nothing is sent, and the page opens at once.
-- When suggestions from an earlier request are still on the device, "Ask AI" first offers to open
-  them or to ask again. The page has an "Ask AI again" button as well.
+- A text model of Gemini or OpenRouter gets every unlinked bank row and entry since the clean slate, or without the
+  balance of one since the bank's first row or statement (at most 100 of each side of an account, nearest first), whatever the matcher proposes for them, because a proposal can be wrong. The
+  matcher's proposals go along as guesses, the linked rows with an open conflict too, and what the app worked out about
+  the numbers (§7.8). The model can ask for more: older rows, linked ones, the items of receipts, and other accounts.
+- It finds a payment whose amount or sign was typed wrong, one in the wrong month, one that was entered in parts, several
+  payments entered as one sum, an entry typed twice, one in the wrong account, a refund for an item of an old receipt,
+  a payment that was cancelled, money that only passed through an account, and a transfer between two accounts that
+  Cashcaval lacks.
+- **One question can be about several accounts.** The queue of every account asks about all of those with open rows in one
+  conversation. From a single account, a sheet first offers "This account" or "All accounts", with the number of rows to
+  review of each. It doesn't open while no other account has any. Money that went from A through B to C, and that the user entered as one transfer from A to C, only makes
+  sense with all three in view. A question about one account also sees the rows of the others that explain its own.
+- The Ask AI sheet shows what goes out, the terms, the switch "Hide Names and Numbers" (on for every request,
+  §11.2), the model and a "See prompt" link (EA-45). It lists both sides, the possible matches, and what the model can ask
+  for; while the model works, the sheet says how many more rows it got. The switch says that hidden data may degrade
+  results.
+- A question that fails on the way goes on where it stopped when the user sends it again. What the model had reported by
+  then is kept.
+- **The suggestions have a page of their own**, apart from the review queue, and stay on the device until the user presses
+  "Clear Suggestions", asks again, or unlinks the account: an answer is slow and can cost money. A card with their number,
+  the model and the day leads there from the page of the account and from above the tabs of the review queue. The queue of
+  every account leads to one page for all of them, with a heading for each account.
+- When suggestions from an earlier request are still there, that sheet offers to open them as well. The page has an
+  "Ask AI again" button, with the same choice. After a question about all accounts, it shows them all.
 - The page opens with the counts it works from: "7 bank rows · 7 transactions · 10 possible matches". They
-  count the rows that aren't linked yet. When no card follows, the line ends with "no sure match" or "no
-  possible matches".
-- The page has a card for each combination that Gemini is at least 50% sure of, marked "Gemini". The
+  count the rows that weren't linked when the user asked. When the model found nothing, the line ends with "no sure
+  match".
+- **Advice** has a card of its own: what the model says beyond its findings, in its own words and in the app's language,
+  such as a deposit that the bank counts apart. The placeholders in it become the people's names again.
+- The page has a card for each finding that the model is at least 50% sure of, marked "AI". The
   number is in small text at the top right ("Confidence 94%"), and below the rows is what fits between
-  them, in the words of the review queue ("Same amount · 2 days apart"). The kinds are links ("same
-  payment"), groups, duplicates in Cashcaval, and transactions in the wrong account.
-- Above the cards, when a balance difference is known, Cashcaval explains it itself: how much more or less
-  the bank shows, then one line each, with a count and a sum, for transactions entered twice, transactions
-  in another account, bank rows without a transaction and transactions without a bank row, and last
-  what stays unexplained. It describes the moment of the request and doesn't follow later confirmations.
+  them, in the words of the review queue ("Same amount · 2 days apart", "Amount differs by 12.00 · same day",
+  "Opposite sign · same day"). An item of a receipt names its receipt. The kinds are links ("same payment"),
+  groups, payments entered in parts, duplicates in Cashcaval, transactions in the wrong account, refunds, cancelled
+  payments, money that passed through, and transfers.
+- Above the cards, when a balance difference is known, Cashcaval explains it itself: how much more or less the bank
+  shows, then one line each, with a count and a sum, for transactions entered twice, transactions in another account,
+  wrong amounts, refunds without a transaction, transfers, links that keep another amount, bank rows without a transaction and
+  transactions without a bank row, and last what stays unexplained. It describes the moment of the request and doesn't
+  follow later confirmations.
 - The bank rows that no card covers share one card below: how many still have no sure match, with a button
   that opens the review queue, where they are linked or added.
-- Each card needs its own confirmation: Link, Move, or "Delete one…", which asks which entry
-  and confirms before deleting. When one of the two entries is linked already, the card says so, and
-  "Delete Extra" deletes the other after the same confirmation. A confirmed card writes the same decision the queue's own action
-  writes, with the note "Suggested by AI". Reject hides that suggestion for good.
+- Each card needs its own confirmation. A confirmed card writes the same decision the queue's own action writes. Links
+  and moves carry the note "Suggested by AI".
+
+  | Card | Button | What it does |
+  |---|---|---|
+  | Same payment, one amount | Link | Links the two |
+  | Same payment, two amounts or signs | Link and correct | Links the two, and the entry gets the bank's amount. A bank row that was linked to another entry lets go of it |
+  | The same, linked already | Use bank amount | The entry gets the bank's amount |
+  | One payment in parts | Link all | Links the bank rows to the entry |
+  | One payment entered in parts | Combine and link | Combines the entries into one receipt and links it |
+  | Money back for a purchase | Add as refund | Adds the bank row as a refund of the purchase or the item. For several items, the add page opens with a refund item for each |
+  | Entered twice | Delete one…, or Delete Extra | Asks which entry, and confirms before deleting. When one of the two is linked already, the card says so, and Delete Extra deletes the other |
+  | In the wrong account | Move and link | Moves the entry into this account and links it |
+  | Cancelled payment | Link Both, or Ignore all for more than two rows | Links the payment and what cancelled it to each other ([cancelled-pairs.md](cancelled-pairs.md)), or ignores the rows |
+  | Money that passed through | Ignore all | Ignores the bank rows |
+  | Transfer between accounts | Create transfer | Creates the transfer and links both bank rows to it |
+
+  Reject hides that suggestion for good.
 - Nothing is written before a confirmation, and a card is checked again against the current rows
   when it is confirmed: when a row was linked or deleted meanwhile, the card says so and goes away.
   A transaction of another account counts as linked when a bank row of any external account links it,
-  and it no longer fits when it is in another currency or part of a composite.
-  Suggestions that are neither confirmed nor rejected stay on the device for 30 days and are never
-  synced (§6.6).
+  and it no longer fits when it is in another currency. An entry that became an item of a receipt, and a purchase
+  that no refund can name any more, don't fit either.
+  Suggestions are never synced (§6.6).
 - Cancel or Back while Gemini works drops the answer and returns to the Ask AI sheet (§7.8): the
   suggestions of the earlier request stay.
 - Unlinking the external account removes its suggestions, its rejected fingerprints and what its last
@@ -2225,7 +2253,7 @@ from1003To1004: (m, schema) async {
 | API keys, per API source | `flutter_secure_storage`, keys `api.key.<sourcePk>` and, for services that need a second value, `api.secret.<sourcePk>` | Secret |
 | Gemini API key | `flutter_secure_storage` | Secret |
 | Statement PDF passwords, when the user chose "Remember" (Android and iOS; never on the web) | `flutter_secure_storage`, key `statement.password.<externalAccountPk>` | Secret. Each device keeps its own; never synced, backed up or exported |
-| Gemini suggestions not yet confirmed or rejected, the fingerprints of rejected ones (the newest 2,000), and what the last request of each account asked about | App-private file `externalGeminiSuggestions.json` (the browser's local storage on the web); suggestions expire after 30 days, and everything of an account goes when the account is unlinked on this device. Android's backup rules leave the file out | Gemini's output is not deterministic, so it stays out of the synced tables, which every device must compute alike (§6.1, principle 3) |
+| Gemini suggestions not yet confirmed or rejected, the fingerprints of rejected ones (the newest 2,000), and what the last request of each account asked about, with the model and its advice | App-private file `externalGeminiSuggestions.json` (the browser's local storage on the web); they stay until the user clears them or asks again, and everything of an account goes when the account is unlinked on this device. Android's backup rules leave the file out | Gemini's output is not deterministic, so it stays out of the synced tables, which every device must compute alike (§6.1, principle 3) |
 | Notification queue, recent notifications per app | Native app-private SharedPreferences file `CashcavalNotificationQueue` | Raw text of the user's notifications, including ones that are not transactions. Android's backup rules leave the file out. On a new phone the app writes the list of allowed apps again when it starts |
 | Notifications that failed to parse, per source | App-private file `externalNotificationFailures.json`. The app moves them there from the SharedPreferences key `externalNotificationFailures` of versions up to 7.2.0 when it starts | The same; kept 30 days, never synced. Android's backup rules leave the file out |
 | The new rows that wait for the user's answer (EA-17, EA-47) | SharedPreferences keys `externalNewRowAsk:<external transaction>`, outside `userSettings` | Only the phone that reads the notifications asks. A key for each row, because the app and the background job write from two isolates |
@@ -2997,7 +3025,7 @@ class AiRequest {
   model.
 - **Two kinds of model.** A text model writes an answer (`generateContent`). A decision model answers
   yes/no questions, each with a probability, and writes nothing (`POST /v1beta/decisions`).
-  Reconciliation uses a decision model, everything else a text model. Each kind has its own model in the
+  The comparison of unmatched rows asks both, the others a text model. Each kind has its own model in the
   AI settings ([gemini-prompts.md](gemini-prompts.md) §3.1).
 - A request for a text model takes its instructions from `aiPrompt(purpose)`. Each kind adds its
   built-in prompt to `builtInAiPrompts`, and the user can change it on the Gemini Prompts page
@@ -3090,28 +3118,90 @@ Template requests use Gemini's default temperature of 1. Google advises against 
 models, because they can then repeat themselves until the answer is cut off. All fields of the answer are
 required, and a figure that the statement doesn't print is null.
 
-**Suggestions for unmatched rows** (EA-46):
+**Suggestions for unmatched rows** (EA-46). A language model adds up badly and judges texts well, so the device calculates
+and two models judge:
 
-- **Combinations** (`reconcilePairs.dart`). The device compares the rows and lists every combination that
-  the amounts and the dates allow. Amounts are compared in minor units.
-  - A link: a bank row and an entry with the same amount, at most 12 days apart, as far as the matcher
-    looks (§7.4.2).
-  - A wrong account: a bank row and a transaction of another account in the same currency, likewise.
-  - A duplicate: two entries with the same amount, at most a day apart, when the bank has fewer unlinked
-    rows of that amount than Cashcaval has entries. The first of them can be linked: the matcher links one of
-    two equal entries by itself, and the other is left over.
-  - A group: two or three bank rows, at most 3 days apart, whose amounts add up to an entry's.
-  - A combination that the user rejected before is left out.
-- **Questions.** The request has one yes/no question per combination, with the texts of its rows (at most
-  80 characters each) and what a yes and a no mean, after a few sentences on what the rows are. Rows that
-  fit nothing, amounts, dates and the difference are not sent. A question takes about 100 tokens, and the
-  free tier allows 50,000 a minute, so a request asks at most 400, from the nearest bank row on, and the
-  sheet says how many there are in all.
+- **What the app works out first** (`reconcileFits.dart`). Amounts are compared in minor units.
+
+  | Fit | Rule |
+  |---|---|
+  | Same amount | Whatever the days, since the wrong month is a common slip |
+  | Opposite sign | At most 5 days apart |
+  | Same digits in another order | At most 5 days apart |
+  | Close amounts | At most 20% and 3 days apart, the closest 60 |
+  | A sum of bank rows | Two or three rows within 10 days, up to eight rows with one text within 31 days, or a row and one that took a part of it back |
+  | A sum of entries | Two to four entries within 3 days of the bank row, none of them a receipt |
+  | Money back | An earlier purchase, or one to three items of one receipt, with exactly the amount. A transfer is no purchase |
+  | Typed twice | Two entries with one amount: an unlinked one at most 3 days from a linked one, or two unlinked ones when the bank has fewer rows of that amount |
+  | Another account | One amount, at most 12 days apart, in the same currency |
+  | Cancelled payment | A bank row, and one to three of the other direction within 3 days that add up to it |
+  | Passed through | The same, when another account has the other side of one of these rows within 5 days: a transfer of that amount between other accounts, or a bank row with the opposite amount. It goes along as evidence |
+  | Between accounts | Bank rows of two accounts with opposite amounts, at most 3 days apart |
+  | A link whose amounts differ | The link itself, one to three unlinked rows that make up the rest on either side, and an unlinked entry with exactly the bank's amount |
+
+  A row that passed through by the evidence of a transfer is neither in another account, between two accounts nor money
+  back, so those fits are left out, and so are the matcher's guesses about it: they take one half of the way for the whole.
+
+  More than three rows without a text in common add up to anything by chance, so they are left out. Of the sums for one
+  row, the three with the most alike texts and the closest days count. Rows with one amount and one text, such as bus
+  tickets, can stand in for each other, so a sum takes those with the closest days. A search ends after 50,000 steps or
+  300 sums, because it runs before the sheet opens. A fit that the user rejected before is left out.
+- **Who judges what.** A decision model says for each fit how likely its rows belong together
+  (`reconcileQuestions.dart`): at most 90 yes/no questions in one request, each with the rows and with what a yes and a no
+  mean for its kind. A text model then holds a conversation about everything: it fetches rows, finds what no fit covers,
+  and writes the advice.
+  - The decision model settles the fits, whatever the text model reports about them. It answers every question, and the
+    same one alike each time. A text model that has to report a whole list leaves some out, and others on the next run.
+  - What the text model finds beyond the fits goes to the decision model too, in a second request.
+  - Of two findings with one row, an exact fit counts before a close amount, then the likelier one, then the one with the
+    closer days.
+  - When the decision model doesn't answer, the text model judges the fits (`judge`, below). When the text model doesn't
+    answer, the suggestions of the decision model are kept, and a snackbar says so.
+  - Both models are of one provider: the decision model of the AI settings when it is of the text model's provider, and
+    else that provider's default. The sheet lists the questions with the model, and Prompt Preview shows them all.
+  - The questions name the user as the texts do, because the bank prints their name on money between their own accounts.
+
+  Measured on 2026-12-28 on invented accounts that the questions weren't written for: Gemini Decision 2 found 70 of 72
+  planted cases in six accounts, `respan/span-01-lite:free` 44 of 48 in four, with one wrong. Flash-Lite, asked about the
+  same rows several times, found between 70% and all of them.
+- **The conversation** (`reconcileConversation.dart`). The first message has, for each account, the period, how many rows
+  each side has and what they add up to, the difference, the entries that are newer than the last balance, and by how much
+  the bank's rows add up to more or less than its balances moved. A newer entry is still on its way to the bank, such as a
+  card repayment that takes some working days, so the model is told to leave it alone. Then come the unlinked rows of both
+  sides, the fits and the matcher's guesses. Each row has a short ID, its account, its date, its amount and its text (at
+  most 80 characters). A side of a transfer also says where the money went. The keys of
+  the database stay on the device. The model has three functions:
+  - `get_transactions` returns rows of the bank, of the linked accounts, or of the others in the same currencies, by
+    account, days, amount and text (`reconcileLookup.dart`). It reaches 12 months back. A receipt comes with its items and
+    is also found by them, and an entry is also found by what the bank printed for it. One answer holds at most 100 rows
+    and receipts, a conversation 400 rows on top of the first message.
+  - `report` hands in the findings: the kind, the IDs, how the texts fit, and how sure the model is. It can add advice.
+  - `judge` answers the app's question about what the report left out. It is asked only when no decision model answered.
+- **Links in conflict** (§7.4.6). "Amounts differ" and "Group doesn't add up" are a part of the difference, so a finding
+  can use their rows: to take the bank's amount, to complete the link with unlinked rows, or to give the bank row another
+  entry. An entry keeps every bank row that it is linked to. A difference that the user accepted isn't asked about, but
+  counts in the explanation. The other open conflicts go along as one line each, and a finding can't change them.
+- **The check.** The device checks every finding: the rows exist and are unlinked or in conflict, the sums agree, a
+  refund isn't more than the purchase, a cancelled payment and money that passed through come to nothing, a transfer isn't
+  in Cashcaval yet, and no row is in two findings. The model has one kind for rows that
+  add up to nothing, and the device tells a cancelled payment from money that passed through: only the second has its
+  other side in another account. Without another side, rows with different names are no finding. The model hears what is wrong and corrects it. Without
+  a decision model, the app then lists the fits whose rows no finding uses, at most 40, with what their rows say. The model
+  answers with `judge`: yes or no for each line, and how sure it is. The device makes findings of the lines with a yes.
+  Asked for another report instead, a model tends to repeat the first one. Close amounts are not asked about again.
+- **The rounds.** A conversation has at most 6 requests, and usually takes 1 to 3. In the last two, Gemini can only report.
+  When they run out, the findings that passed the check count. A conversation without any report is an answer that
+  can't be read.
+- **No code execution.** Gemini can run code of its own next to functions. With what the app works out, it found no more
+  and used several times the tokens, because it types all rows into the code again in each round. The models of
+  OpenRouter have no such tool.
+- A finding below 50%, or one whose texts Gemini calls unrelated, gives no card.
 - Hidden: names of people become placeholders ("Person 1"), and long numbers become other numbers. A
   person or a number has the same replacement in every row, so Gemini still sees which rows share one,
   and the request says that they are hidden.
-  - The people are the counterparties of the account's bank rows that look like a person (§5.6, rows
-    from people). Merchants and titles go as they are, because the pairing needs them. The words of a
+  - The people are the counterparties of the bank rows that look like a person (§5.6, rows
+    from people). A name with a word that banks print for their own business, such as "Term deposit principal", is none.
+    The user's own name becomes "the user": it is on the rows that are linked to transfers between their accounts. Merchants and titles go as they are, because the pairing needs them. The words of a
     name are read together: two people who share a name keep their own placeholders, and the shared part
     alone becomes "Person 1 or Person 2" ("a person" when more than three share it). A nickname that is
     no part of the bank's name stays as it is, and Gemini can't tell whose it is.
@@ -3124,16 +3214,11 @@ required, and a figure that the statement doesn't print is null.
     request is built and again in the send path.
   - The user can turn hiding off for a request with "Hide Names and Numbers". The texts then go out as
     they are, and the leak check doesn't run. The combinations stay the same.
-- **The answer** is a probability per question. Combinations below 50% are dropped. That limit was measured
-  on invented rows with this wording, for both `gemini-decision-2` and `gemini-decision-1`, so changing the
-  wording means measuring again. An answer that leaves out a question is not used.
-- **Picking.** Among the rest, the device takes the set in which no row appears twice and the certainty of
-  all covered rows adds up to the most. Between equal texts the closest days win. A duplicate takes along
-  the bank row that fits one of its entries, so deleting the other entry links the one that stays.
 - **Explaining the difference.** The bank's balance less Cashcaval's is the sum of the bank rows that
   Cashcaval lacks less the entries that the bank lacks, when everything else agrees. The device splits it
   into the duplicates, the wrong accounts, the bank rows left over and the entries left over, each with its
-  effect on the balance (§7.5.2), and shows the rest as not explained. An entry dated after the last
+  effect on the balance (§7.5.2), and shows the rest as not explained. Wrong amounts, refunds, transfers and links
+  that keep another amount are parts of their own, and so is what the bank's balances moved by without a row in its list. An entry dated after the last
   balance (§7.9.4) counts only when a suggestion uses it. Otherwise neither the difference nor the entries
   left over contain it.
 - The suggestions are shown in EA-46 and kept on the device (§6.6). Confirming one writes the same
@@ -3719,7 +3804,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA9a Gemini templates for PDF statements | `statementTextTemplate.dart`, `statementTemplateSession.dart`, `statementTemplateChecks.dart`, `printedDates.dart`, `patternSafety.dart`, `struct/ai/digitMask.dart`, `struct/ai/schemaValidator.dart`; `statementTemplateFlow.dart` | `test/statement_template_test.dart`, `test/statement_template_flow_test.dart`, `test/printed_dates_test.dart`, `test/pattern_safety_test.dart` |
 | EA9a Sending a file to the developers ([../diagnostics.md](../diagnostics.md)) | `struct/diagnostics/`, `widgets/diagnosticsSheet.dart`, `statementDiagnostics.dart` | `test/diagnostics_envelope_test.dart`, `test/diagnostics_sheet_test.dart` |
 | EA9b App scan | `scan/`, `scannedDays.dart`, `struct/dateWords.dart`, `struct/recognizedLanguages.dart`; `recognizedLanguagesSetting.dart`, `scanSourcePage.dart`, `scanPreviewPage.dart`, `scanTemplateFlow.dart`, `scanTemplateEditorPage.dart`, `scanTemplateEditing.dart` (the editor on a source's saved scans), `scanDiagnosticsPage.dart`, `scanScreensPage.dart`; `CashcavalScanService.kt`, `CashcavalScanBridge.kt` | `test/scan_classifier_test.dart`, `test/scan_aligner_test.dart`, `test/scan_run_test.dart`, `test/scan_import_test.dart`, `test/scan_pages_test.dart`, `test/scan_diagnostics_test.dart`, `test/scan_template_test.dart`, `test/scan_template_session_test.dart`, `test/scan_template_flow_test.dart`, `test/scan_template_editor_test.dart`, `test/scan_screen_tree_test.dart`, `test/scan_screens_page_test.dart`, `test/scan_statement_import_test.dart`, `test/scanned_days_test.dart` |
-| EA10 Gemini reconciliation | `reconcilePairs.dart`, `aiReconcile.dart`, `aiSuggestionStore.dart`, `aiSuggestionActions.dart`, `aiReconcileDiagnostics.dart`; `aiReconcileFlow.dart`, `aiSuggestionsPage.dart` | `test/reconcile_pairs_test.dart`, `test/ai_reconcile_test.dart`, `test/ai_suggestions_page_test.dart` |
+| EA10 Gemini reconciliation | `reconcilePairs.dart`, `aiReconcile.dart`, `aiSuggestionStore.dart`, `aiSuggestionActions.dart`, `aiReconcileDiagnostics.dart`, `reconcileFits.dart`, `reconcileLookup.dart`, `reconcileQuestions.dart`, `reconcileConversation.dart`; `aiReconcileFlow.dart`, `aiSuggestionsPage.dart`, `aiSuggestionsEntry.dart` | `test/reconcile_fits_test.dart`, `test/reconcile_conversation_test.dart`, `test/reconcile_pairs_test.dart`, `test/ai_reconcile_test.dart`, `test/ai_suggestions_page_test.dart` |
 | EA12, EA13 The balance card and the balance lines | `balanceLines.dart`, `reconcile.dart`; `widgets/balanceNumbersCard.dart`, `widgets/balanceCheckCard.dart`, `balanceLineRow.dart`, `externalTransactionsPage.dart`, `balanceHistoryPage.dart` | `test/balance_lines_test.dart`, `test/reconcile_test.dart`, `test/balance_card_test.dart`, `test/record_balance_test.dart` |
 | EA14 Deleting | `deletion.dart`, `externalImporter.dart` (rows stored twice), `decisions.dart` (`markedVoid`); `deleteExternalSheet.dart`, `reviewSelectionBar.dart`, `externalTransactionsPage.dart` | `test/external_delete_test.dart`, `test/external_delete_sheet_test.dart`, `test/external_consolidation_test.dart` |
 | EA15 Inserting by hand | `typedRows.dart`, `externalImporter.dart` (`insertTyped`, `updateTyped`), `merge.dart` (what a typed row joins); `typedTransactionSheet.dart`, `externalTransactionsPage.dart`, `balanceLineRow.dart`, `externalTransactionPage.dart` | `test/external_typed_test.dart`, `test/external_typed_sheet_test.dart`, `test/external_backup_test.dart`, `test/cashew_export_test.dart` |
@@ -3740,7 +3825,8 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 - **EA-68 to EA-70 have no mockup.** They are built from the app's sheets, chips and rows.
 - **EA-08 departs from its mockup.** It has the counts and the rows of the scan's preview (EA-19), built from the
   same widgets (`importPreview.dart`), instead of a match with Cashcaval on each row.
-- **EA-46 departs from its mockup.** Its footer has no "See prompt" link, because the request is not kept
+- **EA-46 departs from its mockup.** It has cards for payments entered in parts and for refunds, which the mockup doesn't
+  show. Its footer has no "See prompt" link, because the request is not kept
   after the sheet and the preview open before it is sent; the page offers "Ask AI again" instead. The
   cards for a duplicate and a row in the wrong account use the layout of the link card. A card gives how
   sure Gemini is in place of a reason in Gemini's words, the explanation of the difference is a list of
@@ -3764,7 +3850,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | `code` and `state` | cashcaval.cvjd.me/eb/callback, in the URL | Once per consent. Useless without the key |
 | API keys, and the answers | Each service's API (Splitwise, a broker) | API fetches |
 | Statement files, original or without their password, when the user keeps them | The user's own storage, folder `Statements/<account>` in the folder of Cashcaval: Google Drive with the `drive.file` scope that attachments use, or the server that the user connected | After each import |
-| A statement's transaction table, sample scan rows as text (digits masked by default), the texts of unmatched rows that can belong together (pseudonymised) | Gemini, with the user's key | Only when the user asks, after consent for that use, and after the dialog showed what goes out |
+| A statement's transaction table, sample scan rows as text (digits masked by default), unmatched rows with their dates, amounts and texts, and the rows that Gemini asks for (pseudonymised) | Gemini, with the user's key | Only when the user asks, after consent for that use, and after the dialog showed what goes out |
 | A reconciliation request whose answer could not be read, as sent (pseudonymised, digits masked), with Gemini's answer and a report, encrypted to the developers' public key | The developers, by email or as a file, as above | Only through the same sheet, which says that people and automated tools may read it |
 | The log of the phone's notification sources: the full text of the chosen apps' notifications, what the app did with them, and the linked transactions, encrypted to the developers' public key | The developers, by email or as a file, as above | Only through the same sheet, from the source page |
 | A statement that did not parse, in plain text, with the extracted text, its layout and a report, encrypted to the developers' public key | The developers, by email (cashcaval@cvjd.me) or as a file the user passes on | Only when the user ticks the confirmation in the "Send to the Developers" sheet and taps Send or Save ([../diagnostics.md](../diagnostics.md)) |
@@ -3788,21 +3874,21 @@ Requests can also go to OpenRouter, with the same rules and a consent of its own
   reads it, and that nothing is sent automatically.
 - Only on request: every call starts from the user's tap in an Ask AI sheet. Nothing runs in the
   background, after a sync, or on a schedule (§7.8).
-- Consent per kind of use (statement template, statement rows, scan template, suggestions for
-  unmatched rows), asked before the first call of that kind (EA-10, EA-44). The dialog says what is
+- Consent per kind of use (statement template, statement rows, scan template, comparing unmatched rows), asked before the first call of that kind (EA-10, EA-44). The dialog says what is
   sent, and that on the unpaid tier Google may use inputs and outputs to improve its products, and
   Google's human reviewers may read them. Google's terms say "human reviewers";
   they don't say these are only Google employees, so Cashcaval's wording doesn't either. Consent is kept
   per device and can be withdrawn in the AI settings.
 - Every dialog has a "See prompt" link (EA-45), which shows the request object that the send path sends
-  (§7.8), so what the user reviews is what goes out.
+  (§7.8), so what the user reviews is what goes out. For a conversation it shows the first message and the functions.
+  Which rows Gemini then asks for isn't known before, so the sheet says what it can get and how many.
 - Send the least: a statement's transaction table without its header block; up to 10 scan rows as
   text, never an image, with digits masked by default (merchant names and status words go as they
-  are, because the template needs them); of the unmatched rows only the texts of those that can belong
-  together by amount and date, without the amounts and the dates themselves, with pseudonymised names,
-  masked numbers, and a leak check that refuses to send while a real name remains, unless the user turns
-  the hiding off for that request; from other accounts only the titles of transactions whose amount equals
-  an unmatched bank row's.
+  are, because the template needs them); the unmatched rows with pseudonymised names, masked numbers, and a leak check
+  that refuses to send while a real name remains, unless the user turns the hiding off for that request. A conversation
+  sends the dates and amounts, which its findings depend on, and linked rows, older rows and those of other accounts only
+  when their numbers fit or the model asks for them. The names of the user's accounts go along, with the same hiding, and
+  the user's notes and categories never do.
 - Deterministic parsers and templates come first. Gemini drafts a template once; later imports parse
   on the device.
 - Gemini's output is a suggestion. Cashcaval checks totals and sums locally before it uses any of it,

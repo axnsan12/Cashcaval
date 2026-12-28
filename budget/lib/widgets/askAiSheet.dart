@@ -104,6 +104,9 @@ const Duration aiSlowAfter = Duration(seconds: 15);
 // outside changes nothing while the request runs. `describeError` returns the error to show, or null
 // for the provider's own message.
 //
+// `functionsSummary` says what a model can ask for in
+// a conversation.
+//
 // When the user earlier chose "Don't ask again" for this kind (only offered with
 // `offerDontAskAgain`), the request goes out at once: the button that started the request is then the
 // user's go-ahead. The sheet's list shows only when that request fails or is cancelled.
@@ -123,6 +126,7 @@ Future<AiAnswer<T>?> askAi<T>(
   bool offerDontAskAgain = false,
   String? initialModel,
   AiModelKind modelKind = AiModelKind.text,
+  String? functionsSummary,
   Widget Function(BuildContext context, AiRequest request)? detailsBuilder,
 }) async {
   // The sheet opens at the height of its content, and the content depends on the keys.
@@ -160,6 +164,7 @@ Future<AiAnswer<T>?> askAi<T>(
       hasKey: hasKey,
       initialModel: initialModel,
       modelKind: modelKind,
+      functionsSummary: functionsSummary,
       detailsBuilder: detailsBuilder,
       footer: footer,
     ),
@@ -227,6 +232,7 @@ class AskAiSheet extends StatefulWidget {
     this.hasKey,
     this.initialModel,
     this.modelKind = AiModelKind.text,
+    this.functionsSummary,
     this.detailsBuilder,
     this.footer,
     super.key,
@@ -258,6 +264,8 @@ class AskAiSheet extends StatefulWidget {
   final String? initialModel;
   // The kind of model that answers the request.
   final AiModelKind modelKind;
+  // What the model can ask for in a conversation.
+  final String? functionsSummary;
   // Shows what the request carries in more detail than its one-line rows, such as the sample rows.
   // Called again when an option changes the request.
   final Widget Function(BuildContext context, AiRequest request)? detailsBuilder;
@@ -295,6 +303,8 @@ class _AskAiSheetState extends State<AskAiSheet> {
   int seconds = 0;
   // The pause before the next try, with the second it began, or null while a try runs.
   (AiWait, int)? pause;
+  // What the running conversation is doing, or null for the sheet's own description.
+  String? progress;
   Timer? fitTimer;
 
   AiRequest buildRequest() =>
@@ -377,6 +387,11 @@ class _AskAiSheetState extends State<AskAiSheet> {
     error = null;
     seconds = 0;
     pause = null;
+    progress = null;
+    cancellation.progress.addListener(() {
+      if (!mounted || running != cancellation) return;
+      setState(() => progress = cancellation.progress.value);
+    });
     cancellation.waiting.addListener(() {
       if (!mounted || running != cancellation) return;
       AiWait? wait = cancellation.waiting.value;
@@ -574,8 +589,8 @@ class _AskAiSheetState extends State<AskAiSheet> {
               )
             : null,
         child: _AskingAi(
-          description: widget.askingDescription,
-          slow: seconds >= aiSlowAfter.inSeconds,
+          description: progress ?? widget.askingDescription,
+          slow: progress == null && seconds >= aiSlowAfter.inSeconds,
           pause: pauseText,
           onCancel: cancelRequest,
         ),
@@ -610,6 +625,7 @@ class _AskAiSheetState extends State<AskAiSheet> {
             request: current,
             instructionsSummary: widget.instructionsSummary,
             questionsSummary: widget.questionsSummary,
+            functionsSummary: widget.functionsSummary,
             attachmentsNote: widget.attachmentsNote,
             onPickModel: pickModel,
           ),
@@ -898,6 +914,7 @@ class AiSendList extends StatelessWidget {
     required this.request,
     this.instructionsSummary,
     this.questionsSummary,
+    this.functionsSummary,
     this.attachmentsNote,
     this.onPickModel,
     super.key,
@@ -906,6 +923,7 @@ class AiSendList extends StatelessWidget {
   final AiRequest request;
   final String? instructionsSummary;
   final String? questionsSummary;
+  final String? functionsSummary;
   final String? attachmentsNote;
   // Opens the model sheet. The model's row is a button with it.
   final VoidCallback? onPickModel;
@@ -962,7 +980,21 @@ class AiSendList extends StatelessWidget {
         AiSendRow(
           icon: outlined ? Icons.notes_outlined : Icons.notes_rounded,
           title: request.dataLabel(i) ?? "gemini-text-part".tr(),
-          description: request.data[i].split("\n").first,
+          description: request.dataNote(i) ?? request.data[i].split("\n").first,
+        ),
+      if (request.functions.isNotEmpty)
+        AiSendRow(
+          key: ValueKey("gemini-send-functions"),
+          icon: outlined ? Icons.manage_search_outlined : Icons.manage_search_rounded,
+          title: "gemini-more-rows".tr(),
+          description: functionsSummary ?? request.functions.map((f) => f.name).join(", "),
+        ),
+      if (request.first case AiRequest first when first.questions != null)
+        AiSendRow(
+          key: ValueKey("gemini-send-first-questions"),
+          icon: outlined ? Icons.quiz_outlined : Icons.quiz_rounded,
+          title: "gemini-yes-no-questions".tr(),
+          description: [first.questions!.length.toString(), aiModelLabel(first.model)].join(" · "),
         ),
       if (request.questions != null)
         AiSendRow(
@@ -1043,7 +1075,7 @@ class AiSendRow extends StatelessWidget {
                 TextFont(
                   text: description,
                   fontSize: 13,
-                  maxLines: 2,
+                  maxLines: 4,
                   overflow: TextOverflow.ellipsis,
                   textColor: aiSecondaryText(context),
                 ),

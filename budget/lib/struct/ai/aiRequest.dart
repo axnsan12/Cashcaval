@@ -6,7 +6,8 @@ enum AiPurpose {
   statementTemplate,
   statementRows,
   scanTemplate,
-  reconcile,
+  // A conversation about unmatched rows, with their dates and amounts.
+  reconcileRows,
 }
 
 // A file sent with a request, as it is sent: after any resizing and with its metadata removed.
@@ -55,6 +56,16 @@ class AiQuestion {
   final String no;
 }
 
+// A function that a text model can call in a conversation. The app runs it and sends the result back.
+class AiFunction {
+  const AiFunction({required this.name, required this.description, required this.parameters});
+
+  final String name;
+  final String description;
+  // The JSON schema of the arguments.
+  final Map<String, Object?> parameters;
+}
+
 // Everything an AI request sends. The Ask AI sheet, the Prompt Preview page and the send path
 // all take this object, so what the user reviews is what goes out. Only GeminiClient turns it into
 // an HTTP body.
@@ -68,7 +79,10 @@ class AiRequest {
     required this.model,
     this.temperature = 0,
     this.dataLabels = const [],
+    this.dataNotes = const [],
+    this.functions = const [],
     this.questions,
+    this.first,
   });
 
   final AiPurpose purpose;
@@ -83,15 +97,24 @@ class AiRequest {
   final double temperature;
   // Names of the data parts for the sheet and the preview, matched by index. Never sent.
   final List<String> dataLabels;
+  // What the sheet says about each data part in place of its first line, matched by index. Never sent.
+  final List<String> dataNotes;
+  // What the model can call. With functions, the request opens a conversation.
+  final List<AiFunction> functions;
   // The questions for a decision model, which gets them and the instructions alone. Null for a text
   // model.
   final List<AiQuestion>? questions;
+  // Another request that goes out before this one, such as the questions that a decision model answers before a
+  // conversation. The sheet and the preview show it with this one.
+  final AiRequest? first;
 
   AiModelKind get modelKind =>
       questions == null ? AiModelKind.text : AiModelKind.decision;
 
   String? dataLabel(int index) =>
       index < dataLabels.length ? dataLabels[index] : null;
+
+  String? dataNote(int index) => index < dataNotes.length ? dataNotes[index] : null;
 
   AiRequest copyWith({
     String? model,
@@ -108,7 +131,10 @@ class AiRequest {
       model: model ?? this.model,
       temperature: temperature,
       dataLabels: dataLabels ?? this.dataLabels,
+      dataNotes: dataNotes,
+      functions: functions,
       questions: questions,
+      first: first,
     );
   }
 }

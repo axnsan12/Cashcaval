@@ -27,6 +27,18 @@ Future<AiResponse> sendAi(AiRequest request, {AiCancellation? cancellation}) => 
       cancellation: cancellation,
     );
 
+// Sends the next request of a conversation to its model. Throws as AiClient.converse does.
+Future<AiTurn> converseAi(
+  AiRequest request,
+  List<(AiTurn, AiFunctionResults)> turns, {
+  String? only,
+  AiCancellation? cancellation,
+}) =>
+    withAiRetries(
+      () => aiClientFor(request.model).converse(request, turns, only: only, cancellation: cancellation),
+      cancellation: cancellation,
+    );
+
 // Asks the decision model of `request` its questions, through `client` when a test gives one. Throws as
 // AiClient.decide does.
 Future<AiDecisions> decideAi(AiRequest request, {AiClient? client, AiCancellation? cancellation}) =>

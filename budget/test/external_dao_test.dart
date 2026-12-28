@@ -220,10 +220,9 @@ void main() {
         accountPk,
         ReconcileAttempt(
           request: const AiRequest(
-              purpose: AiPurpose.reconcile, instructions: "", data: [], model: "m"),
+              purpose: AiPurpose.reconcileRows, instructions: "", data: [], model: "m"),
           bankRows: 1,
           cashcavalRows: 0,
-          otherRows: 0,
           hadDifference: false,
           at: now,
         ),

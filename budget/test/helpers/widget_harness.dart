@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:budget/struct/databaseGlobal.dart' show clientID;
 import 'package:budget/colors.dart';
 import 'package:budget/struct/defaultPreferences.dart';
+import 'package:budget/struct/external/aiSuggestionStore.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart' show snackbarKey;
@@ -14,10 +15,19 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// Loads Cashcaval's default settings into [appStateSettings], then applies
 /// [overrides] on top.
+///
+/// AI suggestions stay in memory: a widget test that reads their file on the fake
+/// clock would never finish, and the next test would wait for it.
 Future<void> loadTestSettings([
   Map<String, dynamic> overrides = const {},
 ]) async {
-  appStateSettings = {...await getDefaultPreferences(), ...overrides};
+  appStateSettings = {
+    ...await getDefaultPreferences(),
+    ...overrides,
+  };
+  if (aiSuggestionStore.storage is! MemorySuggestionStorage) {
+    aiSuggestionStore = AiSuggestionStore(storage: MemorySuggestionStorage());
+  }
   // The app sets this device's ID when settings load.
   clientID = "test-device";
 }

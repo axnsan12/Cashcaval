@@ -9,6 +9,7 @@ import 'package:budget/pages/external/cleanSlateSheet.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/external/aiSuggestionsEntry.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/pages/external/scanSourcePage.dart';
 import 'package:budget/pages/external/notificationSourcePage.dart';
@@ -141,6 +142,7 @@ class _ExternalAccountDetailsState extends State<ExternalAccountDetails> {
         BankAccessBanner(account: account, initialSources: known?.sources, initialStates: _bankStates),
         BalanceCheckCard(account: account),
         ExternalReviewSummaryRow(account: account),
+        AccountAiSuggestions(account: account),
         _TransactionsRow(account: account),
         SettingsHeader(title: "external-account-sources".tr()),
         _SourcesSection(account: account, initialSources: known?.sources, initialImports: known?.imports),

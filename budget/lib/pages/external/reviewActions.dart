@@ -1087,7 +1087,7 @@ Future<bool> reviewRefund(
     return _addRefund(x, pick.target!.transactionPk, type);
   }
   if (pick.items.isNotEmpty) {
-    return _refundSeveral(context, x, account, pick.items, type);
+    return refundSeveralItems(context, x, account, pick.items, type);
   }
   return false;
 }
@@ -1110,7 +1110,7 @@ Future<bool> reviewRefundOf(
   );
   if (items == null || items.isEmpty || !context.mounted) return false;
   if (items.length == 1) return _addRefund(x, items.single.transactionPk, type);
-  return _refundSeveral(context, x, account, items, type);
+  return refundSeveralItems(context, x, account, items, type);
 }
 
 Future<bool> _addRefund(
@@ -1134,8 +1134,8 @@ Future<bool> _addRefund(
 }
 
 // Money back for several items of one receipt: a receipt with a linked item for each, whose total
-// is what the bank row is worth.
-Future<bool> _refundSeveral(
+// is what the bank row is worth. Opens the add page on it, and returns whether the user saved it.
+Future<bool> refundSeveralItems(
   BuildContext context,
   ExternalTransaction x,
   ExternalAccount account,

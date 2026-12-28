@@ -1,9 +1,12 @@
 import 'package:budget/database/tables.dart';
-import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, entryRefOf;
+import 'package:budget/struct/compositeTransactions.dart'
+    show CashcavalEntryRef, ResolvedEntry, entryRefOf, resolveEntries, resolveEntry;
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/aiReconcile.dart';
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/links.dart';
+import 'package:budget/struct/external/statementRates.dart' show linkOf;
+import 'package:budget/struct/transactionLinks.dart' show canAddRefund, mainTransactions;
 import 'package:drift/drift.dart';
 
 // What confirming a Gemini suggestion writes (docs/features/external-accounts.md §5.6). Each
@@ -13,7 +16,9 @@ import 'package:drift/drift.dart';
 
 // Returns the suggestions whose rows still fit: every bank row and entry exists, no bank row is linked
 // or settled, no entry waits to be paid, and none is linked to a bank row of any account, except the one
-// that a duplicate names as linked. An entry of another account must also be able to move into this one.
+// that a duplicate names as linked. An entry of another account must also be able to move into this one, the parts of a
+// split can't be receipts, and a refund needs purchases that money can still come back for. A link whose amounts differ
+// can be corrected, completed or moved, as long as the user hasn't accepted the difference.
 Future<List<AiSuggestion>> applicableSuggestions(
   FinanceDatabase db,
   ExternalAccount account,
@@ -21,6 +26,16 @@ Future<List<AiSuggestion>> applicableSuggestions(
 ) async {
   if (suggestions.isEmpty) return [];
   AccountLinkState state = await loadLinkState(db, account);
+  // A transfer also has a row of another account.
+  Map<String, AccountLinkState> further = {};
+  for (AiSuggestion s in suggestions) {
+    for (String pk in s.externalPks) {
+      if (state.transactions.containsKey(pk) || further.containsKey(pk)) continue;
+      ExternalTransaction? x = await db.externalAccountsDao.getTransaction(pk);
+      ExternalAccount? other = x == null ? null : await db.externalAccountsDao.getAccount(x.externalAccountFk);
+      if (other != null) further[pk] = await loadLinkState(db, other);
+    }
+  }
   Set<String> existing = await existingEntryKeys(db, [
     for (AiSuggestion s in suggestions) ...[?s.linkedKey, ...s.entryKeys],
     for (AiSuggestion s in suggestions) ...s.otherKeys,
@@ -29,21 +44,71 @@ Future<List<AiSuggestion>> applicableSuggestions(
   Set<String> movable = await _movableKeys(db, account, [
     for (AiSuggestion s in suggestions) ...s.otherKeys,
   ]);
+  Map<String, Transaction> purchases = await mainTransactions(db, {
+    for (AiSuggestion s in suggestions) ...s.purchaseKeys,
+  });
+  bool canComeBack(String key) => purchases[key] != null && canAddRefund(purchases[key]!);
   Set<String> pending = {
     for (Transaction t in await (db.select(db.transactions)..where((t) => t.paid.equals(false))).get())
       if (isPendingEntry(t)) entryKey(entryRefOf(t)),
   };
+  Set<String> items = await _itemKeys(db, [for (AiSuggestion s in suggestions) ...s.entryKeys]);
   bool free(String key) =>
-      existing.contains(key) && !linked.contains(key) && !pending.contains(key);
+      existing.contains(key) &&
+      !linked.contains(key) &&
+      !pending.contains(key) &&
+      !items.contains(key);
+  Set<String> gaps = await _openGaps(db, state, {
+    for (AiSuggestion s in suggestions) ...[
+      ...s.entryKeys,
+      for (String pk in s.externalPks) ?state.links[pk]?.key,
+    ],
+  });
+  bool relinks(AiSuggestion s) =>
+      s.kind == ReconcileKind.link || s.kind == ReconcileKind.group || s.kind == ReconcileKind.split;
+  bool bankFits(AiSuggestion s, String pk) =>
+      _isOpen(further[pk] ?? state, pk) || (relinks(s) && gaps.contains(state.links[pk]?.key));
+  // An entry keeps every bank row that it is linked to.
+  bool entryFits(AiSuggestion s, String key) =>
+      free(key) ||
+      (relinks(s) &&
+          gaps.contains(key) &&
+          !items.contains(key) &&
+          state.externalsByEntry[key]!.every(s.externalPks.contains));
   return [
     for (AiSuggestion s in suggestions)
-      if (s.externalPks.every((pk) => _isOpen(state, pk)) &&
-          s.entryKeys.every(free) &&
+      if (s.externalPks.every((pk) => bankFits(s, pk)) &&
+          s.entryKeys.every((key) => entryFits(s, key)) &&
           (s.linkedKey == null || existing.contains(s.linkedKey) && linked.contains(s.linkedKey)) &&
+          (s.kind != ReconcileKind.split ||
+              s.entryKeys.every((k) => entryRefOfKey(k).transactionPk != null)) &&
+          s.purchaseKeys.every(canComeBack) &&
           s.otherKeys.every((k) => free(k) && movable.contains(k)))
         s,
   ];
 }
+
+// Links a payment and what cancelled it to each other (docs/features/cancelled-pairs.md). More than two rows are ignored,
+// since only two can be linked. Returns whether they were linked.
+Future<bool> confirmCancelledSuggestion(FinanceDatabase db, AiSuggestion s) async {
+  List<ExternalTransaction> rows = [
+    for (String pk in s.externalPks) ?await db.externalAccountsDao.getTransaction(pk),
+  ]..sort((a, b) => (a.amount ?? 0).compareTo(b.amount ?? 0));
+  if (rows.length == 2 &&
+      await linkPair(db, rows.first.externalTransactionPk, rows.last.externalTransactionPk) != null) {
+    return true;
+  }
+  await ignoreSeveral(db, s.externalPks, note: geminiDecisionNote);
+  return false;
+}
+
+// Ignores the bank rows of money that passed through an account.
+Future<void> confirmPassThroughSuggestion(FinanceDatabase db, AiSuggestion s) =>
+    ignoreSeveral(db, s.externalPks, note: geminiDecisionNote);
+
+// Creates the transfer of a transfer suggestion and links both bank rows to it.
+Future<bool> confirmTransferSuggestion(FinanceDatabase db, AiSuggestion s, {required String title}) async =>
+    await createTransferAndLink(db, s.externalPks.first, s.externalPks.last, title: title) != null;
 
 // Returns how many of the bank rows `pks` still wait for an entry.
 Future<int> countOpenBankRows(FinanceDatabase db, ExternalAccount account, Iterable<String> pks) async {
@@ -57,6 +122,53 @@ bool _isOpen(AccountLinkState state, String pk) =>
     state.transactions.containsKey(pk) &&
     !state.links.containsKey(pk) &&
     !decisionSettles(state.decisions[pk]);
+
+// Returns which of the entries `keys` are linked to bank rows with another amount, without the ones whose difference
+// the user accepted.
+Future<Set<String>> _openGaps(FinanceDatabase db, AccountLinkState state, Iterable<String> keys) async {
+  Map<CashcavalEntryRef, List<String>> linked = {
+    for (String key in keys)
+      if (state.externalsByEntry[key] case List<String> pks) entryRefOfKey(key): pks,
+  };
+  if (linked.isEmpty) return {};
+  bool accepted(String pk) {
+    ExternalMatchDecision? d = state.decisions[pk];
+    return (d?.acceptedDifference ?? false) ||
+        conflictDismissed(d, ExternalConflict.amountsDiffer) ||
+        conflictDismissed(d, ExternalConflict.groupDoesntAddUp);
+  }
+
+  Map<CashcavalEntryRef, ResolvedEntry> entries = await resolveEntries(db, linked.keys.toSet());
+  return {
+    for (MapEntry<CashcavalEntryRef, ResolvedEntry> e in entries.entries)
+      if (totalOfRows([for (String pk in linked[e.key]!) state.transactions[pk]!]) case double sum
+          when amountsDiffer(sum, e.value.total) && !linked[e.key]!.any(accepted))
+        entryKey(e.key),
+  };
+}
+
+// Takes the bank rows of a suggestion off the entries that they are linked to and that it doesn't name.
+Future<void> _unlinkFromOthers(FinanceDatabase db, AiSuggestion s) async {
+  for (String pk in s.externalPks) {
+    EffectiveLink? link = await linkOf(db, pk);
+    if (link != null && !s.entryKeys.contains(link.key)) await rejectCandidate(db, pk, link.ref);
+  }
+}
+
+// Returns which of `keys` name a transaction that became an item of a receipt. Only the receipt can be linked then.
+Future<Set<String>> _itemKeys(FinanceDatabase db, Iterable<String> keys) async {
+  Set<String> pks = {
+    for (String key in keys)
+      if (entryRefOfKey(key).transactionPk case String pk) pk,
+  };
+  if (pks.isEmpty) return {};
+  return {
+    for (Transaction t in await (db.select(db.transactions)
+          ..where((t) => t.transactionPk.isIn(pks) & t.compositeFk.isNotNull()))
+        .get())
+      entryKey(CashcavalEntryRef(transactionPk: t.transactionPk)),
+  };
+}
 
 // Returns which of `keys` name a transaction that can move into `account`: one in the account's
 // currency, since the move keeps the number, and not an item of a composite, which moves only with it.
@@ -80,14 +192,34 @@ Future<Set<String>> _movableKeys(
   };
 }
 
-// Links the rows of a link or group suggestion to its entry.
+// Links the rows of a link or group suggestion to its entry. An entry with another amount than its bank row gets the
+// bank's, as "Use bank amount" does.
 Future<void> confirmLinkSuggestion(FinanceDatabase db, AiSuggestion s) async {
   CashcavalEntryRef entry = entryRefOfKey(s.entryKeys.single);
+  await _unlinkFromOthers(db, s);
   if (s.kind == ReconcileKind.group) {
     await linkGroup(db, s.externalPks, entry, note: geminiDecisionNote);
   } else {
     await linkExternal(db, s.externalPks.single, entry, note: geminiDecisionNote);
+    ExternalTransaction? bank = await db.externalAccountsDao.getTransaction(s.externalPks.single);
+    ResolvedEntry? linked = await resolveEntry(db, entry);
+    if (bank?.amount != null && linked != null && amountsDiffer(bank!.amount!, linked.total)) {
+      await useBankAmount(db, s.externalPks.single);
+    }
   }
+}
+
+// Whether two amounts of one account differ by more than rounding.
+bool amountsDiffer(double a, double b) => (a - b).abs() >= 0.005;
+
+// Combines the entries of a split suggestion into one receipt and links the bank row to it.
+Future<void> confirmSplitSuggestion(FinanceDatabase db, AiSuggestion s) async {
+  await _unlinkFromOthers(db, s);
+  await combineAndLink(
+    db,
+    s.externalPks.single,
+    [for (String key in s.entryKeys) entryRefOfKey(key).transactionPk!],
+  );
 }
 
 // Moves the entry of another account into the bank row's account and links it.
