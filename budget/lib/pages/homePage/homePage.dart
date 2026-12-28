@@ -31,6 +31,7 @@ import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/ratingPopup.dart';
 import 'package:budget/widgets/selectedTransactionsAppBar.dart';
+import 'package:budget/widgets/util/rememberedSpace.dart';
 import 'package:budget/widgets/util/keepAliveClientMixin.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/swipeToSelectTransactions.dart';
@@ -208,6 +209,15 @@ class HomePageState extends State<HomePage> with TickerProviderStateMixin {
           : null,
       "transactionsList": homePageTransactionsList ?? SizedBox.shrink(),
     };
+    // The sections come one after the other when the app starts. These three keep their place by themselves.
+    homePageSections.updateAll((key, section) =>
+        section == null || const {"externalAccounts", "reviewQueue", "transactionsList"}.contains(key)
+            ? section
+            : RememberedSpace.untilFilled(
+                id: "home-" + key,
+                margin: const EdgeInsetsDirectional.only(start: 13, end: 13, bottom: 13),
+                child: section,
+              ));
     bool showWelcomeBanner =
         isHomeScreenSectionEnabled(context, "showUsernameWelcomeBanner");
     bool useSmallBanner = showWelcomeBanner == false;
@@ -249,9 +259,13 @@ class HomePageState extends State<HomePage> with TickerProviderStateMixin {
                   controller: _scrollController,
                   children: [
                     HomePageBackupBanner(),
-                    HomePageOverdueBanner(
-                        includeTopInset: currentBackupWarning() ==
-                            BackupWarning.none),
+                    RememberedSpace.untilFilled(
+                      id: "home-overdue-banner",
+                      margin: null,
+                      child: HomePageOverdueBanner(
+                          includeTopInset: currentBackupWarning() ==
+                              BackupWarning.none),
+                    ),
                     PreviewDemoWarning(),
                     if (useSmallBanner) SizedBox(height: 13),
                     Row(

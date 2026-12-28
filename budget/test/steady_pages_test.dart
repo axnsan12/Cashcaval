@@ -162,4 +162,46 @@ void main() {
     expect(await height(const SizedBox.shrink()), 0);
     expect(await height(null), 0);
   });
+
+  testWidgets("a part that is empty while it loads keeps its space until it is filled", (tester) async {
+    phoneScreen(tester, width: 360, height: 800);
+    double shown() => tester.getSize(find.byType(RememberedSpace)).height;
+    Future<void> show(double height) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Column(children: [
+          RememberedSpace.untilFilled(id: "test-filled", margin: null, child: SizedBox(height: height)),
+        ]),
+      ));
+      await tester.pump();
+    }
+
+    Future<void> restart() => tester.pumpWidget(Container());
+
+    await show(0);
+    expect(shown(), 0);
+    await show(200);
+    expect(shown(), 200);
+    await restart();
+    // Empty, then a box without its content, then complete.
+    for ((double, double) step in [(0, 200), (30, 200), (200, 200), (230, 230), (120, 120)]) {
+      await show(step.$1);
+      expect(shown(), step.$2);
+    }
+    await restart();
+    // It has less to show than the last time.
+    await show(0);
+    await show(90);
+    expect(shown(), 120);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(shown(), 90);
+    await restart();
+    // It has nothing to show any more.
+    await show(0);
+    expect(shown(), 90);
+    await tester.pump(const Duration(seconds: 2));
+    expect(shown(), 0);
+    await restart();
+    await show(0);
+    expect(shown(), 0);
+  });
 }

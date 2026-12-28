@@ -146,7 +146,7 @@ void largeSheet(
 
 void _largeScreen(String name, Future<void> Function(BuildContext, FinanceDatabase) open, ScreenLimits limits) {
   testWidgets("$name stays light with large data", (tester) async {
-    BuildContext context = await _pumpEmptyApp(tester);
+    BuildContext context = await pumpLargeApp(tester);
     await _settleQueries(tester);
     if (_queriesOfWatchers == null) {
       _log.clear();
@@ -349,7 +349,7 @@ Future<void> _changeTransaction(WidgetTester tester) async {
 }
 
 /// Shows an empty page below the app's own watchers, on a phone. Returns its context.
-Future<BuildContext> _pumpEmptyApp(WidgetTester tester) async {
+Future<BuildContext> pumpLargeApp(WidgetTester tester) async {
   tester.view.physicalSize = const Size(384, 853);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);

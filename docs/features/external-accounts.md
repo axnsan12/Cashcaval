@@ -3427,7 +3427,10 @@ ready before the user opens it.
 push the rows below it down, under the user's finger. So the page of an external account shows its name and a loading
 bar until the store and the account's sources have answered, and then all of its sections at once. The home sections
 stand among parts that show at once, so they keep a place: `RememberedSpace` (`widgets/util/rememberedSpace.dart`) stores
-the height that a section had last, on the device, and is as high until the section comes.
+the height that a section had last, on the device, and is as high until the section comes. The other sections of Home and
+its bar for overdue transactions keep their places in the same way. They are empty while they load and don't tell when
+they have, so `RememberedSpace.untilFilled` holds the place until the section is as high as before. A section that comes
+back lower gives up the rest after a moment, and one that stays empty after two seconds.
 
 **A result is worked out again only when what it read has changed.** A write names the table that changed, not the
 account. So a `ReadSession` (`recordedReads.dart`) records each query of the computation with a fingerprint of the rows
