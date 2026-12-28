@@ -353,7 +353,7 @@ server under `/api/`.
      `.github/actions/release-key`, which decodes the keystore secret, checks with `keytool` that its
      key `upload` has the release certificate (§4) and that the password opens the keystore and the
      key, and writes `android/key.properties`. Then `apk` builds the release APK for 64-bit ARM only
-     (`--target-platform android-arm64`, about 48 MB instead of 125 MB with 32-bit ARM and x86_64)
+     (`--target-platform android-arm64`, about 58 MB, less than half of what all three types take)
      and deletes the keystore and the file. Either way it refuses the APK unless `apksigner` reports
      the release certificate's SHA-256 for every signer, and writes `latest.json`.
   4. `release` publishes the APK as `cashcaval-<version>.apk` (the version from `budget/pubspec.yaml`

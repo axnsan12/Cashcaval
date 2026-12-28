@@ -34,6 +34,23 @@ android {
         targetSdk = 37
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        // `flutter build apk --target-platform` builds Dart and Flutter for the named processor types
+        // only, but Flutter still packages the libraries that plugins ship for all of its own types.
+        // This packages plugin libraries for the named types only. An APK split per ABI has its own
+        // filter, and Gradle refuses both at once.
+        val targetPlatforms = (project.findProperty("target-platform") as String?)?.split(",")
+        if (targetPlatforms != null && project.findProperty("split-per-abi") != "true") {
+            val abis = mapOf(
+                "android-arm" to "armeabi-v7a",
+                "android-arm64" to "arm64-v8a",
+                "android-x64" to "x86_64",
+            )
+            ndk {
+                abiFilters.clear()
+                abiFilters += targetPlatforms.map { abis.getValue(it) }
+            }
+        }
     }
 
     signingConfigs {
