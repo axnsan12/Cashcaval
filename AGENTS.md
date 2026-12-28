@@ -288,6 +288,11 @@ Several sessions build and test on one machine at once, so its processors are th
 - Test Enable Banking with a sandbox application and its mock banks. The application must list
   `https://cashcaval.cvjd.me/eb/callback` as a redirect URL.
 - The Gemini key is the user's own and lives in secure storage. Never print it or put it in a backup.
+- Debug and profile builds take the test keys for AI from a JSON file outside the repository, with
+  `GEMINI_TEST_KEY` and `OPENROUTER_TEST_KEY`: pass `--dart-define-from-file=<file>` to `flutter run` or
+  `flutter build`. At the start, the app saves each key in secure storage, unless its provider already
+  has one. The keys are readable in such a build, so never share or upload it. A check that needs an app
+  without keys uses a build without the flag, on fresh data.
 
 ## 6. Screenshot sets
 

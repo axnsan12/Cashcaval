@@ -1,5 +1,6 @@
 import 'package:budget/functions.dart';
 import 'package:budget/pages/accountsPage.dart';
+import 'package:budget/struct/ai/testKeys.dart';
 import 'package:budget/struct/appRestart.dart' show setStartScreenTheme;
 import 'package:budget/struct/external/matchRunner.dart' show startExternalMatching;
 import 'package:budget/struct/external/reviewStore.dart';
@@ -86,6 +87,8 @@ void main() async {
     await loadCurrencyJSON();
     await loadLanguageNamesJSON();
     await initializeSettings();
+    // Cashcaval: the API keys of a test build.
+    if (!kReleaseMode) await saveTestKeys();
     // Cashcaval: after an upgrade, adds the people that the notes name, before the first screen.
     await runPeopleFromNotesIfPending(database);
     // Cashcaval: a first start next to an installed Cashew shows the guide for moving its data.
