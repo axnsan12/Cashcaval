@@ -1,4 +1,4 @@
-import 'package:budget/functions.dart' show extractLinks;
+import 'package:budget/functions.dart' show extractLinks, withSpaceAfterLastLink;
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/linkHighlighter.dart';
@@ -28,6 +28,13 @@ void main() {
     expect(extractLinks("$first\n$second"), [first, second]);
     expect(extractLinks("https://example.com/men"), isEmpty);
     expect(extractLinks("https://example.com/menu "), ["https://example.com/menu"]);
+  });
+
+  test('a link counts in any case, as a keyboard that starts a sentence writes it', () {
+    expect(extractLinks("Https://example.com/Menu and HTTP://EXAMPLE.COM "),
+        ["Https://example.com/Menu", "HTTP://EXAMPLE.COM"]);
+    expect(extractLinks("Https://example.com/men"), isEmpty);
+    expect(withSpaceAfterLastLink("Lunch. Https://example.com/Menu"), "Lunch. Https://example.com/Menu ");
   });
 
   test('a Drive link ends where Drive ends it', () {
@@ -91,6 +98,17 @@ void main() {
     await removeLastLink(tester);
     expect(note.text.trim(), "Lunch\n$first");
     expect(find.byType(LinkInNotes), findsOneWidget);
+  });
+
+  testWidgets('a link that starts with a capital shows and can be removed', (tester) async {
+    TextEditingController note = await showNote(tester, "Lunch");
+    await tester.enterText(find.byType(EditableText), "Lunch. Https://example.com/Menu ");
+    await settle(tester);
+    expect(find.widgetWithText(LinkInNotes, "example.com"), findsOneWidget);
+    expect(drawn(tester), isNot(contains("ttps://")));
+    await removeLastLink(tester);
+    expect(note.text.trim(), "Lunch.");
+    expect(find.byType(LinkInNotes), findsNothing);
   });
 
   for (String typed in ["Warranty", "Warranty until May"]) {

@@ -1125,13 +1125,16 @@ const String driveFileLinkPattern =
 
 // Matches the links in a note. A link counts once whitespace follows it, so one that is being typed
 // doesn't. The link of a named file and one to a Drive file have an end of their own, so they also count at the end of
-// the note, where a receipt scan leaves the last photo's link, and don't take in a word typed right after it.
-final RegExp noteLinkPattern = RegExp(fileLinkPattern +
-    '|' +
-    driveFileLinkPattern +
-    r'|https?:\/\/(?:www\.)?\S+(?=\s)');
+// the note, where a receipt scan leaves the last photo's link, and don't take in a word typed right after it. The case of
+// a link doesn't matter, because a phone's keyboard starts a sentence with a capital: "Https://".
+final RegExp noteLinkPattern = RegExp(
+    fileLinkPattern +
+        '|' +
+        driveFileLinkPattern +
+        r'|https?:\/\/(?:www\.)?\S+(?=\s)',
+    caseSensitive: false);
 
-final RegExp _linkAtEnd = RegExp(r'https?:\/\/\S+$');
+final RegExp _linkAtEnd = RegExp(r'https?:\/\/\S+$', caseSensitive: false);
 
 // Returns the note with a space after the link that it ends in, if it ends in one. A note is stored without
 // whitespace at its end, so its text field and Export to Cashew give the space back. It makes the link count as
