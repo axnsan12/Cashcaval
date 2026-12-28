@@ -861,7 +861,7 @@ class _WarningCard extends StatelessWidget {
 }
 
 class _Dot extends StatelessWidget {
-  const _Dot({required this.color});
+  const _Dot({required this.color, super.key});
 
   final Color color;
 
@@ -914,8 +914,12 @@ class _ReviewRow extends StatelessWidget {
     List<Widget> meta = [
       if (row.flagged) ...[
         Padding(
-          padding: const EdgeInsetsDirectional.only(start: 3, end: 6),
-          child: _Dot(color: getColor(context, "warningOrange")),
+          // What follows the dot brings a margin of 3 too.
+          padding: const EdgeInsetsDirectional.only(start: 3, end: 1),
+          child: _Dot(
+            key: const ValueKey("receipt-line-dot"),
+            color: getColor(context, "warningOrange"),
+          ),
         ),
       ],
       if (folded)

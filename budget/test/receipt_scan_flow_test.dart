@@ -997,6 +997,12 @@ void main() {
           Finder part(Type type) => find.descendant(of: line, matching: find.byType(type)).first;
           double chip = tester.getRect(part(TransactionTag)).left + 3;
           expect(tester.getRect(part(TextFont)).left, closeTo(chip, 0.01));
+          // The dot of a line to check starts there too, close to the chip after it.
+          Rect dot = tester.getRect(find.byKey(const ValueKey("receipt-line-dot")));
+          expect(dot.left, closeTo(chip, 0.01));
+          Finder checked = find.ancestor(
+              of: find.text("Groceries?"), matching: find.byType(TransactionTag));
+          expect(tester.getRect(checked).left + 3 - dot.right, closeTo(4, 0.01));
 
           await tester.tap(find.text("By Category"));
           await settle(tester);
