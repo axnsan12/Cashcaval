@@ -173,6 +173,50 @@ void main() {
     expect(data.pastTitles(cardOnly).map((t) => t.pk), ["t1"]);
   });
 
+  test('the words of a pattern come from its examples, then from the merchants it matches', () async {
+    RenameRuleData data = await loadRenameRuleData(db);
+    List<RenameMerchant> matched = [
+      for (RenameMerchant m in data.merchants)
+        if (m.key.startsWith("FRESHMART")) m,
+    ];
+    expect(
+      data.wordKeys(["ZIPRIDE *TRIP HELP.ZIPRIDE.COM NL", "Café Luna 0911", "*"], matched),
+      ["ZIPRIDE *TRIP", "CAFE LUNA", "FRESHMART 0423 LAKESIDE"],
+    );
+  });
+
+  test('a rename edits the active rule of the same pattern that names the account\'s rows', () async {
+    MerchantRenameRule? found(List<MerchantRenameRule> rows, [String pattern = "ZIPRIDE*"]) =>
+        activeRuleWithPattern(rows, pattern, account.externalAccountPk);
+    Future<List<MerchantRenameRule>> add(
+      String pk, {
+      String? accountPk,
+      bool enabled = true,
+      int appliesTo = renameRuleAppliesToExternalRows | renameRuleAppliesToCsvImport,
+    }) async {
+      await saveRenameRule(
+        db,
+        zipRide().copyWith(
+          merchantRenameRulePk: Value(pk),
+          externalAccountFk: Value(accountPk),
+          enabled: Value(enabled),
+          appliesTo: Value(appliesTo),
+        ),
+      );
+      return db.externalAccountsDao.getRules();
+    }
+
+    await add("off", enabled: false);
+    await add("csv", appliesTo: renameRuleAppliesToCsvImport);
+    expect(found(await add("other", accountPk: "another-account")), isNull);
+    List<MerchantRenameRule> rows = await add("global");
+    expect(found(rows)?.merchantRenameRulePk, "global");
+    expect(found(rows, "ZIP*"), isNull);
+    // A rule for this account wins over one for every account.
+    rows = await add("limited", accountPk: account.externalAccountPk);
+    expect(found(rows)?.merchantRenameRulePk, "limited");
+  });
+
   test('renaming past transactions changes only the ticked ones, and Undo restores them', () async {
     await transaction("t1", "Zipride*trip");
     await transaction("t2", "Zipride*trip");

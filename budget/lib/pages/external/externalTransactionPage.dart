@@ -27,8 +27,7 @@ import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart' show MatchReason;
 import 'package:budget/struct/external/reviewQueue.dart' show ReviewEntry;
 import 'package:budget/struct/external/statementRates.dart';
-import 'package:budget/struct/merchantNames.dart' show normalizeMerchant;
-import 'package:budget/struct/renameRules.dart' show learnPattern, looksLikePerson;
+import 'package:budget/struct/renameRules.dart' show looksLikePerson;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/externalMatchCard.dart' show comparedEstimate, matchReasonWords;
@@ -37,7 +36,7 @@ import 'package:budget/widgets/externalTransactionChip.dart'
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/noResults.dart';
 import 'package:budget/widgets/tappable.dart';
-import 'package:budget/widgets/renameRulePrompt.dart' show renameMerchant;
+import 'package:budget/widgets/renameRulePrompt.dart' show openMerchantRuleEditor, renameMerchant;
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -367,23 +366,6 @@ class _ExternalNameSourceState extends State<ExternalNameSource> {
   late final Stream<List<MerchantRenameRule>> rules =
       database.externalAccountsDao.watchRules();
 
-  // Opens a new rule for the merchant, prefilled with the pattern learned from its key and name.
-  void addRule() {
-    ExternalTransaction t = widget.transaction;
-    String raw = (t.counterparty ?? "").trim();
-    String key = t.merchantKey ?? normalizeMerchant(raw);
-    String name = externalTransactionName(t);
-    pushRoute(
-      context,
-      EditRenameRulePage(
-        initialPattern: learnPattern(key, name) ?? key,
-        initialName: name,
-        externalAccountPk: null,
-        examples: [raw],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<MerchantRenameRule>>(
@@ -426,7 +408,7 @@ class _ExternalNameSourceState extends State<ExternalNameSource> {
                       context,
                       EditRenameRulePage(rulePk: rule.merchantRenameRulePk),
                     )
-                  : addRule,
+                  : () => openMerchantRuleEditor(context, t, name: externalTransactionName(t)),
             ),
           ],
         );

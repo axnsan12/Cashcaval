@@ -17,12 +17,9 @@ import 'package:budget/widgets/fab.dart';
 import 'package:budget/widgets/fadeIn.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
-import 'package:budget/widgets/globalSnackbar.dart';
-import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/noResults.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
-import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textInput.dart';
@@ -112,41 +109,18 @@ class _RenameRulesPageState extends State<RenameRulesPage> {
       rule.externalAccountFk == null ||
       rule.externalAccountFk == widget.externalAccountPk;
 
-  // Opens a rule, or a new one without `rulePk`. After a save, offers to rename past transactions.
+  // Opens a rule, or a new one without `rulePk`.
   Future<void> openEditor({String? rulePk}) async {
-    dynamic saved = await pushRoute(
+    await pushRoute(
       context,
       EditRenameRulePage(
         rulePk: rulePk,
         externalAccountPk: rulePk == null ? widget.externalAccountPk : null,
+        onPastRenamed: () {
+          if (mounted) reload();
+        },
       ),
     );
-    RenameRuleScreenData next = await reload();
-    if (saved is String) offerPastRename(saved, next);
-  }
-
-  // Shows "Rule saved. Rename N past transactions too?" when the saved rule has past titles to
-  // rename (§4.9). Every save offers it, also one that changed nothing.
-  void offerPastRename(String rulePk, RenameRuleScreenData next) {
-    RenameRule? rule = next.data.rules.where((r) => r.pk == rulePk).firstOrNull;
-    if (rule == null) return;
-    int count = next.data.pastTitles(rule).length;
-    if (count == 0) return;
-    openSnackbar(
-      SnackbarMessage(
-        title: externalCount("rename-rules-saved-past", count),
-        description: "rename-rules-tap-to-review".tr(),
-        icon: renameRuleIcon(),
-        timeout: const Duration(seconds: 7),
-        onTap: () => reviewPastRename(rule, next.data),
-      ),
-    );
-  }
-
-  Future<void> reviewPastRename(RenameRule rule, RenameRuleData data) async {
-    BuildContext? target = mounted ? context : navigatorKey.currentContext;
-    if (target == null) return;
-    await RenameRuleScreens.pastTransactions(target, rule: rule, data: data);
     if (mounted) await reload();
   }
 

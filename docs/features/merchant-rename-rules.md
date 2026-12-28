@@ -65,7 +65,7 @@ When the rule sets none, associated titles still choose the category from the ne
 ### 4.1 Rule list (RR-01)
 
 Settings → Tools and extras → Merchant rename rules. Also reachable from an external account page and
-from the "Manage rules" link of the learning prompt.
+from the "Manage rules" link of RR-02.
 
 - A search field (pattern, name or merchant).
 - **Suggested from your history**: a card with a count, which opens RR-08.
@@ -78,7 +78,7 @@ from the "Manage rules" link of the learning prompt.
 - "+" opens a new rule (RR-05). A tap opens the rule. A long press offers Turn off and Delete.
 - Back from the editor, a snackbar offers to rename past transactions when any qualify (§4.9).
 
-### 4.2 Learning from an edit (RR-02, RR-03, RR-04)
+### 4.2 Learning from an edit (RR-02, RR-03)
 
 Cashcaval offers a rule only when the user renames something tied to an external transaction:
 
@@ -87,7 +87,7 @@ Cashcaval offers a rule only when the user renames something tied to an external
 - the title of a Cashcaval transaction linked to an external transaction, when the old title came from
   merchant text (§6.4, step 1);
 - "Rename merchant" on an external transaction (EA-23). The sheet that asks for the new name suggests the same
-  names as the rule editor ("Name suggestions" in §4.3).
+  names as the rule editor ("Name suggestions" in §4.3), and Next opens that editor.
 
 It offers none for a transaction without an external transaction, however raw its title looks: a
 "Zipride*trip" imported from Cashew, or from a CSV file, that no bank row links to. It offers none for
@@ -95,47 +95,48 @@ a title typed from scratch, or for a counterparty that looks like a person (§6.
 edit renames that one transaction. A rule that covers the merchant, learned elsewhere or added by
 hand, still renames such raw-looking titles when the user applies it to past transactions (§4.9).
 
-**After creating from an external transaction** (RR-02), a bottom sheet:
+Each of the three edits above makes its rule in the rule editor (RR-05), the one that "Add a rule" opens. The editor
+starts with the learned pattern, the typed name, all accounts, and the merchant text as the example. When an active rule
+already has the pattern and names the account's rows, the editor opens that rule, with the new name and category
+in its fields. A second rule of the same pattern would only repeat it.
+
+**The question** (RR-02), a bottom sheet after creating from an external transaction. It only asks. Its mockup
+also holds the fields that the editor has.
 
 - Title: "Rename all ZIPRIDE* to ZipRide?"
 - The merchant text it learned from, `ZIPRIDE *TRIP HELP.ZIPRIDE.COM NL`, small and faint.
-- The pattern as a chip with "Edit" (RR-04).
 - "Matches 14 bank and statement rows."
-- "Also rename 9 past transactions": a switch, **off** by default, with "Show", which opens the list
-  of RR-12. Only past titles that still look like merchant text qualify (§6.4, step 7). Creating the
-  rule with the switch off renames no past transaction; the rule's page and every later save in the
-  editor offer it again (§4.9).
-- "Also set category: Transport": the category the user chose for the transaction, a switch, **on** by
-  default. The row is missing when there is no such category: with "Rename merchant", for Balance
-  Correction (a transfer's leg), and when a notification template filled in its default category and
-  the edit kept it.
-- "For: All accounts / Only Northbank card".
-- Buttons: **Create rule**, **Just this one**, and a text button **Never for this merchant**.
+- Buttons: **Create rule** and **Just this one**, and the text links **Never for this merchant** and
+  **Manage rules**.
+
+**Create rule** opens the rule editor. Its category is the one the user chose for the transaction. It is empty
+for Balance Correction (a transfer's leg), and when a notification template filled in its default category and
+the edit kept it.
+
+- After Save, the question closes. The editor offers to rename past transactions (§4.9), and with none to
+  rename, a snackbar says "Rule saved".
+- Leaving the editor without saving makes no rule and comes back to the question, where the other answers are
+  still there. The Cashcaval transaction keeps the title the user gave it in any case.
 
 **After editing a title** (RR-03): on a transaction linked to an external transaction, the edit page
 closes as usual, and a snackbar reads "Renamed to ZipRide. Rename all ZIPRIDE*?" with the action
-"Rename all", which opens the RR-02 sheet. A snackbar keeps ordinary edits fast.
-
-**Edit pattern** (RR-04): the normalised merchant key as token chips. A tap chooses a token or leaves
-it out, in any combination, and at least one stays chosen. A left-out token becomes `*`, and chosen
-neighbours keep the text between them: VEL and LAKESIDE of `VEL 0047 LAKESIDE C5` make
-`VEL*LAKESIDE*`. Two chips pick "Starts with" or "Contains". "Starts with" needs the first token, so
-picking it chooses that token. Leaving the first token out turns the pattern into "Contains" until the
-token is chosen again. A pattern that no choice of tokens makes shows without chosen tokens and stays
-as it is until the user taps one. The count and the list of matched merchants, each with its current
-name, update live. The guards of §4.8 show inline.
+"Rename all", which opens the question (RR-02). A snackbar keeps ordinary edits fast.
 
 "Just this one" stores nothing. Cashcaval then waits 30 days before it offers a rule for the same
 merchant key again; the keys it asked about live on the device only. "Never for this merchant"
-stores a declined rule (§5), so no device asks again.
+stores a declined rule (§5) with the learned pattern, so no device asks again.
 
-### 4.3 Rule editor and testing (RR-05, RR-06)
+**"Rename merchant"** asks no question between the name and the editor. An external transaction takes its name
+from the rules or from the merchant text, so it can't keep a name of its own as "Just this one". No category
+is filled in. The editor also opens when Cashcaval offers no rule by itself, such as for a person (§6.4); such a rule counts as
+manual. After Save, the detail page shows the new name and "Renamed by rule …" (RR-09). Leaving the
+editor without a rule asks for the name again, with the typed name in the field.
+
+### 4.3 Rule editor and testing (RR-04, RR-05, RR-06)
 
 **Editor** (RR-05), which is also the rule's page:
 
-- **Pattern**, with help text: "`*` matches anything. Without `*` at the start or the end, the
-  merchant must start or end with this text." Typed text shows in upper case and without diacritics. Its other
-  characters stay as they are typed, and the saved pattern is normalised (§6.2).
+- **Pattern** (RR-04), as the words of a merchant or as text. See "Pattern" below.
 - **Name**, the output, with suggestions under it while the field has focus (see "Name suggestions").
 - **Category** (optional) and subcategory. The rule's category wins over associated titles. Left
   empty, associated titles pick the category from the new name (§6.7).
@@ -143,14 +144,38 @@ stores a declined rule (§5), so no device asks again.
 - **Applies to**: two chips, both on by default: External accounts (bank, statement, notification and
   scan rows) and CSV imports.
 - **On** switch.
-- **Learned from**: up to five merchant texts the rule came from.
+- **Learned from**: up to five merchant texts the rule came from. Creating a rule from a rename adds its text to
+  those of the rule that it changes.
 - **Apply to past transactions**: a row with the number of raw-looking titles the rule would rename,
   "9 titles still look like merchant text", which opens the preview (§4.9, RR-12). With none, it reads
   "No past titles to rename" and does nothing.
 - **Test** (below) and "Matches 14", which lists the merchants.
-- **Save**. Back on the rule list, a snackbar offers to rename past transactions when any qualify,
-  also after a save that changed nothing (§4.9).
+- **Save**. A snackbar then offers to rename past transactions when any qualify, also after a save that
+  changed nothing (§4.9).
 - Delete, in the app bar. It asks first.
+
+**Pattern** (RR-04). The mockup shows this as a sheet of its own. In the app it is a part of the editor, and a link
+at the end of its header switches between two ways to edit the same pattern:
+
+- **Words**: a merchant key as token chips. A tap chooses a token or leaves it out, in any combination, and at
+  least one stays chosen. A left-out token becomes `*`, and chosen neighbours keep the text between them: VEL and
+  LAKESIDE of `VEL 0047 LAKESIDE C5` make `VEL*LAKESIDE*`. Two chips pick "Starts with" or "Contains".
+  "Starts with" needs the first token, so picking it chooses that token. Leaving the first token out turns the
+  pattern into "Contains" until the token is chosen again. The pattern shows in a box under the chips. A tap on the
+  box, or "Edit as text", turns it into the text field.
+- **Text**, with help text: "`*` matches anything. Without `*` at the start or the end, the merchant must
+  start or end with this text." Typed text shows in upper case and without diacritics. Its other characters stay
+  as they are typed, and the saved pattern is normalised (§6.2). "Pick words" leads back to the chips.
+
+The chips show the key of a text the rule was learned from, or else of a merchant that the rule matches: the
+first one that has the words of the pattern. The editor opens with the words when a choice of tokens makes the pattern,
+and with the text otherwise. A new rule from the rule list has neither a text nor a match, so it opens with
+the text, and "Pick words" appears once the typed pattern matches a merchant. A pattern that no choice of tokens
+makes shows without chosen tokens and stays as it is until the user taps one.
+
+Under the pattern, the guards of §4.8 and up to three of the matched merchants, each with its current name,
+follow every change. "Too short" shows at once for words, and for text after the first Save, because typed text
+starts out short.
 
 **Name suggestions.** The name field, here and in "Rename merchant", suggests existing names as the user
 types, in the look of the add-transaction page's title field. Taking a suggestion fills the field, puts
@@ -243,23 +268,21 @@ two years of PSD2 history.
 | Case | What Cashcaval does |
 |---|---|
 | Pattern shorter than 3 letters or digits, all its segments together | Refuses to save: "Too short to be safe." |
-| Pattern matches more than 50 of the user's merchant keys, or at least 5 that are more than 20 % of them | Warns: "*A* would rename 340 merchants." Saving needs a second tap |
+| Pattern matches more than 50 of the user's merchant keys, or at least 5 that are more than 20 % of them | Warns: "Would rename 340 merchants, 34 % of yours." Saving needs a second tap |
 | Counterparty looks like a person (§6.4) | No rule offer; the rename applies to this transaction only |
 | Raw-looking title on a transaction without an external transaction, such as one imported from Cashew (§6.4, step 1) | No rule offer; the rename applies to this transaction only. A rule that covers the merchant still renames such titles through "Apply to past transactions" (§4.9) |
-| The user has named this merchant several ways, none with 60 % | The prompt's default becomes "Just this one", with the note "You've named this merchant 4 different ways." |
+| The user has named this merchant several ways, none with 60 % | The question's default becomes "Just this one", with the note "You've named this merchant 4 different ways." |
 | The pattern matches merchants that a declined rule covers | Warns and lists them |
 
 ### 4.9 Renaming past transactions (RR-12)
 
 A rule renames external transactions as soon as it is saved (§6.7). Cashcaval transactions keep their
-titles until the user asks, and Cashcaval offers to rename them in three places:
+titles until the user asks, and Cashcaval offers to rename them in two places of the rule's page (RR-05):
 
-- the learning prompt's switch "Also rename 9 past transactions" (RR-02), off by default;
-- the rule's page (RR-05): the row "Apply to past transactions", with the number of raw-looking
-  titles the rule would rename;
-- after every save in the editor, including a save that changed nothing, when at least one
-  raw-looking title qualifies: a snackbar on the rule list, "Rule saved. Rename 9 past transactions
-  too?", with "Review" (RR-01). Nothing is renamed unless the user taps it.
+- the row "Apply to past transactions", with the number of raw-looking titles the rule would rename;
+- after every save, including a save that changed nothing, when at least one raw-looking title
+  qualifies: a snackbar on the page that the editor closes to, "Rule saved. Rename 9 past transactions
+  too?", with "Review". Nothing is renamed unless the user taps it.
 
 The row and the snackbar open the preview (RR-12): the rule, then each qualifying transaction with its
 title, date, account and amount, all ticked. Unticking a row keeps that title. The button, "Rename 8"
@@ -269,8 +292,7 @@ category too; the preview shows both changes per row ("Zipride*trip → ZipRide 
 Undo restores titles and categories.
 
 The preview uses the rule as the editor shows it. When the editor has unsaved changes, the button
-reads "Save and rename 8" and saves the rule too. From RR-02, "Show" opens the same list; its button
-reads "Use these", and the ticks carry back to the switch, whose count follows them.
+reads "Save and rename 8" and saves the rule too.
 
 Only raw-looking titles (§6.4, step 7) ever appear, whether a bank row links to the transaction or
 not. "Zipride*trip" from Cashew's notification parsing qualifies; "ZipRide to the airport" does not.
@@ -422,8 +444,8 @@ unlink refunds. Nothing is migrated.
 somewhere after it.
 
 `patternOfTokens` makes a pattern from chosen tokens of a key (§6.4, step 3), and `tokensOfPattern`
-finds the tokens of a pattern again. Learning and Edit pattern (RR-04) share them, so a learned pattern
-always opens with its tokens chosen.
+finds the tokens of a pattern again. Learning and the words of the rule editor (RR-04) share them, so a learned
+pattern always opens with its tokens chosen.
 
 ### 6.3 Which rule wins
 
@@ -475,7 +497,7 @@ Input: the raw merchant text, its key K, and the user's new name N.
    account linked to the rule's external account, or every account for a global rule), linked to an
    external transaction or not, whose title equals, ignoring case, the raw counterparty, the old
    display name or the fallback name of a key the pattern matches, or whose normalised title the
-   pattern matches while still containing digits, `*` or a web address. RR-02 and RR-12 list them, and
+   pattern matches while still containing digits, `*` or a web address. RR-12 lists them, and
    nothing else is ever renamed (§4.9). Titles the user wrote stay as they are.
 
 ### 6.5 Suggestions from history
@@ -513,7 +535,7 @@ rules in that conflict.
 | Create from an external transaction (EA-26) | Title = display name. Category = the rule's category, else associated titles on the new title (`getSimilarAssociatedTitles`) | On create |
 | Notifications, statements, scans, PSD2, Splitwise | Through the external transactions above | — |
 | CSV import of Cashcaval transactions | Title column → rule name, when the switch is on. A category column wins over the rule's category | On import |
-| Past Cashcaval transactions | Raw-looking titles (§6.4, step 7) → rule name, and the rule's category when it has one | When the user confirms RR-12, or creates a rule from RR-02 with its switch on |
+| Past Cashcaval transactions | Raw-looking titles (§6.4, step 7) → rule name, and the rule's category when it has one | When the user confirms RR-12 |
 | Titles typed by the user | Never | — |
 
 Wherever a rule's category applies, it wins over associated titles; a rule without a category leaves
@@ -582,9 +604,10 @@ unrelated `.COM` merchants don't share a word.
 - Steps 3–4: tokens [ZIPRIDE, TRIP]; folded name `ZIPRIDE` equals token 0 → `ZIPRIDE*`.
 - Step 7: 14 external transactions match, and 9 past Cashcaval transactions are titled "Zipride*trip"
   (imported from Cashew's notification parsing; they qualify whether or not a bank row links to
-  them). The user chose Transport, so "Also set category: Transport" is on.
-- RR-02 reads "Rename all ZIPRIDE* to ZipRide? Matches 14 bank and statement rows." Its switch "Also
-  rename 9 past transactions" is off. The user creates the rule without it, and the 9 titles stay.
+  them).
+- RR-02 reads "Rename all ZIPRIDE* to ZipRide? Matches 14 bank and statement rows." "Create rule" opens the
+  editor with the word ZIPRIDE chosen, the name "ZipRide", and Transport, the category the user chose. The user saves the
+  rule and leaves the snackbar "Rule saved. Rename 9 past transactions too?" alone, so the 9 titles stay.
 - A week later the rule's page shows "Apply to past transactions: 9 titles still look like merchant
   text". The preview (RR-12) lists them; the user unticks one and renames 8.
 
@@ -650,7 +673,7 @@ Gemini, which Cashcaval calls only when the user asks (external plan §7.8), pla
 | A pattern that is too broad | Wrong names on many transactions | Guards (§4.8), the tester, the match count before saving, one Undo for bulk renames |
 | Normalising strips a meaningful token | Two merchants share a key ("PIZZA EXPRESS" becoming `PIZZA` if EXPRESS ends 3 merchants' texts) | Location tokens need 3 merchants and must never start a key; the tester shows the key; manual patterns can still tell them apart |
 | Rule changes rewrite many external transactions | A large sync upload after an edit | Recompute only keys that the old or new pattern matches; write only changed rows |
-| Renaming past transactions by mistake | Lost titles | Off by default; only raw-looking titles qualify; the preview lists them with a tick each before anything changes; one Undo |
+| Renaming past transactions by mistake | Lost titles | Only when the user asks; only raw-looking titles qualify; the preview lists them with a tick each before anything changes; one Undo |
 | People's names learned as rules | Wrong names for shared bills | The person check of §6.4 |
 
 ## 10. Questions and decisions
@@ -659,8 +682,8 @@ Gemini, which Cashcaval calls only when the user asks (external plan §7.8), pla
 
 1. **Categories on rules [R2].** **Decided:** a rule may set an optional category, which wins over
    associated titles; when the rule has none, associated titles still pick it (§6.7).
-2. **Renaming past transactions [R3].** **Decided:** "Also rename past transactions" starts
-   unchecked. The rule's page offers "Apply to past transactions" with a count and a preview, and
+2. **Renaming past transactions [R3].** **Decided:** making a rule renames no past transaction by itself. The
+   rule's page offers "Apply to past transactions" with a count and a preview, and
    every save in the editor offers it again, even a save that changes nothing (§4.9). Only
    raw-looking titles are renamed; titles the user wrote are never touched.
 3. **Titles imported from Cashew [R4].** **Decided:** a rule is offered only when the edited
@@ -672,6 +695,9 @@ Gemini, which Cashcaval calls only when the user asks (external plan §7.8), pla
 5. **Numbering [R2].** **Decided:** schema version 1004 and log type 25, with the external accounts.
 6. **Account rules on unlink [R2].** **Decided:** they become global. The unlink sheet says so and
    lists them (§5, EA-36).
+7. **One rule editor [R4].** **Decided:** every rename that makes a rule ends in RR-05, with the pattern as words or
+   as text. The question of RR-02 holds no fields of its own, so a rule looks and works the same wherever it
+   starts.
 
 ## 11. Out of scope
 

@@ -219,7 +219,6 @@ class _RenameNameFieldState extends State<RenameNameField> {
           autoFocus: widget.autoFocus,
           padding: widget.padding,
           onEditingComplete: widget.onSubmitted,
-          textCapitalization: TextCapitalization.words,
           // Lets a tap on a suggestion keep the focus in the field.
           handleOnTapOutside: false,
           onChanged: (_) => widget.onChanged?.call(),

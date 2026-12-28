@@ -19,51 +19,95 @@ import 'package:budget/struct/titleSuggestions.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
+import 'package:budget/widgets/globalSnackbar.dart';
+import 'package:budget/widgets/navigationFramework.dart' show navigatorKey;
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
+import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/saveBottomButton.dart';
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/settingsContainers.dart';
-import 'package:budget/widgets/textInput.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
 // The rule editor, which is also the rule's page (RR-05). Without `rulePk` it makes a new rule,
-// prefilled with the given pattern, name, account and examples. A save pops the saved rule's
-// primary key, which the rule list uses to offer renaming past transactions.
+// prefilled with the given pattern, name, category, account and examples. With it, the given name, category and
+// examples go over the stored rule as changes that aren't saved yet. Save pops the rule's primary key and offers to
+// rename past transactions (§4.9).
 class EditRenameRulePage extends StatefulWidget {
   const EditRenameRulePage({
     this.rulePk,
     this.initialPattern,
     this.initialName,
+    this.initialCategoryPk,
+    this.initialSubCategoryPk,
     this.externalAccountPk,
     this.examples = const [],
+    this.origin = RenameRuleOrigin.manual,
+    this.onSaved,
+    this.onPastRenamed,
     super.key,
   });
 
   final String? rulePk;
   final String? initialPattern;
   final String? initialName;
+  final String? initialCategoryPk;
+  final String? initialSubCategoryPk;
   final String? externalAccountPk;
   final List<String> examples;
+  // The origin of a new rule.
+  final RenameRuleOrigin origin;
+  // Called with the rule after each write. Save writes it, and so does Apply to Past Transactions, which leaves the
+  // editor open.
+  final ValueChanged<RenameRule>? onSaved;
+  // Called after the offer that follows a save renamed past transactions.
+  final VoidCallback? onPastRenamed;
 
   @override
   State<EditRenameRulePage> createState() => _EditRenameRulePageState();
 }
 
-// What the editor shows for the rule as it stands: the guards, the external transactions it
-// renames and the past titles it would rename.
+// Shows "Rule saved. Rename N past transactions too?" when a saved rule has past titles to rename (§4.9). A tap opens
+// their list. `data` is the user's data from before the save, so a title that equals the merchant's old name counts.
+void offerPastRename(RenameRule rule, RenameRuleData data, {VoidCallback? onRenamed}) {
+  int count = data.pastTitles(rule).length;
+  if (count == 0) return;
+  openSnackbar(
+    SnackbarMessage(
+      title: externalCount("rename-rules-saved-past", count),
+      description: "rename-rules-tap-to-review".tr(),
+      icon: renameRuleIcon(),
+      timeout: const Duration(seconds: 7),
+      onTap: () async {
+        BuildContext? target = navigatorKey.currentContext;
+        if (target == null) return;
+        await RenameRuleScreens.pastTransactions(target, rule: rule, data: data);
+        onRenamed?.call();
+      },
+    ),
+  );
+}
+
+// What the editor shows for the rule as it stands: the guards, the merchants it renames, the merchant keys that its
+// pattern can be picked from, and the past titles it would rename.
 class _DraftFacts {
   const _DraftFacts({
     required this.check,
-    required this.rows,
+    required this.merchants,
+    required this.wordKeys,
     required this.pastTitles,
   });
 
   final PatternCheck check;
-  final int rows;
+  // The busiest merchant first.
+  final List<RenameMerchant> merchants;
+  final List<String> wordKeys;
   final int pastTitles;
+
+  // How many external transactions the rule renames.
+  int get rows => merchants.fold(0, (sum, merchant) => sum + merchant.rows);
 }
 
 class _EditRenameRulePageState extends State<EditRenameRulePage> {
@@ -94,7 +138,7 @@ class _EditRenameRulePageState extends State<EditRenameRulePage> {
       renameRuleAppliesToExternalRows | renameRuleAppliesToCsvImport;
   bool enabled = true;
   int priority = 0;
-  RenameRuleOrigin origin = RenameRuleOrigin.manual;
+  late RenameRuleOrigin origin = widget.origin;
   late List<String> examples = widget.examples;
 
   // Set by the first Save: the too-short message shows from then on.
@@ -119,7 +163,8 @@ class _EditRenameRulePageState extends State<EditRenameRulePage> {
     super.dispose();
   }
 
-  // Loads the rules and the user's data. The first load fills the fields from the stored rule.
+  // Loads the rules and the user's data. The first load fills the fields from the stored rule and from what the page was
+  // opened with.
   Future<void> load() async {
     RenameRuleScreenData next = await loadRenameRuleScreenData(database);
     if (!mounted) return;
@@ -138,18 +183,23 @@ class _EditRenameRulePageState extends State<EditRenameRulePage> {
     if (row == null) {
       String? account = widget.externalAccountPk;
       accountPk = next.accounts.containsKey(account) ? account : null;
-      return;
+    } else {
+      pattern.text = row.pattern;
+      name.text = widget.initialName ?? row.displayName;
+      category = next.categories[row.categoryFk];
+      subCategory = next.categories[row.subCategoryFk];
+      accountPk = row.externalAccountFk;
+      appliesTo = row.appliesTo;
+      enabled = row.enabled;
+      priority = row.priority;
+      origin = row.origin;
+      examples = {...?row.examples, ...widget.examples}.take(5).toList();
     }
-    pattern.text = row.pattern;
-    name.text = row.displayName;
-    category = next.categories[row.categoryFk];
-    subCategory = next.categories[row.subCategoryFk];
-    accountPk = row.externalAccountFk;
-    appliesTo = row.appliesTo;
-    enabled = row.enabled;
-    priority = row.priority;
-    origin = row.origin;
-    examples = row.examples ?? const [];
+    TransactionCategory? given = next.categories[widget.initialCategoryPk];
+    if (given != null) {
+      category = given;
+      subCategory = next.categories[widget.initialSubCategoryPk];
+    }
   }
 
   // The rule as the editor shows it. Turning on a declined merchant makes it a manual rule.
@@ -198,9 +248,12 @@ class _EditRenameRulePageState extends State<EditRenameRulePage> {
     if (key != factsKey || !identical(data, factsData) || facts == null) {
       factsKey = key;
       factsData = data;
+      List<RenameMerchant> merchants = data.merchantsMatching(rule)
+        ..sort((a, b) => b.rows.compareTo(a.rows));
       facts = _DraftFacts(
         check: data.check(rule.pattern),
-        rows: data.rowCount(rule),
+        merchants: merchants,
+        wordKeys: data.wordKeys(examples, merchants),
         pastTitles: data.pastTitles(rule).length,
       );
     }
@@ -277,7 +330,15 @@ class _EditRenameRulePageState extends State<EditRenameRulePage> {
       if (choice == RenameConflictChoice.editWinner ||
           choice == RenameConflictChoice.editLoser) {
         if (picked.pk != rule.pk) {
-          await pushRoute(context, EditRenameRulePage(rulePk: picked.pk));
+          await pushRoute(
+            context,
+            EditRenameRulePage(
+              rulePk: picked.pk,
+              onPastRenamed: () {
+                if (mounted) load();
+              },
+            ),
+          );
           await load();
         }
         return null;
@@ -326,6 +387,7 @@ class _EditRenameRulePageState extends State<EditRenameRulePage> {
                 origin: Value(rule.origin),
                 enabled: Value(rule.enabled),
                 priority: Value(rule.priority),
+                examples: Value(rule.examples.isEmpty ? row.examples : rule.examples),
               );
     await saveRenameRule(database, companion, previous: row);
     MerchantRenameRule? saved = (await database.externalAccountsDao.getRules())
@@ -337,6 +399,7 @@ class _EditRenameRulePageState extends State<EditRenameRulePage> {
         origin = saved?.origin ?? origin;
       });
     }
+    if (saved != null) widget.onSaved?.call(renameRuleOf(saved));
     return saved != null;
   }
 
@@ -349,7 +412,10 @@ class _EditRenameRulePageState extends State<EditRenameRulePage> {
     try {
       RenameRule? rule = await prepare();
       if (rule == null || !mounted) return;
-      if (await commit(rule) && mounted) popRoute(context, rule.pk);
+      RenameRuleData before = screen!.data;
+      if (!await commit(rule) || !mounted) return;
+      popRoute(context, rule.pk);
+      offerPastRename(renameRuleOf(stored!), before, onRenamed: widget.onPastRenamed);
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -472,21 +538,16 @@ class _EditRenameRulePageState extends State<EditRenameRulePage> {
     );
   }
 
-  // Returns the names the merchants the rule matches show without a rule, the busiest merchant
-  // first, then those of the texts the rule was learned from.
-  List<String> merchantNamesOf(RenameRule rule, RenameRuleData data) {
-    List<RenameMerchant> merchants = rule.pattern.isEmpty
-        ? []
-        : (data.merchantsMatching(rule)..sort((a, b) => b.rows.compareTo(a.rows)));
-    return [
-      for (String text in [
-        for (RenameMerchant m in merchants.take(3))
-          if (m.counterparty != null) m.counterparty!,
-        ...examples,
-      ])
-        ...merchantNameChoices(text, locationTokens: data.locationTokens),
-    ];
-  }
+  // Returns the names that the merchants the rule matches show without a rule, then those of the texts the rule was
+  // learned from.
+  List<String> merchantNamesOf(List<RenameMerchant> merchants, RenameRuleData data) => [
+    for (String text in [
+      for (RenameMerchant m in merchants.take(3))
+        if (m.counterparty != null) m.counterparty!,
+      ...examples,
+    ])
+      ...merchantNameChoices(text, locationTokens: data.locationTokens),
+  ];
 
   Widget form(RenameRuleScreenData current) {
     RenameRule rule = draft;
@@ -494,28 +555,22 @@ class _EditRenameRulePageState extends State<EditRenameRulePage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextInput(
-          key: const ValueKey("rename-rule-pattern"),
-          labelText: "rename-rule-pattern".tr(),
+        RenamePatternField(
           controller: pattern,
-          inputFormatters: [RenamePatternFormatter()],
-          textCapitalization: TextCapitalization.characters,
-          autocorrect: false,
-          onChanged: (_) => setState(() {}),
-        ),
-        RenameRuleNote(text: "rename-rule-pattern-help".tr()),
-        RenamePatternGuards(
+          merchantKeys: known.wordKeys,
           check: known.check,
-          showTooShort: triedSave,
-          showTooBroad: broadWarningFor == rule.pattern,
+          triedSave: triedSave,
+          asksAgain: broadWarningFor == rule.pattern,
+          onChanged: () => setState(() {}),
         ),
-        SizedBox(height: 12),
+        RenameMatchedMerchants(merchants: known.merchants, data: current.data),
+        RenameRuleSectionHeader(title: "name-placeholder".tr()),
         RenameNameField(
           key: const ValueKey("rename-rule-name"),
           labelText: "name-placeholder".tr(),
           controller: name,
           index: suggestions,
-          merchantNames: merchantNamesOf(rule, current.data),
+          merchantNames: merchantNamesOf(known.merchants, current.data),
           onPicked: fillCategoryOf,
           onChanged: () => setState(() {}),
         ),

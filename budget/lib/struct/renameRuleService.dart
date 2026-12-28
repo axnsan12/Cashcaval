@@ -39,6 +39,11 @@ class RenameMerchant {
 
   MerchantText get text =>
       MerchantText(key: key, counterparty: counterparty, displayName: displayName);
+
+  // Returns the name its external transactions show now.
+  String nameNow(Set<String> locationTokens) =>
+      displayName ??
+      (counterparty == null ? key : fallbackMerchantName(counterparty!, locationTokens: locationTokens));
 }
 
 // What the rule list and the editor check rules against: every rule, the merchants of the external
@@ -92,6 +97,14 @@ class RenameRuleData {
           patternMatches(rule.pattern, m.key))
         m,
   ];
+
+  // Returns the merchant keys whose words the rule editor offers for a pattern (RR-04): those of the `examples` that the
+  // rule was learned from, then those of the `matched` merchants.
+  List<String> wordKeys(List<String> examples, List<RenameMerchant> matched) => {
+    for (String text in examples)
+      merchants.where((m) => m.counterparty == text).firstOrNull?.key ?? normalizeMerchant(text),
+    for (RenameMerchant m in matched) m.key,
+  }.where((key) => merchantTokens(key).isNotEmpty).toList();
 
   // Returns what the rule does to each merchant it matches (RR-06): the name now and the name once
   // the rule is saved as given.
@@ -148,14 +161,7 @@ class RenameMerchantChange {
     required this.winner,
     required this.rule,
     Set<String> locationTokens = const {},
-  }) : now =
-           merchant.displayName ??
-           (merchant.counterparty == null
-               ? merchant.key
-               : fallbackMerchantName(
-                   merchant.counterparty!,
-                   locationTokens: locationTokens,
-                 ));
+  }) : now = merchant.nameNow(locationTokens);
 
   final RenameMerchant merchant;
   // The rule that names the merchant once `rule` is saved. Null when none does, as when `rule` is
@@ -567,27 +573,20 @@ enum RenameOfferSource {
 class RenameRuleOffer {
   const RenameRuleOffer({
     required this.external,
-    required this.account,
     required this.key,
     required this.newName,
     required this.proposal,
     required this.data,
-    required this.rows,
-    required this.source,
     this.category,
     this.subCategory,
   });
 
   final ExternalTransaction external;
-  final ExternalAccount? account;
   final String key;
   final String newName;
   final RenameRuleProposal proposal;
   final RenameRuleData data;
-  // The stored rules by primary key.
-  final Map<String, MerchantRenameRule> rows;
-  final RenameOfferSource source;
-  // The category the user chose for the transaction, if any. "Also set category" shows it.
+  // The category the user chose for the transaction, if any. The rule editor starts with it.
   final TransactionCategory? category;
   final TransactionCategory? subCategory;
 
@@ -595,20 +594,27 @@ class RenameRuleOffer {
   String get merchantText => (external.counterparty ?? "").trim();
 }
 
-// Returns the active rule with this pattern for the same accounts, which a new rule would repeat.
+// Returns the active rule with this pattern that names the external transactions of an account, or null. A rename edits
+// that rule, because a new one would repeat its pattern. When several rules have the pattern, the one that wins (§6.3)
+// is returned.
 MerchantRenameRule? activeRuleWithPattern(
   Iterable<MerchantRenameRule> rows,
   String pattern,
-  String? externalAccountPk,
-) => rows
-    .where(
-      (r) =>
-          r.enabled &&
-          r.origin != RenameRuleOrigin.declined &&
-          r.pattern == pattern &&
-          r.externalAccountFk == externalAccountPk,
-    )
-    .firstOrNull;
+  String externalAccountPk,
+) {
+  Map<String, MerchantRenameRule> samePattern = {
+    for (MerchantRenameRule r in rows)
+      if (r.pattern == pattern) r.merchantRenameRulePk: r,
+  };
+  // The pattern matches its own text, so the rule that wins for that text is the one that wins for every merchant.
+  RenameRule? winner = winningRule(
+    pattern,
+    externalAccountPk,
+    renameRuleAppliesToExternalRows,
+    samePattern.values.map(renameRuleOf),
+  );
+  return winner == null ? null : samePattern[winner.pk];
+}
 
 // Returns the rule offer for a rename (§6.4), or null when Cashcaval offers none. With the title source,
 // `oldTitle` must have come from the external transaction's merchant text (step 1); "Rename
@@ -690,60 +696,13 @@ Future<RenameRuleOffer?> loadRenameRuleOffer(
   TransactionCategory? main = categoryPk == "0" ? null : await category(categoryPk);
   return RenameRuleOffer(
     external: x,
-    account: await db.externalAccountsDao.getAccount(x.externalAccountFk),
     key: key,
     newName: name,
     proposal: proposal,
     data: data,
-    rows: {
-      for (MerchantRenameRule r in await db.externalAccountsDao.getRules())
-        r.merchantRenameRulePk: r,
-    },
-    source: source,
     category: main,
     subCategory: main == null ? null : await category(subCategoryPk),
   );
-}
-
-// Saves the rule that the learning prompt creates (RR-02) and refreshes the display names it
-// changes. With `existing`, an active rule of the same pattern and accounts, that rule takes the
-// draft's name, its category when the draft has one, and the draft's examples after its own.
-// Returns the rule as saved.
-Future<RenameRule> saveLearnedRule(
-  FinanceDatabase db,
-  RenameRule draft, {
-  MerchantRenameRule? existing,
-}) async {
-  MerchantRenameRulesCompanion companion = existing == null
-      ? MerchantRenameRulesCompanion.insert(
-          merchantRenameRulePk: Value(draft.pk),
-          pattern: _limitName(draft.pattern),
-          displayName: _limitName(draft.displayName),
-          categoryFk: Value(draft.categoryFk),
-          subCategoryFk: Value(draft.subCategoryFk),
-          externalAccountFk: Value(draft.externalAccountFk),
-          appliesTo: Value(draft.appliesTo),
-          origin: draft.origin,
-          priority: Value(draft.priority),
-          examples: Value(draft.examples.take(5).toList()),
-          dateCreated: Value(draft.dateCreated),
-        )
-      : existing.toCompanion(false).copyWith(
-          displayName: Value(_limitName(draft.displayName)),
-          categoryFk: Value(draft.categoryFk ?? existing.categoryFk),
-          subCategoryFk: Value(
-            draft.categoryFk == null ? existing.subCategoryFk : draft.subCategoryFk,
-          ),
-          priority: Value(max(existing.priority, draft.priority)),
-          examples: Value(
-            {...?existing.examples, ...draft.examples}.take(5).toList(),
-          ),
-        );
-  await saveRenameRule(db, companion, previous: existing);
-  String pk = existing?.merchantRenameRulePk ?? draft.pk;
-  MerchantRenameRule saved = (await db.externalAccountsDao.getRules())
-      .firstWhere((r) => r.merchantRenameRulePk == pk);
-  return renameRuleOf(saved);
 }
 
 // Returns the external transaction linked to a Cashcaval entry, or null when none is. When several

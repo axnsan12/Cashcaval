@@ -708,6 +708,37 @@ void main() {
       expect(edit.initialName, "Technova");
       expect(edit.externalAccountPk, isNull);
       expect(edit.examples, ["TECHNOVA SRL 0091"]);
+
+      // The save offers to rename past titles here too.
+      await dbRun(
+        tester,
+        () => global.database
+            .into(global.database.transactions)
+            .insert(
+              TransactionsCompanion.insert(
+                transactionPk: const Value("past"),
+                name: "TECHNOVA SRL 0091",
+                amount: -23.4,
+                note: "",
+                categoryFk: "other",
+                walletFk: const Value("card"),
+              ),
+            ),
+      );
+      Navigator.of(tester.element(find.byType(EditRenameRulePage))).pop();
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey("external-rule-add")));
+      await settle(tester);
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey("rename-rule-save")),
+          matching: find.text("Save"),
+        ),
+      );
+      await settle(tester, rounds: 30);
+      expect(find.byType(EditRenameRulePage), findsNothing);
+      expect(find.text("Rule saved. Rename 1 past transaction too?"), findsOneWidget);
+      await dismissSnackbars(tester);
     });
   });
 }

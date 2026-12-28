@@ -13,6 +13,7 @@ import 'package:budget/struct/renameRuleService.dart';
 import 'package:budget/struct/merchantNames.dart';
 import 'package:budget/struct/renameRules.dart';
 import 'package:budget/widgets/navigationFramework.dart' show snackbarKey;
+import 'package:budget/widgets/tappable.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -304,17 +305,105 @@ void main() {
     List<Object?> popped = await openEditor(tester);
     await type(tester, "rename-rule-pattern", "freshmart*");
     await type(tester, "rename-rule-name", "FreshMart");
+    String broad = "Would rename 5 merchants, 83 % of yours.";
+    expect(find.text(broad), findsOneWidget);
     await tapSave(tester);
 
-    String warning =
-        "Would rename 5 merchants, 83 % of yours. Tap Save again to keep it.";
-    expect(find.text(warning), findsOneWidget);
+    expect(find.text(broad + " Tap Save again to keep it."), findsOneWidget);
     expect(await storedRules(tester, db), isEmpty);
 
     await tapSave(tester);
     MerchantRenameRule rule = (await storedRules(tester, db)).single;
     expect(rule.pattern, "FRESHMART*");
     expect(popped, [rule.merchantRenameRulePk]);
+  });
+
+  // Returns the texts of the chips that are chosen in the pattern.
+  List<String> chosenWords(WidgetTester tester) {
+    Finder word(int i) => find.byKey(ValueKey("rename-pattern-token-$i"));
+    return [
+      for (int i = 0; word(i).evaluate().isNotEmpty; i++)
+        if (tester.widget<Tappable>(word(i)).color != Colors.transparent)
+          tester.widget<Text>(find.descendant(of: word(i), matching: find.byType(Text))).data!,
+    ];
+  }
+
+  Finder asWords = find.byKey(const ValueKey("rename-pattern-as-words"));
+
+  testWidgets('a new rule starts with the pattern as text, and offers the words of a merchant it matches', (
+    tester,
+  ) async {
+    phoneScreen(tester);
+    FinanceDatabase db = await openTestDatabase(tester);
+    await seedMerchants(tester, db);
+    await openEditor(tester);
+    expect(field("rename-rule-pattern"), findsOneWidget);
+    expect(asWords, findsNothing);
+    await type(tester, "rename-rule-pattern", "swimclub");
+    expect(asWords, findsNothing);
+    // The two FreshMart shops, the first of them with its words.
+    await type(tester, "rename-rule-pattern", "freshmart*");
+    expect(find.text("Matches 2"), findsOneWidget);
+    expect(find.text("FRESHMART EXPRESS"), findsOneWidget);
+    expect(find.text("now Freshmart Express"), findsOneWidget);
+    await tapKey(tester, "rename-pattern-as-words");
+    expect(field("rename-rule-pattern"), findsNothing);
+    expect(chosenWords(tester), ["FRESHMART"]);
+
+    // The words and the text edit the same pattern.
+    await tapKey(tester, "rename-pattern-token-1");
+    expect(find.text("Matches 1"), findsOneWidget);
+    await tapKey(tester, "rename-pattern-as-text");
+    TextEditingValue shown = tester
+        .widget<EditableText>(field("rename-rule-pattern"))
+        .controller
+        .value;
+    expect(tester.widget<EditableText>(field("rename-rule-pattern")).focusNode.hasFocus, isTrue);
+    expect(shown.selection.extentOffset, shown.text.length);
+    await type(tester, "rename-rule-pattern", "zipride:*trip*");
+    expect(find.text("Matches 2"), findsOneWidget);
+    expect(find.text("ZIPRIDE *TRIP"), findsOneWidget);
+    await tapKey(tester, "rename-pattern-as-words");
+    expect(chosenWords(tester), ["ZIPRIDE", "TRIP"]);
+    await type(tester, "rename-rule-name", "ZipRide");
+    await tapSave(tester);
+    expect((await storedRules(tester, db)).single.pattern, "ZIPRIDE *TRIP*");
+  });
+
+  testWidgets('a pattern that no choice of words makes opens as text and stays until a word is tapped', (
+    tester,
+  ) async {
+    phoneScreen(tester);
+    FinanceDatabase db = await openTestDatabase(tester);
+    await seedMerchants(tester, db);
+    await seedRule(tester, db, "fresh", "FRESH*LAKE*", "FreshMart");
+    await openEditor(tester, rulePk: "fresh");
+    expect(
+      tester.widget<EditableText>(field("rename-rule-pattern")).controller.text,
+      "FRESH*LAKE*",
+    );
+
+    await tapKey(tester, "rename-pattern-as-words");
+    Finder value = find.byKey(const ValueKey("rename-pattern-value"));
+    String pattern() => tester.widget<Text>(value).data!.replaceAll("\u200B", "");
+    expect(chosenWords(tester), isEmpty);
+    expect(pattern(), "FRESH*LAKE*");
+    // The mode that is already picked changes nothing.
+    await tester.tap(find.text("Starts with").last);
+    await finishWork(tester);
+    expect(pattern(), "FRESH*LAKE*");
+    await tapKey(tester, "rename-pattern-as-text");
+    expect(
+      tester.widget<EditableText>(field("rename-rule-pattern")).controller.text,
+      "FRESH*LAKE*",
+    );
+
+    await tapKey(tester, "rename-pattern-as-words");
+    await tapKey(tester, "rename-pattern-token-0");
+    expect(chosenWords(tester), ["FRESHMART"]);
+    expect(pattern(), "FRESHMART*");
+    await tapSave(tester);
+    expect((await storedRules(tester, db)).single.pattern, "FRESHMART*");
   });
 
   testWidgets('a conflict on save shows the conflict page before saving', (
@@ -757,6 +846,7 @@ void main() {
 
     await tapKey(tester, "rename-rule-row-fresh");
     expect(find.text("Edit Rule"), findsOneWidget);
+    await tapKey(tester, "rename-pattern-as-text");
     await type(tester, "rename-rule-pattern", "fr*");
     await tapSave(tester);
     expect(

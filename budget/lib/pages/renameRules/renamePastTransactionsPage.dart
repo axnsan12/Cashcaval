@@ -59,30 +59,6 @@ void showPastRenameUndo(PastRename rename) {
   );
 }
 
-// Opens the preview to pick past transactions without renaming them (RR-02's Show). The rows in
-// `ticked` start ticked, every row without it. The button reads "Use These" and returns the ticked
-// rows; going back returns null.
-Future<Set<String>?> pickRenamePastTransactions(
-  BuildContext context, {
-  required RenameRule rule,
-  required List<PastTitle> titles,
-  Set<String>? ticked,
-}) async {
-  Map<String, String> accountNames = await loadExternalAccountNames(database);
-  if (!context.mounted) return null;
-  dynamic result = await pushRoute(
-    context,
-    RenamePastTransactionsPage(
-      rule: rule,
-      titles: titles,
-      accountNames: accountNames,
-      pickOnly: true,
-      initialTicked: ticked,
-    ),
-  );
-  return result is Set<String> ? result : null;
-}
-
 // What the preview shows: the transactions behind the titles, newest first, and the categories by
 // key.
 class _PastData {
@@ -93,16 +69,13 @@ class _PastData {
 }
 
 // The preview of past transactions a rule would rename (RR-12). Every listed title is ticked at
-// first, or those in `initialTicked`. It pops the PastRename once the ticked ones are renamed. With
-// `pickOnly`, it renames nothing and pops the ticked primary keys.
+// first. It pops the PastRename once the ticked ones are renamed.
 class RenamePastTransactionsPage extends StatefulWidget {
   const RenamePastTransactionsPage({
     required this.rule,
     required this.titles,
     this.saveFirst,
     this.accountNames = const {},
-    this.pickOnly = false,
-    this.initialTicked,
     super.key,
   });
 
@@ -111,8 +84,6 @@ class RenamePastTransactionsPage extends StatefulWidget {
   final List<PastTitle> titles;
   final Future<bool> Function()? saveFirst;
   final Map<String, String> accountNames;
-  final bool pickOnly;
-  final Set<String>? initialTicked;
 
   @override
   State<RenamePastTransactionsPage> createState() =>
@@ -122,10 +93,7 @@ class RenamePastTransactionsPage extends StatefulWidget {
 class _RenamePastTransactionsPageState
     extends State<RenamePastTransactionsPage> {
   late final Future<_PastData> loaded = load();
-  late final Set<String> ticked = {
-    for (PastTitle t in widget.titles)
-      if (widget.initialTicked?.contains(t.pk) ?? true) t.pk,
-  };
+  late final Set<String> ticked = {for (PastTitle t in widget.titles) t.pk};
   bool working = false;
 
   RenameRule get rule => widget.rule;
@@ -144,10 +112,6 @@ class _RenamePastTransactionsPageState
   }
 
   Future<void> rename() async {
-    if (widget.pickOnly) {
-      popRoute(context, Set<String>.of(ticked));
-      return;
-    }
     if (working || ticked.isEmpty) return;
     setState(() => working = true);
     if (widget.saveFirst != null && !await widget.saveFirst!()) {
@@ -247,13 +211,11 @@ class _RenamePastTransactionsPageState
         ),
         main: BottomButton(
           key: ValueKey("rename-past-rename"),
-          label: widget.pickOnly
-              ? "rename-prompt-use-these".tr()
-              : (widget.saveFirst == null
-                        ? "rename-past-rename"
-                        : "rename-past-save-and-rename")
-                    .tr(namedArgs: {"count": count.toString()}),
-          disabled: !widget.pickOnly && (working || count == 0),
+          label: (widget.saveFirst == null
+                  ? "rename-past-rename"
+                  : "rename-past-save-and-rename")
+              .tr(namedArgs: {"count": count.toString()}),
+          disabled: working || count == 0,
           onTap: rename,
         ),
       ),

@@ -319,6 +319,13 @@ Set<int>? tokensOfPattern(String key, String pattern) {
   return extend(const []);
 }
 
+// Returns the merchant key whose tokens show a pattern: the first one with a choice of tokens that makes the pattern,
+// else the first one that the pattern matches, else the first one. Returns null without a key.
+String? keyForPattern(String pattern, List<String> keys) =>
+    keys.where((key) => tokensOfPattern(key, pattern) != null).firstOrNull ??
+    keys.where((key) => patternMatches(pattern, key)).firstOrNull ??
+    keys.firstOrNull;
+
 // Returns the pattern that §6.4 steps 3–5 learn from a merchant key and the user's new name, or
 // null when nothing qualifies. The anchor is the first run of tokens whose text equals the folded
 // name or starts with it, else the longest run of at least 4 letters that the name starts with.

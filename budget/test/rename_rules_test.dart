@@ -319,6 +319,17 @@ void main() {
       String repeated = List.filled(60, 'A').join(' ');
       expect(tokensOfPattern(repeated, '${'A*' * 30}B*'), isNull);
     });
+
+    test('shows a pattern with the merchant whose tokens make it', () {
+      const List<String> keys = ['ZIPRIDE *TRIP', 'FRESHMART 0423 LAKESIDE', 'FRESHLAKE'];
+      expect(keyForPattern('ZIPRIDE*', keys), 'ZIPRIDE *TRIP');
+      expect(keyForPattern('*LAKESIDE*', keys), 'FRESHMART 0423 LAKESIDE');
+      // No choice of tokens makes it, so a merchant that it matches shows.
+      expect(keyForPattern('FRESH*LAKE*', keys), 'FRESHMART 0423 LAKESIDE');
+      // It matches none.
+      expect(keyForPattern('VELMART*', keys), 'ZIPRIDE *TRIP');
+      expect(keyForPattern('ZIPRIDE*', const []), isNull);
+    });
   });
 
   group('guards of §4.8', () {
