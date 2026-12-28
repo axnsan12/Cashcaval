@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -9,6 +10,7 @@ import 'package:budget/struct/external/statementDiagnostics.dart';
 import 'package:budget/struct/external/statementImport.dart';
 import 'package:budget/widgets/diagnosticsSheet.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'diagnostics_envelope_test.dart' show testPrivateKey, testPublicKey;
@@ -199,8 +201,8 @@ void main() {
 
     Future<Widget> sheet() async => SendToDevelopersSheet(
       bundle: bundle,
-      warning: "This sends your statement as a plain PDF. It is no longer password-protected, and it holds all its real names, account numbers and transactions. A person will read it.",
-      acknowledgement: "I understand that a person will read my statement",
+      warning: "This sends your statement as a plain PDF. It is no longer password-protected, and it holds all its real names, account numbers and transactions. People and automated tools, including AI coding assistants, may read it.",
+      acknowledgement: "I understand that people and automated tools, including AI, may read my statement",
       recipientPublicKey: await testPublicKey(),
     );
 
@@ -331,6 +333,56 @@ void main() {
         );
       },
     );
+
+    // Every warning with the line that the user ticks under it.
+    const Map<String, String> consents = {
+      "diagnostics-warning-statement": "diagnostics-understood-statement",
+      "diagnostics-warning-statement-as-is": "diagnostics-understood-statement",
+      "scan-diagnostics-warning": "scan-diagnostics-understood",
+      "diagnostics-warning-reconcile": "diagnostics-understood-reconcile",
+      "diagnostics-warning-reconcile-shown": "diagnostics-understood-reconcile",
+    };
+    for (var (String language, String readers, String tools) in [
+      ("en", "People and automated tools, including AI coding assistants", "people and automated tools, including AI"),
+      ("ro", "de oameni și de instrumente automate, inclusiv de asistenți AI", "de oameni și de instrumente automate, inclusiv AI"),
+    ]) {
+      testWidgets(
+        'every warning names people and automated tools, and none is cut off ($language)',
+        (tester) async {
+          phone(tester, height: 900);
+          Map<String, dynamic> texts = jsonDecode(
+            File("assets/translations/generated/$language.json").readAsStringSync(),
+          );
+          List<int> key = await testPublicKey();
+          for (var MapEntry(key: warning, value: acknowledgement) in consents.entries) {
+            expect(texts[warning], contains(readers), reason: warning);
+            expect(texts[acknowledgement], contains(tools), reason: acknowledgement);
+            await pumpApp(
+              tester,
+              Scaffold(
+                body: SingleChildScrollView(
+                  child: SendToDevelopersSheet(
+                    key: ValueKey(warning),
+                    bundle: bundle,
+                    warning: texts[warning],
+                    acknowledgement: texts[acknowledgement],
+                    recipientPublicKey: key,
+                  ),
+                ),
+              ),
+              textScale: 1.5,
+            );
+            for (String shown in ["diagnostics-warning", "diagnostics-acknowledgement"]) {
+              RenderParagraph paragraph = tester.renderObject(
+                find.descendant(of: find.byKey(ValueKey(shown)), matching: find.byType(RichText)),
+              );
+              expect(paragraph.didExceedMaxLines, isFalse, reason: "$shown of $warning");
+            }
+            expect(tester.takeException(), isNull);
+          }
+        },
+      );
+    }
 
     for (double scale in [1.0, 1.5]) {
       testWidgets(

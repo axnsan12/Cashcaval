@@ -30,8 +30,8 @@ String diagnosticsMailBody(
     ? "The encrypted diagnostics file ${bundle.encryptedFileName} is attached. Only the developers can open it."
     : "Please attach the encrypted diagnostics file ${bundle.encryptedFileName} before sending. Only the developers can open it.";
 
-// Opens the sheet for `bundle`. `warning` is the sentence that says what the files hold and that a
-// person reads them, and `acknowledgement` is the line to tick. Returns the delivery result when
+// Opens the sheet for `bundle`. `warning` says what the files hold and that people and automated tools
+// may read them, and `acknowledgement` is the line to tick. Returns the delivery result when
 // the user sent or saved the file, and null when the user closed the sheet.
 Future<DiagnosticsDeliveryResult?> openSendToDevelopers(
   BuildContext context, {
@@ -153,7 +153,8 @@ class _SendToDevelopersSheetState extends State<SendToDevelopersSheet> {
                   key: const ValueKey("diagnostics-warning"),
                   text: widget.warning,
                   fontSize: 15,
-                  maxLines: 12,
+                  // Who may read the files comes last, so the text must never be cut off.
+                  maxLines: 60,
                 ),
               ),
             ],
@@ -230,9 +231,10 @@ class _SendToDevelopersSheetState extends State<SendToDevelopersSheet> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: TextFont(
+                    key: const ValueKey("diagnostics-acknowledgement"),
                     text: widget.acknowledgement,
                     fontSize: 14,
-                    maxLines: 5,
+                    maxLines: 20,
                   ),
                 ),
               ],

@@ -1,9 +1,10 @@
 # Sending a file to the developers
 
 Some files Cashcaval cannot read: a PDF statement in a layout no parser knows and no Gemini template
-fits, or one that does not open at all. The user can send such a file to the developers, who read it
-and add support for it. PDF statements, the app scan and the reconciliation with Gemini share the module,
-each with its own files and report.
+fits, or one that does not open at all. The user can send such a file to the developers, who look
+into it, also with automated tools such as AI coding assistants, and add support for it. PDF
+statements, the app scan and the reconciliation with Gemini share the module, each with its own files
+and report.
 
 Code: `budget/lib/struct/diagnostics/` (key, envelope, bundle, delivery),
 `budget/lib/widgets/diagnosticsSheet.dart` (the confirmation sheet), and
@@ -18,7 +19,7 @@ the statement's totals. It states, before anything else:
 
 - the statement goes **in plain text**, without its password and without any protection of its
   content, so its real names, account numbers and transactions are in the file;
-- a person reads the file;
+- people and automated tools, including AI coding assistants, may read the file;
 - nothing is sent automatically.
 
 It lists the files of the bundle with their sizes, says what is never included, and shows the
@@ -47,7 +48,7 @@ The `reconcile` kind (EA10) adds `request.txt`, the questions of a reconciliatio
 Gemini (names replaced and long numbers masked, unless the user turned that off for the request; the
 sheet's warning says which), and `answer.json`, Gemini's answer as it came. Its
 report holds the counts of the rows and the questions. It is offered when the answer was not readable, and
-the sheet says that a person reads the file.
+the sheet says who may read the file, as for the other kinds.
 `struct/external/aiReconcileDiagnostics.dart` builds it.
 
 Never in the bundle: the statement's password, the Gemini key, any token, and the data of other

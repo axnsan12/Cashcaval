@@ -752,7 +752,7 @@ shows the session with a one-line verdict, shows why rows were left out, opens i
 opens the template editor on it when a scan source reads that app,
 flags a session as "didn't parse properly", and offers "Send to the developers" (the shared
 encrypted-bundle sheet, `cashcaval@cvjd.me`, with a plain-words warning that real names, amounts and
-account numbers are in the bundle and that a person reads it), the encrypted file, and an
+account numbers are in the bundle and that people and automated tools may read it), the encrypted file, and an
 unencrypted JSON export for the user's own inspection. A preview with no rows, or a template that
 failed its check, shows "Send diagnostics" inline: three taps from a bad scan to the mail.
 
@@ -3712,7 +3712,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | API keys, and the answers | Each service's API (Splitwise, a broker) | API fetches |
 | Statement files, original or without their password, when the user keeps them | The user's own storage, folder `Statements/<account>` in the folder of Cashcaval: Google Drive with the `drive.file` scope that attachments use, or the server that the user connected | After each import |
 | A statement's transaction table, sample scan rows as text (digits masked by default), the texts of unmatched rows that can belong together (pseudonymised) | Gemini, with the user's key | Only when the user asks, after consent for that use, and after the dialog showed what goes out |
-| A reconciliation request whose answer could not be read, as sent (pseudonymised, digits masked), with Gemini's answer and a report, encrypted to the developers' public key | The developers, by email or as a file, as above | Only through the same sheet, which says that a person reads it |
+| A reconciliation request whose answer could not be read, as sent (pseudonymised, digits masked), with Gemini's answer and a report, encrypted to the developers' public key | The developers, by email or as a file, as above | Only through the same sheet, which says that people and automated tools may read it |
 | A statement that did not parse, in plain text, with the extracted text, its layout and a report, encrypted to the developers' public key | The developers, by email (cashcaval@cvjd.me) or as a file the user passes on | Only when the user ticks the confirmation in the "Send to the Developers" sheet and taps Send or Save ([../diagnostics.md](../diagnostics.md)) |
 
 Nothing goes to a Cashcaval server, because there is none.

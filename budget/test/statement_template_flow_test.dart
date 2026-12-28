@@ -605,7 +605,7 @@ void main() {
       );
       await settle(tester);
       expect(find.textContaining("plain PDF"), findsOneWidget);
-      expect(find.textContaining("A person will read it."), findsOneWidget);
+      expect(find.textContaining("including AI coding assistants, may read it."), findsOneWidget);
       expect(find.textContaining("aurora"), findsNothing);
       expect(find.text("statement.pdf"), findsOneWidget);
       expect(find.text("text.txt"), findsOneWidget);
