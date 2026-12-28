@@ -112,6 +112,8 @@ class ScanRow {
     this.headingText,
     this.top,
     this.cut = false,
+    this.whole,
+    this.bare = false,
     this.dateLanguages = const [],
     this.unsteady = false,
     this.apart = false,
@@ -130,6 +132,11 @@ class ScanRow {
   final int? top;
   // Whether the edge of the list hides some of the row's texts, so that `texts` lacks them.
   final bool cut;
+  // What a cut row reads as with its hidden texts, which the app keeps in the tree. It links this snapshot with one
+  // that shows the row whole, and is no payment of its own.
+  final ScanRow? whole;
+  // Whether a row that was left out for its amount prints no date either.
+  final bool bare;
   // The languages that read the date of a row that was left out as `ScanRejectReason.dateLanguage`.
   final List<String> dateLanguages;
   // Whether the app changed the row while it was read, so that `texts` can mix two payments.
@@ -173,6 +180,8 @@ class ScanRow {
         headingText: headingText ?? this.headingText,
         top: top,
         cut: cut,
+        whole: whole,
+        bare: bare,
         dateLanguages: dateLanguages,
         unsteady: unsteady,
         apart: apart,

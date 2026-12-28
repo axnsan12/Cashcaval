@@ -137,6 +137,131 @@ void main() {
     expect(outcome.gaps, 1);
   });
 
+  group("a list without indexes that scrolls on while it is read", () {
+    // Payments that each print their date, as the app of a list without headings does.
+    List<List<String>> dated = [
+      for (int i = 0; i < 12; i++) ["Shop $i", "-${i + 1},10 RON", "${14 - i ~/ 2} dec. 2026"],
+    ];
+    ScanSnapshot at(int sequence, int from, int to, {Map<int, int> moved = const {}, bool cutFirst = false, bool cutLast = false}) =>
+        listScreen(sequence, dated.sublist(from, to), moved: moved, cutFirst: cutFirst, cutLast: cutLast);
+    List<String> shops(ScanOutcome outcome) => [for (ScanRow row in outcome.transactions) row.fields!.merchant!];
+
+    test("keeps the rows that slid a little", () {
+      ScanOutcome outcome = scan([
+        at(1, 0, 6, moved: {for (int i = 0; i < 6; i++) i: -10 - 3 * i}),
+        at(2, 4, 12, moved: {for (int i = 0; i < 8; i++) i: 60}),
+      ]);
+      expect(shops(outcome), [for (int i = 0; i < 12; i++) "Shop $i"]);
+      expect(outcome.gaps, 0);
+    });
+
+    test("leaves out a row whose view went to the other end", () {
+      // The view of the first row now shows a payment with the same texts below the last one.
+      ScanOutcome outcome = scan([
+        at(1, 0, 6, moved: {0: 960, for (int i = 1; i < 6; i++) i: -160}),
+      ]);
+      expect(shops(outcome), [for (int i = 1; i < 6; i++) "Shop $i"]);
+    });
+
+    test("leaves out a row that no longer stands above the next one", () {
+      ScanSnapshot moving = at(1, 0, 6);
+      ScanNode list = moving.root.children.single;
+      // The view of the fourth row was at the top of the list by the time it was read.
+      List<ScanNode> rows = [...list.children]..[3] = listRow(dated[9], top: 240, moved: 10);
+      rows[2] = listRow(dated[2], top: 720, moved: 10);
+      ScanOutcome outcome = scan([
+        ScanSnapshot(
+          sequence: 1,
+          timeMs: moving.timeMs,
+          package: moving.package,
+          root: ScanNode(cls: list.cls, scrollable: true, bounds: list.bounds, children: rows),
+        ),
+      ]);
+      expect(outcome.gaps, greaterThan(0));
+      expect(shops(outcome), isNot(contains("Shop 2")));
+    });
+
+    test("joins two screens that meet in rows which the edges cut off", () {
+      // Each screen shows only a part of the first or the last row of the other.
+      ScanOutcome outcome = scan([at(1, 0, 7, cutLast: true), at(2, 5, 12, cutFirst: true)]);
+      expect(shops(outcome), [for (int i = 0; i < 12; i++) "Shop $i"]);
+      expect(outcome.gaps, 0);
+      expect(outcome.fullDays, contains(DateTime(2026, 12, 11)));
+    });
+
+    test("has a gap where a payment was only seen cut off", () {
+      ScanOutcome outcome = scan([at(1, 0, 7, cutLast: true), at(2, 6, 12, cutFirst: true)]);
+      expect(shops(outcome), [for (int i = 0; i < 12; i++) if (i != 6) "Shop $i"]);
+      expect(outcome.gaps, 1);
+      expect(outcome.fullDays, isNot(contains(DateTime(2026, 12, 11))));
+      // Nor is it counted while the scan runs.
+      ScanSession session = ScanSession(context: testScanContext())..add(at(1, 0, 7, cutLast: true));
+      expect(session.rowCount, 6);
+    });
+
+    test("places a screen without its cut row when that one reads otherwise elsewhere", () {
+      ScanSnapshot second = at(2, 4, 10);
+      ScanNode list = second.root.children.single;
+      ScanOutcome outcome = scan([
+        at(1, 0, 6),
+        ScanSnapshot(
+          sequence: 2,
+          timeMs: second.timeMs,
+          package: second.package,
+          root: ScanNode(cls: list.cls, scrollable: true, bounds: list.bounds, children: [
+            cutRow(["Loading", "-0,00 RON"], listTop: list.top),
+            ...list.children,
+          ]),
+        ),
+      ]);
+      expect(shops(outcome), [for (int i = 0; i < 10; i++) "Shop $i"]);
+      expect(outcome.gaps, 0);
+    });
+  });
+
+  group("a row between the payments that is none", () {
+    List<String> tip = ["Ai primit o sumă mare", "Ai o încasare de 7200 RON. Nu uita să pui bani deoparte."];
+    Set<int> full(List<List<String>> rows) => {
+          for (DateTime day in scan([listScreen(1, rows)]).fullDays) day.day,
+        };
+
+    test("doesn't cast doubt on a list whose payments print their own date", () {
+      List<List<String>> rows = [
+        for (int day in [13, 12, 10, 9]) ["Shop $day", "-$day,10 RON", "$day dec. 2026"],
+      ];
+      expect(full(rows), {10, 11, 12});
+      expect(full([...rows.sublist(0, 2), tip, ...rows.sublist(2)]), {10, 11, 12});
+      // A row with a date may be a payment whose amount was not understood, and so may one with an amount.
+      expect(full([...rows.sublist(0, 2), ["Shop", "11 dec. 2026", "procesare 7"], ...rows.sublist(2)]), isEmpty);
+      // What a scan replaces still leaves these days out.
+      expect(scan([listScreen(1, [...rows.sublist(0, 2), tip, ...rows.sublist(2)])]).readDays, isEmpty);
+    });
+
+    test("may be a heading that was not understood in a list with headings", () {
+      expect(
+        full([
+          ["Ieri"],
+          ["Cafe Luna", "-9,50 RON"],
+          ["12 decembrie"],
+          ["Bakery", "-4,00 RON"],
+          tip,
+          ["10 decembrie"],
+          ["Book Corner", "-70,00 RON"],
+          ["9 decembrie"],
+          ["Lunch Bar", "-35,00 RON"],
+        ]),
+        isEmpty,
+      );
+    });
+  });
+
+  test("a snapshot keeps where a row moved to and that the list was at its top", () {
+    ScanSnapshot screen = listScreen(1, [["Cafe Luna", "-9,50 RON"], ["Bakery", "-4,00 RON"]], moved: {1: 12}, atTop: true);
+    ScanNode list = ScanSnapshot.fromJson(screen.toJson()).root.children.single;
+    expect(list.atTop, true);
+    expect([for (ScanNode row in list.children) row.movedTo], [null, (572, 732)]);
+  });
+
   test("a heading dates only the rows that follow it in the list", () {
     ScreenReading reading = classify(
       listScreen(1, [

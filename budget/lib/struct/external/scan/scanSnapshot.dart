@@ -15,6 +15,7 @@ class ScanNode {
     this.visible = true,
     this.index,
     this.unsteady = false,
+    this.movedTo,
     this.atTop = false,
     this.scrollX,
     this.scrollY,
@@ -38,6 +39,9 @@ class ScanNode {
   // Whether the view of this row changed while the service was reading it. A list gives the view of a row that
   // scrolls out to another row, so the texts below can belong to two payments.
   final bool unsteady;
+  // Where this row was when the service read it again, its top and bottom: it still had its texts, but its list
+  // gives no index. Null when it hadn't moved.
+  final (int, int)? movedTo;
   // Whether a list showed its first row while the service read it. False when the app doesn't say.
   final bool atTop;
   // The scroll position of a scrollable node, when the view reports one.
@@ -74,6 +78,7 @@ class ScanNode {
         if (!visible) "visible": false,
         if (index != null) "index": index,
         if (unsteady) "unsteady": true,
+        if (movedTo != null) "movedTo": [movedTo!.$1, movedTo!.$2],
         if (atTop) "atTop": true,
         if (scrollX != null) "scrollX": scrollX,
         if (scrollY != null) "scrollY": scrollY,
@@ -83,6 +88,7 @@ class ScanNode {
 
   static ScanNode fromJson(Map json) {
     Object? bounds = json["bounds"];
+    Object? moved = json["movedTo"];
     return ScanNode(
       cls: json["cls"] as String?,
       text: json["text"] as String?,
@@ -96,6 +102,7 @@ class ScanNode {
       visible: json["visible"] != false,
       index: (json["index"] as num?)?.toInt(),
       unsteady: json["unsteady"] == true,
+      movedTo: moved is List && moved.length == 2 ? ((moved[0] as num).toInt(), (moved[1] as num).toInt()) : null,
       atTop: json["atTop"] == true,
       scrollX: (json["scrollX"] as num?)?.toInt(),
       scrollY: (json["scrollY"] as num?)?.toInt(),

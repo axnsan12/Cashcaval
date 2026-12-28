@@ -672,19 +672,23 @@ down and back up. Then:
    agree when both have a known date and the dates differ, so the same bus ticket on four days in a
    row counts four times. A row whose heading has scrolled out has no date yet and agrees with either.
    A row that the top or bottom edge of the list cuts off is left out, because a snapshot that shows it
-   whole gives it. When two parts of the list don't connect, both may show the same rows. A payment that
-   both hold then counts as often as in the part with more of it. Two equal payments of one day, one on each
-   side of such a gap, therefore count once; the preview warns that the scan may have skipped rows.
+   whole gives it. The app keeps its hidden texts in the tree, so it still links the two snapshots: a list that
+   moves on by exactly one screen has no gap. A payment that no snapshot shows whole is missing, and leaves one.
+   When two parts of the list don't connect, both may show the same rows. A payment that both hold then counts
+   as often as in the part with more of it. Two equal payments of one day, one on each side of such a gap,
+   therefore count once; the preview warns that the scan may have skipped rows.
    **Lists that scroll while they are read.** Reading a screen takes many calls to the app, and Android
    reports a scroll only after it has begun. A list gives the view of a row that scrolls out to another
    payment, so one reading of that view can hold the texts of both. The service therefore reads every row
    of a list twice, the second time after the row below it. A row whose texts or whose index in the list
    differ is left out, because another snapshot shows it whole. A row that only moved is kept. Where the
-   list gives no index, as a list that isn't a `ListView` or a `RecyclerView` may, a row that moved is left
-   out too. The rows of one snapshot are placed as separate parts wherever one is left out or their indexes
-   don't follow one another: what is missing in between is a gap until another snapshot shows it, and a
-   date heading dates only the rows of its own part. A heading that stays pinned to the top while its rows
-   scroll therefore dates only those right below it in the list. The rows further down take their day from
+   list gives no index, the view of a row that scrolled out can show another payment with the same texts at the
+   other end of the list. A row that moved is therefore kept there only when it slid by no more than its own
+   height and still stands right above the next one. The rows of one snapshot are placed as separate parts
+   wherever one is left out or their indexes don't follow one another: what is missing in between is a gap until
+   another snapshot shows it, and a date heading dates only the rows of its own part. A heading that stays
+   pinned to the top while its rows scroll therefore dates only those right below it in the list. The rows
+   further down take their day from
    the snapshots that show them with the rows above.
 
 Done returns to Cashcaval with a preview: the days covered, how many transactions of the external account
@@ -719,7 +723,9 @@ replacement would delete rows on its own.
   service notes the top when the list can scroll forward but not back, both before and after it read the rows.
 - The day of the scan isn't over. The scan shows its payments up to the moment when the top was last on the
   screen.
-- A row that was not read may be a payment, so it takes away the days around it, as for a replacement.
+- A row that was not read may be a payment, so it takes away the days around it, as for a replacement. In a list
+  whose payments all print their own date, a row with neither an amount nor a date is none, such as a tip of the
+  bank's between the payments. It takes away nothing.
 - Pending rows at the end of a part prove nothing, because an app may print them above newer payments. Neither
   does a day of which another part shows a row.
 

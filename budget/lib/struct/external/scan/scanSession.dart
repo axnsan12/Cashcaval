@@ -178,8 +178,10 @@ bool _onDifferentDays(ScanRow known, ScanRow later) {
 }
 
 // Merges a known row with the same row from a later snapshot: the heading that only one of them
-// saw stays, and so does the last time that the row was the first of the list.
+// saw stays, and so does the last time that the row was the first of the list. A row that is cut off gives way
+// to the whole one.
 ScanRow _mergeRows(ScanRow known, ScanRow later) {
+  if (known.cut && !later.cut) (known, later) = (later, known);
   known.firstAt = later.firstAt ?? known.firstAt;
   if (known.headingDate == null && later.headingDate != null) {
     known.headingDate = later.headingDate;
@@ -213,7 +215,7 @@ class ScanSession {
   final Map<String, List<String>> _dateLanguages = {};
 
   // How many transaction rows the scan has so far, for the overlay's counter.
-  int get rowCount => _aligner.rows.where((r) => r.kind == ScanRowKind.transaction).length;
+  int get rowCount => _aligner.rows.where((r) => r.kind == ScanRowKind.transaction && !r.cut).length;
 
   // Reads one snapshot. Returns what the classifier made of it.
   ScreenReading add(ScanSnapshot snapshot) {
@@ -242,14 +244,28 @@ class ScanSession {
     // that what is missing between them counts as a gap until another snapshot shows it.
     List<ScanRow> part = [];
     bool first = reading.fromTop;
+    // The rows that the edges cut off help to place the others, unless their texts agree with no other snapshot.
     void place() {
-      if (part.isNotEmpty) trace.alignment(snapshot.sequence, _aligner.add(part));
+      int from = part.indexWhere((r) => !r.cut);
+      if (from >= 0) {
+        List<ScanRow> whole = part.sublist(from, part.lastIndexWhere((r) => !r.cut) + 1);
+        bool link = _aligner.fits(part) || !_aligner.fits(whole);
+        trace.alignment(snapshot.sequence, _aligner.add(link ? part : whole));
+      }
       part = [];
     }
 
     for (ScanRow row in reading.rows) {
-      if (row.apart || row.cut) place();
+      if (row.apart) place();
       if (row.apart || row.cut || row.unsteady) first = false;
+      if (row.whole case ScanRow whole when whole.kind == ScanRowKind.transaction || whole.kind == ScanRowKind.rejected) {
+        part.add(whole);
+        if (part.any((r) => !r.cut)) {
+          place();
+          part.add(whole.copyWith());
+        }
+        continue;
+      }
       if (row.kind == ScanRowKind.transaction || row.kind == ScanRowKind.rejected) {
         if (first) row.firstAt = DateTime.fromMillisecondsSinceEpoch(snapshot.timeMs);
         first = false;
@@ -260,11 +276,34 @@ class ScanSession {
     return reading;
   }
 
+  // The parts of the list that were read without a break. A row that no snapshot shows whole is missing, so a part
+  // ends there.
+  List<List<ScanRow>> get _wholeParts {
+    List<List<ScanRow>> parts = [];
+    for (List<ScanRow> segment in _aligner.segments) {
+      List<ScanRow> part = [];
+      for (ScanRow row in segment) {
+        if (!row.cut) {
+          part.add(row);
+        } else if (part.isNotEmpty) {
+          parts.add(part);
+          part = [];
+        }
+      }
+      if (part.isNotEmpty) parts.add(part);
+    }
+    return parts;
+  }
+
   // Returns the scan as it stands: rows with their dates resolved, and the rows that failed.
   ScanOutcome get outcome {
-    List<List<ScanRow>> segments = _aligner.segments;
+    List<List<ScanRow>> segments = _wholeParts;
+    // In a list whose payments all print their own date, a row with neither a date nor an amount is no payment and
+    // no heading that was not understood, such as a tip of the bank's. The days around it are complete.
+    bool datedRows = segments.expand((s) => s).where((r) => r.isTransaction).every((r) => r.fields!.date != null);
     List<ScanRow> accepted = [];
     List<ScanRow> rejected = [];
+    List<DateTime?> listDays = [];
     List<(List<(DateTime?, bool)>, DateTime?)> parts = [];
     // How often each payment was read in one segment, at most. Two segments may show the same part of the
     // list, so a payment that both hold counts as often as the one with more of it says.
@@ -279,17 +318,20 @@ class ScanSession {
           // The rows below one with an unread date can belong to that date.
           if (row.reason == ScanRejectReason.dateLanguage) carried = null;
           rejected.add(row);
-          rowDays.add((null, false));
+          listDays.add(null);
+          if (!row.bare || !datedRows) rowDays.add((null, false));
           continue;
         }
         DateTime? date = row.fields!.date ?? row.headingDate ?? carried;
         if (date == null) {
           rejected.add(row.copyWith(kind: ScanRowKind.rejected, reason: ScanRejectReason.noDate));
+          listDays.add(null);
           rowDays.add((null, false));
           continue;
         }
         carried = date;
         DateTime day = DateTime(date.year, date.month, date.day);
+        listDays.add(day);
         rowDays.add((day, row.fields!.status == ExternalRowStatus.pending));
         String payment = "${row.key}|${date.year}-${date.month}-${date.day}";
         int count = here[payment] = (here[payment] ?? 0) + 1;
@@ -327,13 +369,14 @@ class ScanSession {
     // Its own day isn't over: the scan knows of it only what was there when it saw the top of the list.
     List<DateTime> topAt = [for ((List<(DateTime?, bool)>, DateTime?) part in parts) ?part.$2]..sort();
     bool knowsToday = fullDays.remove(today);
+    int gaps = max(0, segments.length - 1);
     return ScanOutcome(
       transactions: accepted,
       rejected: rejected,
       snapshots: _snapshots,
       transactionScreens: _listScreens,
       otherScreens: _otherScreens,
-      gaps: _aligner.gaps,
+      gaps: gaps,
       unreadListRows: _unreadListRows,
       balance: _balance,
       balanceAt: _balanceAt,
@@ -341,11 +384,7 @@ class ScanSession {
       hidden: _hidden && accepted.isEmpty,
       firstDay: first,
       lastDay: last,
-      readDays: _aligner.gaps > 0
-          ? const {}
-          : scanReadDays([
-              for ((List<(DateTime?, bool)>, DateTime?) part in parts) ...part.$1.map((r) => r.$1),
-            ]),
+      readDays: gaps > 0 ? const {} : scanReadDays(listDays),
       fullDays: fullDays,
       shownUntil: knowsToday ? topAt.firstOrNull : null,
       dateLanguages: mostCommonLanguages(_dateLanguages.values),

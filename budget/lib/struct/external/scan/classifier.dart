@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:budget/database/externalEnums.dart';
 import 'package:budget/struct/dateWords.dart';
 import 'package:budget/struct/external/scan/scanFields.dart';
@@ -142,14 +144,27 @@ ScanNode? findScanList(ScanNode root, {ScanListHint? hint}) {
   return best;
 }
 
+// Whether `row` can have gone to another payment while the service read it, given the next row of the list. A list
+// gives the view of a row that scrolls out at one end to a row that comes in at the other. Where the app gives no
+// index, a row that is still itself has only slid a little, and still stands right above the next one.
+bool _isUnsteady(ScanNode row, ScanNode? below) {
+  if (row.unsteady) return true;
+  if (row.movedTo == null) return false;
+  var (int top, int bottom) = row.movedTo!;
+  int height = row.bottom - row.top;
+  return max((top - row.top).abs(), (bottom - row.bottom).abs()) > height ||
+      (below != null && (below.top - bottom).abs() > height);
+}
+
 // Collects the texts of a row in reading order. A node counts through its text or content
 // description when it is a leaf or when nothing below it has any, so a container whose label merges
-// its children's does not repeat them.
-List<String> scanRowTexts(ScanNode row) {
+// its children's does not repeat them. With `list`, the texts that its edge hides count too.
+List<String> scanRowTexts(ScanNode row, {ScanNode? list}) {
   List<String> out = [];
+  bool counts(ScanNode node) => node.visible || (list != null && _isPastEdge(node, list));
   void visit(ScanNode node) {
-    if (!node.visible) return;
-    bool below = node.children.any((c) => c.visible && c.walk().any((n) => n.label != null));
+    if (!counts(node)) return;
+    bool below = node.children.any((c) => counts(c) && c.walk().any((n) => n.label != null));
     String? label = node.label;
     if (label != null && !below) {
       if (out.isEmpty || out.last != label) out.add(label);
@@ -175,11 +190,11 @@ List<String> scanRowTexts(ScanNode row) {
 // Returns whether the top or bottom edge of `list` hides a text of its child `row`. Android marks such a
 // text as not visible and puts it past the edge. A text that is hidden for another reason, such as the button
 // behind a row that slides, lies between the edges, or has no place on the screen at all.
-bool isCutOffRow(ScanNode row, ScanNode list) => row.walk().any((n) =>
-    !n.visible &&
-    n.label != null &&
-    n.bounds.any((edge) => edge != 0) &&
-    (n.bottom <= list.top || n.top >= list.bottom));
+bool isCutOffRow(ScanNode row, ScanNode list) =>
+    row.walk().any((n) => !n.visible && n.label != null && _isPastEdge(n, list));
+
+bool _isPastEdge(ScanNode node, ScanNode list) =>
+    node.bounds.any((edge) => edge != 0) && (node.bottom <= list.top || node.top >= list.bottom);
 
 // A bracket that the text opens and doesn't close.
 final RegExp _openBracket = RegExp(r'\([^)]*$');
@@ -260,6 +275,7 @@ class GenericScanRowReader implements ScanRowReader {
       headingDate: row.headingDate,
       headingText: row.headingText,
       top: top,
+      bare: row.bare,
     );
   }
 
@@ -356,7 +372,12 @@ class GenericScanRowReader implements ScanRowReader {
         return ScanRow(texts: texts, kind: ScanRowKind.noise, top: top);
       }
       return ScanRow(
-          texts: texts, kind: ScanRowKind.rejected, reason: ScanRejectReason.noAmount, top: top);
+        texts: texts,
+        kind: ScanRowKind.rejected,
+        reason: ScanRejectReason.noAmount,
+        top: top,
+        bare: !hasDate && taken.dateText == null,
+      );
     }
 
     List<ScanAmount> known = [for (ScanAmount a in found) if (a.currency != null) a];
@@ -632,8 +653,9 @@ class ScanClassifier {
     int unnumbered = 0;
     bool apart = false;
     bool fromTop = list.atTop;
-    for (ScanNode child in list.children) {
-      if (child.unsteady) apart = true;
+    for (var (int i, ScanNode child) in list.children.indexed) {
+      bool unsteady = _isUnsteady(child, list.children.elementAtOrNull(i + 1));
+      if (unsteady) apart = true;
       int? index = child.index;
       if (index == null) {
         unnumbered++;
@@ -659,12 +681,26 @@ class ScanClassifier {
       // A payment with a part missing is no payment to count: the snapshot that shows it whole gives it.
       // Read as it is, it would not agree with that one, and the scan would hold the payment twice.
       if (row.kind != ScanRowKind.heading && isCutOffRow(child, list)) {
-        row = ScanRow(texts: texts, kind: ScanRowKind.noise, top: child.top, cut: true);
+        ScanRow read = _withReadDate(reader.readRow(scanRowTexts(child, list: list), context, top: child.top));
+        row = ScanRow(
+          texts: texts,
+          kind: ScanRowKind.noise,
+          top: child.top,
+          cut: true,
+          whole: ScanRow(
+            texts: read.texts,
+            kind: read.kind,
+            fields: read.fields,
+            reason: read.reason,
+            top: child.top,
+            cut: true,
+          ),
+        );
       }
       // The texts of such a row can belong to two payments. Another snapshot shows it whole, or a gap is left.
-      if (child.unsteady) row = ScanRow(texts: texts, kind: ScanRowKind.noise, top: child.top, unsteady: true);
+      if (unsteady) row = ScanRow(texts: texts, kind: ScanRowKind.noise, top: child.top, unsteady: true);
       row.apart = apart;
-      apart = child.unsteady;
+      apart = unsteady;
       rows.add(row);
     }
 
@@ -703,6 +739,8 @@ class ScanClassifier {
       } else if (row.kind == ScanRowKind.transaction && row.fields!.date == null) {
         row.headingDate = heading;
         row.headingText = headingText;
+      } else if (row.whole != null && row.whole!.date == null) {
+        row.whole!.headingDate = heading;
       }
     }
     bool confirmed = memory.isConfirmed(signature);

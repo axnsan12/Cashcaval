@@ -37,7 +37,8 @@ import org.json.JSONObject
  *
  * Reading the tree takes many calls to the app, which can scroll its list in between and give the view of
  * one row to another. One reading of such a row holds the texts of two payments. The service therefore reads
- * every row of a list twice, and marks a row as "unsteady" when it no longer is the same one.
+ * every row of a list twice, and marks a row as "unsteady" when it no longer is the same one. In a list that
+ * gives no index, it notes where a row with the same texts moved to, and Dart decides.
  */
 class CashcavalScanService : AccessibilityService() {
     companion object {
@@ -261,21 +262,26 @@ class CashcavalScanService : AccessibilityService() {
     /**
      * Reads [row] a second time and marks it when its view has changed since the first. This runs once the row
      * below has been read, so two rows without the mark were in the list at the same time.
+     *
+     * A row keeps its texts and its index in the list while it scrolls. Where the list gives no index, the view
+     * can have gone to another payment with the same texts, which only its place on the screen can tell. The
+     * second place then goes along as "movedTo", the top and the bottom.
      */
     private fun readAgain(row: Row) {
         val now = serialise(row.node, row.depth, Count(), again = true)
-        if (identity(now) != identity(row.read)) row.read.put("unsteady", true)
+        if (identity(now) != identity(row.read)) {
+            row.read.put("unsteady", true)
+        } else if (!now.has("index") && now.optString("bounds") != row.read.optString("bounds")) {
+            val bounds = now.optJSONArray("bounds") ?: return
+            row.read.put("movedTo", JSONArray(listOf(bounds.getInt(1), bounds.getInt(3))))
+        }
     }
 
-    /**
-     * Returns what tells [row] from the other rows: its texts and its index in the list. A row keeps both
-     * while it scrolls. Where the list gives no index, the place on the screen stands in for it.
-     */
+    /** Returns what tells [row] from the other rows: its texts and its index in the list. */
     private fun identity(row: JSONObject): String {
         val out = StringBuilder(row.optString("index"))
         fun add(node: JSONObject) {
             out.append('|').append(node.optString("text")).append('|').append(node.optString("desc"))
-            if (!row.has("index")) out.append(node.optString("bounds"))
             val children = node.optJSONArray("children") ?: return
             for (index in 0 until children.length()) add(children.getJSONObject(index))
         }

@@ -164,6 +164,9 @@ class SnapshotAligner<T> {
     return added;
   }
 
+  // Whether `items` overlap a segment well enough to be placed on it.
+  bool fits(List<T> items) => _segments.any((s) => _place(items, s, 0) != null);
+
   // Places a snapshot's rows and returns what happened.
   AlignDecision add(List<T> items) {
     if (items.isEmpty) return const AlignDecision(kind: AlignKind.empty);
