@@ -97,6 +97,9 @@ Cashcaval's accounts and transactions stay as they are.
 22. A user imports a year of data from Cashew and knows that the balance was right around December 12th. Their
     bank offers only app scans and notifications. They link the account from that day and scan the app back to
     it, and Cashcaval tells them whether everything in between is there.
+23. The bank connection lists a payment under a person's name, and the bank's app calls it "Card Refund". The user
+    selects both rows, merges them, and picks the title that says more. The next scan and the next statement change
+    nothing about it.
 
 ---
 
@@ -944,9 +947,9 @@ A list per external account, grouped by day like the transactions list:
   items (a tap opens it), and how it was linked: "Linked automatically: same amount, same day, names
   agree" or "You linked it on Dec 3". Actions: Change, Unlink. A row without a link shows its
   suggestion card from the review queue, when it has one, above Add or Link….
-- **Menu**: Ignore; Delete (§5.11); Split sources (move rows that were merged by mistake into a new external
-  transaction); Merge with… (another external transaction that is the same purchase); Rename
-  merchant (rename plan).
+- **Menu**: Ignore; Delete (§5.11); Split sources, when several sources saw it (moves a row that was merged by mistake
+  into an external transaction of its own, §7.2.5); Rename merchant (rename plan). Merging starts from the list
+  (EA-71, §5.11).
 
 **Transaction page chip** (EA-30): "Seen by Northbank card · Bank · Notif". A tap opens the external
 transaction. When several external transactions map to one Cashcaval entry, the chip reads "2 bank
@@ -1087,6 +1090,7 @@ primary one, and a row without an amount in its account's currency counts in the
   link together; a snackbar says so. When the sum differs from the entry, the group shows under Conflicts.
 - **Ignore** takes one optional reason for all of them. "Ignore everything before this date" is for a single
   row.
+- **Merge** is only in the list of an account, where the rows of one payment stand together (EA-71, §5.11).
 
 **Going to the transaction.** Every tab can open the list that holds a row, so the user sees what is
 around it. The option is in the sheet of the row, or under ⋮ on a card:
@@ -1123,7 +1127,7 @@ the transfer's title and note.
 | Conflict | Meaning | Actions |
 |---|---|---|
 | Amounts differ | A linked pair whose amounts no longer agree: FX settlement, a tip, an edit | Use bank amount, which takes along the other leg of a transfer in the same currency, unless a bank row of its own accounts for that leg; Keep mine (stored as an accepted difference); Unlink |
-| Not confirmed by the bank, or Not on the statements | A transaction that only notifications, scans or the user reported, which no complete source confirmed, although complete sources now cover its whole posting window: the payment day plus the account's posting delay (§7.7). The title names the source that covers it | Merge with… a booked row; Delete (§5.11); Keep |
+| Not confirmed by the bank, or Not on the statements | A transaction that only notifications, scans or the user reported, which no complete source confirmed, although complete sources now cover its whole posting window: the payment day plus the account's posting delay (§7.7). The title names the source that covers it | Merge with… a booked row, through the sheet of EA-71 (§5.11); Delete (§5.11); Keep |
 | Sources disagree | Two source rows of one external transaction differ beyond rounding. Booked data wins | Dismiss; Split sources |
 | Group doesn't add up | Several external transactions link to one Cashcaval entry, all have an amount in the account's currency, and their sum differs from its total | Edit the amount; Unlink one |
 | Possible duplicate in Cashcaval | More Cashcaval entries with one name fit exactly on a day than there are bank rows for them. Only the entries left over count, each on the bank row closest in time. As many equal entries as bank rows are no conflict. The card lists the bank row and the entries as a suggestion does | Delete one; Link one and keep both |
@@ -1384,7 +1388,7 @@ section adds the means to see that and to put it right:
 
 - balance readings show in the list of external transactions, each checked against the rows before it;
 - a **clean slate** starts the checks and the review again from a balance the user trusts;
-- external transactions can be deleted and inserted by hand;
+- external transactions can be deleted, merged and inserted by hand;
 - one balance card shows the three numbers that should agree.
 
 #### The balance card (EA-59, EA-48, EA-55)
@@ -1685,7 +1689,7 @@ Sources add rows that never happened: a declined payment, a notification that ar
 line.
 
 - **Where:** a long press on a row selects it, as in the review queue. A tap then selects more, and the bar
-  over the page shows the count, the sum and Delete, and ⋮ with Link to Existing and Ignore (§5.6). Delete is also in the detail's menu (EA-23),
+  over the page shows the count, the sum and Delete, and ⋮ with Link to Existing, Merge (EA-71) and Ignore (§5.6). Delete is also in the detail's menu (EA-23),
   in the row actions of the queue (EA-25), under ⋮ in its bar of selected rows, and on the sheet of a red line.
 - **It asks first** (EA-53). The sheet names the row and says what changes: "Balance Dec 14 • matches
   afterwards", or "Balance Dec 14 • +84.00 afterwards", with the amount that the line will show.
@@ -1710,6 +1714,30 @@ How the three ways to dismiss a row differ:
 
 Up to version 7.1.1, the queue offered **Mark void** instead. A row that was marked void then stays in the list,
 struck through, and counts in no balance. The user can delete it.
+
+#### Merging by hand (EA-71)
+
+Two sources can report one payment in ways that the automatic merge doesn't join (§7.2.3): the bank's app calls it
+"Card Refund", and the bank connection lists it under a person. The payment then stands in the list twice and counts
+twice.
+
+- **Where:** Merge, under ⋮ in the bar over the list, once two or more rows are selected. "Merge with…" on the
+  conflict "Not confirmed by the bank" (EA-27) opens the same sheet.
+- **The sheet** lists the rows, and the user picks the one whose title and note stay. The one that the automatic merge
+  would show is chosen first. When the picked row has no note, the note of another one shows.
+- **Links.** One payment keeps one link. When the rows are linked to different Cashcaval transactions, or one of them is
+  half of a cancelled payment, a second list asks which link stays. The sheet then says that the other transaction
+  stays in Cashcaval without a bank row. Cashcaval doesn't delete it.
+- **Other amounts** are allowed, because a payment can change: a fuel pump holds 200.00 and books 143.50. The sheet
+  says which amount will count, by the order of §7.2.4. The queue then doesn't ask about it again.
+- **Two rows of one source** are allowed too. A source takes them for two payments, and the sheet says so: "App scan:
+  2 separate payments. They will count as one." It happens when a scan finds a pending payment again under another day,
+  or when an app sends two notifications.
+- **Not merged:** money that went out with money that came in, which can be a cancelled payment instead (§5.6), and
+  rows that name two different foreign currencies. A snackbar says why. The list holds one account, so rows of two
+  accounts can't be selected together.
+- **The way back:** the snackbar has Undo, which puts back every row, link and decision. Later, Split sources in the
+  detail's menu (EA-23) moves one source row out.
 
 #### Inserting by hand (EA-52)
 
@@ -2040,7 +2068,8 @@ class ExternalTransactions extends Table {
   TextColumn get primaryRowFk => text()();
   BoolColumn get sourcesDisagree =>
       boolean().withDefault(const Constant(false))();
-  // Set when the user split or merged it by hand. The automatic merge leaves it alone.
+  // Set when the user split it by hand. The automatic merge leaves it alone. Cashcaval up to 7.3.0 also set it on
+  // one that the user merged by hand.
   BoolColumn get mergeLocked => boolean().withDefault(const Constant(false))();
   // The founding row's firstSeen, so that every device derives the same value.
   DateTimeColumn get dateCreated => dateTime()();
@@ -2100,7 +2129,7 @@ class ExternalMatchDecisions extends Table {
   // The other half of a payment and the refund that cancels it out (cancelled-pairs.md §4).
   TextColumn get pairedExternalFk => text().nullable()();
   // Entries the user turned down, as stored refs. The engine never proposes them again for this
-  // external transaction.
+  // external transaction. The list also holds the title and the note that the user picked in a merge by hand (§7.2.5).
   TextColumn get rejectedEntryRefs =>
       text().map(const StringListInColumnConverter()).nullable()();
   // The user keeps a linked pair whose amounts differ.
@@ -2512,12 +2541,18 @@ one template and earlier imports still name it.
    has its own rules (§7.9.7).
 6. `e` is not merge-locked.
 
+**One name of several** (`fitsAnyRow`). `e` shows one name and one day, but its sources may print others. When `r` doesn't
+fit the merged values, it is compared with each of `e`'s rows by itself, under the same rules and only with equal
+amounts. A row of the bank's own books, and one that this import just took away, lends its name and its day. A row of
+another source lends its name alone, because a scan may list a payment by its booking day. So a statement that names
+the person joins a payment that shows the app's "Card Refund".
+
 #### 7.2.2 Assigning a batch
 
 The rows of one import come from one source.
 
 1. Candidates for a row: external transactions of the account dated within 6 days of it.
-2. Keep the pairs where `fits` holds. Cost = |date gap in days| + |amount gap| / 100 − 3 × similarity
+2. Keep the pairs where `fits` holds, or `fitsAnyRow`. Cost = |date gap in days| + |amount gap| / 100 − 3 × similarity
    The amount gap is 0 for original-amount matches and the converted gap for
    soft ones.
 3. Sort by cost, then by the time between the two when both times are known, then by row date, row key
@@ -2568,6 +2603,7 @@ Runs after each import, and after each sync that brought external rows, on which
    move to the survivor. The survivor keeps its decision, except that a link of the other one wins over
    "ignored" and over suggestions that were turned down. When both are linked to different Cashcaval
    entries, the survivor's link stays.
+   A title and a note that the user picked for the other one (§7.2.5) go along, unless the survivor has some.
 5. Recompute the survivor and delete the other one (one delete log; its match and decision go with
    it).
 
@@ -2587,7 +2623,38 @@ writes.
 | MCC | Any row that has one |
 | Sources disagree | Two rows' amounts in one currency differ by more than half a minor unit |
 
-The external transaction row is written only when one of these values changes.
+The external transaction row is written only when one of these values changes. A title and a note that the user picked
+(§7.2.5) come before those of the sources.
+
+#### 7.2.5 Merging by hand
+
+`mergeExternals` (`manualMerge.dart`) gives what the automatic merge would have given: one external transaction with the
+rows of all, one decision and one match.
+
+- **The survivor** is the one created first, then the one with the smaller key, as in §7.2.3. It isn't merge-locked, so
+  the next statement or bank update joins it instead of adding the payment again.
+- **The picked title and note** are stored as texts, in the decision's `rejected_entry_refs`, as `title:<text>` and
+  `note:<text>`. The title is what the source printed, so rename rules apply to it, those made later too. A rule for
+  another name of the payment doesn't count. A text outlives its row: when the booked row takes the place of the
+  pending one, the title stays. Without a merge by hand there is none.
+- **The decision:**
+
+  | The rows are | The merged one is |
+  |---|---|
+  | Linked, and ignored or open | Linked. An automatic link becomes the user's, because the matching may not make it again under another title |
+  | Linked to two entries, or to an entry and to the row that cancels one out | Linked as the user picked. An entry without another bank row loses the bank's rate |
+  | Half of a cancelled payment, and open | Cancelled out. The other half names the survivor |
+  | Ignored and open | Ignored, with its reason, as after an automatic merge |
+  | Open | Open. What the user turned down for any of them stays turned down |
+
+- **Two rows of one source** stay both. An import updates each by its reference, and removes the one that the source no
+  longer lists. When a source gives both rows new references at once, one of them stands apart again.
+- **Undo** puts back the external transactions with their keys, the rows, the links and the decisions. A row that an
+  import removed since stays gone.
+- **Split sources** gives the moved row an external transaction of its own, with its own title and without a decision.
+  The link stays with the rest. The picked title goes when its row was moved out. Both are merge-locked.
+- **Sync:** the title travels with the decision, and every device works out the merged values from it. A version up to
+  7.3.0 doesn't know it and writes the title of §7.2.4. This version then puts the picked one back.
 
 ### 7.3 Replacement per source
 
@@ -3865,6 +3932,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA10 Gemini reconciliation | `reconcilePairs.dart`, `aiReconcile.dart`, `aiSuggestionStore.dart`, `aiSuggestionActions.dart`, `aiReconcileDiagnostics.dart`, `reconcileFits.dart`, `reconcileLookup.dart`, `reconcileQuestions.dart`, `reconcileConversation.dart`; `aiReconcileFlow.dart`, `aiSuggestionsPage.dart`, `aiSuggestionsEntry.dart` | `test/reconcile_fits_test.dart`, `test/reconcile_conversation_test.dart`, `test/reconcile_pairs_test.dart`, `test/ai_reconcile_test.dart`, `test/ai_suggestions_page_test.dart` |
 | EA12, EA13 The balance card and the balance lines | `balanceLines.dart`, `reconcile.dart`; `widgets/balanceNumbersCard.dart`, `widgets/balanceCheckCard.dart`, `balanceLineRow.dart`, `externalTransactionsPage.dart`, `balanceHistoryPage.dart` | `test/balance_lines_test.dart`, `test/reconcile_test.dart`, `test/balance_card_test.dart`, `test/record_balance_test.dart` |
 | EA14 Deleting | `deletion.dart`, `externalImporter.dart` (rows stored twice), `decisions.dart` (`markedVoid`); `deleteExternalSheet.dart`, `reviewSelectionBar.dart`, `externalTransactionsPage.dart` | `test/external_delete_test.dart`, `test/external_delete_sheet_test.dart`, `test/external_consolidation_test.dart` |
+| Merging by hand (EA-71) | `manualMerge.dart`, `pickedTexts.dart`, `merge.dart` (`fitsAnyRow`, `PickedTexts`), `externalImporter.dart` (`mergeByHand`, `splitByHand`); `mergeExternalsSheet.dart`, `splitSourcesSheet.dart`, `reviewSelectionBar.dart` | `test/external_manual_merge_test.dart`, `test/external_manual_merge_sync_test.dart`, `test/external_merge_sheet_test.dart` |
 | EA15 Inserting by hand | `typedRows.dart`, `externalImporter.dart` (`insertTyped`, `updateTyped`), `merge.dart` (what a typed row joins); `typedTransactionSheet.dart`, `externalTransactionsPage.dart`, `balanceLineRow.dart`, `externalTransactionPage.dart` | `test/external_typed_test.dart`, `test/external_typed_sheet_test.dart`, `test/external_backup_test.dart`, `test/cashew_export_test.dart` |
 | EA16 Clean slates | `slateKeys.dart`, `cleanSlates.dart` (corrections, previews, how far a scan must go), `balanceLines.dart`, `reconcile.dart`, `matchRunner.dart`, `reviewQueue.dart`; `cleanSlateSheet.dart`, `balanceLineRow.dart`, `linkExternalAccountSheet.dart`, `balanceHistoryPage.dart`, `scanSourcePage.dart`, `scanPreviewPage.dart` | `test/clean_slate_test.dart`, `test/clean_slate_database_test.dart`, `test/clean_slate_sheet_test.dart`, `test/external_accounts_pages_test.dart`, `test/migration_test.dart` |
 | EA17 The introduction, and the review before a clean slate | `slateStretch.dart`, `slateHints.dart`, `reviewQueue.dart` (`loadStretchQueue`), `matchRunner.dart` (`proposalsFor`), `balanceLines.dart`, `reconcile.dart`; `slateIntroSheet.dart`, `slateReview.dart`, `reviewQueuePage.dart`, `externalTransactionsPage.dart`, `widgets/balanceNumbersCard.dart`, `widgets/balanceCheckCard.dart` | `test/slate_stretch_test.dart`, `test/slate_stretch_queue_test.dart`, `test/slate_review_test.dart` |
@@ -3880,7 +3948,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 - **EA-67 departs from its mockup.** Remove clean slate has no line under it. The sheet that asks says what follows.
 - **EA-58 has no mockup.** It copies the row of accounts on the home page, and both are built from the same
   widgets.
-- **EA-68 to EA-70 have no mockup.** They are built from the app's sheets, chips and rows.
+- **EA-68 to EA-71 have no mockup.** They are built from the app's sheets, chips and rows.
 - **EA-08 departs from its mockup.** It has the counts and the rows of the scan's preview (EA-19), built from the
   same widgets (`importPreview.dart`), instead of a match with Cashcaval on each row.
 - **EA-46 departs from its mockup.** It has cards for payments entered in parts and for refunds, which the mockup doesn't
@@ -4111,6 +4179,8 @@ sync like other Cashcaval data. The user grants notification access in Android's
 32. **How far a converted amount may be off [EA5].** **Decided:** 5 % (§7.2.1). Many banks charge more than the
     market rate, and a payment that doesn't merge waits in the review a second time. Beyond 1 %, the names must be
     nearly equal, because another payment of about that amount is as likely.
+33. **Merging by hand [EA2].** **Decided:** other amounts and two rows of one source merge after a warning, because
+    both happen with real payments. The picked title is stored with the user's decision, without a new column.
 
 ---
 

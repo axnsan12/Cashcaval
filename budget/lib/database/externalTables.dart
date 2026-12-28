@@ -242,7 +242,8 @@ class ExternalTransactions extends Table {
   TextColumn get primaryRowFk => text()();
   BoolColumn get sourcesDisagree =>
       boolean().withDefault(const Constant(false))();
-  // Set when the user split or merged it by hand. The automatic merge leaves it alone.
+  // Set when the user split it by hand. The automatic merge leaves it alone. Cashcaval up to 7.3.0 also set it on
+  // one that the user merged by hand.
   BoolColumn get mergeLocked => boolean().withDefault(const Constant(false))();
   // The founding row's firstSeen, so that every device derives the same value.
   DateTimeColumn get dateCreated => dateTime()();
@@ -300,7 +301,9 @@ class ExternalMatchDecisions extends Table {
   // that a version without the column wrote.
   TextColumn get pairedExternalFk => text().nullable()();
   // Entries the user turned down, as stored refs, and "x:<key>" for an external transaction that is not
-  // the other half of a pair. The engine never proposes them again for this external transaction.
+  // the other half of a pair. The engine never proposes them again for this external transaction. The list also
+  // holds the title and the note that the user picked in a merge by hand, as "title:<text>" and "note:<text>"
+  // (pickedTexts.dart).
   TextColumn get rejectedEntryRefs =>
       text().map(const StringListInColumnConverter()).nullable()();
   // The user keeps a linked pair whose amounts differ.

@@ -4,6 +4,7 @@ import 'package:budget/struct/external/cancelledPairs.dart';
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/links.dart';
+import 'package:budget/struct/external/manualMerge.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
@@ -197,11 +198,11 @@ void main() {
       await f.statement([booked(3, -14.12, merchant: "MOBILITY SERVICES BV")], at(1), at(4));
       ExternalTransaction own = await f.external("MOBILITY");
       ExternalTransaction paired = await f.external("ZIPRIDE");
-      expect(await mergeExternalByHand(f.db, own.externalTransactionPk, paired.externalTransactionPk),
-          isTrue);
-      expect((await counterpartOf(f.db, own.externalTransactionPk))?.amount, 14.12);
-      expect((await counterpartOf(f.db, await pkOf(14.12)))?.externalTransactionPk,
-          own.externalTransactionPk);
+      await mergeExternals(f.db, [own.externalTransactionPk, paired.externalTransactionPk],
+          primaryPk: own.externalTransactionPk);
+      String merged = await pkOf(-14.12);
+      expect((await counterpartOf(f.db, merged))?.amount, 14.12);
+      expect((await counterpartOf(f.db, await pkOf(14.12)))?.externalTransactionPk, merged);
     });
 
     test("a pair ends when one half gets another amount, is voided, deleted or linked", () async {

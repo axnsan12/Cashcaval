@@ -11,9 +11,11 @@ import 'package:budget/pages/external/externalTransactionPage.dart'
     show externalDateText;
 import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/external/mergeExternalsSheet.dart' show openMergeExternals;
 import 'package:budget/pages/external/goToTransaction.dart';
 import 'package:budget/pages/external/pairActions.dart';
 import 'package:budget/pages/external/reviewActions.dart';
+import 'package:budget/pages/external/splitSourcesSheet.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/linkState.dart' show confirmedByCompleteSource;
@@ -26,7 +28,6 @@ import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
-import 'package:drift/drift.dart' show OrderingTerm;
 import 'package:easy_localization/easy_localization.dart' hide TextDirection;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -1076,26 +1077,8 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
     await openStoredTransaction(context, t);
   }
 
-  // Lets the user pick one of `items` in a sheet titled `title`.
-  Future<T?> pickOne<T>(String title, List<(T, Widget Function(VoidCallback))> items) async {
-    dynamic picked = await openBottomSheet(
-      context,
-      Builder(
-        builder: (sheetContext) => PopupFramework(
-          title: title,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for ((T, Widget Function(VoidCallback)) item in items)
-                item.$2(() => popRoute(sheetContext, item.$1)),
-              SizedBox(height: 10),
-            ],
-          ),
-        ),
-      ),
-    );
-    return picked is T ? picked : null;
-  }
+  Future<T?> pickOne<T>(String title, List<(T, Widget Function(VoidCallback))> items) =>
+      reviewPickOne(context, title, items);
 
   Future<ReviewEntry?> pickDuplicate(String title) => pickOne<ReviewEntry>(title, [
     for (ReviewEntry e in card.duplicates)
@@ -1132,7 +1115,7 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
     if (entry != null && mounted) await reviewDeleteEntry(context, entry);
   }
 
-  // Merges a booked row of the same payment into this one's place ("Merge with…"): rows of the
+  // Merges this row with a booked one of the same payment ("Merge with…"): rows of the
   // account confirmed by a statement or the bank, within the posting window, closest first. Original amounts
   // compare in place of missing ones, and a row that none of the two compares with comes last.
   Future<void> mergeWith() async {
@@ -1171,55 +1154,8 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
           ),
         ),
     ]);
-    if (picked == null) return;
-    // The booked row stays; this one's decision moves to it when the booked row has none.
-    await mergeExternalByHand(database, picked.externalTransactionPk, pk);
-    reviewSnackbar("review-merged".tr(), description: externalTransactionName(picked));
-  }
-
-  // Moves one source row out into its own external transaction ("Split sources").
-  Future<void> splitSources() async {
-    List<ExternalSourceRow> rows = await (database.select(database.externalSourceRows)
-          ..where((r) => r.externalTransactionFk.equals(pk))
-          ..orderBy([(r) => OrderingTerm.asc(r.firstSeen)]))
-        .get();
-    Map<String, ExternalSource> sources = {
-      for (ExternalSource s in await database.externalAccountsDao.getSources(account.externalAccountPk))
-        s.externalSourcePk: s,
-    };
-    if (!mounted || rows.length < 2) return;
-    ExternalSourceRow? picked = await pickOne<ExternalSourceRow>("review-split-title".tr(), [
-      for (ExternalSourceRow r in rows)
-        (
-          r,
-          (onTap) => ListTile(
-            key: ValueKey("review-split-" + r.externalSourceRowPk),
-            onTap: onTap,
-            title: TextFont(
-              text: [
-                if (sources[r.externalSourceFk] != null)
-                  externalSourceKindName(sources[r.externalSourceFk]!.kind),
-                r.counterparty ?? "",
-              ].where((part) => part.isNotEmpty).join(" · "),
-              fontSize: 15,
-              maxLines: 2,
-            ),
-            subtitle: TextFont(
-              text: externalDateText(r.eventDate),
-              fontSize: 13,
-              textColor: externalSecondaryText(context),
-            ),
-            trailing: TextFont(
-              text: r.amount == null ? "" : amount(r.amount!),
-              fontSize: 15,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ),
-    ]);
-    if (picked == null) return;
-    await splitExternalSources(database, pk, {picked.externalSourceRowPk});
-    reviewSnackbar("review-split-done".tr(), description: externalTransactionName(x));
+    if (picked == null || !mounted) return;
+    await openMergeExternals(context, [(picked, account), (x, account)]);
   }
 
   Future<void> linkOne() async {
@@ -1318,7 +1254,7 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
       case ExternalConflict.sourcesDisagree:
         return [
           (key("dismiss"), "review-dismiss".tr(), () => act(() => dismiss("review-dismissed".tr()))),
-          (key("split-sources"), "review-split-sources".tr(), () => act(splitSources)),
+          (key("split-sources"), "review-split-sources".tr(), () => act(() => openSplitSources(context, x, account))),
         ];
       case ExternalConflict.duplicateFromBank:
         return [

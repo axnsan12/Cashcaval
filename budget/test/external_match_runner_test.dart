@@ -5,6 +5,7 @@ import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/entryCallbacks.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/links.dart';
+import 'package:budget/struct/external/manualMerge.dart';
 import 'package:budget/struct/external/matchRunner.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
@@ -402,9 +403,9 @@ void main() {
     expect(two, hasLength(2));
     ExternalTransaction luna = await f.external("CAFE LUNA");
     ExternalTransaction bar = await f.external("COFFEE BAR");
-    expect(await mergeExternalByHand(f.db, bar.externalTransactionPk, luna.externalTransactionPk), isTrue);
+    await mergeExternals(f.db, [bar.externalTransactionPk, luna.externalTransactionPk],
+        primaryPk: bar.externalTransactionPk);
     ExternalTransaction merged = (await f.db.select(f.db.externalTransactions).get()).single;
-    expect(merged.mergeLocked, isTrue);
     expect(merged.amount, -12.5);
     List<ExternalSourceRow> rows = await (f.db.select(f.db.externalSourceRows)
           ..where((r) => r.externalTransactionFk.equals(merged.externalTransactionPk)))

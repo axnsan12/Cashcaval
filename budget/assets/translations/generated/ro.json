@@ -2501,7 +2501,6 @@
   "review-merge-with": "Unește cu…",
   "review-merge-title": "Aceeași plată",
   "review-merge-none": "Niciun rând înregistrat nu se potrivește cu această plată",
-  "review-merged": "Unit cu",
   "review-split-sources": "Separă sursele",
   "review-split-title": "Mută într-un rând separat",
   "review-split-done": "Surse separate",
@@ -4018,5 +4017,18 @@
   "gemini-reconcile-questions-only": "Modelul de text nu a răspuns. Aceste sugestii vin din întrebările cu da sau nu.",
   "diagnostics-nothing-automatic-save": "Nimic nu se trimite automat. „Trimite prin e-mail” salvează fișierul criptat și începe un e-mail. Atașează fișierul la el și apasă acolo Trimite. „Salvează fișierul criptat” doar salvează fișierul.",
   "changelog-scan-progress": "Vezi când scanarea a citit ecranul",
-  "changelog-scan-progress-description": "Un cerc din bara scanării se umple cât timp ecranul este citit, iar scanarea unește plățile pe care conexiunea cu banca le arată sub alt nume."
+  "changelog-scan-progress-description": "Un cerc din bara scanării se umple cât timp ecranul este citit, iar scanarea unește plățile pe care conexiunea cu banca le arată sub alt nume.",
+  "external-merge": "Unește",
+  "external-merge-title": "Unește {} tranzacții",
+  "external-merge-title-and-note": "Titlu și notă",
+  "external-merge-link": "Tranzacția legată",
+  "external-merge-other-links": "Celelalte {} tranzacții rămân în Cashcaval fără rând bancar.",
+  "external-merge-other-links-one": "Cealaltă tranzacție rămâne în Cashcaval fără rând bancar.",
+  "external-merge-amounts": "Sumele diferă. Va conta doar {}.",
+  "external-merge-repeated": "{}: {} plăți separate. Vor conta ca una singură.",
+  "external-merged": "{} tranzacții unite",
+  "external-not-merged": "Neunite",
+  "external-not-merged-currency": "Monede diferite",
+  "changelog-merge-external": "Unirea rândurilor bancare",
+  "changelog-merge-external-description": "Când două rânduri dintr-un cont extern sunt aceeași plată, selectează-le și unește-le. Tu alegi titlul care rămâne."
 }

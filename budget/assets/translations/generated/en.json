@@ -2501,7 +2501,6 @@
   "review-merge-with": "Merge with…",
   "review-merge-title": "The Same Payment",
   "review-merge-none": "No booked row fits this payment",
-  "review-merged": "Merged with",
   "review-split-sources": "Split sources",
   "review-split-title": "Move to Its Own Row",
   "review-split-done": "Sources split",
@@ -4018,5 +4017,18 @@
   "gemini-reconcile-questions-only": "The text model didn't answer. These suggestions come from the yes/no questions.",
   "diagnostics-nothing-automatic-save": "Nothing is sent automatically. “Send by Email” saves the encrypted file and starts an email. Attach the file to it and press Send there. “Save Encrypted File” only saves the file.",
   "changelog-scan-progress": "See when a scan has read the screen",
-  "changelog-scan-progress-description": "A circle in the scan's bar fills while the screen is read, and a scan joins payments that the bank connection lists under another name."
+  "changelog-scan-progress-description": "A circle in the scan's bar fills while the screen is read, and a scan joins payments that the bank connection lists under another name.",
+  "external-merge": "Merge",
+  "external-merge-title": "Merge {} Transactions",
+  "external-merge-title-and-note": "Title and Note",
+  "external-merge-link": "Linked Transaction",
+  "external-merge-other-links": "The other {} transactions stay in Cashcaval without a bank row.",
+  "external-merge-other-links-one": "The other transaction stays in Cashcaval without a bank row.",
+  "external-merge-amounts": "The amounts differ. Only {} will count.",
+  "external-merge-repeated": "{}: {} separate payments. They will count as one.",
+  "external-merged": "{} transactions merged",
+  "external-not-merged": "Not merged",
+  "external-not-merged-currency": "Different currencies",
+  "changelog-merge-external": "Merge Bank Rows",
+  "changelog-merge-external-description": "When two rows of an external account are one payment, select them and merge them. You pick the title that stays."
 }

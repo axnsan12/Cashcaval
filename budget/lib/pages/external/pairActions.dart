@@ -15,6 +15,7 @@ import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/transactionPicker.dart' show PickerControl, PickerRow;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
@@ -161,7 +162,7 @@ class _PairPickerSheet extends StatelessWidget {
   }
 }
 
-// One half of a pair: its name, badges and `details` on the left, its amount on the right.
+// One half of a pair, or a bank row to pick from: its name, badges and `details` on the left, its amount on the right.
 class PairedRow extends StatelessWidget {
   const PairedRow({
     required this.transaction,
@@ -169,6 +170,8 @@ class PairedRow extends StatelessWidget {
     required this.statementExtension,
     required this.details,
     required this.onTap,
+    this.note,
+    this.control,
     super.key,
   });
 
@@ -177,49 +180,63 @@ class PairedRow extends StatelessWidget {
   final String? statementExtension;
   final List<String> details;
   final VoidCallback onTap;
+  // The note, in a list where it matters.
+  final String? note;
+  // Shows whether the row is chosen, in a list to choose from. The row then has the room and the tint of a PickerRow.
+  final PickerControl? control;
 
   @override
   Widget build(BuildContext context) {
+    ColorScheme colors = Theme.of(context).colorScheme;
+    bool chosen = control?.checked ?? false;
+    Color faint = chosen ? colors.onSecondaryContainer.withValues(alpha: 0.7) : getColor(context, "textLight");
     return Tappable(
-      color: Colors.transparent,
+      color: chosen ? colors.secondaryContainer : Colors.transparent,
       borderRadius: 12,
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
-        child: ExternalAmountRow(
-          leading: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextFont(text: externalTransactionName(transaction), fontSize: 15, maxLines: 2),
-              Padding(
-                padding: const EdgeInsetsDirectional.only(top: 2),
-                child: Wrap(
-                  runSpacing: 2,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    for (ExternalSourceKind kind in externalSourceKindsOf(transaction.sourceKinds))
-                      ExternalSourceBadge(kind: kind, statementExtension: statementExtension),
-                    TextFont(
-                      text: details.join(" · "),
-                      fontSize: 12,
-                      maxLines: 2,
-                      textColor: getColor(context, "textLight"),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          trailing: TextFont(
-            text: externalRowAmountText(context, transaction, account: account),
-            fontSize: 15,
-            fontWeight: FontWeight.bold,
-            textAlign: TextAlign.end,
-            maxLines: 2,
-            textColor: externalRowAmountColor(context, transaction),
-          ),
+        padding: control == null
+            ? const EdgeInsetsDirectional.symmetric(vertical: 4)
+            : const EdgeInsetsDirectional.only(start: PickerRow.startPadding, end: 4, top: 6, bottom: 6),
+        child: Row(
+          children: [
+            Expanded(child: content(context, faint)),
+            if (control != null) SizedBox(width: PickerRow.controlWidth, child: Center(child: control)),
+          ],
         ),
       ),
     );
   }
+
+  Widget content(BuildContext context, Color faint) => ExternalAmountRow(
+        crossAxisAlignment: control == null ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+        leading: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextFont(text: externalTransactionName(transaction), fontSize: 15, maxLines: 2),
+            if ((note ?? "").trim().isNotEmpty)
+              TextFont(text: note!.trim(), fontSize: 12, maxLines: 2, textColor: faint),
+            Padding(
+              padding: const EdgeInsetsDirectional.only(top: 2),
+              child: Wrap(
+                runSpacing: 2,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  for (ExternalSourceKind kind in externalSourceKindsOf(transaction.sourceKinds))
+                    ExternalSourceBadge(kind: kind, statementExtension: statementExtension),
+                  TextFont(text: details.join(" · "), fontSize: 12, maxLines: 2, textColor: faint),
+                ],
+              ),
+            ),
+          ],
+        ),
+        trailing: TextFont(
+          text: externalRowAmountText(context, transaction, account: account),
+          fontSize: 15,
+          fontWeight: FontWeight.bold,
+          textAlign: TextAlign.end,
+          maxLines: 2,
+          textColor: externalRowAmountColor(context, transaction),
+        ),
+      );
 }

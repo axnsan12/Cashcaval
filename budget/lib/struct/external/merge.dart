@@ -146,6 +146,22 @@ class MerchantName {
   final String? ruleFk;
 }
 
+// The title and the note that the user picked when merging external transactions by hand (§7.2.5). They are kept as
+// texts and not as the row they come from, because an import may replace that row: a pending payment gives way to its
+// booked row.
+class PickedTexts {
+  const PickedTexts({this.counterparty, this.note});
+
+  static const PickedTexts none = PickedTexts();
+
+  // What the source printed, so that rename rules still apply to it. Null for a title that follows the sources.
+  final String? counterparty;
+  // Null for a note that follows the sources.
+  final String? note;
+
+  bool get isEmpty => counterparty == null && note == null;
+}
+
 // The values of an external transaction, merged from its rows (§7.2.4).
 class MergedValues {
   const MergedValues({
@@ -197,14 +213,37 @@ class MergedValues {
   bool get onlyTyped => sourceKinds == 1 << ExternalSourceKind.manual.index;
 
   double get directionAmount => amount ?? originalAmount ?? 0;
+
+  // The same values under the merchant of `other`.
+  MergedValues withMerchantOf(MergedValues other) => MergedValues(
+        status: status,
+        eventDate: eventDate,
+        eventTimeKnown: eventTimeKnown,
+        eventDateFromBooking: eventDateFromBooking,
+        bookingDate: bookingDate,
+        amount: amount,
+        originalAmount: originalAmount,
+        originalCurrency: originalCurrency,
+        counterparty: other.counterparty,
+        merchantKey: other.merchantKey,
+        displayName: other.displayName,
+        renameRuleFk: other.renameRuleFk,
+        note: note,
+        mcc: mcc,
+        sourceKinds: sourceKinds,
+        primaryRowFk: primaryRowFk,
+        sourcesDisagree: sourcesDisagree,
+      );
 }
 
 // Returns the merged values of an external transaction's rows. `names` gives a row's display name;
-// `decimals` is the account's, for the "sources disagree" test.
+// `decimals` is the account's, for the "sources disagree" test. The texts that the user picked come before
+// those of the sources.
 MergedValues mergeValues(
   List<MergeRow> rows, {
   required MerchantName Function(MergeRow row) names,
   required int decimals,
+  PickedTexts picked = PickedTexts.none,
 }) {
   assert(rows.isNotEmpty);
   int byKey(MergeRow a, MergeRow b) => a.pk.compareTo(b.pk);
@@ -265,11 +304,13 @@ MergedValues mergeValues(
       int rank = counterpartyRank(a.sourceKind).compareTo(counterpartyRank(b.sourceKind));
       return rank != 0 ? rank : byKey(a, b);
     });
-  MergeRow? named =
-      byCounterparty.where((r) => (r.counterparty ?? "").trim() != "").firstOrNull;
-  // The first rule hit in counterparty order wins; else the chosen counterparty's fallback name.
+  MergeRow? named = picked.counterparty != null
+      ? _rowNamed(picked.counterparty!, byCounterparty)
+      : byCounterparty.where((r) => (r.counterparty ?? "").trim() != "").firstOrNull;
+  // The first rule hit in counterparty order wins; else the chosen counterparty's fallback name. A picked title
+  // leaves the rules of the other names out.
   MerchantName name = const MerchantName(null);
-  for (MergeRow row in byCounterparty) {
+  for (MergeRow row in picked.counterparty != null ? const <MergeRow>[] : byCounterparty) {
     if ((row.counterparty ?? "").trim() == "") continue;
     MerchantName candidate = names(row);
     if (candidate.ruleFk != null) {
@@ -314,7 +355,8 @@ MergedValues mergeValues(
     merchantKey: named?.merchantKey,
     displayName: name.displayName,
     renameRuleFk: name.ruleFk,
-    note: byCounterparty.map((r) => r.note).where((n) => (n ?? "").trim() != "").firstOrNull,
+    note: picked.note ??
+        byCounterparty.map((r) => r.note).where((n) => (n ?? "").trim() != "").firstOrNull,
     mcc: rows.map((r) => r.mcc).whereType<int>().firstOrNull,
     sourceKinds: kinds,
     primaryRowFk: (withAmount ?? byAmount.first).pk,
@@ -322,11 +364,26 @@ MergedValues mergeValues(
   );
 }
 
+// Returns the row that has `counterparty`, or one that stands for it when an import has replaced that row.
+MergeRow _rowNamed(String counterparty, List<MergeRow> rows) =>
+    rows.where((r) => r.counterparty == counterparty).firstOrNull ??
+    MergeRow(
+      pk: "",
+      sourcePk: "",
+      sourceKind: ExternalSourceKind.psd2,
+      status: rows.first.status,
+      eventDate: rows.first.eventDate,
+      counterparty: counterparty,
+      merchantKey: merchantKeyOf(counterparty),
+      firstSeen: rows.first.firstSeen,
+    );
+
 // An external transaction that a row may join: its merged values and the sources of its rows.
 class MergeCandidate {
   MergeCandidate({
     required this.pk,
     required this.values,
+    this.rows = const [],
     required this.sourcePks,
     this.mergeLocked = false,
     required this.firstSeen,
@@ -334,11 +391,23 @@ class MergeCandidate {
   });
   final String pk;
   MergedValues values;
+  // Its rows, and those that the import took away from it.
+  final List<MergeRow> rows;
   final Set<String> sourcePks;
   final bool mergeLocked;
   final DateTime firstSeen;
   // When the user inserted one of its rows. Null when no row is the user's.
   final DateTime? typedAt;
+
+  // The same transaction with other values.
+  MergeCandidate withValues(MergedValues values) => MergeCandidate(
+        pk: pk,
+        values: values,
+        sourcePks: sourcePks,
+        mergeLocked: mergeLocked,
+        firstSeen: firstSeen,
+        typedAt: typedAt,
+      );
 }
 
 // What the merge needs to know about the account.
@@ -512,6 +581,33 @@ MergeFit? fits(MergeRow r, MergeCandidate e, MergeContext context, {bool anyName
   return MergeFit(cost: gap.abs() + amountGap / 100 - 3 * similarity, soft: soft, proven: proven);
 }
 
+// Returns how a row fits an external transaction by its merged values (`fits`), or else by what one of its rows says.
+// The transaction shows one name and one day, but its sources may print others: the bank's app calls a payment
+// "Card Refund" that the statement lists under a person. A row of the bank's own books, and one that the import took
+// away, lends its day too, because the next row of its kind states the same one. Another kind of row lends its name
+// alone. The amounts have to be equal, without a conversion, and a name that the user typed says nothing.
+MergeFit? fitsAnyRow(MergeRow r, MergeCandidate e, MergeContext context) {
+  MergeFit? fit = fits(r, e, context);
+  if (fit != null) return fit;
+  bool near(double? a, double? b) => a != null && b != null && (a - b).abs() <= max(context.halfMinor, 0.005);
+  for (MergeRow own in e.rows) {
+    if (own.typed || (own.merchantKey ?? "") == "") continue;
+    if (!near(r.amount, own.amount) &&
+        !near(r.amount, e.values.amount) &&
+        !near(r.originalAmount, own.originalAmount) &&
+        !near(r.originalAmount, e.values.originalAmount)) {
+      continue;
+    }
+    MergedValues alone = mergeValues([own], names: context.names, decimals: context.decimals);
+    bool sameCalendar = own.fromBank || own.sourcePk == r.sourcePk;
+    MergeFit? byOwn =
+        fits(r, e.withValues(sameCalendar ? alone : e.values.withMerchantOf(alone)), context);
+    if (byOwn == null || byOwn.soft) continue;
+    if (fit == null || byOwn.cost < fit.cost) fit = byOwn;
+  }
+  return fit;
+}
+
 // Whether each word of the shorter merchant is in the other one, give or take an ending of two letters: "carrefour
 // hypermarke" and "carrefour hypermarket", but not "book" and "booknook".
 bool _nearlyEqual(String a, String b) {
@@ -564,7 +660,7 @@ List<MergeAssignment> assignBatch(
         if (dayGap(candidate.values.eventDate, row.eventDate).abs() > mergeCandidateDays) {
           continue;
         }
-        MergeFit? fit = fits(row, candidate, context);
+        MergeFit? fit = fitsAnyRow(row, candidate, context);
         if (fit != null) pairs.add((row, candidate, fit.cost));
       }
     }
@@ -682,11 +778,14 @@ List<ConsolidationMerge> _consolidationPairs(
       MergeCandidate target = MergeCandidate(
         pk: more.pk,
         values: more.values,
+        rows: more.rows,
         sourcePks: more.sourcePks,
         firstSeen: more.firstSeen,
         typedAt: more.typedAt,
       );
-      List<MergeFit?> found = [for (MergeRow row in fewer.rows) fits(row, target, context, anyName: anyName)];
+      MergeFit? fitOf(MergeRow row) =>
+          anyName ? fits(row, target, context, anyName: true) : fitsAnyRow(row, target, context);
+      List<MergeFit?> found = [for (MergeRow row in fewer.rows) fitOf(row)];
       mergeable = mergeable && !found.contains(null);
       if (anyName && found.any((fit) => fit != null)) {
         bool proven = mergeable && found.every((fit) => fit!.proven);
@@ -695,7 +794,7 @@ List<ConsolidationMerge> _consolidationPairs(
       if (!mergeable) continue;
       MergeRow primary = fewer.rows.firstWhere((r) => r.pk == fewer.values.primaryRowFk,
           orElse: () => fewer.rows.first);
-      double cost = fits(primary, target, context, anyName: anyName)!.cost;
+      double cost = fitOf(primary)!.cost;
       pairs.add((a, b, cost));
     }
   }

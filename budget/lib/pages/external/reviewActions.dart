@@ -139,6 +139,31 @@ Future<void> runReviewAction(Future<void> Function() action) async {
   }
 }
 
+// Lets the user pick one of `items` in a sheet titled `title`. Returns null when the user closes the sheet.
+Future<T?> reviewPickOne<T>(
+  BuildContext context,
+  String title,
+  List<(T, Widget Function(VoidCallback))> items,
+) async {
+  dynamic picked = await openBottomSheet(
+    context,
+    Builder(
+      builder: (sheetContext) => PopupFramework(
+        title: title,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for ((T, Widget Function(VoidCallback)) item in items)
+              item.$2(() => popRoute(sheetContext, item.$1)),
+            SizedBox(height: 10),
+          ],
+        ),
+      ),
+    ),
+  );
+  return picked is T ? picked : null;
+}
+
 // Categories, amounts and the pending reimbursements account.
 
 // Asks for a category for a bank row. Returns an empty choice when the user closes the sheet.

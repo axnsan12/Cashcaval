@@ -2,6 +2,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/externalAccountCards.dart' show externalLinkIcon;
 import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/external/mergeExternalsSheet.dart' show mergeIcon;
 import 'package:budget/widgets/countNumber.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/navigationSidebar.dart';
@@ -41,6 +42,13 @@ class ReviewSelectionBar extends StatelessWidget {
         label: "review-link-to-existing".tr(),
         icon: externalLinkIcon(),
         action: onLink,
+      );
+
+  static DropdownItemMenu mergeAction(VoidCallback onMerge) => DropdownItemMenu(
+        id: "merge",
+        label: "external-merge".tr(),
+        icon: mergeIcon(),
+        action: onMerge,
       );
 
   static DropdownItemMenu ignoreAction(VoidCallback onIgnore) => DropdownItemMenu(

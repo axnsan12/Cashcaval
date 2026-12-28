@@ -8,6 +8,7 @@ import 'package:budget/pages/external/cleanSlateSheet.dart';
 import 'package:budget/pages/external/deleteExternalSheet.dart';
 import 'package:budget/pages/external/externalTransactionPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/external/mergeExternalsSheet.dart';
 import 'package:budget/pages/external/reviewActions.dart' show reviewIgnoreSeveral, reviewLinkSeveral, runReviewAction;
 import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/pages/external/reviewSelectionBar.dart';
@@ -62,7 +63,7 @@ bool externalSearchMatches(ExternalTransaction transaction, String query) {
 // against the rows since the line before. Two rows of filter chips, for the sources and for the match state, and a search
 // narrow the list. Each row of chips takes several, and a transaction passes when it fits one of each. This hides the
 // lines, because the rows left would not add up to them, unless the user chose them too. A tap opens the detail; a long
-// press selects rows to delete (EA-53). "+" inserts a transaction (EA-52), records a balance or sets
+// press selects rows to delete (EA-53), or to merge (EA-71). "+" inserts a transaction (EA-52), records a balance or sets
 // a clean slate.
 class ExternalTransactionsPage extends StatefulWidget {
   const ExternalTransactionsPage({
@@ -310,6 +311,7 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
         actions: [
           ReviewSelectionBar.deleteAction(() => runOn(chosen, openDeleteExternals)),
           ReviewSelectionBar.linkAction(() => runOn(chosen, reviewLinkSeveral)),
+          if (chosen.length > 1) ReviewSelectionBar.mergeAction(() => runOn(chosen, openMergeExternals)),
           ReviewSelectionBar.ignoreAction(() => runOn(chosen, reviewIgnoreSeveral)),
         ],
       );

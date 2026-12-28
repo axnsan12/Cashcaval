@@ -1002,16 +1002,6 @@ Future<void> restoreDecision(FinanceDatabase db, String externalTransactionPk,
   if (after != null) await syncStatementRate(db, externalTransactionPk);
 }
 
-// Merges another external transaction of the account into this one ("Merge with…"), then runs the
-// engine. Returns whether it merged.
-Future<bool> mergeExternalByHand(
-    FinanceDatabase db, String survivorPk, String absorbedPk) async {
-  ExternalTransaction x = await _externalOf(db, survivorPk);
-  bool merged = await ExternalImporter(db).mergeByHand(survivorPk, absorbedPk);
-  if (merged) await _rerun(db, x.externalAccountFk);
-  return merged;
-}
-
 // Moves the chosen source rows into a new external transaction ("Split sources"), then runs the
 // engine. Returns the new key, or null when nothing moved.
 Future<String?> splitExternalSources(

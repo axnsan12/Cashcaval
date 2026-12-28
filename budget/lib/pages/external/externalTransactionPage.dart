@@ -11,6 +11,7 @@ import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/pairActions.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart' show ExternalRowSuggestion;
 import 'package:budget/pages/external/reviewActions.dart';
+import 'package:budget/pages/external/splitSourcesSheet.dart';
 import 'package:budget/pages/external/typedTransactionSheet.dart' show openEditTypedTransaction;
 import 'package:budget/pages/openTransaction.dart'
     show openCompositeEditor, openStoredTransaction;
@@ -1019,14 +1020,21 @@ class _ExternalInCashcavalSectionState extends State<ExternalInCashcavalSection>
 
 // What the menu of the detail offers.
 class _DetailMenu {
-  const _DetailMenu({required this.ignored, required this.inPair, required this.canBePaired});
+  const _DetailMenu({
+    required this.ignored,
+    required this.inPair,
+    required this.canBePaired,
+    required this.canBeSplit,
+  });
   final bool ignored;
   final bool inPair;
   final bool canBePaired;
+  // Whether several source rows belong to it.
+  final bool canBeSplit;
 }
 
-// The actions of the detail: Rename merchant, linking a payment and its refund, Ignore or Stop ignoring, and
-// Delete.
+// The actions of the detail: Rename merchant, linking a payment and its refund, Split sources, Ignore or Stop
+// ignoring, and Delete.
 class _DetailActions extends StatefulWidget {
   const _DetailActions({required this.transaction, required this.account});
 
@@ -1048,6 +1056,7 @@ class _DetailActionsState extends State<_DetailActions> {
       inPair: await counterpartOf(database, pk) != null,
       canBePaired: x != null &&
           await canBePaired(database, await loadLinkState(database, widget.account), x),
+      canBeSplit: (await database.externalAccountsDao.watchRowsOf(pk).first).length > 1,
     );
   }
 
@@ -1093,6 +1102,15 @@ class _DetailActionsState extends State<_DetailActions> {
                 icon: pairIcon(),
                 action: () => runReviewAction(
                   () => reviewPickPair(this.context, widget.transaction, widget.account),
+                ),
+              ),
+            if (menu.canBeSplit)
+              DropdownItemMenu(
+                id: "split",
+                label: "review-split-sources".tr(),
+                icon: splitSourcesIcon(),
+                action: () => runReviewAction(
+                  () => openSplitSources(this.context, widget.transaction, widget.account),
                 ),
               ),
             // Unlink takes a pair apart, and the row can be ignored after it.
