@@ -20,8 +20,8 @@ requests on GitHub. The merge itself is a push ([Merging](#merging)).
    start from the same commit of `main` wherever that is practical.
 2. **The maintainer's initial review** of each step, in the step's session.
 3. **First round review.** Once every step is approved, the coordinator reviews each branch by itself.
-4. **Stacking.** The branches are rebased into one line locally, and the full test suite runs once on the
-   top tip. Only then are they pushed and opened as pull requests.
+4. **Stacking.** The branches are rebased into one line locally, and tested where they meet. Only then are
+   they pushed and opened as pull requests.
 5. **Second round review.** The coordinator checks the whole stack against what was asked for, and reports
    to the maintainer.
 6. **Merging**, when the maintainer asks for it.
@@ -112,10 +112,11 @@ the steps that are ready.
    branch is rebased in the worktree that has it checked out, so every worktree has to be clean. On a
    conflict, follow [Changing a pull request that has others above it](#changing-a-pull-request-that-has-others-above-it)
    from step 3 on. Nothing is pushed yet.
-3. **Run the full test suite once, on the top tip.** The coordinator runs it with the analyzer when every
-   step is in the line, and compiles the Android build when Android files changed. A failure goes to the
-   owner of the code. After its fix, only the tests that failed and those of the fix run again.
-4. **Open the pull requests**, from the bottom up, when that run is clean. Each step has one, against the
+3. **Test where the steps meet, on the top tip.** The coordinator runs the analyzer, and the tests for the
+   conflicts that were resolved and for code that two steps changed. It compiles the Android build when
+   Android files changed. A failure goes to the owner of the code. The full test suite is left to CI, which
+   runs it on every pull request of the stack.
+4. **Open the pull requests**, from the bottom up, when that is clean. Each step has one, against the
    branch of the step below, never all of them against `main`. Then link them, in the same order:
 
    ```

@@ -146,9 +146,7 @@ flutter test -j 4 <test files>
 ```
 
 - The tests for a change are the new and changed test files, and those of the code that it touches. The
-  full suite is CI's job: it runs on every pull request, so don't run it locally. The one exception is a
-  stack, which gets a single full run on its top tip before its pull requests open
-  ([docs/agents/stacked-prs.md](docs/agents/stacked-prs.md#stacking)).
+  full suite is CI's job: it runs on every pull request. Never run it locally, not for a stack either.
 - Every behaviour change and every layout change gets a test wherever one is possible. A bug fix gets a
   test that fails without it. For a layout fix, write a widget test that checks positions or overflow.
 - Pump layout tests at text scale 1.0 and at a larger one, such as 1.3 or 1.5, on a 360 dp wide
