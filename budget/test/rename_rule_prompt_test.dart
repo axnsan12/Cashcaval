@@ -990,6 +990,62 @@ void main() {
     await drainSnackbars(tester);
   });
 
+  for (double scale in [1.0, 1.5]) {
+    testWidgets('"Rename merchant" suggests the names that the user has, at text scale $scale', (tester) async {
+      phoneScreen(tester, width: 360, height: 800);
+      FinanceDatabase db = await openTestDatabase(tester);
+      await seed(tester, db);
+      await cashcaval(tester, db, "one", "Fresh Corner");
+      await cashcaval(tester, db, "two", "FRESHMART*0423");
+      await dbRun(
+        tester,
+        () => db
+            .into(db.associatedTitles)
+            .insert(AssociatedTitlesCompanion.insert(categoryFk: "food", title: "Fresh Juice", order: 0)),
+      );
+      String fresh = await externalOf(tester, db, "FRESHMART 0423 LAKESIDE", day: 4);
+      await openWith(
+        tester,
+        (context) => renameMerchant(context, externalTransactionPk: fresh),
+        textScale: scale,
+      );
+      Finder field = find.descendant(
+        of: find.byKey(const ValueKey("rename-merchant-name")),
+        matching: find.byType(EditableText),
+      );
+      Finder suggestion(int i) => find.byKey(ValueKey("rename-rule-name-suggestion-$i"));
+      List<String> suggested() => [
+        for (int i = 0; suggestion(i).evaluate().isNotEmpty; i++)
+          tester
+              .widget<Text>(find.descendant(of: suggestion(i), matching: find.byType(Text)))
+              .textSpan!
+              .toPlainText(),
+      ];
+      // The keyboard is up from the start, so an empty field suggests the merchant's own name.
+      await tester.enterText(field, "");
+      await finishWork(tester);
+      expect(suggested(), isNotEmpty);
+
+      // Titles of transactions, then associated titles. Merchant text is never a name.
+      await tester.enterText(field, "fresh");
+      await finishWork(tester);
+      expect(suggested(), ["Fresh Corner", "Fresh Juice"]);
+      // The sheet grows with the list, so Next stays on the screen below it.
+      Rect next = tester.getRect(find.widgetWithText(Button, "Next"));
+      expect(next.top, greaterThanOrEqualTo(tester.getRect(suggestion(1)).bottom));
+      expect(next.bottom, lessThanOrEqualTo(800));
+
+      await tester.tap(suggestion(0));
+      await finishWork(tester);
+      expect(tester.widget<EditableText>(field).controller.text, "Fresh Corner");
+      expect(suggested(), isEmpty);
+      await tester.tap(find.text("Next"));
+      await finishWork(tester);
+      expect(patternText("Rename All FRESHMART* To Fresh Corner?"), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('an existing rule of the same pattern takes the new name instead of a second rule', (
     tester,
   ) async {

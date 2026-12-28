@@ -4,9 +4,9 @@ import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textInput.dart';
 import 'package:flutter/material.dart';
 
-// The name field of the rule editor (RR-05) with suggestions under it while it has focus
-// (docs/features/merchant-rename-rules.md §4.3, "Name suggestions"). It looks like the title field
-// of the add-transaction page, whose associated titles are one of its sources.
+// The name field of the rule editor (RR-05) and of "Rename merchant" (EA-23), with suggestions under it while it has
+// focus (docs/features/merchant-rename-rules.md §4.3, "Name suggestions"). It looks like the title field of the
+// add-transaction page, whose associated titles are one of its sources.
 class RenameNameField extends StatefulWidget {
   const RenameNameField({
     required this.controller,
@@ -15,6 +15,11 @@ class RenameNameField extends StatefulWidget {
     this.merchantNames = const [],
     this.onChanged,
     this.onPicked,
+    this.onSubmitted,
+    this.onListChanged,
+    this.icon,
+    this.autoFocus = false,
+    this.padding = const EdgeInsetsDirectional.symmetric(horizontal: 18),
     this.limit = 6,
     super.key,
   });
@@ -27,6 +32,13 @@ class RenameNameField extends StatefulWidget {
   final VoidCallback? onChanged;
   // Called with the suggestion the user tapped, after the field is filled.
   final ValueChanged<TitleSuggestion>? onPicked;
+  // Called when the keyboard's button is pressed.
+  final VoidCallback? onSubmitted;
+  // Called after a frame in which the number of suggestions changed, so that a sheet can take up its new height.
+  final VoidCallback? onListChanged;
+  final IconData? icon;
+  final bool autoFocus;
+  final EdgeInsetsDirectional padding;
   final int limit;
 
   @override
@@ -190,6 +202,11 @@ class _RenameNameFieldState extends State<RenameNameField> {
           )
         : const [];
     if (found.length > shown) showList();
+    if (found.length != shown && widget.onListChanged != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onListChanged!();
+      });
+    }
     shown = found.length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -198,6 +215,10 @@ class _RenameNameFieldState extends State<RenameNameField> {
           labelText: widget.labelText,
           controller: widget.controller,
           focusNode: focus,
+          icon: widget.icon,
+          autoFocus: widget.autoFocus,
+          padding: widget.padding,
+          onEditingComplete: widget.onSubmitted,
           textCapitalization: TextCapitalization.words,
           // Lets a tap on a suggestion keep the focus in the field.
           handleOnTapOutside: false,
@@ -206,7 +227,7 @@ class _RenameNameFieldState extends State<RenameNameField> {
         if (found.isNotEmpty)
           Padding(
             key: listKey,
-            padding: const EdgeInsetsDirectional.only(start: 18, end: 18, top: 4),
+            padding: widget.padding.add(const EdgeInsetsDirectional.only(top: 4)),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(15),
               child: Container(

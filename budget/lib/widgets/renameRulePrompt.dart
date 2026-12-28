@@ -1,11 +1,11 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
-import 'package:budget/pages/addTransactionPage.dart' show SelectText;
 import 'package:budget/pages/external/externalAccountCards.dart'
     show ExternalButtonRow;
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/renameRules/editRenameRulePage.dart';
+import 'package:budget/pages/renameRules/renameNameField.dart';
 import 'package:budget/pages/renameRules/renamePastTransactionsPage.dart';
 import 'package:budget/pages/renameRules/renameRuleConflictPage.dart';
 import 'package:budget/pages/renameRules/renameRuleLabels.dart';
@@ -18,6 +18,7 @@ import 'package:budget/struct/merchantNames.dart';
 import 'package:budget/struct/renameRulePromptStore.dart';
 import 'package:budget/struct/renameRuleService.dart';
 import 'package:budget/struct/renameRules.dart';
+import 'package:budget/struct/titleSuggestions.dart' show TitleSuggestionIndex;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
@@ -28,6 +29,7 @@ import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/util/whenPageOpened.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
@@ -131,18 +133,7 @@ Future<void> renameMerchant(
   dynamic typed = await openBottomSheet(
     context,
     popupWithKeyboard: true,
-    PopupFramework(
-      title: "rename-prompt-rename-merchant".tr(),
-      subtitle: raw.isEmpty ? null : raw,
-      child: SelectText(
-        key: const ValueKey("rename-merchant-name"),
-        setSelectedText: (_) {},
-        selectedText: current,
-        labelText: "rename-prompt-new-name".tr(),
-        buttonLabel: "next".tr(),
-        textCapitalization: TextCapitalization.words,
-      ),
-    ),
+    _MerchantNameSheet(merchantText: raw, current: current),
   );
   if (typed is! String || !context.mounted) return;
   String name = typed.trim();
@@ -167,6 +158,74 @@ Future<void> renameMerchant(
       examples: [if (raw.isNotEmpty) raw],
     ),
   );
+}
+
+// Asks for the new name of a merchant and closes with it. The field suggests the names that the rule editor's does
+// (§4.3).
+class _MerchantNameSheet extends StatefulWidget {
+  const _MerchantNameSheet({required this.merchantText, required this.current});
+
+  final String merchantText;
+  final String current;
+
+  @override
+  State<_MerchantNameSheet> createState() => _MerchantNameSheetState();
+}
+
+class _MerchantNameSheetState extends State<_MerchantNameSheet> {
+  late final TextEditingController name = TextEditingController(text: widget.current);
+  TitleSuggestionIndex suggestions = TitleSuggestionIndex();
+  // The names the merchant has without a rule.
+  List<String> ownNames = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) whenPageOpened(context, load);
+    });
+  }
+
+  @override
+  void dispose() {
+    name.dispose();
+    super.dispose();
+  }
+
+  Future<void> load() async {
+    RenameRuleScreenData screen = await loadRenameRuleScreenData(database);
+    if (!mounted) return;
+    setState(() {
+      suggestions = screen.nameSuggestions();
+      ownNames = merchantNameChoices(widget.merchantText, locationTokens: screen.data.locationTokens);
+    });
+  }
+
+  void done() => popRoute(context, name.text);
+
+  @override
+  Widget build(BuildContext context) => PopupFramework(
+        title: "rename-prompt-rename-merchant".tr(),
+        subtitle: widget.merchantText.isEmpty ? null : widget.merchantText,
+        child: Column(
+          children: [
+            RenameNameField(
+              key: const ValueKey("rename-merchant-name"),
+              labelText: "rename-prompt-new-name".tr(),
+              controller: name,
+              index: suggestions,
+              merchantNames: ownNames,
+              icon: externalIcon(Icons.title_outlined, Icons.title_rounded),
+              autoFocus: true,
+              padding: EdgeInsetsDirectional.zero,
+              onSubmitted: done,
+              onListChanged: () => updateBottomSheet(context, keepScroll: true),
+            ),
+            SizedBox(height: 15),
+            Button(label: "next".tr(), onTap: done),
+          ],
+        ),
+      );
 }
 
 // Shows "Renamed to ZipRide. Rename all ZIPRIDE*?"; a tap opens the prompt (RR-03).

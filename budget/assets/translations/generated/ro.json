@@ -3660,6 +3660,8 @@
   "changelog-account-currency-description": "Pagina unui cont arată toate sumele în moneda contului, iar totalul și în moneda ta principală.",
   "changelog-link-pickers": "Legături mai ușoare cu rândurile bancare",
   "changelog-link-pickers-description": "Fiecare listă de legare a unei tranzacții are o căutare în toate zilele. Rândurile bancare și tranzacțiile se pot sorta, iar rândurile în conflict apar și ele. Ține apăsat pe rândul bancar al unei tranzacții ca să legi mai multe.",
+  "changelog-rename-suggestions": "Nume sugerate pentru un comerciant",
+  "changelog-rename-suggestions-description": "Redenumirea unui comerciant sugerează, pe măsură ce scrii, numele din tranzacțiile și regulile tale.",
   "ai-error-minute-limit": "Limita {} pe minut s-a epuizat. Așteaptă un minut, apoi trimite din nou.",
   "shared-photo": "Fotografie partajată",
   "shared-photos": "Fotografii partajate",

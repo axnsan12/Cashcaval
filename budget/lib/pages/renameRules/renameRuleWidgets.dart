@@ -7,7 +7,7 @@ import 'package:budget/pages/renameRules/renameRuleLabels.dart';
 import 'package:budget/pages/renameRules/renameRuleTesterPage.dart';
 import 'package:budget/struct/renameRuleService.dart';
 import 'package:budget/struct/renameRules.dart';
-import 'package:budget/struct/titleSuggestions.dart' show TitleCategory;
+import 'package:budget/struct/titleSuggestions.dart' show TitleCategory, TitleSuggestionIndex;
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
@@ -80,6 +80,28 @@ class RenameRuleScreenData {
 
   // Every conflict among the stored rules, computed on the first read.
   late final List<RenameRuleConflict> conflicts = data.allConflicts();
+
+  // Builds the index of the names that a name field suggests, without those of the rule `exceptRulePk`.
+  TitleSuggestionIndex nameSuggestions({String? exceptRulePk}) {
+    List<RenameRule> rules = [
+      for (RenameRule r in data.rules)
+        if (r.pk != exceptRulePk) r,
+    ];
+    return TitleSuggestionIndex(
+      ruleNames: [for (RenameRule r in rules) r.displayName],
+      titles: [for (PastTitle t in data.titles) (t.title, t.date)],
+      associatedTitles: associatedTitles,
+      ruleCategories: {
+        for (RenameRule r in rules)
+          if (r.categoryFk != null) r.displayName: (main: r.categoryFk!, sub: r.subCategoryFk),
+      },
+      titleCategories: [
+        for (PastTitle t in data.titles)
+          if (t.categoryFk != null) (t.title, (main: t.categoryFk!, sub: t.subCategoryFk)),
+      ],
+      associatedCategories: associatedCategories,
+    );
+  }
 
   // Returns the first conflict the rule takes part in, or null.
   RenameRuleConflict? conflictOf(String rulePk) => conflicts

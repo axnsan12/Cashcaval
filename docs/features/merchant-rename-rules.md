@@ -86,7 +86,8 @@ Cashcaval offers a rule only when the user renames something tied to an external
   display name;
 - the title of a Cashcaval transaction linked to an external transaction, when the old title came from
   merchant text (§6.4, step 1);
-- "Rename merchant" on an external transaction (EA-23).
+- "Rename merchant" on an external transaction (EA-23). The sheet that asks for the new name suggests the same
+  names as the rule editor ("Name suggestions" in §4.3).
 
 It offers none for a transaction without an external transaction, however raw its title looks: a
 "Zipride*trip" imported from Cashew, or from a CSV file, that no bank row links to. It offers none for
@@ -150,10 +151,10 @@ stores a declined rule (§5), so no device asks again.
   also after a save that changed nothing (§4.9).
 - Delete, in the app bar. It asks first.
 
-**Name suggestions.** The name field suggests existing names as the user types, in the look of the
-add-transaction page's title field. Taking a suggestion fills the field, puts the cursor at its end and
-keeps the focus, so the keyboard stays and the user can edit the text. The list then stays hidden
-until the text changes again.
+**Name suggestions.** The name field, here and in "Rename merchant", suggests existing names as the user
+types, in the look of the add-transaction page's title field. Taking a suggestion fills the field, puts
+the cursor at its end and keeps the focus, so the keyboard stays and the user can edit the text. The
+list then stays hidden until the text changes again.
 
 - **Sources**, in this order: the names of the user's other rules; the titles of the user's Cashcaval
   transactions, which the editor already loads for its checks; and the associated titles of the

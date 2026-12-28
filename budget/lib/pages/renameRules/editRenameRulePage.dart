@@ -126,24 +126,7 @@ class _EditRenameRulePageState extends State<EditRenameRulePage> {
     MerchantRenameRule? row = next.rows[pk];
     setState(() {
       screen = next;
-      suggestions = TitleSuggestionIndex(
-        ruleNames: [
-          for (RenameRule r in next.data.rules)
-            if (r.pk != pk) r.displayName,
-        ],
-        titles: [for (PastTitle t in next.data.titles) (t.title, t.date)],
-        associatedTitles: next.associatedTitles,
-        ruleCategories: {
-          for (RenameRule r in next.data.rules)
-            if (r.pk != pk && r.categoryFk != null)
-              r.displayName: (main: r.categoryFk!, sub: r.subCategoryFk),
-        },
-        titleCategories: [
-          for (PastTitle t in next.data.titles)
-            if (t.categoryFk != null) (t.title, (main: t.categoryFk!, sub: t.subCategoryFk)),
-        ],
-        associatedCategories: next.associatedCategories,
-      );
+      suggestions = next.nameSuggestions(exceptRulePk: pk);
       if (widget.rulePk != null && row == null && !filled) missing = true;
       if (row != null) stored = row;
       if (!filled) fill(row, next);
