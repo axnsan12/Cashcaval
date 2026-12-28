@@ -2827,7 +2827,7 @@
   "diagnostics-warning-statement": "Aceasta trimite extrasul ca PDF simplu. Nu mai este protejat cu parolă și conține toate numele, numerele de cont și tranzacțiile reale. Poate fi citit de oameni și de instrumente automate, inclusiv de asistenți AI pentru programare.",
   "diagnostics-warning-statement-as-is": "Aceasta trimite fișierul exact cum l-ai ales. Cashcaval nu a putut să-l deschidă, deci nu știe ce conține. Poate fi citit de oameni și de instrumente automate, inclusiv de asistenți AI pentru programare.",
   "diagnostics-understood-statement": "Înțeleg că extrasul meu poate fi citit de oameni și de instrumente automate, inclusiv AI",
-  "diagnostics-nothing-automatic": "Nimic nu se trimite automat. „Trimite prin e-mail” deschide aplicația de e-mail cu fișierul criptat atașat, iar tu apeși acolo Trimite. „Salvează fișierul criptat” doar îl salvează.",
+  "diagnostics-nothing-automatic": "Nimic nu se trimite automat. După „Trimite prin e-mail”, apasă Trimite în aplicația de e-mail. „Salvează fișierul criptat” doar salvează fișierul.",
   "diagnostics-files-title": "Ce conține fișierul",
   "diagnostics-never-included": "Nu se include niciodată: parola extrasului, cheile tale API, jetoanele de autentificare sau datele altor conturi.",
   "diagnostics-encrypted": "Fișierul este criptat, deci doar dezvoltatorii îl pot deschide, chiar dacă trece prin e-mailul tău. Amprenta cheii: {}",
@@ -2835,8 +2835,8 @@
   "diagnostics-save-file": "Salvează fișierul criptat",
   "diagnostics-try-again": "Încearcă din nou",
   "diagnostics-failed": "Fișierul nu a putut fi trimis sau salvat. Nimic nu a părăsit aplicația.",
-  "diagnostics-mail-opened-attached": "Aplicația de e-mail s-a deschis cu fișierul criptat atașat. Apasă acolo Trimite ca să-l trimiți. Încă nu s-a trimis nimic.",
-  "diagnostics-mail-opened-save": "Aplicația de e-mail s-a deschis. Fișierul criptat a fost salvat în {}: atașează-l la e-mailul către {} înainte să trimiți. Încă nu s-a trimis nimic.",
+  "diagnostics-mail-opened-attached": "Apasă Trimite în aplicația de e-mail. Până atunci nu se trimite nimic.",
+  "diagnostics-mail-opened-save": "Fișierul criptat a fost salvat în {}. Atașează-l la e-mailul tău către {} și apasă acolo Trimite. Până atunci nu se trimite nimic.",
   "diagnostics-saved": "Salvat în {}. Trimite-l la {}, prin e-mail sau în orice alt mod.",
   "diagnostics-saved-browser": "descărcările browserului",
   "diagnostics-saved-shared": "aplicația cu care l-ai partajat",
@@ -4015,5 +4015,6 @@
   "ai-features-need-key": "Oprite până adaugi o cheie.",
   "gemini-kind-cancelled": "Plată anulată",
   "gemini-yes-no-questions": "Întrebări cu da sau nu",
-  "gemini-reconcile-questions-only": "Modelul de text nu a răspuns. Aceste sugestii vin din întrebările cu da sau nu."
+  "gemini-reconcile-questions-only": "Modelul de text nu a răspuns. Aceste sugestii vin din întrebările cu da sau nu.",
+  "diagnostics-nothing-automatic-save": "Nimic nu se trimite automat. „Trimite prin e-mail” salvează fișierul criptat și începe un e-mail. Atașează fișierul la el și apasă acolo Trimite. „Salvează fișierul criptat” doar salvează fișierul."
 }

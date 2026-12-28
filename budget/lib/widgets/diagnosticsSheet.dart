@@ -99,7 +99,10 @@ class _SendToDevelopersSheetState extends State<SendToDevelopersSheet> {
               fileName: name,
               bytes: encrypted,
               subject: diagnosticsMailSubject(widget.bundle),
-              body: diagnosticsMailBody(widget.bundle, attached: true),
+              body: diagnosticsMailBody(
+                widget.bundle,
+                attached: diagnosticsDelivery.attachesToMail,
+              ),
             )
           : await diagnosticsDelivery.saveFile(
               fileName: name,
@@ -169,9 +172,11 @@ class _SendToDevelopersSheetState extends State<SendToDevelopersSheet> {
         const SizedBox(height: 10),
         TextFont(
           key: const ValueKey("diagnostics-nothing-automatic"),
-          text: "diagnostics-nothing-automatic".tr(),
+          text: diagnosticsDelivery.attachesToMail
+              ? "diagnostics-nothing-automatic".tr()
+              : "diagnostics-nothing-automatic-save".tr(),
           fontSize: 14,
-          maxLines: 8,
+          maxLines: 12,
           textColor: secondary,
         ),
         const SizedBox(height: 14),

@@ -23,7 +23,7 @@ the statement's totals. It states, before anything else:
 - nothing is sent automatically.
 
 It lists the files of the bundle with their sizes, says what is never included, and shows the
-fingerprint of the key the file is encrypted to. "Send by email" and "Save encrypted file" stay
+fingerprint of the key the file is encrypted to. "Send by Email" and "Save Encrypted File" stay
 disabled until the user ticks "I understand". A failed attempt keeps the sheet's outcome with
 "Try Again".
 
@@ -68,11 +68,15 @@ nowhere in it.
 - **Android:** an `ACTION_SEND` email intent to `cashcaval@cvjd.me`, with the subject
   `Cashcaval <kind> diagnostics <version>` and a short body that holds no statement data. The
   encrypted file is attached through a `FileProvider` URI (authority `<applicationId>.diagnostics`,
-  folder `cache/diagnostics/`).
-- **Web and desktop:** the encrypted file is saved (a browser download, or the downloads folder),
-  then a `mailto:` link opens the mail app. The sheet says where the file is, and the user attaches
-  it. On iOS the share sheet saves it.
-- **Save encrypted file:** always offered, for any mail app or a later send.
+  folder `cache/diagnostics/`). Chat and file apps accept such an intent too, but take only the file,
+  without the address, the subject and the body. So Android's list of apps leaves out every app that
+  doesn't handle `mailto:` links. With a single email app, Android opens it without showing the list.
+  The app learns neither which app the user picks nor whether the email is sent, so the sheet only
+  tells the user to press Send in their email app.
+- **Web, desktop and iOS:** the encrypted file is saved (a browser download, the downloads folder, or
+  the share sheet on iOS), then a `mailto:` link starts an email. A link can't carry a file, so the
+  sheet says where the file is and that the user attaches it.
+- **Save Encrypted File:** always offered, for any mail app or a later send.
 
 ## 4. Encryption
 
@@ -132,7 +136,8 @@ outside the output folder.
   key and a cut file, the bundle's zip, the production key's fingerprint, and the committed fixture
   through the Python script (skipped where `cryptography` is missing).
 - `test/diagnostics_sheet_test.dart`: the plain-statement warning, the confirmation that gates
-  both buttons, a bundle that never holds the password, and the sheet at 360 dp and text scale 1.5.
+  both buttons, what the sheet says about sending on Android and on desktop, a bundle that never holds
+  the password, and the sheet at 360 dp and text scale 1.5.
 - `test/fixtures/diagnostics/` holds a throwaway **test-only** private key and an envelope made to
   its public half. The key protects nothing: it only lets the Python script's test run. See the
   README there. The production private key is never in the repository.

@@ -663,7 +663,7 @@ void main() {
       expect(raw, isNot(contains("Aurora")));
       expect(delivery.mailed.single.$1, endsWith(".ccdg"));
       expect(find.byKey(const ValueKey("diagnostics-outcome")), findsOneWidget);
-      expect(find.textContaining("Nothing has been sent yet."), findsOneWidget);
+      expect(find.textContaining("Nothing is sent until you do."), findsOneWidget);
       expect(sent, hasLength(2));
     },
   );

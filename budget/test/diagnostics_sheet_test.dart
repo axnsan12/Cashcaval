@@ -9,6 +9,8 @@ import 'package:budget/struct/diagnostics/diagnosticsEnvelope.dart';
 import 'package:budget/struct/external/statementDiagnostics.dart';
 import 'package:budget/struct/external/statementImport.dart';
 import 'package:budget/widgets/diagnosticsSheet.dart';
+import 'package:budget/widgets/textWidgets.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
@@ -277,13 +279,84 @@ void main() {
           privateKey: testPrivateKey,
         );
         expect(opened, bundle.toZip());
-        expect(find.textContaining("attached"), findsWidgets);
-        expect(
-          find.textContaining("Nothing has been sent yet."),
-          findsOneWidget,
-        );
       },
     );
+
+    // What the sheet says about "Send by Email" before and after the tap. Android hands the file to an email
+    // app. The other platforms save the file and start an email without it.
+    const Map<TargetPlatform, (String before, String after, String draft)> mailTexts = {
+      TargetPlatform.android: (
+        "Nothing is sent automatically. After “Send by Email”, press Send in your email app. “Save Encrypted File” only saves the file.",
+        "Press Send in your email app. Nothing is sent until you do.",
+        "is attached.",
+      ),
+      TargetPlatform.windows: (
+        "Nothing is sent automatically. “Send by Email” saves the encrypted file and starts an email. Attach the file to it and press Send there. “Save Encrypted File” only saves the file.",
+        "The encrypted file was saved to C:/Users/test/Downloads/file.ccdg. Attach it to your email to cashcaval@cvjd.me and press Send there. Nothing is sent until you do.",
+        "Please attach",
+      ),
+    };
+    for (double scale in [1.0, 1.5]) {
+      testWidgets(
+        'says how the email is sent on each platform, before and after the tap, at text scale $scale',
+        (tester) async {
+          phone(tester, height: 900);
+          var (String before, String after, String draft) = mailTexts[defaultTargetPlatform]!;
+          if (defaultTargetPlatform != TargetPlatform.android) {
+            delivery.result = const DiagnosticsDeliveryResult(
+              mailOpened: true,
+              savedTo: "C:/Users/test/Downloads/file.ccdg",
+            );
+          }
+          await pumpApp(
+            tester,
+            Scaffold(body: SingleChildScrollView(child: await sheet())),
+            textScale: scale,
+          );
+          void expectWhole(String key, String text) {
+            Finder shown = find.byKey(ValueKey(key));
+            expect(tester.widget<TextFont>(shown).text, text);
+            RenderParagraph paragraph = tester.renderObject(
+              find.descendant(of: shown, matching: find.byType(RichText)),
+            );
+            expect(paragraph.didExceedMaxLines, isFalse, reason: key);
+            expect(tester.getRect(shown).left, greaterThanOrEqualTo(0), reason: key);
+            expect(tester.getRect(shown).right, lessThanOrEqualTo(360), reason: key);
+            expect(tester.takeException(), isNull);
+          }
+
+          expectWhole("diagnostics-nothing-automatic", before);
+          for (String key in ["diagnostics-understood", "diagnostics-send-by-mail"]) {
+            await tester.ensureVisible(find.byKey(ValueKey(key)));
+            await tester.pump(const Duration(milliseconds: 200));
+            await tester.tap(find.byKey(ValueKey(key)));
+            await tester.pump(const Duration(milliseconds: 200));
+          }
+          await settleIo(tester, until: appears(find.byKey(const ValueKey("diagnostics-outcome"))));
+          await tester.pump(const Duration(milliseconds: 300));
+          expectWhole("diagnostics-outcome", after);
+          expect(delivery.calls.single, contains(draft));
+        },
+        variant: TargetPlatformVariant(mailTexts.keys.toSet()),
+      );
+    }
+
+    for (String language in ["en", "ro"]) {
+      test('the text before the tap quotes the buttons as they are written ($language)', () {
+        Map<String, dynamic> texts = jsonDecode(
+          File("assets/translations/generated/$language.json").readAsStringSync(),
+        );
+        for (String key in ["diagnostics-nothing-automatic", "diagnostics-nothing-automatic-save"]) {
+          for (String button in ["diagnostics-send-by-mail", "diagnostics-save-file"]) {
+            expect(
+              texts[key],
+              contains(language == "ro" ? "„${texts[button]}”" : "“${texts[button]}”"),
+              reason: "$button in $key",
+            );
+          }
+        }
+      });
+    }
 
     testWidgets('saving says where the file went and what to do next', (
       tester,

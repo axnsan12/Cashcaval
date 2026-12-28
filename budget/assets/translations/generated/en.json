@@ -2827,7 +2827,7 @@
   "diagnostics-warning-statement": "This sends your statement as a plain PDF. It is no longer password-protected, and it holds all its real names, account numbers and transactions. People and automated tools, including AI coding assistants, may read it.",
   "diagnostics-warning-statement-as-is": "This sends the file exactly as you picked it. Cashcaval couldn't open it, so it can't tell what it holds. People and automated tools, including AI coding assistants, may read it.",
   "diagnostics-understood-statement": "I understand that people and automated tools, including AI, may read my statement",
-  "diagnostics-nothing-automatic": "Nothing is sent automatically. “Send by email” opens your email app with the encrypted file attached, and you press Send there. “Save encrypted file” only saves it.",
+  "diagnostics-nothing-automatic": "Nothing is sent automatically. After “Send by Email”, press Send in your email app. “Save Encrypted File” only saves the file.",
   "diagnostics-files-title": "What Is in the File",
   "diagnostics-never-included": "Never included: the statement's password, your API keys, sign-in tokens, or data from your other accounts.",
   "diagnostics-encrypted": "The file is encrypted, so only the developers can open it, even if it passes through your email. Key fingerprint: {}",
@@ -2835,8 +2835,8 @@
   "diagnostics-save-file": "Save Encrypted File",
   "diagnostics-try-again": "Try Again",
   "diagnostics-failed": "The file couldn't be sent or saved. Nothing left the app.",
-  "diagnostics-mail-opened-attached": "Your email app opened with the encrypted file attached. Press Send there to send it. Nothing has been sent yet.",
-  "diagnostics-mail-opened-save": "Your email app opened. The encrypted file was saved to {}: attach it to the email to {} before you send. Nothing has been sent yet.",
+  "diagnostics-mail-opened-attached": "Press Send in your email app. Nothing is sent until you do.",
+  "diagnostics-mail-opened-save": "The encrypted file was saved to {}. Attach it to your email to {} and press Send there. Nothing is sent until you do.",
   "diagnostics-saved": "Saved to {}. Send it to {}, by email or any other way you like.",
   "diagnostics-saved-browser": "your browser's downloads",
   "diagnostics-saved-shared": "the app you shared it with",
@@ -4015,5 +4015,6 @@
   "ai-features-need-key": "Off until you add a key.",
   "gemini-kind-cancelled": "Cancelled payment",
   "gemini-yes-no-questions": "Yes/no questions",
-  "gemini-reconcile-questions-only": "The text model didn't answer. These suggestions come from the yes/no questions."
+  "gemini-reconcile-questions-only": "The text model didn't answer. These suggestions come from the yes/no questions.",
+  "diagnostics-nothing-automatic-save": "Nothing is sent automatically. “Send by Email” saves the encrypted file and starts an email. Attach the file to it and press Send there. “Save Encrypted File” only saves the file."
 }

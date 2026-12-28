@@ -30,7 +30,8 @@ class DiagnosticsDeliveryResult {
     this.error,
   });
 
-  // The user's mail app opened with a draft to the developers.
+  // The system took the draft to the developers: Android opened an email app or its list of them, or the
+  // mailto: link opened. The app can't tell which email app has the draft, or whether the user sends it.
   final bool mailOpened;
   // The draft holds the file. False when the user has to attach `savedTo` themselves.
   final bool attached;
@@ -44,9 +45,13 @@ class DiagnosticsDeliveryResult {
 abstract class DiagnosticsDelivery {
   const DiagnosticsDelivery();
 
-  // Opens the user's mail app with a draft to `diagnosticsEmail`. On Android the draft holds the
-  // file. Elsewhere a mailto: link cannot carry an attachment, so the file is saved and the result
-  // says where.
+  // Whether the draft of `sendByMail` holds the file on this platform.
+  bool get attachesToMail =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  // Starts an email to `diagnosticsEmail`. On Android the draft holds the file, and the user picks the
+  // app when there are several email apps. Elsewhere a mailto: link cannot carry an attachment, so the
+  // file is saved and the result says where.
   Future<DiagnosticsDeliveryResult> sendByMail({
     required String fileName,
     required Uint8List bytes,
@@ -87,7 +92,7 @@ class PlatformDiagnosticsDelivery extends DiagnosticsDelivery {
     required String subject,
     required String body,
   }) async {
-    if (_android) {
+    if (attachesToMail) {
       try {
         Directory directory = Directory(
           "${(await getTemporaryDirectory()).path}${Platform.pathSeparator}diagnostics",
