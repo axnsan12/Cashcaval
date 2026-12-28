@@ -1,6 +1,10 @@
 # /// script
 # requires-python = ">=3.9"
 # dependencies = ["pillow"]
+#
+# [[tool.uv.index]]
+# url = "https://pypi.org/simple"
+# default = true
 # ///
 """Builds one self-contained HTML page with each screenshot above its caption.
 

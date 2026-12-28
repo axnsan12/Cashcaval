@@ -2,6 +2,10 @@
 # /// script
 # requires-python = ">=3.9"
 # dependencies = ["cryptography"]
+#
+# [[tool.uv.index]]
+# url = "https://pypi.org/simple"
+# default = true
 # ///
 """Decrypts a Cashcaval diagnostics file (.ccdg) into a folder.
 
