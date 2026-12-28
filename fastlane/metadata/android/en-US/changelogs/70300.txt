@@ -1,0 +1,9 @@
+• Sync and back up to your own WebDAV server, without Google
+• Payments in other currencies, bank fees, repeating bills and transfers
+• Split a transaction into items on its own page
+• Budgets keep their past periods
+• Share statements and receipts from other apps
+• Bank dates in 46 languages
+• AI features have a switch each, and all start switched off
+
+All your devices need this version to keep syncing with each other.

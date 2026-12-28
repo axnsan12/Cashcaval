@@ -4005,7 +4005,7 @@
   "statement-preview-new-layout-description-no-ai": "The stored format for {} may no longer fit this statement. Send the statement to the developers so they can update it.",
   "receipt-scan-ai": "Scans with AI",
   "changelog-ai-features": "Choose Your AI Features",
-  "changelog-ai-features-description": "Turn receipt scanning, statement formats, app templates and reconciliation on or off in the AI settings. All of them start off.",
+  "changelog-ai-features-description": "Turn receipt scanning, statement formats, app templates and reconciliation on or off in the AI settings. They are off until you turn them on.",
   "ai-feature-off": "This feature is off. Turn it on in the AI settings.",
   "ai-feature-statement-scan-explained": "AI drafts a format for this statement's layout from its text. Cashcaval checks it against the statement's totals before using it.",
   "ai-feature-app-scan-explained": "AI drafts a template for this bank app from a few of the scanned rows. Cashcaval checks it before using it.",
