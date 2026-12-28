@@ -18,11 +18,14 @@ PER_PAGE_TEST = 1.2
 PER_WIDGET_TEST = 0.35
 PER_LOGIC_TEST = 0.03
 PER_SETTLE = 0.27
+PER_LARGE_SCREEN = 2.0
 
 PAGE_HARNESS = re.compile(r"helpers/(external_pages|review|statement)_harness\.dart")
 WIDGET_TEST = re.compile(r"\btestWidgets\(")
 LOGIC_TEST = re.compile(r"\btest\(")
 SETTLE = re.compile(r"\bsettle\w*\(")
+# The screens of test/helpers/large_data_harness.dart, each a test of its own.
+LARGE_SCREEN = re.compile(r"^  large(?:Page|Sheet)\(", re.MULTILINE)
 
 
 def estimate(source: str) -> float:
@@ -32,6 +35,7 @@ def estimate(source: str) -> float:
         + per_widget_test * len(WIDGET_TEST.findall(source))
         + PER_LOGIC_TEST * len(LOGIC_TEST.findall(source))
         + PER_SETTLE * len(SETTLE.findall(source))
+        + PER_LARGE_SCREEN * len(LARGE_SCREEN.findall(source))
     )
 
 

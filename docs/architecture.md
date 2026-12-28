@@ -128,6 +128,40 @@ Work after the first frame happens in `PageNavigationFrameworkState.initState`
   scrolls to the row with the setting's title and tints it. `SettingsContainer` takes part by itself. A row
   built from another widget needs a `SettingHighlightTarget` around it.
 
+### Lists that grow with the user's data
+
+Somebody who uses the app for years has thousands of transactions, dozens of accounts, and hundreds of titles, bank rows
+and balances. A screen with such a list builds only the rows near the visible part, and does little after a change:
+
+- A list that a page scrolls is a lazy sliver, such as `SliverList.builder`, in the `slivers` of `PageFramework`. Its
+  `listWidgets` build one by one as they come near, so a `Column` among them builds all of its rows at once.
+- A list in a sheet, or in a section of a page, is a `LongColumn` (`lib/widgets/util/longColumn.dart`). `openBottomSheet`
+  scrolls the whole sheet as one child, so a plain `Column` there builds every row when the sheet opens. `RadioItems`,
+  `CheckItems` and `SelectItems` use `LongColumn` themselves.
+- A page with a list for each group, such as a day, puts each into a `SliverWhenNear`
+  (`lib/widgets/util/sliverWhenNear.dart`). A sliver list always lays out its first row, however far down the page it is.
+  The groups below the screen are built one by one while nothing moves.
+- `AnimatedExpanded` builds what it hides when it first opens. Whatever has to work before that, such as a query that
+  another widget waits for, stays outside it.
+- A write runs every stream that reads the table again, and each gives all of its data. A list leaves the rows alone whose
+  data stayed the same with `KeptRows` (`lib/widgets/util/keptRows.dart`). What the rows compare needs `==` by value.
+- A row runs no query of its own. What many rows need, such as categories, tags and links, comes from the `Watch…` widgets
+  (§2), which emit only when it changed.
+- A total over several accounts runs one query for each currency (`accountsByCurrency` in `tables.dart`), not one for each
+  account.
+- Every row that a query returns becomes an object on the UI thread, again after each write. A sum, a count or the first
+  date is left to SQL. What the app has to compute from many rows itself runs in `runReads`, or in `watchReads` when it
+  follows the writes (`lib/struct/external/backgroundReads.dart`). Code that only needs to know that something changed
+  listens to `tableUpdates`.
+- A chart sits in a `RepaintBoundary`. Without one, each number that counts up on the page paints the chart again in every
+  frame.
+
+`test/large_data_pages_test.dart`, `test/large_data_external_pages_test.dart` and `test/large_data_sheets_test.dart` open
+the screens on such data. They fail when a screen builds rows far from the visible part, runs many queries, reads many
+rows on the UI thread, loads the same data twice after one change, or builds most of its widgets again. A new screen with a
+growing list is one more line there, and a new kind of row goes into `test/helpers/large_data.dart`. A screen that needs
+more than the usual limits gets its own `ScreenLimits`, with the reason.
+
 ---
 
 ## 4. Navigation
