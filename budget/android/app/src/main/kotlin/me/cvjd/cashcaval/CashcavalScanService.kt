@@ -223,6 +223,7 @@ class CashcavalScanService : AccessibilityService() {
         node.collectionItemInfo?.let { json.put("index", it.rowIndex) }
         if (depth < MAX_DEPTH) {
             val isList = !again && node.isScrollable && node.childCount > 1
+            val startsAtTop = isList && isAtTop(node)
             if (isList) count.lists++
             val children = JSONArray()
             var above: Row? = null
@@ -237,9 +238,21 @@ class CashcavalScanService : AccessibilityService() {
                 above = if (isList && count.lists == lists) row else null
             }
             above?.let(::readAgain)
+            // The list can scroll on while its rows are read, so it has to be at the top after them too.
+            if (startsAtTop && node.refresh() && isAtTop(node)) json.put("atTop", true)
             if (children.length() > 0) json.put("children", children)
         }
         return json
+    }
+
+    /**
+     * Whether the list [node] shows its first row: it scrolls forward, but not back. A list that offers neither
+     * may not say what it can do, so it doesn't count.
+     */
+    private fun isAtTop(node: AccessibilityNodeInfo): Boolean {
+        val actions = node.actionList
+        return AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD in actions &&
+            AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD !in actions
     }
 
     /** A row of a list and its first reading. */

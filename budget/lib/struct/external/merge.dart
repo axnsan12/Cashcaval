@@ -395,11 +395,13 @@ int dayGap(DateTime a, DateTime b) => _dayOf(b) - _dayOf(a);
 //
 // With `anyName`, a payment of a scan and one of the bank's own books fit whatever their merchants say, when
 // the amounts are equal and neither is voided. The pair is `proven` when the scan read all the days in full on
-// which the payment can be, and lists it on the bank's day: the app then shows no other payment that it could
-// be, unless another pair says so. A bank that states only the booking day may mean a payment of the days before.
+// which the bank's payment can be, and lists it on the bank's day: the app then shows no other payment that it
+// could be, unless another pair says so. A bank that states only the booking day may mean a payment of the days
+// before. The day of the scan itself counts when the bank had listed the payment by then.
 MergeFit? fits(MergeRow r, MergeCandidate e, MergeContext context, {bool anyName = false}) {
   MergedValues v = e.values;
   bool scan = r.sourceKind == ExternalSourceKind.scan;
+  DateTime knownAt = scan ? e.firstSeen : r.firstSeen;
   if (anyName) {
     if (!(scan ? v.hasBank : r.fromBank && v.hasScan)) return null;
     if (r.status == ExternalRowStatus.voided || v.status == ExternalRowStatus.voided) return null;
@@ -458,7 +460,7 @@ MergeFit? fits(MergeRow r, MergeCandidate e, MergeContext context, {bool anyName
     gap = dayGap(v.eventDate, r.eventDate);
     if (anyName) {
       if (gap != 0) return null;
-      proven = context.scanned.contains(r.eventDate);
+      proven = context.scanned.contains(r.eventDate, knownAt: knownAt);
     } else if (gap.abs() > 1) {
       DateTime? booked = scan ? v.bookingDate : (r.fromBank && v.hasScan ? r.bookingDate : null);
       if (booked == null || dayGap(booked, scan ? r.eventDate : v.eventDate) != 0) return null;
@@ -475,7 +477,8 @@ MergeFit? fits(MergeRow r, MergeCandidate e, MergeContext context, {bool anyName
     if (gap < -1 || gap > delay) return null;
     if (anyName) {
       proven = gap == 0 &&
-          context.scanned.containsAll(booking.subtract(Duration(days: min(delay, mergeCandidateDays))), booking);
+          context.scanned.containsAll(booking.subtract(Duration(days: min(delay, mergeCandidateDays))), booking,
+              knownAt: knownAt);
     }
   }
 
@@ -601,6 +604,7 @@ class ConsolidationEntry {
     this.mergeLocked = false,
     required this.dateCreated,
     this.linkedTo,
+    this.linkedByUser = false,
   });
   final String pk;
   List<MergeRow> rows;
@@ -609,6 +613,8 @@ class ConsolidationEntry {
   final DateTime dateCreated;
   // The key of the Cashcaval entry it is linked to. Null when it has none.
   final String? linkedTo;
+  // Whether the user made that link, or the app by itself.
+  final bool linkedByUser;
 
   Set<String> get sourcePks => rows.map((r) => r.sourcePk).toSet();
   DateTime get firstSeen => firstSeenOf(dateCreated, rows);
@@ -629,8 +635,9 @@ class ConsolidationMerge {
 // smaller key.
 //
 // When no pair is left, a payment of a scan and one of the bank's own books are one whatever their merchants
-// say, as long as the scan proves it and neither may be another: the bank's app often prints another name than
-// the statement. Two that are linked to different Cashcaval entries are two payments.
+// say, as long as the scan proves it (`_certainPairs`): the bank's app often prints another name than the
+// statement. Two that are locked or linked to different Cashcaval entries are not merged. They still count as
+// what the other may be, unless the user made both links.
 List<ConsolidationMerge> findConsolidations(
   List<ConsolidationEntry> entries,
   MergeContext context,
@@ -650,7 +657,7 @@ List<ConsolidationMerge> _consolidationPairs(
       return c != 0 ? c : a.pk.compareTo(b.pk);
     });
   List<(ConsolidationEntry, ConsolidationEntry, double)> pairs = [];
-  Set<(String, String)> unproven = {};
+  List<(String bank, String scan, bool proven)> options = [];
   for (int i = 0; i < sorted.length; i++) {
     for (int j = i + 1; j < sorted.length; j++) {
       ConsolidationEntry first = sorted[i];
@@ -660,10 +667,13 @@ List<ConsolidationMerge> _consolidationPairs(
       bool firstSmaller = first.pk.compareTo(second.pk) < 0;
       ConsolidationEntry a = firstSmaller ? first : second;
       ConsolidationEntry b = firstSmaller ? second : first;
-      if (a.mergeLocked || b.mergeLocked) continue;
       if (a.rows.isEmpty || b.rows.isEmpty) continue;
       if (a.sourcePks.intersection(b.sourcePks).isNotEmpty) continue;
-      if (anyName && a.linkedTo != null && b.linkedTo != null && a.linkedTo != b.linkedTo) continue;
+      bool linkedApart = a.linkedTo != null && b.linkedTo != null && a.linkedTo != b.linkedTo;
+      if (anyName && linkedApart && a.linkedByUser && b.linkedByUser) continue;
+      // With `anyName`, two that can't be merged may still be one payment, so the pair counts as an option.
+      bool mergeable = !a.mergeLocked && !b.mergeLocked && !(anyName && linkedApart);
+      if (!mergeable && !anyName) continue;
       if (_seenBeforeTyped(a.typedAt, b.firstSeen) || _seenBeforeTyped(b.typedAt, a.firstSeen)) {
         continue;
       }
@@ -676,16 +686,13 @@ List<ConsolidationMerge> _consolidationPairs(
         firstSeen: more.firstSeen,
         typedAt: more.typedAt,
       );
-      bool allFit = true;
-      for (MergeRow row in fewer.rows) {
-        MergeFit? fit = fits(row, target, context, anyName: anyName);
-        if (fit == null) {
-          allFit = false;
-          break;
-        }
-        if (!fit.proven) unproven.add((a.pk, b.pk));
+      List<MergeFit?> found = [for (MergeRow row in fewer.rows) fits(row, target, context, anyName: anyName)];
+      mergeable = mergeable && !found.contains(null);
+      if (anyName && found.any((fit) => fit != null)) {
+        bool proven = mergeable && found.every((fit) => fit!.proven);
+        options.add(a.values.hasScan ? (b.pk, a.pk, proven) : (a.pk, b.pk, proven));
       }
-      if (!allFit) continue;
+      if (!mergeable) continue;
       MergeRow primary = fewer.rows.firstWhere((r) => r.pk == fewer.values.primaryRowFk,
           orElse: () => fewer.rows.first);
       double cost = fits(primary, target, context, anyName: anyName)!.cost;
@@ -693,13 +700,8 @@ List<ConsolidationMerge> _consolidationPairs(
     }
   }
   if (anyName) {
-    Map<String, int> partners = {};
-    for ((ConsolidationEntry, ConsolidationEntry, double) pair in pairs) {
-      partners[pair.$1.pk] = (partners[pair.$1.pk] ?? 0) + 1;
-      partners[pair.$2.pk] = (partners[pair.$2.pk] ?? 0) + 1;
-    }
-    pairs.removeWhere((pair) =>
-        partners[pair.$1.pk]! > 1 || partners[pair.$2.pk]! > 1 || unproven.contains((pair.$1.pk, pair.$2.pk)));
+    Map<String, String> certain = _certainPairs(options);
+    pairs.retainWhere((pair) => certain[pair.$1.pk] == pair.$2.pk || certain[pair.$2.pk] == pair.$1.pk);
   }
   pairs.sort((x, y) {
     int c = x.$3.compareTo(y.$3);
@@ -724,6 +726,34 @@ List<ConsolidationMerge> _consolidationPairs(
     merges.add(aSurvives ? ConsolidationMerge(a.pk, b.pk) : ConsolidationMerge(b.pk, a.pk));
   }
   return merges;
+}
+
+// Returns the scan's payment that each payment of the bank's is for certain, by key. Each of `options` is a
+// payment of the bank's, one of a scan's that it may be, and whether the two can be merged and the scan shows
+// every payment that the bank's one may be.
+//
+// With such a scan, the only option of a payment of the bank's is that payment, unless it is the only option of
+// another one too. A payment that has found its own leaves the options of the others: of two equal withdrawals
+// four days apart, the bank's later booking may be either, until the earlier booking has taken the earlier one.
+Map<String, String> _certainPairs(List<(String bank, String scan, bool proven)> options) {
+  Map<String, String> certain = {};
+  while (true) {
+    Set<String> gone = certain.values.toSet();
+    Map<String, List<(String, bool)>> left = {};
+    for (var (String bank, String scan, bool proven) in options) {
+      if (certain.containsKey(bank) || gone.contains(scan)) continue;
+      left.putIfAbsent(bank, () => []).add((scan, proven));
+    }
+    Map<String, List<(String, bool)>> onlyOptionOf = {};
+    left.forEach((bank, scans) {
+      if (scans case [(String scan, bool proven)]) onlyOptionOf.putIfAbsent(scan, () => []).add((bank, proven));
+    });
+    int before = certain.length;
+    onlyOptionOf.forEach((scan, banks) {
+      if (banks case [(String bank, true)]) certain[bank] = scan;
+    });
+    if (certain.length == before) return certain;
+  }
 }
 
 // Returns a row's merchant key, from its counterparty.

@@ -115,6 +115,7 @@ class ScanRow {
     this.dateLanguages = const [],
     this.unsteady = false,
     this.apart = false,
+    this.firstAt,
   });
 
   final List<String> texts;
@@ -135,6 +136,8 @@ class ScanRow {
   final bool unsteady;
   // Whether rows can be missing between this one and the row above it in the same reading.
   bool apart;
+  // When a snapshot last showed the row as the first one of the whole list. Null when none did.
+  DateTime? firstAt;
 
   bool get isTransaction => kind == ScanRowKind.transaction;
 
@@ -173,6 +176,7 @@ class ScanRow {
         dateLanguages: dateLanguages,
         unsteady: unsteady,
         apart: apart,
+        firstAt: firstAt,
       );
 
   Map<String, Object?> toJson() => {
@@ -253,6 +257,7 @@ class ScreenReading {
     required this.verdict,
     this.verdictDetail = "",
     this.rows = const [],
+    this.fromTop = false,
     this.balance,
     this.iban,
     this.listClass,
@@ -266,6 +271,8 @@ class ScreenReading {
   // A short readable account of the verdict: the counts it rests on.
   final String verdictDetail;
   final List<ScanRow> rows;
+  // Whether `rows` starts with the first row of the whole list.
+  final bool fromTop;
   final ScanBalance? balance;
   final String? iban;
   final String? listClass;

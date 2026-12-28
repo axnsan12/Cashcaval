@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:budget/database/externalEnums.dart';
 import 'package:budget/struct/dateWords.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/external/scan/classifier.dart';
@@ -40,6 +41,8 @@ class ScanOutcome {
     this.firstDay,
     this.lastDay,
     this.readDays = const {},
+    this.fullDays = const {},
+    this.shownUntil,
     this.dateLanguages = const [],
   });
 
@@ -65,6 +68,12 @@ class ScanOutcome {
   // The days the scan read from their first row to their last. Only on these days does a stored row
   // that the scan lacks count as gone.
   final Set<DateTime> readDays;
+  // The days before the scan's own that it shows every payment of, for the merge (§7.2.3). Other than
+  // `readDays`, they include the newest day when the scan saw the top of the list, and a place where rows may
+  // have been skipped takes away only the days around it.
+  final Set<DateTime> fullDays;
+  // When the scan showed every payment of its own day up to that moment. Null when it may lack one.
+  final DateTime? shownUntil;
   // The languages that read the most of the dates which the scan's own languages don't. Several when they read
   // the same dates, and none when every date was read.
   final List<String> dateLanguages;
@@ -128,6 +137,36 @@ Set<DateTime> scanReadDays(List<DateTime?> rowDays) {
   return days;
 }
 
+// Returns the days up to `today` that the parts of a list show in full. A part was read without a break, so
+// rows are missing only above and below it. Each of `parts` gives its rows' days in list order, null for a row
+// that did not parse, whether the row is pending, and when the part was seen to start with the first row of the
+// list, if it was.
+//
+// The rows of a part that starts at the top reach up to the day it was seen on. Pending rows at the end of a part
+// can be a group that the app prints above newer payments, so they prove nothing. Nor does a day of which
+// another part shows a row, since the list is then not in date order.
+Set<DateTime> scanFullDays(List<(List<(DateTime? day, bool pending)>, DateTime? topAt)> parts, DateTime today) {
+  Set<DateTime> full = {};
+  for (int p = 0; p < parts.length; p++) {
+    var (List<(DateTime?, bool)> rows, DateTime? topAt) = parts[p];
+    int end = rows.lastIndexWhere((r) => r.$1 != null && !r.$2) + 1;
+    List<DateTime?> days = [for ((DateTime?, bool) r in rows.take(end)) r.$1];
+    if (topAt != null && days.isNotEmpty) {
+      DateTime above = _nextDay(topAt);
+      for (DateTime d in days.whereType<DateTime>()) {
+        if (d.isAfter(above)) above = d;
+      }
+      days.insert(0, above);
+    }
+    Set<DateTime> elsewhere = {
+      for (int o = 0; o < parts.length; o++)
+        if (o != p) ...parts[o].$1.map((r) => r.$1).whereType<DateTime>(),
+    };
+    full.addAll(scanReadDays(days).difference(elsewhere).where((d) => !d.isAfter(today)));
+  }
+  return full;
+}
+
 DateTime _nextDay(DateTime d) => DateTime(d.year, d.month, d.day + 1);
 
 // Returns whether two rows with the same texts are different payments: the days of both are known and
@@ -139,8 +178,9 @@ bool _onDifferentDays(ScanRow known, ScanRow later) {
 }
 
 // Merges a known row with the same row from a later snapshot: the heading that only one of them
-// saw stays.
+// saw stays, and so does the last time that the row was the first of the list.
 ScanRow _mergeRows(ScanRow known, ScanRow later) {
+  known.firstAt = later.firstAt ?? known.firstAt;
   if (known.headingDate == null && later.headingDate != null) {
     known.headingDate = later.headingDate;
     known.headingText = later.headingText;
@@ -201,6 +241,7 @@ class ScanSession {
     // A snapshot of a moving list can hold rows from several parts of it. Each part is placed on its own, so
     // that what is missing between them counts as a gap until another snapshot shows it.
     List<ScanRow> part = [];
+    bool first = reading.fromTop;
     void place() {
       if (part.isNotEmpty) trace.alignment(snapshot.sequence, _aligner.add(part));
       part = [];
@@ -208,7 +249,12 @@ class ScanSession {
 
     for (ScanRow row in reading.rows) {
       if (row.apart || row.cut) place();
-      if (row.kind == ScanRowKind.transaction || row.kind == ScanRowKind.rejected) part.add(row);
+      if (row.apart || row.cut || row.unsteady) first = false;
+      if (row.kind == ScanRowKind.transaction || row.kind == ScanRowKind.rejected) {
+        if (first) row.firstAt = DateTime.fromMillisecondsSinceEpoch(snapshot.timeMs);
+        first = false;
+        part.add(row);
+      }
     }
     place();
     return reading;
@@ -216,31 +262,35 @@ class ScanSession {
 
   // Returns the scan as it stands: rows with their dates resolved, and the rows that failed.
   ScanOutcome get outcome {
+    List<List<ScanRow>> segments = _aligner.segments;
     List<ScanRow> accepted = [];
     List<ScanRow> rejected = [];
-    List<DateTime?> rowDays = [];
+    List<(List<(DateTime?, bool)>, DateTime?)> parts = [];
     // How often each payment was read in one segment, at most. Two segments may show the same part of the
     // list, so a payment that both hold counts as often as the one with more of it says.
     Map<String, int> most = {};
-    for (List<ScanRow> segment in _aligner.segments) {
+    for (List<ScanRow> segment in segments) {
       Map<String, int> here = {};
+      List<(DateTime?, bool)> rowDays = [];
+      parts.add((rowDays, segment.first.firstAt));
       DateTime? carried;
       for (ScanRow row in segment) {
         if (row.kind == ScanRowKind.rejected) {
           // The rows below one with an unread date can belong to that date.
           if (row.reason == ScanRejectReason.dateLanguage) carried = null;
           rejected.add(row);
-          rowDays.add(null);
+          rowDays.add((null, false));
           continue;
         }
         DateTime? date = row.fields!.date ?? row.headingDate ?? carried;
         if (date == null) {
           rejected.add(row.copyWith(kind: ScanRowKind.rejected, reason: ScanRejectReason.noDate));
-          rowDays.add(null);
+          rowDays.add((null, false));
           continue;
         }
         carried = date;
-        rowDays.add(DateTime(date.year, date.month, date.day));
+        DateTime day = DateTime(date.year, date.month, date.day);
+        rowDays.add((day, row.fields!.status == ExternalRowStatus.pending));
         String payment = "${row.key}|${date.year}-${date.month}-${date.day}";
         int count = here[payment] = (here[payment] ?? 0) + 1;
         if (count <= (most[payment] ?? 0)) continue;
@@ -272,6 +322,11 @@ class ScanSession {
       if (first == null || day.isBefore(first)) first = day;
       if (last == null || day.isAfter(last)) last = day;
     }
+    DateTime today = DateTime(context.today.year, context.today.month, context.today.day);
+    Set<DateTime> fullDays = scanFullDays(parts, today);
+    // Its own day isn't over: the scan knows of it only what was there when it saw the top of the list.
+    List<DateTime> topAt = [for ((List<(DateTime?, bool)>, DateTime?) part in parts) ?part.$2]..sort();
+    bool knowsToday = fullDays.remove(today);
     return ScanOutcome(
       transactions: accepted,
       rejected: rejected,
@@ -286,7 +341,13 @@ class ScanSession {
       hidden: _hidden && accepted.isEmpty,
       firstDay: first,
       lastDay: last,
-      readDays: _aligner.gaps > 0 ? const {} : scanReadDays(rowDays),
+      readDays: _aligner.gaps > 0
+          ? const {}
+          : scanReadDays([
+              for ((List<(DateTime?, bool)>, DateTime?) part in parts) ...part.$1.map((r) => r.$1),
+            ]),
+      fullDays: fullDays,
+      shownUntil: knowsToday ? topAt.firstOrNull : null,
       dateLanguages: mostCommonLanguages(_dateLanguages.values),
     );
   }

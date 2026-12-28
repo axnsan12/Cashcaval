@@ -631,6 +631,7 @@ class ScanClassifier {
     int? above;
     int unnumbered = 0;
     bool apart = false;
+    bool fromTop = list.atTop;
     for (ScanNode child in list.children) {
       if (child.unsteady) apart = true;
       int? index = child.index;
@@ -644,7 +645,10 @@ class ScanClassifier {
         above = index;
         unnumbered = 0;
       }
-      if (!child.visible) continue;
+      if (!child.visible) {
+        if (rows.isEmpty && child.walk().any((n) => n.label != null)) fromTop = false;
+        continue;
+      }
       visibleChildren++;
       List<String> texts = scanRowTexts(child);
       if (texts.isEmpty) {
@@ -753,6 +757,7 @@ class ScanClassifier {
       verdict: verdict,
       verdictDetail: detail,
       rows: rows,
+      fromTop: fromTop,
       balance: balance,
       iban: iban,
       listClass: list.cls,

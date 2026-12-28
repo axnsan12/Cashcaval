@@ -198,6 +198,8 @@ ExternalImportRequest _scanRequest(
       periodStart: outcome.firstDay,
       periodEnd: outcome.lastDay,
       readDays: outcome.readDays,
+      fullDays: outcome.fullDays,
+      shownUntil: outcome.shownUntil,
       parserId: template?.pk ?? scanClassifierVersion,
       choices: choices,
     );
@@ -250,7 +252,7 @@ Future<ExternalImportResult> importScan(
         referenceDate: outcome.balanceAt ?? DateTime.now(),
       );
     }
-    if (result.importPk != null) await runMatchingForAccount(db, account.externalAccountPk);
+    if (!result.changedNothing) await runMatchingForAccount(db, account.externalAccountPk);
     return result;
   });
 }

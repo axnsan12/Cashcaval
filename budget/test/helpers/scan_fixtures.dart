@@ -38,7 +38,8 @@ ScanNode cutRow(List<String> texts, {required int listTop}) => ScanNode(
 
 // A window with an optional header above a scrollable list of rows. With `cutFirst`, the edge of the list
 // hides all but the last text of its first row. `indexes` gives each row's place in the list, and the views of
-// the rows at `unsteady` changed while the service read them.
+// the rows at `unsteady` changed while the service read them. With `atTop`, the list says that it can't scroll
+// back. The scan reads the screen at `at`, by default on 14 December 2026, `sequence` seconds after 10:00.
 ScanSnapshot listScreen(
   int sequence,
   List<List<String>> rows, {
@@ -49,10 +50,12 @@ ScanSnapshot listScreen(
   bool cutFirst = false,
   List<int?>? indexes,
   Set<int> unsteady = const {},
+  bool atTop = false,
+  DateTime? at,
 }) {
   return ScanSnapshot(
     sequence: sequence,
-    timeMs: DateTime(2026, 12, 14, 10).millisecondsSinceEpoch + sequence * 1000,
+    timeMs: (at ?? DateTime(2026, 12, 14, 10)).millisecondsSinceEpoch + sequence * 1000,
     package: package,
     root: ScanNode(
       cls: "android.widget.FrameLayout",
@@ -63,6 +66,7 @@ ScanSnapshot listScreen(
           cls: "androidx.recyclerview.widget.RecyclerView",
           viewId: listId,
           scrollable: scrollable,
+          atTop: atTop,
           bounds: [0, 400, 1080, 2400],
           children: [
             for (int i = 0; i < rows.length; i++)
@@ -105,5 +109,5 @@ ScanSnapshot describedScreen(int sequence, List<String> rows, {String package = 
 // English and Romanian, which most fixtures print.
 final DateWords testDateWords = DateWords.of(const ["en", "ro"]);
 
-ScanContext testScanContext({String? accountCurrency = "ron"}) =>
-    ScanContext(today: DateTime(2026, 12, 14), words: testDateWords, accountCurrency: accountCurrency);
+ScanContext testScanContext({String? accountCurrency = "ron", DateTime? today}) =>
+    ScanContext(today: today ?? DateTime(2026, 12, 14), words: testDateWords, accountCurrency: accountCurrency);

@@ -101,7 +101,7 @@ void main() {
     String accountPk,
     ExternalSourceKind kind,
     List<ParsedRow> rows, {
-    Set<DateTime> readDays = const {},
+    Set<DateTime> fullDays = const {},
   }) async {
     global.database = device.db;
     ExternalSource source = (await device.db.externalAccountsDao.getSources(accountPk))
@@ -113,7 +113,7 @@ void main() {
       periodStart: kind == ExternalSourceKind.statement ? DateTime(2026, 10, 6) : null,
       periodEnd: kind == ExternalSourceKind.statement ? DateTime(2026, 11, 5) : null,
       complete: kind == ExternalSourceKind.statement,
-      readDays: readDays,
+      fullDays: fullDays,
     ));
   }
 
@@ -285,7 +285,7 @@ void main() {
 
     // The scan read the day in full, which proves that both are one payment.
     await importInto(phone, accountPk, ExternalSourceKind.scan, [row("Green Market")],
-        readDays: {DateTime(2026, 11, 4)});
+        fullDays: {DateTime(2026, 11, 4)});
     ExternalTransaction merged = await db.select(db.externalTransactions).getSingle();
     expect(merged.dateTimeModified!.isAfter(before), isTrue);
     List<ExternalSourceRow> rows = await db.select(db.externalSourceRows).get();
@@ -343,7 +343,7 @@ void main() {
         row(3, -80, "Corner Shop"),
         row(4, -35, "Lunch Bar"),
         row(1, -60, "Bakery"),
-      ], readDays: {
+      ], fullDays: {
         for (int day in [2, 3, 4]) DateTime(2026, 11, day),
       });
       await importInto(computer, accountPk, ExternalSourceKind.statement, [

@@ -709,6 +709,20 @@ or be a day heading that was not understood, so the days from there to the next 
 replaced either. A list that is not in date order (pending rows printed on top) or a scan that skipped
 rows replaces nothing.
 
+**The days that a scan shows in full** are more than those that it replaces. They prove which payment of the
+bank's a scanned one is (§7.2.3), which needs two payments of one amount to go wrong, while a wrong
+replacement would delete rows on its own.
+
+- They are worked out for each part of the list that was read without a break. A place where rows were skipped,
+  as when a long list loads more of them, takes away only the days around it.
+- The newest day counts when the scan saw the top of the list, and so do the days without a payment after it. The
+  service notes the top when the list can scroll forward but not back, both before and after it read the rows.
+- The day of the scan isn't over. The scan shows its payments up to the moment when the top was last on the
+  screen.
+- A row that was not read may be a payment, so it takes away the days around it, as for a replacement.
+- Pending rows at the end of a part prove nothing, because an app may print them above newer payments. Neither
+  does a day of which another part shows a row.
+
 A scan never deletes what a statement or another source reported: its import only reaches the rows of
 earlier scans, and a transaction goes only when no row is left (§7.3). It doesn't change a payment either that
 the bank's own books confirm and that it doesn't list. A payment that a statement lists too
@@ -1852,8 +1866,9 @@ class ExternalSources extends Table {
   // Settings without secrets, as JSON:
   // psd2 {"aspsp": "Northbank", "country": "RO"};
   // notification {"packages": ["…"], "templatePk": "…", "number": "4821"};
-  // scan {"package": "…", "templatePk": "…", "readDays": ["2026-12-01/2026-12-14"]}: the days that its scans
-  // read in full (§7.2.3). A templatePk that names no template, such as "" after the user removed it, keeps the
+  // scan {"package": "…", "templatePk": "…", "readDays": ["2026-12-01/2026-12-14", "2026-12-15T11:30:05.000Z"]}:
+  // the days that its scans show in full, and the moment up to which the latest one that saw the top of the list
+  // shows its own day (§7.2.3). A templatePk that names no template, such as "" after the user removed it, keeps the
   // source on the built-in rules;
   // statement {"templatePks": ["…"], "keepFiles": "original"};
   // api {"provider": "splitwise", "currency": "ron"} or {"provider": "trading212", "balance": "cash"}.
@@ -2519,12 +2534,25 @@ Runs after each import, and after each sync that brought external rows, on which
    - the bank states only the booking day: the scan lists the payment on that day, and read in full that day
      and the days before it, as many as the posting delay (at most 6).
 
-   A pair is taken only when neither of its transactions may be in another such pair, and not when the two are
-   linked to different Cashcaval entries. All other payments under two names stay two transactions. The user can
-   see such a pair and merge it by hand, while a wrong pair would hide a payment.
+   A scan reads its own day only up to a moment. That is enough for a payment that Cashcaval had from the bank
+   before then, because the app showed it too. A payment that the bank lists later may have been made after the
+   scan, so it waits for the next one.
 
-   The days that a scan read in full are those of its `readDays` (§5.4). The scan source's config keeps them,
-   so they sync, and two devices draw the same conclusions.
+   Among the payments of the scan that a payment of the bank's may be, only one may be left:
+   - When several are, as with two equal withdrawals four days apart and a bank that states only booking days,
+     the pairs that are certain come first. The earlier booking takes the earlier withdrawal, which leaves
+     only the later one for the later booking.
+   - When it is the only one left for another payment of the bank's too, nothing says whose it is.
+
+   Two that are merge-locked or linked to different Cashcaval entries are never joined. They still count as
+   payments that the other may be: when the bank lists one of two equal payments of the scan and one of these is
+   locked, nothing says that the bank means the other one. Only two that the user linked to different entries
+   are certainly two payments. All other payments under two names stay two transactions. The user can see such a
+   pair and merge it by hand, while a wrong pair would hide a payment.
+
+   The days that a scan read in full are those of its `readDays` (§5.4). The scan source's config keeps them, so
+   they sync, and two devices draw the same conclusions. Being ignored plays no part in finding a pair. Payments
+   that are stored twice become one with the first scan that proves it, also when that scan brings no new row.
 4. Merge each pair. The survivor is the one created first, then the one with the smaller key. Rows
    move to the survivor. The survivor keeps its decision, except that a link of the other one wins over
    "ignored" and over suggestions that were turned down. When both are linked to different Cashcaval
@@ -3822,7 +3850,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA8 Enable Banking | `enableBanking/`; `enableBankingSetupPage.dart`, `bankConsentPage.dart`, `bankAccountsMappingPage.dart`, `bankAccountPicker.dart`, `bankSourcePage.dart`; `KeystoreSigner.kt`; the callback page and the IP echo in `server/cashcaval-site/` | `test/enable_banking_client_test.dart`, `test/enable_banking_fetch_test.dart`, `test/psd2_rows_test.dart`, `test/bank_pages_test.dart`, `test/bank_login_test.dart` |
 | EA9a Gemini templates for PDF statements | `statementTextTemplate.dart`, `statementTemplateSession.dart`, `statementTemplateChecks.dart`, `printedDates.dart`, `patternSafety.dart`, `struct/ai/digitMask.dart`, `struct/ai/schemaValidator.dart`; `statementTemplateFlow.dart` | `test/statement_template_test.dart`, `test/statement_template_flow_test.dart`, `test/printed_dates_test.dart`, `test/pattern_safety_test.dart` |
 | EA9a Sending a file to the developers ([../diagnostics.md](../diagnostics.md)) | `struct/diagnostics/`, `widgets/diagnosticsSheet.dart`, `statementDiagnostics.dart` | `test/diagnostics_envelope_test.dart`, `test/diagnostics_sheet_test.dart` |
-| EA9b App scan | `scan/`, `scannedDays.dart`, `struct/dateWords.dart`, `struct/recognizedLanguages.dart`; `recognizedLanguagesSetting.dart`, `scanSourcePage.dart`, `scanPreviewPage.dart`, `scanTemplateFlow.dart`, `scanTemplateEditorPage.dart`, `scanTemplateEditing.dart` (the editor on a source's saved scans), `scanDiagnosticsPage.dart`, `scanScreensPage.dart`; `CashcavalScanService.kt`, `CashcavalScanBridge.kt` | `test/scan_classifier_test.dart`, `test/scan_aligner_test.dart`, `test/scan_run_test.dart`, `test/scan_import_test.dart`, `test/scan_pages_test.dart`, `test/scan_diagnostics_test.dart`, `test/scan_template_test.dart`, `test/scan_template_session_test.dart`, `test/scan_template_flow_test.dart`, `test/scan_template_editor_test.dart`, `test/scan_screen_tree_test.dart`, `test/scan_screens_page_test.dart`, `test/scan_statement_import_test.dart`, `test/scanned_days_test.dart` |
+| EA9b App scan | `scan/`, `scannedDays.dart`, `struct/dateWords.dart`, `struct/recognizedLanguages.dart`; `recognizedLanguagesSetting.dart`, `scanSourcePage.dart`, `scanPreviewPage.dart`, `scanTemplateFlow.dart`, `scanTemplateEditorPage.dart`, `scanTemplateEditing.dart` (the editor on a source's saved scans), `scanDiagnosticsPage.dart`, `scanScreensPage.dart`; `CashcavalScanService.kt`, `CashcavalScanBridge.kt` | `test/scan_classifier_test.dart`, `test/scan_aligner_test.dart`, `test/scan_run_test.dart`, `test/scan_import_test.dart`, `test/scan_pages_test.dart`, `test/scan_diagnostics_test.dart`, `test/scan_template_test.dart`, `test/scan_template_session_test.dart`, `test/scan_template_flow_test.dart`, `test/scan_template_editor_test.dart`, `test/scan_screen_tree_test.dart`, `test/scan_screens_page_test.dart`, `test/scan_statement_import_test.dart`, `test/scanned_days_test.dart`, `test/scan_bank_duplicates_test.dart` |
 | EA10 Gemini reconciliation | `reconcilePairs.dart`, `aiReconcile.dart`, `aiSuggestionStore.dart`, `aiSuggestionActions.dart`, `aiReconcileDiagnostics.dart`, `reconcileFits.dart`, `reconcileLookup.dart`, `reconcileQuestions.dart`, `reconcileConversation.dart`; `aiReconcileFlow.dart`, `aiSuggestionsPage.dart`, `aiSuggestionsEntry.dart` | `test/reconcile_fits_test.dart`, `test/reconcile_conversation_test.dart`, `test/reconcile_pairs_test.dart`, `test/ai_reconcile_test.dart`, `test/ai_suggestions_page_test.dart` |
 | EA12, EA13 The balance card and the balance lines | `balanceLines.dart`, `reconcile.dart`; `widgets/balanceNumbersCard.dart`, `widgets/balanceCheckCard.dart`, `balanceLineRow.dart`, `externalTransactionsPage.dart`, `balanceHistoryPage.dart` | `test/balance_lines_test.dart`, `test/reconcile_test.dart`, `test/balance_card_test.dart`, `test/record_balance_test.dart` |
 | EA14 Deleting | `deletion.dart`, `externalImporter.dart` (rows stored twice), `decisions.dart` (`markedVoid`); `deleteExternalSheet.dart`, `reviewSelectionBar.dart`, `externalTransactionsPage.dart` | `test/external_delete_test.dart`, `test/external_delete_sheet_test.dart`, `test/external_consolidation_test.dart` |

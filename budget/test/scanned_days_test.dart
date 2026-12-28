@@ -40,4 +40,28 @@ void main() {
     expect(many.contains(DateTime(2026, 1, 1 + 2 * 79)), true);
     expect(many.contains(DateTime(2026, 1, 1)), false);
   });
+
+  test("holds the day of the latest scan for what was known before it", () {
+    DateTime noon = DateTime(2026, 12, 6, 12);
+    ScannedDays days = ScannedDays.fromConfig(ScannedDays.none.including([d(4), d(5)], until: noon).toConfig());
+    // The moment is kept in UTC, and comes back in the time of the device.
+    expect(days.toConfig(), ["2026-12-04/2026-12-05", noon.toUtc().toIso8601String()]);
+    expect((days.until, days.until!.isUtc), (noon, false));
+    expect(days.contains(d(6)), false);
+    expect(days.contains(d(6), knownAt: DateTime(2026, 12, 6, 11, 59)), true);
+    expect(days.contains(d(6), knownAt: noon), false);
+    expect(days.contains(d(7), knownAt: d(1)), false);
+    expect(days.containsAll(d(4), d(6), knownAt: d(1)), true);
+    expect(days.containsAll(d(4), d(6)), false);
+    // An earlier scan of another device doesn't take it back, and a later one replaces it.
+    expect(days.including([], until: d(6)).until, noon);
+    expect(days.including([d(6)], until: DateTime(2026, 12, 8, 9)).toConfig(),
+        ["2026-12-04/2026-12-06", DateTime(2026, 12, 8, 9).toUtc().toIso8601String()]);
+  });
+
+  test("a version that knows ranges only reads the ranges", () {
+    // Cashcaval 7.3.0 takes each entry apart at the slash and keeps those with two dates.
+    List<String> config = ScannedDays.none.including([d(4)], until: DateTime(2026, 12, 6, 12)).toConfig();
+    expect(config.where((e) => e.split("/").length == 2), ["2026-12-04/2026-12-04"]);
+  });
 }

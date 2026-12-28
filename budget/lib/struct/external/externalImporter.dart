@@ -9,7 +9,7 @@ import 'package:budget/struct/external/merge.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/external/cancelledPairs.dart' show namesCounterpart;
 import 'package:budget/struct/external/linkState.dart' show postingDelayPairs;
-import 'package:budget/struct/external/links.dart' show effectiveLink;
+import 'package:budget/struct/external/links.dart' show EffectiveLink, LinkOrigin, effectiveLink;
 import 'package:budget/struct/external/matchRunner.dart' show runMatchingForAll;
 import 'package:budget/struct/external/postingDelay.dart';
 import 'package:budget/struct/external/replacement.dart';
@@ -51,6 +51,8 @@ class ExternalImportRequest {
     this.periodEnd,
     this.complete = false,
     this.readDays = const {},
+    this.fullDays = const {},
+    this.shownUntil,
     this.totals = const ImportTotals(),
     this.fileName,
     this.fileSha256,
@@ -68,6 +70,10 @@ class ExternalImportRequest {
   // The days a scan read in full, at midnight. A scan import replaces its source's rows on these days
   // and only adds and updates rows on its other days.
   final Set<DateTime> readDays;
+  // The days of which a scan shows every payment, at midnight, and the moment up to which it does so for its own
+  // day. They prove that a payment of the bank's is one that the scan lists (§7.2.3).
+  final Set<DateTime> fullDays;
+  final DateTime? shownUntil;
   final ImportTotals totals;
   final String? fileName;
   final String? fileSha256;
@@ -95,15 +101,18 @@ class ExternalImportResult {
     this.updated = 0,
     this.deleted = 0,
     this.newTransactions = 0,
+    this.joinedStored = false,
   });
-  // Null when the import changed nothing and wrote no import row.
+  // Null when the import changed no rows and wrote no import row.
   final String? importPk;
   final int inserted;
   final int updated;
   final int deleted;
   final int newTransactions;
+  // Whether a scan without new or changed rows proved that stored transactions are one.
+  final bool joinedStored;
 
-  bool get changedNothing => inserted == 0 && updated == 0 && deleted == 0;
+  bool get changedNothing => inserted == 0 && updated == 0 && deleted == 0 && !joinedStored;
 }
 
 // What an import does to one external transaction. `matched` was there before and shows the same values
@@ -274,11 +283,13 @@ class ExternalImporter {
   Future<int> _decimalsOf(ExternalAccount account) async =>
       (await db.getWalletInstanceOrNull(account.walletFk))?.decimals ?? 2;
 
-  // Adds `days` to those that the scan source read in full. Returns whether it learned of one.
-  Future<bool> _learnScannedDays(ExternalSource source, Set<DateTime> days) async {
+  // Adds `days` to those that the scan source read in full, and `until` for the day of the scan. Returns whether
+  // that says more than was known.
+  Future<bool> _learnScannedDays(ExternalSource source, Set<DateTime> days, DateTime? until) async {
     ScannedDays known = ScannedDays.fromConfig(dao.configOf(source)[scannedDaysKey]);
-    if (days.every(known.contains)) return false;
-    await dao.setSourceConfig(source.externalSourcePk, scannedDaysKey, known.including(days).toConfig());
+    ScannedDays learned = known.including(days, until: until);
+    if (days.every(known.contains) && learned.until == known.until) return false;
+    await dao.setSourceConfig(source.externalSourcePk, scannedDaysKey, learned.toConfig());
     return true;
   }
 
@@ -320,8 +331,10 @@ class ExternalImporter {
       Set<DateTime> leftOutDays = {
         for (int i in request.choices.leftOut) _midnight(request.rows[i].eventDate),
       };
-      bool learned =
-          scan && await _learnScannedDays(source, request.readDays.difference(leftOutDays));
+      DateTime? until = request.shownUntil;
+      bool learned = scan &&
+          await _learnScannedDays(source, request.fullDays.difference(leftOutDays),
+              until == null || leftOutDays.contains(_midnight(until)) ? null : until);
       // Rows that two devices stored each on their own go first, so that no step below meets one that is
       // about to go.
       await _dropRepeatedRows(account.externalAccountPk);
@@ -416,8 +429,10 @@ class ExternalImporter {
       ];
       if (plan.inserts.isEmpty && deletes.isEmpty && changedUpdates.isEmpty) {
         // The scan may still prove that two stored transactions are one.
-        if (learned) await consolidateAccount(account.externalAccountPk, context: context, kinds: kinds);
-        return const ExternalImportResult();
+        return ExternalImportResult(
+          joinedStored: learned &&
+              await consolidateAccount(account.externalAccountPk, context: context, kinds: kinds) > 0,
+        );
       }
 
       DateTime now = DateTime.now();
@@ -1037,8 +1052,8 @@ class ExternalImporter {
         );
   }
 
-  // Returns the key of the Cashcaval entry that each external transaction of an account is linked to.
-  Future<Map<String, String>> _linksOf(String accountPk) async {
+  // Returns the link of each external transaction of an account that has one.
+  Future<Map<String, EffectiveLink>> _linksOf(String accountPk) async {
     Map<String, ExternalMatchDecision> decisions = {
       for (ExternalMatchDecision d in await (db.select(db.externalMatchDecisions)
             ..where((d) => d.externalAccountFk.equals(accountPk)))
@@ -1053,7 +1068,7 @@ class ExternalImporter {
     };
     return {
       for (String pk in {...decisions.keys, ...matches.keys})
-        if (effectiveLink(decisions[pk], matches[pk], (_) => true) case var link?) pk: link.key,
+        if (effectiveLink(decisions[pk], matches[pk], (_) => true) case var link?) pk: link,
     };
   }
 
@@ -1088,7 +1103,7 @@ class ExternalImporter {
           if (rowsByTx[t.externalTransactionPk] == null) t.externalTransactionPk,
       ]))
           .length;
-      Map<String, String> links = await _linksOf(accountPk);
+      Map<String, EffectiveLink> links = await _linksOf(accountPk);
       List<(ExternalTransaction, ConsolidationEntry)> entries = [];
       for (ExternalTransaction t in all) {
         List<MergeRow> rows = _mergeRows(rowsByTx[t.externalTransactionPk] ?? [], kinds);
@@ -1101,7 +1116,8 @@ class ExternalImporter {
             values: mergeValues(rows, names: context.names, decimals: context.decimals),
             mergeLocked: t.mergeLocked,
             dateCreated: t.dateCreated,
-            linkedTo: links[t.externalTransactionPk],
+            linkedTo: links[t.externalTransactionPk]?.key,
+            linkedByUser: (links[t.externalTransactionPk]?.origin ?? LinkOrigin.automatic) != LinkOrigin.automatic,
           ),
         ));
       }
