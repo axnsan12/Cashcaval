@@ -1809,6 +1809,7 @@
   "one-line": "1 line",
   "n-lines": "{} lines",
   "line-with-discount": "{}, discount {}",
+  "replace-item-question": "Replace the Item?",
   "replace-items-question": "Replace the {} Items?",
   "replace-items-description": "The receipt's lines take their place. Nothing changes until you save.",
   "replace": "Replace",

@@ -85,7 +85,9 @@ Future<bool> confirmReplaceItems(BuildContext context, int count) async {
     icon: appStateSettings["outlinedIcons"]
         ? Icons.document_scanner_outlined
         : Icons.document_scanner_rounded,
-    title: "replace-items-question".tr(args: [count.toString()]),
+    title: count == 1
+        ? "replace-item-question".tr()
+        : "replace-items-question".tr(args: [count.toString()]),
     description: "replace-items-description".tr(),
     onSubmitLabel: "replace".tr(),
     onSubmit: () {

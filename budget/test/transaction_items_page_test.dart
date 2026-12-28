@@ -475,6 +475,21 @@ void main() {
     expect(await rows(tester), hasLength(1));
   });
 
+  testWidgets('a scan asks before it replaces items', (tester) async {
+    await seed(tester);
+    Transaction before = await shop(tester);
+    await pumpAndOpen(tester, (context) => openSplitEditor(context, before));
+    await addItem(tester, "Milk", "4.2");
+    await tapAndSettle(tester, key("scan-receipt"));
+    expect(find.text("Replace the Item?"), findsOneWidget);
+    await tapAndSettle(tester, find.text("Cancel"));
+    await addItem(tester, "Bread", "3");
+    await tapAndSettle(tester, key("scan-receipt"));
+    expect(find.text("Replace the 2 Items?"), findsOneWidget);
+    await tapAndSettle(tester, find.text("Cancel"));
+    expect(draftOf(tester).items, hasLength(2));
+  });
+
   testWidgets('the amount step has Split beside the button that saves', (tester) async {
     await seed(tester);
     await pumpAndOpen(

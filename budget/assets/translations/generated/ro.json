@@ -1809,6 +1809,7 @@
   "one-line": "1 linie",
   "n-lines": "{} linii",
   "line-with-discount": "{}, reducere {}",
+  "replace-item-question": "Înlocuiești articolul?",
   "replace-items-question": "Înlocuiești cele {} articole?",
   "replace-items-description": "Liniile bonului le iau locul. Nimic nu se schimbă până la salvare.",
   "replace": "Înlocuiește",
