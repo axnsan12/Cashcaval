@@ -7,6 +7,7 @@ import 'package:budget/pages/external/externalTransactionsPage.dart' show extern
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/struct/external/postingDelay.dart';
 import 'package:budget/struct/external/reconcile.dart';
+import 'package:budget/struct/external/statementFiles.dart' show statementExtensionOf;
 import 'package:budget/widgets/balanceCheckCard.dart';
 import 'package:budget/widgets/dateDivider.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';

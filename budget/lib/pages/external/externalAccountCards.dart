@@ -4,6 +4,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/external/externalAccountPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/linkExternalAccountSheet.dart';
+import 'package:budget/struct/external/statementFiles.dart' show statementExtensionOf;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/balanceCheckCard.dart';

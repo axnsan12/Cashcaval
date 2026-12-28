@@ -131,6 +131,12 @@ class ReviewQueue {
   // Automatic links of the last 14 days, newest first. In a stretch before a clean slate, all of them.
   final List<(ReviewRow, ReviewEntry)> matched;
 
+  // Every external transaction of the account, in the order of its list.
+  List<ExternalTransaction> get newestFirst => [...state.transactions.values]..sort((a, b) {
+      int byDate = b.eventDate.compareTo(a.eventDate);
+      return byDate != 0 ? byDate : a.externalTransactionPk.compareTo(b.externalTransactionPk);
+    });
+
   // Each card asks one question, also one with several rows.
   int get suggestedCount => suggested.length;
   int get unmatchedCount => unmatched.length;

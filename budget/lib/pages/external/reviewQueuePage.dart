@@ -21,6 +21,7 @@ import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart' show MatchReason;
 import 'package:budget/struct/external/reviewQueue.dart';
+import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/struct/settings.dart' show appStateSettings;
 import 'package:budget/struct/transactionCurrency.dart' show accountRateOn, isBankSource;
 import 'package:budget/widgets/dropdownSelect.dart';
@@ -33,165 +34,13 @@ import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/util/whenPageOpened.dart';
-import 'package:drift/drift.dart' show TableInfo, TableUpdateQuery;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
 // The review queue (docs/features/external-accounts.md §5.6): Suggested, Unmatched, Conflicts and
 // Matched, with counts (EA-24, EA-25, EA-27, EA-28, EA-29). One account's queue opens from its page;
-// the combined queue of every account opens from the External Accounts page. The page loads again
-// after every change to the tables the queue reads, so each action shows its result at once.
-
-// Loading.
-
-// Loads a value, and loads it again after changes to the tables the review queue reads. A change
-// that arrives during a load waits for it and then loads once more. `alsoWatch` names further tables
-// whose changes load it again.
-class ExternalReviewWatch<T> {
-  ExternalReviewWatch({
-    required this.load,
-    required this.onData,
-    this.alsoWatch = const [],
-  });
-
-  final Future<T> Function() load;
-  final void Function(T data) onData;
-  final List<TableInfo> alsoWatch;
-  StreamSubscription<Object?>? _updates;
-  bool _loading = false;
-  bool _again = false;
-  bool _disposed = false;
-
-  void start() {
-    _updates ??= database
-        .tableUpdates(
-          TableUpdateQuery.onAllTables([
-            database.externalMatches,
-            database.externalMatchDecisions,
-            database.externalTransactions,
-            database.externalAccounts,
-            database.externalImports,
-            database.transactions,
-            database.compositeTransactions,
-            // The clean slate decides which rows wait, and the balances after it which rows it holds.
-            database.externalBalances,
-            database.externalBalanceOffsets,
-            ...alsoWatch,
-          ]),
-        )
-        .listen((_) => reload());
-    reload();
-  }
-
-  Future<void> reload() async {
-    if (_disposed) return;
-    if (_loading) {
-      _again = true;
-      return;
-    }
-    _loading = true;
-    try {
-      do {
-        _again = false;
-        T data = await load();
-        if (_disposed) return;
-        onData(data);
-      } while (_again && !_disposed);
-    } catch (e) {
-      if (!_disposed) print("Review queue failed to load: " + e.toString());
-    } finally {
-      _loading = false;
-    }
-  }
-
-  void dispose() {
-    _disposed = true;
-    _updates?.cancel();
-  }
-}
-
-// One account's queue with what its cards show besides it.
-class ReviewAccountQueue {
-  ReviewAccountQueue({
-    required this.account,
-    required this.queue,
-    this.statementExtension,
-    this.kindHints = const {},
-  });
-
-  final ExternalAccount account;
-  final ReviewQueue queue;
-  // The file type of the account's statements, for the statement badge.
-  final String? statementExtension;
-  // The kind hint of each refund suggestion's primary source row, by external transaction.
-  final Map<String, String?> kindHints;
-}
-
-// The queues of one account, or of every account, and every external account by key.
-class ReviewQueues {
-  ReviewQueues({required this.queues, required this.accounts});
-
-  final List<ReviewAccountQueue> queues;
-  final Map<String, ExternalAccount> accounts;
-
-  int countOf(ReviewSegment segment) =>
-      queues.fold(0, (n, q) => n + q.queue.countOf(segment));
-  int get badgeCount => queues.fold(0, (n, q) => n + q.queue.badgeCount);
-}
-
-// Loads the queues of `accountPk`, or of every account. With `beforeSlate`, the queue of the stretch before
-// that clean slate, and none once it is gone.
-Future<ReviewQueues> loadReviewQueues(
-  FinanceDatabase db, {
-  String? accountPk,
-  String? beforeSlate,
-}) async {
-  List<ExternalAccount> all = await db.externalAccountsDao.getAccounts();
-  List<ReviewAccountQueue> queues = [];
-  for (ExternalAccount account in all) {
-    if (accountPk != null && account.externalAccountPk != accountPk) continue;
-    ReviewQueue? queue = beforeSlate == null
-        ? await loadReviewQueue(db, account)
-        : await loadStretchQueue(db, account, beforeSlate);
-    if (queue == null) continue;
-    ExternalImport? statement = await db.externalAccountsDao
-        .watchLastImportOfKind(
-          account.externalAccountPk,
-          ExternalSourceKind.statement,
-        )
-        .first;
-    Map<String, String> refundRows = {
-      for (SuggestionCard card in queue.suggested)
-        if (card.kind == ExternalMatchKind.refundSuggested)
-          card.row.pk: card.row.x.primaryRowFk,
-    };
-    Map<String, String?> hints = {
-      if (refundRows.isNotEmpty)
-        for (ExternalSourceRow row
-            in await (db.select(db.externalSourceRows)..where(
-                  (r) => r.externalSourceRowPk.isIn(refundRows.values),
-                ))
-                .get())
-          row.externalSourceRowPk: row.kindHint,
-    };
-    Map<String, String?> kindHints = {
-      for (MapEntry<String, String> refund in refundRows.entries)
-        refund.key: hints[refund.value],
-    };
-    queues.add(
-      ReviewAccountQueue(
-        account: account,
-        queue: queue,
-        statementExtension: statementExtensionOf(statement),
-        kindHints: kindHints,
-      ),
-    );
-  }
-  return ReviewQueues(
-    queues: queues,
-    accounts: {for (ExternalAccount a in all) a.externalAccountPk: a},
-  );
-}
+// the combined queue of every account opens from the External Accounts page. The queues come from the
+// ReviewStore, which has the last ones when the page opens and new ones after each action.
 
 // Match states of the external transactions list (EA-22).
 
@@ -312,52 +161,75 @@ class ReviewQueuePage extends StatefulWidget {
 }
 
 class _ReviewQueuePageState extends State<ReviewQueuePage> {
-  ReviewQueues? data;
-  late ReviewSegment? segment = widget.initialSegment;
+  late ReviewQueues? data = ReviewStore.of(database)
+      .last(accountPk: widget.externalAccountPk, beforeSlate: widget.beforeSlate);
+  late ReviewSegment? segment = widget.initialSegment ?? _firstWithRows(data);
   // The selected unmatched rows, by key.
   Set<String> selected = {};
   // Whether an action on the selected rows is running.
   bool busy = false;
+  // Whether the user has tapped the page since it opened.
+  bool touched = false;
 
-  late final ExternalReviewWatch<ReviewQueues> watch = ExternalReviewWatch(
-    load: () => loadReviewQueues(
-      database,
-      accountPk: widget.externalAccountPk,
-      beforeSlate: widget.beforeSlate,
-    ),
-    onData: (loaded) {
-      if (!mounted) return;
-      if (widget.beforeSlate != null && loaded.queues.isEmpty) return leave();
-      setState(() {
-        data = loaded;
-        segment ??= ReviewSegment.values.firstWhere(
+  late final StreamSubscription<ReviewQueues> watch;
+
+  static ReviewSegment? _firstWithRows(ReviewQueues? loaded) => loaded == null
+      ? null
+      : ReviewSegment.values.firstWhere(
           (s) => s != ReviewSegment.matched && loaded.countOf(s) > 0,
           orElse: () => ReviewSegment.suggested,
         );
-        Set<String> unmatched = {
-          for (ReviewAccountQueue q in loaded.queues)
-            for (ReviewRow r in q.queue.unmatched) r.pk,
-        };
-        selected = selected.intersection(unmatched);
-      });
-    },
-  );
+
+  void show(ReviewQueues loaded) {
+    if (!mounted) return;
+    if (widget.beforeSlate != null && loaded.queues.isEmpty) return leave();
+    if (identical(loaded, data)) return;
+    setState(() {
+      data = loaded;
+      segment ??= _firstWithRows(loaded);
+      Set<String> unmatched = {
+        for (ReviewAccountQueue q in loaded.queues)
+          for (ReviewRow r in q.queue.unmatched) r.pk,
+      };
+      selected = selected.intersection(unmatched);
+    });
+  }
 
   @override
   void initState() {
     super.initState();
-    watch.start();
+    watch = ReviewStore.of(database)
+        .watch(accountPk: widget.externalAccountPk, beforeSlate: widget.beforeSlate)
+        .listen(show);
+    if (widget.initialSegment != null || data == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) whenPageOpened(context, checkSegment);
+    });
+  }
+
+  // The last queue, which the page opens with, can lack what changed since. Moves to the segment that the page would
+  // have opened on with the queue as it is now, unless the user is already doing something.
+  Future<void> checkSegment() async {
+    ReviewSegment? opened = segment;
+    try {
+      ReviewQueues now = await ReviewStore.of(database)
+          .load(accountPk: widget.externalAccountPk, beforeSlate: widget.beforeSlate);
+      if (!mounted || touched || segment != opened) return;
+      setState(() => segment = _firstWithRows(now));
+    } catch (_) {
+      // The store has logged it.
+    }
   }
 
   @override
   void dispose() {
-    watch.dispose();
+    watch.cancel();
     super.dispose();
   }
 
   // Closes the page once its clean slate is gone, also from under another page.
   void leave() {
-    watch.dispose();
+    watch.cancel();
     ModalRoute<Object?>? route = ModalRoute.of(context);
     if (route == null || !route.isActive) return;
     if (route.isCurrent) {
@@ -373,9 +245,12 @@ class _ReviewQueuePageState extends State<ReviewQueuePage> {
   Widget build(BuildContext context) {
     ReviewQueues? loaded = data;
     // The card columns fit the cards of the segment and the load shown.
-    return ReviewColumns(
-      resetKey: (current, loaded),
-      child: buildPage(context, loaded),
+    return Listener(
+      onPointerDown: (_) => touched = true,
+      child: ReviewColumns(
+        resetKey: (current, loaded),
+        child: buildPage(context, loaded),
+      ),
     );
   }
 
@@ -1041,24 +916,24 @@ class ExternalRowSuggestion extends StatefulWidget {
 }
 
 class _ExternalRowSuggestionState extends State<ExternalRowSuggestion> {
-  late ReviewQueues? data = widget.initial;
+  late ReviewQueues? data = widget.initial ??
+      ReviewStore.of(database).last(accountPk: widget.account.externalAccountPk);
 
-  late final ExternalReviewWatch<ReviewQueues> watch = ExternalReviewWatch(
-    load: () => loadReviewQueues(database, accountPk: widget.account.externalAccountPk),
-    onData: (loaded) {
-      if (mounted) setState(() => data = loaded);
-    },
-  );
+  late final StreamSubscription<ReviewQueues> watch;
 
   @override
   void initState() {
     super.initState();
-    watch.start();
+    watch = ReviewStore.of(database)
+        .watch(accountPk: widget.account.externalAccountPk)
+        .listen((loaded) {
+      if (mounted) setState(() => data = loaded);
+    });
   }
 
   @override
   void dispose() {
-    watch.dispose();
+    watch.cancel();
     super.dispose();
   }
 
@@ -1088,11 +963,9 @@ class _ExternalRowSuggestionState extends State<ExternalRowSuggestion> {
 // The review row of the external account page (EA-05): "7 to review" with the counts per segment,
 // and Review.
 class ExternalReviewSummaryRow extends StatefulWidget {
-  const ExternalReviewSummaryRow({required this.account, this.initialQueue, super.key});
+  const ExternalReviewSummaryRow({required this.account, super.key});
 
   final ExternalAccount account;
-  // The queue that the caller already has. The first frame shows it instead of no row.
-  final ReviewQueue? initialQueue;
 
   @override
   State<ExternalReviewSummaryRow> createState() =>
@@ -1100,33 +973,28 @@ class ExternalReviewSummaryRow extends StatefulWidget {
 }
 
 class _ExternalReviewSummaryRowState extends State<ExternalReviewSummaryRow> {
-  late ReviewQueue? queue = widget.initialQueue;
+  // The first frame shows the last queue instead of no row.
+  late ReviewQueue? queue = _queueIn(
+      ReviewStore.of(database).last(accountPk: widget.account.externalAccountPk));
 
-  late final ExternalReviewWatch<ReviewQueue> watch = ExternalReviewWatch(
-    load: () async {
-      ExternalAccount account =
-          await database.externalAccountsDao.getAccount(
-            widget.account.externalAccountPk,
-          ) ??
-          widget.account;
-      return loadReviewQueue(database, account);
-    },
-    onData: (loaded) {
-      if (mounted) setState(() => queue = loaded);
-    },
-  );
+  late final StreamSubscription<ReviewQueues> watch;
+
+  static ReviewQueue? _queueIn(ReviewQueues? loaded) => loaded?.queues.firstOrNull?.queue;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) whenPageOpened(context, watch.start);
+    watch = ReviewStore.of(database)
+        .watch(accountPk: widget.account.externalAccountPk)
+        .listen((loaded) {
+      ReviewQueue? current = _queueIn(loaded);
+      if (mounted && current != null && !identical(current, queue)) setState(() => queue = current);
     });
   }
 
   @override
   void dispose() {
-    watch.dispose();
+    watch.cancel();
     super.dispose();
   }
 
@@ -1202,50 +1070,41 @@ class ExternalReviewCountButton extends StatefulWidget {
 }
 
 class _ExternalReviewCountButtonState extends State<ExternalReviewCountButton> {
-  (ExternalAccount, int)? loaded;
-  late ExternalReviewWatch<(ExternalAccount, int)?> watch = createWatch();
+  late ReviewQueues? loaded = ReviewStore.of(database).last(walletPk: widget.walletPk);
+  late StreamSubscription<ReviewQueues> watch;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) whenPageOpened(context, () => watch.start());
-    });
+    watch = createWatch();
   }
 
-  ExternalReviewWatch<(ExternalAccount, int)?> createWatch() =>
-      ExternalReviewWatch<(ExternalAccount, int)?>(
-        load: () async {
-          ExternalAccount? account = await database.externalAccountsDao
-              .accountOfWallet(widget.walletPk);
-          if (account == null) return null;
-          return (account, (await loadReviewQueue(database, account)).badgeCount);
-        },
-        onData: (data) {
-          if (mounted) setState(() => loaded = data);
-        },
-      );
+  StreamSubscription<ReviewQueues> createWatch() =>
+      ReviewStore.of(database).watch(walletPk: widget.walletPk).listen((queues) {
+        if (mounted && !identical(queues, loaded)) setState(() => loaded = queues);
+      });
 
   @override
   void didUpdateWidget(ExternalReviewCountButton oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.walletPk != widget.walletPk) {
-      watch.dispose();
-      loaded = null;
-      watch = createWatch()..start();
+      watch.cancel();
+      loaded = ReviewStore.of(database).last(walletPk: widget.walletPk);
+      watch = createWatch();
     }
   }
 
   @override
   void dispose() {
-    watch.dispose();
+    watch.cancel();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    (ExternalAccount, int)? data = loaded;
-    if (data == null || data.$2 == 0) return SizedBox.shrink();
+    ReviewAccountQueue? data = loaded?.queues.firstOrNull;
+    int count = data?.queue.badgeCount ?? 0;
+    if (data == null || count == 0) return SizedBox.shrink();
     return Padding(
       padding: EdgeInsetsDirectional.only(
         start: 13 + getHorizontalPaddingConstrained(context),
@@ -1256,7 +1115,7 @@ class _ExternalReviewCountButtonState extends State<ExternalReviewCountButton> {
         alignment: AlignmentDirectional.centerStart,
         child: Button(
           key: const ValueKey("external-review-count-button"),
-          label: externalCount("review-count", data.$2),
+          label: externalCount("review-count", count),
           fontSize: 14,
           icon: externalIcon(Icons.fact_check_outlined, Icons.fact_check_rounded),
           padding: const EdgeInsetsDirectional.symmetric(
@@ -1265,7 +1124,7 @@ class _ExternalReviewCountButtonState extends State<ExternalReviewCountButton> {
           ),
           onTap: () => pushRoute(
             context,
-            ReviewQueuePage(externalAccountPk: data.$1.externalAccountPk),
+            ReviewQueuePage(externalAccountPk: data.account.externalAccountPk),
           ),
         ),
       ),
@@ -1283,24 +1142,21 @@ class ExternalReviewAllCard extends StatefulWidget {
 }
 
 class _ExternalReviewAllCardState extends State<ExternalReviewAllCard> {
-  ReviewQueues? data;
+  late ReviewQueues? data = ReviewStore.of(database).last();
 
-  late final ExternalReviewWatch<ReviewQueues> watch = ExternalReviewWatch(
-    load: () => loadReviewQueues(database),
-    onData: (loaded) {
-      if (mounted) setState(() => data = loaded);
-    },
-  );
+  late final StreamSubscription<ReviewQueues> watch;
 
   @override
   void initState() {
     super.initState();
-    watch.start();
+    watch = ReviewStore.of(database).watch().listen((loaded) {
+      if (mounted && !identical(loaded, data)) setState(() => data = loaded);
+    });
   }
 
   @override
   void dispose() {
-    watch.dispose();
+    watch.cancel();
     super.dispose();
   }
 

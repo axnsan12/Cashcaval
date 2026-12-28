@@ -11,6 +11,7 @@ import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
+import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -49,7 +50,11 @@ Future<List<BankRowChoice>> bankRowChoices(
   ResolvedEntry entry, {
   bool? income,
 }) async {
-  ReviewQueue queue = await loadReviewQueue(db, account);
+  ReviewQueue? queue = (await ReviewStore.of(db).load(accountPk: account.externalAccountPk))
+      .queues
+      .firstOrNull
+      ?.queue;
+  if (queue == null) return const [];
   String key = entryKey(ref);
   Map<String, ReviewRow> conflicts = {
     for (ConflictCard card in queue.conflicts)
@@ -142,8 +147,13 @@ Future<void> pickBankRowsFor(
 }) async {
   // Money that goes the other way can't pay the entry.
   List<BankRowChoice> choices = await bankRowChoices(database, account, ref, entry, income: due?.income);
-  String? statementExtension = await lastStatementExtension(database, account.externalAccountPk);
   if (!context.mounted) return;
+  // The choices come from this result.
+  String? statementExtension = ReviewStore.of(database)
+      .last(accountPk: account.externalAccountPk)
+      ?.queues
+      .firstOrNull
+      ?.statementExtension;
   // Never disposed, because the sheet still builds rows with it while it slides out.
   _BankRowPick pick = _BankRowPick(choices);
   dynamic saved = await openBottomSheet(

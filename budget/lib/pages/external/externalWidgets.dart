@@ -142,19 +142,6 @@ String formatExternalPeriod(DateTime start, DateTime end) {
       getWordedDateShort(end, includeYear: true, showTodayTomorrow: false);
 }
 
-// The extension of the file an import read, for a statement source's badge.
-String? statementExtensionOf(ExternalImport? import) {
-  String name = (import?.fileName ?? "").toLowerCase();
-  int dot = name.lastIndexOf(".");
-  return dot < 0 ? null : name.substring(dot);
-}
-
-// Returns the extension of an account's last statement, for the badges of its transactions.
-Future<String?> lastStatementExtension(FinanceDatabase db, String accountPk) async =>
-    statementExtensionOf(await db.externalAccountsDao
-        .watchLastImportOfKind(accountPk, ExternalSourceKind.statement)
-        .first);
-
 // Returns the bits of the kinds of `sources`, a bit per ExternalSourceKind, as ExternalSourceBadges
 // reads them.
 int externalSourceKindBits(Iterable<ExternalSource> sources) =>

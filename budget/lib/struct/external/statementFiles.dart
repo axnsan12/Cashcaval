@@ -1,4 +1,5 @@
 import 'package:budget/database/externalEnums.dart';
+import 'package:budget/database/tables.dart' show ExternalImport, FinanceDatabase;
 import 'package:budget/struct/files/namedFile.dart';
 import 'package:budget/struct/storage/storageConnection.dart' show storageConnection;
 import 'package:intl/intl.dart';
@@ -14,6 +15,17 @@ String fileExtensionOf(String fileName) {
   if (dot <= 0 || dot == fileName.length - 1) return "";
   return fileName.substring(dot).toLowerCase();
 }
+
+// The extension of the file an import read, for a statement source's badge.
+String? statementExtensionOf(ExternalImport? import) {
+  String name = (import?.fileName ?? "").toLowerCase();
+  int dot = name.lastIndexOf(".");
+  return dot < 0 ? null : name.substring(dot);
+}
+
+// Returns the extension of an account's last statement, for the badges of its transactions.
+Future<String?> lastStatementExtension(FinanceDatabase db, String accountPk) async => statementExtensionOf(
+    await db.externalAccountsDao.lastImportOfKind(accountPk, ExternalSourceKind.statement));
 
 // The path of a statement file: "Statements/<account>/<period end> <account> statement<extension>".
 String statementPath({required DateTime periodEnd, required String accountName, required String extension}) => [

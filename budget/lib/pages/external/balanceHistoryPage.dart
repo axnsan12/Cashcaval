@@ -5,6 +5,7 @@ import 'package:budget/pages/external/balanceLineRow.dart';
 import 'package:budget/pages/external/cleanSlateSheet.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/recordBalanceSheet.dart';
+import 'package:budget/struct/external/statementFiles.dart' show statementExtensionOf;
 import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/widgets/balanceCheckCard.dart';

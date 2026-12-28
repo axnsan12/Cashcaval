@@ -9,6 +9,7 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/cancelledPairs.dart';
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/merge.dart' show dayGap;
+import 'package:budget/struct/external/statementFiles.dart' show lastStatementExtension;
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';

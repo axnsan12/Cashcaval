@@ -18,3 +18,5 @@ Future overwriteDefaultDB(Uint8List dataStore,
 Future<void> closeDefaultDB() => throw UnimplementedError();
 
 Future deleteDefaultDB() => throw UnimplementedError();
+
+Future<bool> canReadInBackground(FinanceDatabase db) => throw UnimplementedError();

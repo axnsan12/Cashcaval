@@ -290,3 +290,6 @@ Future deleteDefaultDB() async {
   }
   await _flushAll(webSqlite.fileSystem);
 }
+
+// The page has only one thread.
+Future<bool> canReadInBackground(FinanceDatabase db) async => false;

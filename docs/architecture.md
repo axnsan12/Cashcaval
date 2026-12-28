@@ -49,7 +49,9 @@ which fetch on start and resume when due.
 After an import, a restore or the reset of a damaged database, the app closes its database and starts again from
 `main()`, in a new process on Android and by reloading the page on the web (`lib/struct/appRestart.dart`).
 On Android the database works in two background isolates, one for reads and one for writes, so a slow
-query doesn't hold up the UI. The web app runs its queries on the page's only thread.
+query doesn't hold up the UI. The web app runs its queries on the page's only thread. Computing that reads many rows, such
+as the review queue, runs in an isolate that is connected to the database by itself
+([features/external-accounts.md §7.10](features/external-accounts.md#710-one-result-for-every-screen)).
 Android also starts a separate entry point, `cashcavalBackgroundMain`, in an engine without a UI for
 background jobs while Cashcaval is closed: reading queued notifications and fetching banks.
 

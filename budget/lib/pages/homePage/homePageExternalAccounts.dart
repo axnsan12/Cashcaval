@@ -3,11 +3,10 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/pages/external/externalAccountPage.dart';
 import 'package:budget/pages/external/externalAccountsPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
-import 'package:budget/pages/external/reviewQueuePage.dart'
-    show ReviewAccountQueue;
 import 'package:budget/pages/homePage/homeExternalData.dart';
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
+import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/widgets/accountCard.dart';
 import 'package:budget/widgets/balanceCheckCard.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -36,13 +35,9 @@ class HomePageExternalAccounts extends StatefulWidget {
 class _HomePageExternalAccountsState extends State<HomePageExternalAccounts>
     with HomeExternalDataState {
   @override
-  bool get needsBalanceChecks => true;
-
-  @override
   Widget build(BuildContext context) {
     HomeExternalData? loaded = externalData;
-    Map<String, BalanceCheck>? checks = loaded?.checks;
-    if (loaded == null || checks == null) return SizedBox.shrink();
+    if (loaded == null) return SizedBox.shrink();
     AllWallets wallets = Provider.of<AllWallets>(context);
     List<ReviewAccountQueue> shown = [
       for (ReviewAccountQueue q in loaded.queues.queues)
@@ -60,7 +55,7 @@ class _HomePageExternalAccountsState extends State<HomePageExternalAccounts>
                     "home-external-account-" + q.account.externalAccountPk),
                 account: q.account,
                 queue: q.queue,
-                check: checks[q.account.externalAccountPk]!,
+                check: loaded.checks[q.account.externalAccountPk]!,
                 wallet: wallets.indexedByPk[q.account.walletFk],
               ),
             AccountAddCard(
@@ -156,7 +151,6 @@ class HomeExternalAccountCard extends StatelessWidget {
       openPage: ExternalAccountPage(
         externalAccountPk: account.externalAccountPk,
         initialAccount: account,
-        initialQueue: queue,
       ),
       onTap: (openContainer) => openContainer(),
     );

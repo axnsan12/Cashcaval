@@ -13,6 +13,7 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/newRowAsks.dart';
 import 'package:budget/struct/external/notificationRuntime.dart' show newRowAsks;
 import 'package:budget/struct/external/reviewQueue.dart' show ReviewSegment;
+import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/pages/sharedFiles/sharedFilesFlow.dart' show sharedFilesInbox;
 import 'package:budget/struct/initializeBiometrics.dart' show appIsLocked;
 import 'package:budget/struct/settings.dart';
@@ -84,10 +85,8 @@ bool _suggests(ReviewQueues queues, NewRowAsk ask) => queues.queues.any(
 
 // Returns the review queue of the row's account when it suggests an entry for the row, or null.
 Future<ReviewQueues?> candidateOf(NewRowAsk ask) async {
-  ReviewQueues queues = await loadReviewQueues(
-    database,
-    accountPk: ask.account.externalAccountPk,
-  );
+  ReviewQueues queues =
+      await ReviewStore.of(database).load(accountPk: ask.account.externalAccountPk);
   return _suggests(queues, ask) ? queues : null;
 }
 
@@ -177,7 +176,7 @@ Future<void> askAboutManyNewRows(BuildContext context, List<NewRowAsk> asks) asy
     await newRowAsks.answered(ask.pk);
   }
   if (!review) return;
-  ReviewQueues queues = await loadReviewQueues(database);
+  ReviewQueues queues = await ReviewStore.of(database).load();
   ReviewSegment segment = asks.any((ask) => _suggests(queues, ask))
       ? ReviewSegment.suggested
       : ReviewSegment.unmatched;
@@ -198,26 +197,27 @@ class _CandidateSheet extends StatefulWidget {
 }
 
 class _CandidateSheetState extends State<_CandidateSheet> {
-  late final ExternalReviewWatch<bool> watch = ExternalReviewWatch(
-    load: () => newRowAsks.isOpen(database, widget.ask.pk),
-    onData: (open) {
-      if (open || !mounted) return;
-      ModalRoute<Object?>? route = ModalRoute.of(context);
-      if (route == null || !route.isActive) return;
-      // Another page can be in front, such as the add page that the card's menu opens.
-      route.isCurrent ? popRoute(context) : Navigator.of(context).removeRoute(route);
-    },
-  );
+  late final StreamSubscription<ReviewQueues> watch;
+
+  Future<void> closeOnceSettled() async {
+    if (await newRowAsks.isOpen(database, widget.ask.pk) || !mounted) return;
+    ModalRoute<Object?>? route = ModalRoute.of(context);
+    if (route == null || !route.isActive) return;
+    // Another page can be in front, such as the add page that the card's menu opens.
+    route.isCurrent ? popRoute(context) : Navigator.of(context).removeRoute(route);
+  }
 
   @override
   void initState() {
     super.initState();
-    watch.start();
+    watch = ReviewStore.of(database)
+        .watch(accountPk: widget.ask.account.externalAccountPk)
+        .listen((_) => closeOnceSettled());
   }
 
   @override
   void dispose() {
-    watch.dispose();
+    watch.cancel();
     super.dispose();
   }
 

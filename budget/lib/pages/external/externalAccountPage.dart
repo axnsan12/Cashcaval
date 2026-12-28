@@ -18,7 +18,7 @@ import 'package:budget/pages/renameRules/renameRulesPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/externalImporter.dart';
-import 'package:budget/struct/external/reviewQueue.dart' show ReviewQueue;
+import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/widgets/balanceCheckCard.dart';
 import 'package:budget/widgets/balanceNumbersCard.dart' show LinkedAccountName;
 import 'package:budget/widgets/button.dart';
@@ -40,15 +40,13 @@ class ExternalAccountPage extends StatefulWidget {
   const ExternalAccountPage({
     required this.externalAccountPk,
     this.initialAccount,
-    this.initialQueue,
     super.key,
   });
 
   final String externalAccountPk;
-  // What the caller already knows. The page then opens with its title and sections in place, instead of
+  // The account when the caller has it. The page then opens with its title and sections in place, instead of
   // empty until the database answers.
   final ExternalAccount? initialAccount;
-  final ReviewQueue? initialQueue;
 
   @override
   State<ExternalAccountPage> createState() => _ExternalAccountPageState();
@@ -71,7 +69,7 @@ class _ExternalAccountPageState extends State<ExternalAccountPage> {
           horizontalPaddingConstrained: true,
           listWidgets: [
             if (current != null)
-              ExternalAccountDetails(account: current, initialQueue: widget.initialQueue),
+              ExternalAccountDetails(account: current),
           ],
         );
       },
@@ -81,10 +79,9 @@ class _ExternalAccountPageState extends State<ExternalAccountPage> {
 
 // The sections of the external account page.
 class ExternalAccountDetails extends StatelessWidget {
-  const ExternalAccountDetails({required this.account, this.initialQueue, super.key});
+  const ExternalAccountDetails({required this.account, super.key});
 
   final ExternalAccount account;
-  final ReviewQueue? initialQueue;
 
   @override
   Widget build(BuildContext context) {
@@ -95,11 +92,8 @@ class ExternalAccountDetails extends StatelessWidget {
         SizedBox(height: 6),
         BankAccessBanner(account: account),
         BalanceCheckCard(account: account),
-        ExternalReviewSummaryRow(account: account, initialQueue: initialQueue),
-        _TransactionsRow(
-          account: account,
-          initialCount: initialQueue?.state.transactions.length,
-        ),
+        ExternalReviewSummaryRow(account: account),
+        _TransactionsRow(account: account),
         SettingsHeader(title: "external-account-sources".tr()),
         _SourcesSection(account: account),
         SettingsHeader(title: "settings".tr()),
@@ -155,10 +149,9 @@ class _HeaderLine extends StatelessWidget {
 
 // The row that opens the external transactions, with their count.
 class _TransactionsRow extends StatefulWidget {
-  const _TransactionsRow({required this.account, this.initialCount});
+  const _TransactionsRow({required this.account});
 
   final ExternalAccount account;
-  final int? initialCount;
 
   @override
   State<_TransactionsRow> createState() => _TransactionsRowState();
@@ -167,12 +160,21 @@ class _TransactionsRow extends StatefulWidget {
 class _TransactionsRowState extends State<_TransactionsRow> {
   late final Stream<int> count = database.externalAccountsDao
       .watchTransactionCount(widget.account.externalAccountPk);
+  // The count of the last review queue, for the first frame.
+  late final int? lastCount = ReviewStore.of(database)
+      .last(accountPk: widget.account.externalAccountPk)
+      ?.queues
+      .firstOrNull
+      ?.queue
+      .state
+      .transactions
+      .length;
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<int>(
       stream: count,
-      initialData: widget.initialCount,
+      initialData: lastCount,
       builder: (context, snapshot) {
         int? total = snapshot.data;
         return SettingsContainer(

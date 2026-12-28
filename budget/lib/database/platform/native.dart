@@ -1,8 +1,10 @@
 // native.dart
+import 'dart:async';
 import 'package:budget/database/searchFunctions.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/localBackups.dart';
+import 'package:drift/isolate.dart';
 import 'package:drift/native.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
@@ -37,6 +39,8 @@ void _setUpConnection(sqlite.Database db) {
 
 Future<FinanceDatabase> constructDb(String dbName,
     {Uint8List? initialDataWeb}) async {
+  // The isolate that runs the queries, for `canReadInBackground`.
+  final Completer<Object?> isolate = Completer();
   // the LazyDatabase util lets us find the right location for the file async.
   final db = LazyDatabase(() async {
     // put the database file, called db.sqlite here, into the documents folder
@@ -51,10 +55,24 @@ Future<FinanceDatabase> constructDb(String dbName,
       }
     }
     // Reads and writes each have an isolate, so no query blocks the UI thread.
-    return NativeDatabase.createInBackground(file,
+    final DatabaseConnection connection = NativeDatabase.createBackgroundConnection(file,
         setup: _setUpConnection, readPool: 1);
+    if (!isolate.isCompleted) isolate.complete(connection.connectionData);
+    return connection;
   });
-  return FinanceDatabase(db, isMainDatabase: dbName == 'db');
+  return FinanceDatabase(DatabaseConnection(db, connectionData: isolate.future),
+      isMainDatabase: dbName == 'db');
+}
+
+// Whether another isolate can read `db` by itself: its queries run in isolates of their own, and the caller has no
+// transaction open, which the other isolate would wait for.
+Future<bool> canReadInBackground(FinanceDatabase db) async {
+  // ignore: invalid_use_of_internal_member
+  if (!identical(db.resolvedEngine, db)) return false;
+  // The isolate is known once the database is open.
+  await db.executor.ensureOpen(db);
+  // ignore: invalid_use_of_protected_member
+  return await db.connection.connectionData is DriftIsolate;
 }
 
 // Returns a consistent snapshot of the main database for backups, exports and sync uploads. `transform`

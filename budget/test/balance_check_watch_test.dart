@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/reconcile.dart';
+import 'package:budget/struct/external/reviewStore.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -57,10 +58,11 @@ void main() {
     expect(first.current!.input.cashcaval.single.key, "shop");
     expect(second.current, same(first.current));
 
-    // The other one goes on when one stops, and the check goes with the last one.
+    // The other one goes on when one stops, and the next page that opens still has the last check.
+    BalanceCheckData last = first.current!;
     await first.cancel();
-    expect(lastBalanceCheck(f.db, f.accountPk), isNotNull);
+    expect(lastBalanceCheck(f.db, f.accountPk), same(last));
     await second.cancel();
-    expect(lastBalanceCheck(f.db, f.accountPk), isNull);
+    expect(lastBalanceCheck(f.db, f.accountPk), same(last));
   });
 }

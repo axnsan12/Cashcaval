@@ -16,6 +16,7 @@ import 'package:budget/pages/compositeTransactionPage.dart'
     show openCompositeEditor, openStoredTransaction;
 import 'package:budget/pages/renameRules/editRenameRulePage.dart';
 import 'package:budget/pages/renameRules/renameRuleLabels.dart';
+import 'package:budget/struct/external/statementFiles.dart' show lastStatementExtension, statementExtensionOf;
 import 'package:budget/struct/compositeTransactions.dart'
     show CashcavalEntryRef, ResolvedEntry, itemsOf, resolveEntry, resolvedTransaction;
 import 'package:budget/struct/databaseGlobal.dart';

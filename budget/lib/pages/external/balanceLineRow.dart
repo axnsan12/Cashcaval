@@ -10,6 +10,7 @@ import 'package:budget/pages/external/recordBalanceSheet.dart';
 import 'package:budget/pages/external/reviewActions.dart' show runReviewAction;
 import 'package:budget/pages/external/shownBalancePage.dart';
 import 'package:budget/pages/external/typedTransactionSheet.dart' show openInsertTransaction;
+import 'package:budget/struct/external/statementFiles.dart' show statementExtensionOf;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/linkState.dart' show confirmedByCompleteSource;

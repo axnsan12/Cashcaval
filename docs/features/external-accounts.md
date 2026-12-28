@@ -3402,6 +3402,38 @@ Nothing of a stretch is stored, so there is nothing to sync or migrate.
 
 ---
 
+### 7.10 One result for every screen
+
+The review queue, its counts, the match states of the list (EA-22), the balance card and the home sections all come from
+one result per account, which the `ReviewStore` (`reviewStore.dart`) keeps. The stretch before a clean slate
+(§7.9.9) has a result of its own. Screens watch the store and never load a queue themselves.
+
+**A screen opens with the last result**, in its first frame. The store then checks whether it still holds, and the screen
+changes only when it doesn't. The review page then moves to the segment that it would have opened on with the new result,
+unless the user has touched it. The last results stay in memory after their screens close.
+
+**A result is worked out again only when what it read has changed.** A write names the table that changed, not the
+account. So a `ReadSession` (`recordedReads.dart`) records each query of the computation with a fingerprint of the rows
+that it returned. After a change, the store makes the recorded queries that read one of the changed tables again. When
+all of them return the same rows, the result stands. No list of what a queue depends on has to be kept up to date:
+a new query in the computation is recorded like the others. Two rules follow from this:
+
+- The computation depends only on its queries, the exchange rates, the settings and the time. A result with amounts in
+  another currency is also worked out again when the rates in memory were replaced.
+- The time counts slowly: a transaction of tomorrow joins the balance, and links leave Matched after 14 days. A result
+  older than a minute is worked out again when a screen opens, and one older than an hour, or of another day, after any
+  change.
+
+Changes that arrive while the store works are looked at together afterwards. After an error, the next change makes it check
+every result as a whole. Nothing tells the store of changes while no screen listens, so it checks as a whole then, too.
+
+**Off the UI thread.** `runReads` (`backgroundReads.dart`) runs the checks and the computing. On Android it starts an
+isolate that is connected to the isolate of the database, so neither the rows nor the computing pass through the UI
+isolate, and the result arrives without a copy. The computation gets the exchange rates and the settings, because the
+globals of the app are empty there. It only reads, and what it returns has to be plain data. Inside a database transaction
+it runs in place, since the other isolate would wait for the transaction to end. The web app has one thread: there the
+work runs in place and lets the page draw before each query.
+
 ## 8. Background work
 
 ### 8.1 When work happens

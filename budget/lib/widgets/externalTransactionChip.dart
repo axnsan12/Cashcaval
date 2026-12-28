@@ -11,6 +11,7 @@ import 'package:budget/struct/compositeTransactions.dart'
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/cleanSlates.dart' show slateOf;
 import 'package:budget/struct/external/links.dart';
+import 'package:budget/struct/external/statementFiles.dart' show lastStatementExtension;
 import 'package:budget/struct/transactionLinks.dart' show mainTransaction, wholeCompositeKey;
 import 'package:budget/widgets/bankRowPicker.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';

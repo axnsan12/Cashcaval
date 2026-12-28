@@ -567,7 +567,7 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
 
   // Returns the account's newest applied import from its source of `kind`, such as the last
   // statement upload, whose file type the statement badge shows.
-  Stream<ExternalImport?> watchLastImportOfKind(String accountPk, ExternalSourceKind kind) =>
+  Future<ExternalImport?> lastImportOfKind(String accountPk, ExternalSourceKind kind) =>
       (select(externalImports)
             ..where((i) =>
                 i.externalAccountFk.equals(accountPk) &
@@ -578,7 +578,7 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
                       externalSources.kind.equalsValue(kind))))
             ..orderBy([(i) => OrderingTerm.desc(i.dateCreated)])
             ..limit(1))
-          .watchSingleOrNull();
+          .getSingleOrNull();
 
   // Returns the imports of `importPks` by key, for the file names on the source rows they wrote.
   Future<Map<String, ExternalImport>> importsByPk(Iterable<String> importPks) async => {

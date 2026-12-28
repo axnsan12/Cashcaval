@@ -20,11 +20,14 @@ class MatchingFixture {
 
   String get accountPk => account.externalAccountPk;
 
-  // Opens the database and fills it. An `interceptor` sees every query.
+  // Opens the database and fills it. An `interceptor` sees every query. `executor` replaces the database in memory.
   Future<void> setUp(
-      {DateTime? matchFrom, bool autoLink = true, QueryInterceptor? interceptor}) async {
+      {DateTime? matchFrom,
+      bool autoLink = true,
+      QueryInterceptor? interceptor,
+      QueryExecutor? executor}) async {
     await loadTestSettings({"selectedWalletPk": "card"});
-    QueryExecutor executor = NativeDatabase.memory(setup: registerSearchFunctions);
+    executor ??= NativeDatabase.memory(setup: registerSearchFunctions);
     if (interceptor != null) executor = executor.interceptWith(interceptor);
     db = FinanceDatabase(executor);
     global.database = db;

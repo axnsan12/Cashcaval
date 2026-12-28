@@ -6,6 +6,7 @@ import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/pages/homePage/homeExternalData.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
+import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/externalMatchCard.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -35,9 +36,6 @@ class HomePageReviewQueue extends StatefulWidget {
 
 class _HomePageReviewQueueState extends State<HomePageReviewQueue>
     with HomeExternalDataState {
-  @override
-  bool get needsBalanceChecks => false;
-
   /// A card that opens the External Accounts list.
   Widget _shortcut({
     required Key key,
@@ -95,7 +93,7 @@ class _HomePageReviewQueueState extends State<HomePageReviewQueue>
       subtitle: "review-home-link-description".tr(),
     );
     if (loaded.badgeCount == 0) {
-      int matching = home.checks!.values
+      int matching = home.checks.values
           .where((check) => check.allMatch)
           .length;
       return _shortcut(

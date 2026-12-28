@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
@@ -17,6 +19,7 @@ import 'package:budget/struct/external/decisions.dart' show markedVoid;
 import 'package:budget/struct/external/linkState.dart' show pendingAtBank;
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
+import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/struct/external/slateStretch.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/textSearch.dart';
@@ -108,33 +111,42 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
 
   ExternalAccount get account => widget.account;
 
-  late final ExternalReviewWatch<ReviewQueue?> watchStates =
-      ExternalReviewWatch(
-        load: () async {
-          ExternalAccount current = await database.externalAccountsDao.getAccount(
-                account.externalAccountPk,
-              ) ??
-              account;
-          return widget.beforeSlate == null
-              ? loadReviewQueue(database, current)
-              : loadStretchQueue(database, current, widget.beforeSlate!);
-        },
-        onData: (loaded) {
-          if (!mounted) return;
-          // Without its clean slate the page has nothing to show.
-          if (loaded == null) return popRoute(context);
-          setState(() {
-            states = matchStatesOf(loaded);
-            balances = loaded.balances;
-            stretch = loaded.stretch;
-          });
-        },
-      );
+  late final StreamSubscription<ReviewQueues> watchStates;
+
+  // The rows of the last queue, for the first frame. The balance lines then never stand there without them.
+  List<ExternalTransaction>? firstRows;
+  String? statementExtension;
+
+  // Takes the match states and the balances of the account's queue. Leaves them empty without one, as for an account
+  // that was unlinked.
+  void take(ReviewQueues loaded) {
+    ReviewQueue? queue = loaded.queues.firstOrNull?.queue;
+    statementExtension = loaded.queues.firstOrNull?.statementExtension;
+    states = queue == null ? ExternalMatchStates.empty : matchStatesOf(queue);
+    balances = queue?.balances;
+    stretch = queue?.stretch;
+  }
 
   @override
   void initState() {
     super.initState();
-    watchStates.start();
+    ReviewStore store = ReviewStore.of(database);
+    ReviewQueues? last =
+        store.last(accountPk: account.externalAccountPk, beforeSlate: widget.beforeSlate);
+    if (last != null) {
+      take(last);
+      firstRows = last.queues.firstOrNull?.queue.newestFirst;
+    }
+    watchStates = store
+        .watch(accountPk: account.externalAccountPk, beforeSlate: widget.beforeSlate)
+        .listen((loaded) {
+      if (!mounted) return;
+      // Without its clean slate the page has nothing to show.
+      if (widget.beforeSlate != null && loaded.queues.isEmpty) return popRoute(context);
+      if (identical(loaded, last)) return;
+      last = loaded;
+      setState(() => take(loaded));
+    });
     if (widget.scrollTo != null) {
       goToTarget(rowKey(widget.scrollTo!.externalTransactionPk), widget.scrollTo!.eventDate);
     } else if (widget.scrollToBalance != null) {
@@ -168,37 +180,27 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
 
   @override
   void dispose() {
-    watchStates.dispose();
+    watchStates.cancel();
     super.dispose();
   }
 
   late final Stream<List<ExternalTransaction>> transactions = database
       .externalAccountsDao
       .watchTransactions(account.externalAccountPk);
-  late final Stream<ExternalImport?> lastStatement = database
-      .externalAccountsDao
-      .watchLastImportOfKind(
-        account.externalAccountPk,
-        ExternalSourceKind.statement,
-      );
-
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<ExternalImport?>(
-      stream: lastStatement,
-      builder: (context, statement) => StreamBuilder<List<ExternalTransaction>>(
-        stream: transactions,
-        builder: (context, snapshot) =>
-            page(snapshot.data, statementExtensionOf(statement.data)),
-      ),
+    return StreamBuilder<List<ExternalTransaction>>(
+      stream: transactions,
+      initialData: firstRows,
+      builder: (context, snapshot) => page(snapshot.data),
     );
   }
 
-  Widget page(List<ExternalTransaction>? all, String? statementExtension) {
+  Widget page(List<ExternalTransaction>? all) {
     List<ExternalSourceKind> kinds = externalSourceKindsOf(
       (all ?? const []).fold(0, (bits, t) => bits | t.sourceKinds),
     );
-    List<BalanceLine> lines = balances?.reconciler.lines.lines ?? const [];
+    List<BalanceLine> lines = all == null ? const [] : balances?.reconciler.lines.lines ?? const [];
     if (widget.beforeSlate != null) {
       all = [
         for (ExternalTransaction t in all ?? const [])
@@ -259,7 +261,7 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
               ),
             )
           else
-            groupedList(shown, lines, statementExtension, selecting: chosen.isNotEmpty),
+            groupedList(shown, lines, selecting: chosen.isNotEmpty),
           // Keeps the last row clear of the Add button.
           SliverToBoxAdapter(child: SizedBox(height: 75)),
         ],
@@ -326,8 +328,7 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
   // above the rows of its day that happened before it, and above those without a time.
   Widget groupedList(
     List<ExternalTransaction> shown,
-    List<BalanceLine> lines,
-    String? statementExtension, {
+    List<BalanceLine> lines, {
     required bool selecting,
   }) {
     Set<String> beforeSlate = balances?.reconciler.lines.beforeSlate ?? const {};

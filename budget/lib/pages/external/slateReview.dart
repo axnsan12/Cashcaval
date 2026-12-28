@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/balanceLineRow.dart' show slateBlue;
@@ -10,6 +12,7 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
+import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/struct/external/slateHints.dart';
 import 'package:budget/struct/external/slateStretch.dart';
 import 'package:budget/struct/external/typedRows.dart' show insertedInto, missingFrom;
@@ -79,45 +82,44 @@ class StretchRow extends StatefulWidget {
 }
 
 class _StretchRowState extends State<StretchRow> {
-  ReviewQueue? queue;
+  late ReviewQueue? queue = _last();
 
-  late ExternalReviewWatch<ReviewQueue?> watch = _watch();
+  late StreamSubscription<ReviewQueues> watch;
 
-  ExternalReviewWatch<ReviewQueue?> _watch() {
-    String slateKey = widget.slateKey;
-    return ExternalReviewWatch(
-      load: () async {
-        ExternalAccount? account =
-            await database.externalAccountsDao.getAccount(widget.account.externalAccountPk);
-        return account == null ? null : loadStretchQueue(database, account, slateKey);
-      },
-      onData: (loaded) {
-        if (!mounted || slateKey != widget.slateKey) return;
+  ReviewQueue? _last() => ReviewStore.of(database)
+      .last(accountPk: widget.account.externalAccountPk, beforeSlate: widget.slateKey)
+      ?.queues
+      .firstOrNull
+      ?.queue;
+
+  StreamSubscription<ReviewQueues> _watch() => ReviewStore.of(database)
+          .watch(accountPk: widget.account.externalAccountPk, beforeSlate: widget.slateKey)
+          .listen((queues) {
+        ReviewQueue? loaded = queues.queues.firstOrNull?.queue;
+        if (!mounted || identical(loaded, queue)) return;
         bool shown = _open(queue);
         setState(() => queue = loaded);
         if (!shown && _open(loaded)) widget.onShown?.call();
-      },
-    );
-  }
+      });
 
   @override
   void initState() {
     super.initState();
-    watch.start();
+    watch = _watch();
   }
 
   @override
   void didUpdateWidget(StretchRow oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.slateKey == widget.slateKey) return;
-    watch.dispose();
-    queue = null;
-    watch = _watch()..start();
+    watch.cancel();
+    queue = _last();
+    watch = _watch();
   }
 
   @override
   void dispose() {
-    watch.dispose();
+    watch.cancel();
     super.dispose();
   }
 

@@ -346,13 +346,12 @@ void main() {
         ]);
       }),
     );
-    // The review queue alone doesn't need the balances while rows wait for review.
-    expect(dataOf(tester, HomePageReviewQueue)!.checks, isNull);
     update(() => showCards = true);
     // The amount counts up to its value.
     await settleIo(tester, until: appears(textIn(cardOf(f.accountPk), "77.77")));
     expect(textIn(cardOf(f.accountPk), "1 to review"), findsOneWidget);
-    expect(dataOf(tester, HomePageExternalAccounts), same(dataOf(tester, HomePageReviewQueue)));
+    expect(dataOf(tester, HomePageExternalAccounts)!.queues,
+        same(dataOf(tester, HomePageReviewQueue)!.queues));
 
     // A change reaches both.
     await dbWork(tester, () async {
@@ -361,7 +360,8 @@ void main() {
     });
     await settleIo(tester, until: appears(textIn(cardOf(f.accountPk), "2 to review")));
     expect(find.text("2 to review"), findsNWidgets(2));
-    expect(dataOf(tester, HomePageExternalAccounts), same(dataOf(tester, HomePageReviewQueue)));
+    expect(dataOf(tester, HomePageExternalAccounts)!.queues,
+        same(dataOf(tester, HomePageReviewQueue)!.queues));
 
     // The review queue goes on by itself after the cards are switched off.
     update(() => showCards = false);
