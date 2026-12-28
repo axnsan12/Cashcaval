@@ -88,6 +88,10 @@ class RecentlyAddedTransactionInfo {
   int loopCount = 2;
   bool isRunningAnimation = false;
 
+  /// What the row of a transaction shows of the flash, or null for a row that doesn't flash.
+  (bool, bool, int)? of(String pk) =>
+      pk == transactionPk ? (shouldAnimate, isRunningAnimation, loopCount) : null;
+
   void triggerAnimation() {
     shouldAnimate = false;
     isRunningAnimation = true;
@@ -911,7 +915,9 @@ class TransactionEntry extends StatelessWidget {
                       .contains(transactionAfter?.transactionPk);
               double borderRadius = getPlatform() == PlatformOS.isIOS ? 7 : 12;
               return expansionBuilder((expanded) => ValueListenableBuilder(
-                valueListenable: recentlyAddedTransactionInfo,
+                // Every row of the app listens, also those of hidden pages, so a flash builds only its own row again.
+                valueListenable: recentlyAddedTransactionInfo.select(
+                    (controller) => controller.value.of(transaction.transactionPk)),
                 builder: (context, _, __) {
                   Color selectedColor = appStateSettings["materialYou"]
                       ? categoryTintColor == null

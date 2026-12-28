@@ -13,7 +13,7 @@ import 'helpers/external_pages_harness.dart';
 import 'helpers/widget_harness.dart';
 
 // The work that a transaction row leaves out while a list scrolls: searching the tickers of the whole page when it
-// goes, and deriving the app's colors again when it comes.
+// goes, deriving the app's colors again when it comes, and building again when another row flashes.
 
 Transaction _transaction(String pk) => Transaction(
       transactionPk: pk,
@@ -94,6 +94,37 @@ void main() {
     // The rows of a page that is paused are paused too.
     await pumpExternalApp(tester, page(enabled: false));
     expect(_tickersOf(tester, "a").value.enabled, false);
+  });
+
+  testWidgets("a saved transaction flashes, and the other rows aren't built again", (tester) async {
+    phoneScreen(tester, height: 900);
+    await openTestDatabase(tester);
+    await pumpExternalApp(tester, Scaffold(body: Column(children: [_row("a"), _row("b")])));
+    await settle(tester);
+
+    Set<String> flashed = {};
+    Set<Object?> built = {};
+    debugOnRebuildDirtyWidget = (element, _) {
+      element.visitAncestorElements((row) {
+        if (row.widget is! TransactionEntry) return true;
+        built.add((row.widget as TransactionEntry).transaction.transactionPk);
+        return false;
+      });
+    };
+    addTearDown(() => debugOnRebuildDirtyWidget = null);
+    flashTransaction("a");
+    for (int i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      for (String pk in ["a", "b"]) {
+        FlashingContainer row = tester.widget(
+          find.descendant(of: find.byKey(ValueKey(pk)), matching: find.byType(FlashingContainer)).first,
+        );
+        if (row.isAnimating) flashed.add(pk);
+      }
+    }
+    debugOnRebuildDirtyWidget = null;
+    expect(flashed, {"a"});
+    expect(built, {"a"});
   });
 
   testWidgets("the pages of the navigation bar keep their tickers apart", (tester) async {
