@@ -31,6 +31,7 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/cancelledPairs.dart' show pairPickerDays;
 import 'package:budget/struct/external/cleanSlates.dart' show slateOf;
+import 'package:budget/struct/external/duePayments.dart';
 import 'package:budget/struct/external/reconcile.dart' show BalanceRowInput;
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/merge.dart' show dayGap;
@@ -38,6 +39,7 @@ import 'package:budget/struct/external/newRowAsks.dart' show NewRowAsk;
 import 'package:budget/struct/external/notificationRuntime.dart' show newRowAsks;
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/ai/aiSettings.dart' show AiFeature, showsAiFeature;
+import 'package:budget/struct/merchantNames.dart' show textSimilarity;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionLinks.dart' show refundItemsDraft;
@@ -69,6 +71,10 @@ import 'package:provider/provider.dart';
 // How far from the bank row "Link to Existing…" looks at first, in days. Show Older adds a year each time, and a search
 // looks at every day.
 const int reviewLinkWindowDays = 30;
+
+// How many scheduled payments "Link to Existing…" lists before "Show 3 More". A single one more shows as well, because the
+// button takes as much room.
+const int reviewScheduledShown = 5;
 
 // "Card fee · −12.50": a bank row's name and the amount that it shows.
 String reviewRowTitle(
@@ -398,7 +404,15 @@ Future<int> reviewAddSeveral(
 
 // A Cashcaval entry the link picker offers, with the transaction that shows its category.
 class ReviewEntryChoice {
-  const ReviewEntryChoice(this.entry, {this.transaction, this.items = const [], this.pending = false});
+  const ReviewEntryChoice(
+    this.entry, {
+    this.transaction,
+    this.items = const [],
+    this.pending = false,
+    this.nearDue = false,
+    this.sharesName = false,
+    this.gap = 0,
+  });
   final ReviewEntry entry;
   // The plain transaction, for its category icon. Null for a composite.
   final Transaction? transaction;
@@ -406,13 +420,19 @@ class ReviewEntryChoice {
   final List<Transaction> items;
   // Whether linking a bank row marks it paid.
   final bool pending;
+  // Whether a pending entry is due around the day of a bank row (isNearDue).
+  final bool nearDue;
+  // Whether the name of a pending entry shares a word with a bank row.
+  final bool sharesName;
+  // The days between the entry and the nearest bank row.
+  final int gap;
 }
 
 // Returns the Cashcaval entries of the account's wallet within `days` of the bank rows, or of any day without `days`:
 // closest to their summed amount first, then nearest to one of their dates. A row without an amount in the account's
 // currency leaves the dates alone to sort by. Pending entries are among them, by due date, when the money
-// goes the same way. `except` holds entry keys to leave out. `search` keeps the entries whose name or note, or an
-// item's, contains it, or whose amount starts with it.
+// goes the same way and one of the rows can pay them (canPayOn), however far the due date is. `except` holds entry keys
+// to leave out. `search` keeps the entries whose name or note, or an item's, contains it, or whose amount starts with it.
 Future<List<ReviewEntryChoice>> cashcavalEntriesNear(
   FinanceDatabase db,
   ExternalAccount account,
@@ -424,11 +444,11 @@ Future<List<ReviewEntryChoice>> cashcavalEntriesNear(
   List<DateTime> dates = [for (ExternalTransaction x in rows) x.eventDate.justDay()]..sort();
   double? amount = totalOfRows(rows);
   bool? incoming = cameIn(rows);
-  List<Transaction> transactions =
+  List<Transaction> paid =
       await (db.select(db.transactions)..where(
             (t) =>
                 t.walletFk.equals(account.walletFk) &
-                (t.paid.equals(true) | t.type.isNotNull()) &
+                t.paid.equals(true) &
                 (days == null
                     ? const Constant(true)
                     : t.dateCreated.isBiggerOrEqualValue(
@@ -439,10 +459,16 @@ Future<List<ReviewEntryChoice>> cashcavalEntriesNear(
                           )),
           ))
           .get();
+  List<Transaction> pending = [
+    for (Transaction t in await (db.select(db.transactions)..where(
+          (t) => t.walletFk.equals(account.walletFk) & t.paid.equals(false) & t.type.isNotNull(),
+        ))
+        .get())
+      if (isPendingEntry(t) && (days == null || dates.any((day) => canPayOn(t, day, days: days)))) t,
+  ];
   // The transactions of each entry: one, or the items of a composite.
   Map<CashcavalEntryRef, List<Transaction>> parts = {};
-  for (Transaction t in transactions) {
-    if (!t.paid && !isPendingEntry(t)) continue;
+  for (Transaction t in paid.followedBy(pending)) {
     CashcavalEntryRef ref = entryRefOf(t);
     if (!except.contains(entryKey(ref))) parts.putIfAbsent(ref, () => []).add(t);
   }
@@ -451,6 +477,9 @@ Future<List<ReviewEntryChoice>> cashcavalEntriesNear(
       if (ref.compositePk != null) ref,
   });
   SearchQuery query = SearchQuery(search);
+  String rowText = [
+    for (ExternalTransaction x in rows) ...[x.displayName, x.counterparty, x.note],
+  ].nonNulls.join(" ");
   List<ReviewEntryChoice> found = [];
   parts.forEach((ref, items) {
     Transaction first = items.first;
@@ -471,11 +500,11 @@ Future<List<ReviewEntryChoice>> cashcavalEntriesNear(
           ? const []
           : ([...items]..sort((a, b) => (a.compositeOrder ?? 0).compareTo(b.compositeOrder ?? 0))),
       pending: !first.paid,
+      nearDue: !first.paid && dates.any((day) => isNearDue(first, day, days: reviewLinkWindowDays)),
+      sharesName: !first.paid && textSimilarity(resolved.name, rowText) > 0,
+      gap: [for (DateTime day in dates) dayGap(day, resolved.date).abs()].reduce(min),
     ));
   });
-  int gapOf(ReviewEntryChoice c) => [
-    for (ExternalTransaction x in rows) dayGap(x.eventDate, c.entry.resolved.date).abs(),
-  ].reduce(min);
   return found..sort((a, b) {
     int byAmount = amount == null
         ? 0
@@ -483,7 +512,7 @@ Future<List<ReviewEntryChoice>> cashcavalEntriesNear(
             (b.entry.resolved.total - amount).abs(),
           );
     if (byAmount != 0) return byAmount;
-    int byGap = gapOf(a).compareTo(gapOf(b));
+    int byGap = a.gap.compareTo(b.gap);
     return byGap != 0 ? byGap : a.entry.key.compareTo(b.entry.key);
   });
 }
@@ -680,6 +709,8 @@ class _EntryPickerSheetState extends State<_EntryPickerSheet> {
   PickerSort sort = PickerSort.of(PickerSort.entriesKey);
   late List<ReviewEntryChoice> choices = widget.choices;
   int days = reviewLinkWindowDays;
+  // Whether the list shows all scheduled payments, not only the first ones.
+  bool allScheduled = false;
   final PickerExpanded expanded = PickerExpanded();
   late final Listenable changes = Listenable.merge([widget.chosen, expanded]);
   // Counts the loads, so that only the newest one shows.
@@ -779,16 +810,32 @@ class _EntryPickerSheetState extends State<_EntryPickerSheet> {
     bool sameAmount(ReviewEntryChoice c) =>
         total != null && (c.entry.resolved.total - total).abs() < 0.005;
     bool byMatch = sort.field == PickerSortField.bestMatch;
-    // The best matches stand apart, as long as the list goes by them.
-    List<ReviewEntryChoice> best = byMatch ? choices.where(sameAmount).toList() : const [];
+    // The best matches and the scheduled payments stand apart, as long as the list goes by the best match. An
+    // occurrence that is due much later has the amount of the one before it, so the amount alone makes it no best match.
+    bool isBest(ReviewEntryChoice c) => sameAmount(c) && (!c.pending || c.nearDue);
+    List<ReviewEntryChoice> best = byMatch ? choices.where(isBest).toList() : const [];
+    List<ReviewEntryChoice> scheduled = byMatch
+        ? ([
+            for (ReviewEntryChoice c in choices)
+              if (c.pending && !isBest(c)) c,
+          ]..sort((a, b) => _compareScheduled(a, b, sameAmount)))
+        : const [];
     List<ReviewEntryChoice> others = byMatch
         ? [
             for (ReviewEntryChoice c in choices)
-              if (!sameAmount(c)) c,
+              if (!c.pending && !isBest(c)) c,
           ]
         : sort.sorted(choices, date: (c) => c.entry.resolved.date, amount: (c) => c.entry.resolved.total);
     // The chosen entry stays in sight when the days or the search leave it out.
     ReviewEntryChoice? chosen = widget.chosen.value;
+    List<ReviewEntryChoice> shownScheduled =
+        allScheduled || searching || scheduled.length <= reviewScheduledShown + 1
+        ? scheduled
+        : [
+            for ((int, ReviewEntryChoice) c in scheduled.indexed)
+              if (c.$1 < reviewScheduledShown || c.$2.entry.key == chosen?.entry.key) c.$2,
+          ];
+    int hidden = scheduled.length - shownScheduled.length;
     return PopupFramework(
       title: "review-link-title".tr(),
       subtitle: [
@@ -822,7 +869,16 @@ class _EntryPickerSheetState extends State<_EntryPickerSheet> {
             children: [
               if (best.isNotEmpty) PickerSectionTitle("best-match".tr()),
               for (ReviewEntryChoice c in best) rowsOf(c, sameAmount: true),
-              if (best.isNotEmpty && others.isNotEmpty) PickerSectionTitle("other-transactions".tr()),
+              if (scheduled.isNotEmpty) PickerSectionTitle("scheduled".tr()),
+              for (ReviewEntryChoice c in shownScheduled) rowsOf(c, sameAmount: sameAmount(c)),
+              if (hidden > 0)
+                PickerShowMore(
+                  buttonKey: const ValueKey("review-link-more-scheduled"),
+                  text: "show-n-more".tr(args: [hidden.toString()]),
+                  onTap: () => setState(() => allScheduled = true),
+                ),
+              if ((best.isNotEmpty || scheduled.isNotEmpty) && others.isNotEmpty)
+                PickerSectionTitle("other-transactions".tr()),
               for (ReviewEntryChoice c in others) rowsOf(c, sameAmount: sameAmount(c)),
             ],
             end: searching
@@ -836,6 +892,23 @@ class _EntryPickerSheetState extends State<_EntryPickerSheet> {
       ),
     );
   }
+}
+
+// Compares two scheduled payments by how well a bank row fits them: those that share a word with it first, then those of
+// the same amount, then the one that is due nearest to it. Any other amount says little, because a bill can be scheduled at
+// 0 or at a rough amount.
+int _compareScheduled(
+  ReviewEntryChoice a,
+  ReviewEntryChoice b,
+  bool Function(ReviewEntryChoice c) sameAmount,
+) {
+  int yesFirst(bool x, bool y) => (x ? 0 : 1).compareTo(y ? 0 : 1);
+  int byName = yesFirst(a.sharesName, b.sharesName);
+  if (byName != 0) return byName;
+  int byAmount = yesFirst(sameAmount(a), sameAmount(b));
+  if (byAmount != 0) return byAmount;
+  int byGap = a.gap.compareTo(b.gap);
+  return byGap != 0 ? byGap : a.entry.key.compareTo(b.entry.key);
 }
 
 // A Cashcaval entry in a list: its category icon (a receipt for a composite), name, date and amount. A

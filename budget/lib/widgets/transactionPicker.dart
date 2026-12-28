@@ -497,9 +497,11 @@ class PickerFooter extends StatelessWidget {
       );
 }
 
-// The end of a list, like View All Transactions under the ones of the app. Widens the days that the list covers.
-class PickerShowOlder extends StatelessWidget {
-  const PickerShowOlder({required this.onTap, super.key});
+// A small button in a list that shows more rows, like View All Transactions under the lists of the app.
+class PickerShowMore extends StatelessWidget {
+  const PickerShowMore({required this.buttonKey, required this.text, required this.onTap, super.key});
+  final Key buttonKey;
+  final String text;
   final VoidCallback onTap;
 
   @override
@@ -507,12 +509,22 @@ class PickerShowOlder extends StatelessWidget {
         padding: const EdgeInsetsDirectional.only(top: 7),
         child: Center(
           child: LowKeyButton(
-            key: const ValueKey("link-show-older"),
-            text: "show-older".tr(),
+            key: buttonKey,
+            text: text,
             // Without Material You, the usual colour of the button is the one of a sheet.
             color: appStateSettings["materialYou"] == true ? null : getColor(context, "lightDarkAccentHeavy"),
             onTap: onTap,
           ),
         ),
       );
+}
+
+// The end of a list. Widens the days that the list covers.
+class PickerShowOlder extends StatelessWidget {
+  const PickerShowOlder({required this.onTap, super.key});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) =>
+      PickerShowMore(buttonKey: const ValueKey("link-show-older"), text: "show-older".tr(), onTap: onTap);
 }
