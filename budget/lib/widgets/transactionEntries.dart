@@ -12,6 +12,7 @@ import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/incomeAmountArrow.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
+import 'package:budget/widgets/util/sliverWhenNear.dart';
 import 'package:budget/widgets/viewAllTransactionsButton.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/pages/openTransaction.dart';
@@ -637,37 +638,42 @@ class _TransactionEntriesState extends State<TransactionEntries> {
                     widgetsOut.add(
                         SliverToBoxAdapter(child: pastTransactionsDivider));
                   widgetsOut.add(
-                    SliverStickyHeader(
-                      header: Transform.translate(
-                          offset: Offset(0, -1),
-                          child: transactionListForDay.length > 0
-                              ? widget.includeDateDivider == false
-                                  ? SizedBox.shrink()
-                                  : dateDividerWidget
-                              : SizedBox.shrink()),
-                      sticky: true,
-                      sliver:
-                          SliverImplicitlyAnimatedList<TransactionWithCategory>(
-                        spawnIsolate: false,
-                        items: transactionListForDay,
-                        itemKey: (item) => ValueKey(item.transaction.transactionPk),
-                        areItemsTheSame: (a, b) =>
-                            a.transaction.transactionPk ==
-                            b.transaction.transactionPk,
-                        insertDuration: Duration(milliseconds: 500),
-                        removeDuration: Duration(milliseconds: 500),
-                        updateDuration: Duration(milliseconds: 500),
-                        itemBuilder: (BuildContext context,
-                            Animation<double> animation,
-                            TransactionWithCategory item,
-                            int index) {
-                          return SizeFadeTransition(
-                            sizeFraction: 0.7,
-                            curve: Curves.easeInOut,
-                            animation: animation,
-                            child: createTransactionEntry(item, enableFutureTransactionsDivider),
-                          );
-                        },
+                    SliverWhenNear(
+                      key: ValueKey(currentTransactionDate),
+                      // A heading and rows of two lines.
+                      extent: 35.0 + 60 * transactionListForDay.length,
+                      sliver: SliverStickyHeader(
+                        header: Transform.translate(
+                            offset: Offset(0, -1),
+                            child: transactionListForDay.length > 0
+                                ? widget.includeDateDivider == false
+                                    ? SizedBox.shrink()
+                                    : dateDividerWidget
+                                : SizedBox.shrink()),
+                        sticky: true,
+                        sliver:
+                            SliverImplicitlyAnimatedList<TransactionWithCategory>(
+                          spawnIsolate: false,
+                          items: transactionListForDay,
+                          itemKey: (item) => ValueKey(item.transaction.transactionPk),
+                          areItemsTheSame: (a, b) =>
+                              a.transaction.transactionPk ==
+                              b.transaction.transactionPk,
+                          insertDuration: Duration(milliseconds: 500),
+                          removeDuration: Duration(milliseconds: 500),
+                          updateDuration: Duration(milliseconds: 500),
+                          itemBuilder: (BuildContext context,
+                              Animation<double> animation,
+                              TransactionWithCategory item,
+                              int index) {
+                            return SizeFadeTransition(
+                              sizeFraction: 0.7,
+                              curve: Curves.easeInOut,
+                              animation: animation,
+                              child: createTransactionEntry(item, enableFutureTransactionsDivider),
+                            );
+                          },
+                        ),
                       ),
                     ),
                   );
