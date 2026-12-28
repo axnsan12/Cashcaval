@@ -384,6 +384,9 @@ class CompositeDraft {
   // `total` and `ownTotal` are then in that currency. It says what the account pays, and `payment` works that out for
   // what the items come to now.
   TransactionCurrency? currency;
+  // The saved item that holds the Not itemized amount, and its place among the items, for a draft that shows it as a
+  // line (`takeOpenItemOut`). It isn't in `items`. The save gives its row what is not itemized then.
+  (CompositeItemDraft, int)? openItem;
   // The rows of items that the app took off the draft because nothing was left in them. The user didn't
   // delete them, so the activity log doesn't offer them.
   Set<String> emptiedPks = {};
@@ -520,6 +523,39 @@ bool isIncomeAsWhole(double total, Iterable<Transaction> items) {
           ? ((b.compositeOrder ?? 0) < (a.compositeOrder ?? 0) ? b : a)
           : (isTransfer(a) ? b : a))
       .income;
+}
+
+// Takes the saved item that holds what is not itemized out of the items of a draft that keeps its total, so that the
+// amount shows as the Not itemized line. It is the first expense or income item without a name, a quantity and a link of
+// its own that goes the way of the total. The line holds what is missing to the total, so an amount against it, such as a
+// discount in a purchase, stays an item, and so does one of 0. The category, tags, people, goal, budgets and link of the
+// item stay with the line.
+void takeOpenItemOut(CompositeDraft draft) {
+  if (!draft.keepTotal || draft.notItemized != 0) return;
+  List<CompositeItemDraft> flows = [
+    for (CompositeItemDraft item in draft.items)
+      if (!item.isTransfer) item
+  ];
+  bool linkedAsWhole = {for (CompositeItemDraft item in flows) item.mainKey}.length == 1;
+  int at = draft.items.indexWhere((item) =>
+      !item.isTransfer &&
+      item.name.trim() == "" &&
+      item.quantity == null &&
+      item.amount != 0 &&
+      item.amount.isNegative == draft.total!.isNegative &&
+      (!item.isLinked || linkedAsWhole));
+  if (at < 0 || draft.items.length < 2) return;
+  CompositeItemDraft open = draft.items.removeAt(at);
+  draft
+    ..openItem = (open, at)
+    ..restCategoryPk = open.categoryPk
+    ..restSubCategoryPk = open.subCategoryPk
+    ..newItemTagPks = [...open.tagPks]
+    ..newItemPersonPks = [...open.personPks]
+    ..newItemGoalAndBudgets = open.goalAndBudgets
+    ..restLinkedTransactionFk = open.linkedTransactionFk
+    ..restLinkedCompositeFk = open.linkedCompositeFk
+    ..restLinkType = open.linkType;
 }
 
 double sumOf(Iterable<double> amounts) =>
@@ -1343,11 +1379,19 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
   if (blocker != null) throw CompositeError(blocker);
   List<CompositeItemDraft> items = [...draft.items];
   double difference = draft.notItemized;
-  if (difference != 0) {
+  CompositeItemDraft? open = draft.openItem?.$1;
+  // An emptied item with a note of its own stays at 0.
+  if (difference != 0 || (open != null && open.note.trim() != "")) {
     CategoryChoice? rest = draft.restCategory;
-    items.add(CompositeItemDraft(
+    items.insert(
+        (draft.openItem?.$2 ?? items.length).clamp(0, items.length), CompositeItemDraft(
+      transactionPk: open?.transactionPk,
+      note: open?.note ?? "",
+      savedAmount: open?.savedAmount,
       amount: difference,
-      kind: difference > 0 ? CompositeItemKind.income : CompositeItemKind.expense,
+      kind: difference > 0 || (difference == 0 && open?.income == true)
+          ? CompositeItemKind.income
+          : CompositeItemKind.expense,
       categoryPk: rest?.categoryPk,
       subCategoryPk: rest?.subCategoryPk,
       tagPks: [...draft.newItemTagPks],
@@ -1356,7 +1400,9 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
       linkedCompositeFk: draft.restLinkedCompositeFk,
       linkType: draft.restLinkType,
     )..takeGoalAndBudgets(goalAndBudgetsOfNewItem(draft)));
-    if (items.last.categoryPk == null) throw CompositeError("item-needs-category");
+    if (rest == null) throw CompositeError("item-needs-category");
+  } else if (open?.transactionPk case String pk) {
+    draft.emptiedPks.add(pk);
   }
   // The items of a linked transaction that is split stay linked with it.
   if (draft.restLinkedTransactionFk != null || draft.restLinkedCompositeFk != null) {

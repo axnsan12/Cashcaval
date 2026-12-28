@@ -6,10 +6,21 @@ import 'package:budget/struct/transactionLinks.dart' show isWholeComposite;
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'helpers/widget_harness.dart';
 
 // The items of a transaction while a page edits them. No page and no saved transaction is needed.
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    // Deleting a transaction keeps a copy in the app's shared preferences.
+    SharedPreferences.setMockInitialValues({});
+    global.sharedPreferences = await SharedPreferences.getInstance();
+    await loadTestSettings({"selectedWalletPk": "card", "exchangeRatesByDate": false});
+  });
 
   CompositeItemDraft item(String name, double amount,
           {String category = "food",
@@ -532,6 +543,153 @@ void main() {
       edit([item("", 0), item("Milk", -84.2)], total: -84.2, category: "food");
       Transaction saved = await items.save(db);
       expect((saved.name, saved.amount), ("Milk", -84.2));
+    });
+  });
+
+  group('a saved transaction', () {
+    late FinanceDatabase db;
+    setUp(() async {
+      db = FinanceDatabase(NativeDatabase.memory());
+      global.database = db;
+      for (String pk in ["card", "pending"]) {
+        await db.into(db.wallets).insert(WalletsCompanion.insert(
+            walletPk: Value(pk), name: pk, order: 0, currency: const Value("ron")));
+      }
+      for (String pk in ["0", "food", "home"]) {
+        await db.into(db.categories).insert(
+            CategoriesCompanion.insert(categoryPk: Value(pk), name: pk, order: 0));
+      }
+      for (String pk in ["weekly", "gift"]) {
+        await db.into(db.tags).insert(TagsCompanion.insert(tagPk: Value(pk), name: pk, order: 0));
+      }
+    });
+    tearDown(() => db.close());
+
+    // Saves a bill with the items, and opens it as the page does.
+    Future<(String, TransactionItems)> saved(List<CompositeItemDraft> list, {double? total}) async {
+      CompositeDraft draft = edit(list, total: total, category: "food")
+        ..name = "FreshMart"
+        ..newItemTagPks = ["weekly"];
+      String pk = (await saveComposite(db, draft))!;
+      return (pk, TransactionItems.saved((await loadCompositeDraft(db, pk))!));
+    }
+
+    Future<List<(String, double, String?)>> rowsOf(String pk) async =>
+        [for (Transaction t in await itemsOf(db, pk)) (t.name, t.amount, t.subCategoryFk)];
+
+    test('shows what is not itemized as before the save, and keeps its row', () async {
+      var (String pk, TransactionItems opened) = await saved([item("Milk", -6.4), item("Soap", -6.9)], total: -84.2);
+      String row = (await itemsOf(db, pk)).firstWhere((t) => t.name == "").transactionPk;
+      expect([for (CompositeItemDraft i in opened.draft.items) i.name], ["Milk", "Soap"]);
+      expect((opened.draft.notItemized, opened.total), (-70.9, -84.2));
+      expect(opened.draft.newItemTagPks, ["weekly"]);
+
+      opened.add(item("Bread", -10));
+      await opened.save(db);
+      Transaction after = (await itemsOf(db, pk)).firstWhere((t) => t.name == "");
+      expect((after.transactionPk, after.amount), (row, -60.9));
+      expect(await db.getTagPksOfTransaction(row), ["weekly"]);
+    });
+
+    test('opened and saved again without a change leaves the same rows', () async {
+      var (String pk, TransactionItems opened) =
+          await saved([item("Milk", -6.4), item("", -70.9), item("Soap", -6.9)], total: -84.2);
+      List<(String, double, String?)> before = await rowsOf(pk);
+      List<String> keys = [for (Transaction t in await itemsOf(db, pk)) t.transactionPk];
+      await opened.save(db);
+      expect(await rowsOf(pk), before);
+      expect([for (Transaction t in await itemsOf(db, pk)) t.transactionPk], keys);
+    });
+
+    test('the row goes when everything is itemized, and stays at 0 when it has a note', () async {
+      for (String note in ["", "Coupon"]) {
+        var (String pk, TransactionItems opened) =
+            await saved([item("Milk", -6.4), item("Soap", -7), item("", -10)..note = note], total: -23.4);
+        opened.add(item("Bread", -10));
+        expect(opened.draft.notItemized, 0);
+        await opened.save(db);
+        expect([for ((String, double, String?) r in await rowsOf(pk)) (r.$1, r.$2)],
+            unorderedEquals([("Milk", -6.4), ("Soap", -7.0), ("Bread", -10.0), if (note != "") ("", 0.0)]));
+      }
+    });
+
+    test('an item without a name that goes against the total stays an item, and the transaction can be saved', () async {
+      for (double sign in [1, -1]) {
+        var (String pk, TransactionItems opened) =
+            await saved([item("Milk", -60 * sign), item("", 10 * sign), item("", 0)..note = "Coupon"], total: -50 * sign);
+        List<(String, double, String?)> before = await rowsOf(pk);
+        expect(opened.draft.items, hasLength(3));
+        expect((opened.draft.notItemized, opened.draft.itemsExceedTotal, opened.blocker), (0, false, null));
+        await opened.save(db);
+        expect(await rowsOf(pk), before);
+      }
+    });
+
+    test('the line is the first item without a name that goes the way of the total', () async {
+      var (String pk, TransactionItems opened) =
+          await saved([item("", 10), item("Milk", -40), item("", -20)], total: -50);
+      List<(String, double, String?)> before = await rowsOf(pk);
+      expect([for (CompositeItemDraft i in opened.draft.items) i.amount], [10, -40]);
+      expect(opened.draft.notItemized, -20);
+      await opened.save(db);
+      expect(await rowsOf(pk), before);
+    });
+
+    test('items that come to a total of 0 can be saved', () async {
+      for (double amount in [10, -10]) {
+        var (String pk, TransactionItems opened) = await saved([item("Milk", -amount), item("", amount)], total: 0);
+        List<(String, double, String?)> before = await rowsOf(pk);
+        expect(opened.blocker, isNull);
+        await opened.save(db);
+        expect(await rowsOf(pk), before);
+      }
+    });
+
+    test('an item without a name stays an item when the total follows the items', () async {
+      var (String _, TransactionItems opened) = await saved([item("Milk", -6.4), item("", -5)]);
+      expect(opened.draft.items, hasLength(2));
+      expect(opened.blocker, isNull);
+    });
+  });
+
+  group('merging', () {
+    test('a saved transfer comes off the total, and an unsaved one goes back in', () {
+      CompositeItemDraft share = item("My share", -45);
+      edit([share, transfer(-135)..transactionPk = "leg"], total: -180);
+      expect((items.merged.amount, items.merged.transfers.length), (-45, 1));
+      edit([share, transfer(-135)], total: -180);
+      expect((items.merged.amount, items.merged.transfers.length), (-180, 0));
+      edit([item("Milk", -6.4), item("Soap", -6.9)], total: -84.2);
+      expect(items.merged.amount, -84.2);
+    });
+
+    test('tags and people of all items stay, and a budget only when they share it', () {
+      edit([
+        item("Milk", -10, tags: ["weekly"], people: ["ana"], budget: "ski", goal: "trip"),
+        item("Skis", -90, tags: ["weekly", "gift"], budget: "home", goal: "trip"),
+      ]);
+      MergedItems merged = items.merged;
+      expect(merged.tagPks, ["weekly", "gift"]);
+      expect(merged.personPks, ["ana"]);
+      expect((merged.budget, merged.goal), ((pk: null, mixed: true), (pk: "trip", mixed: false)));
+      expect(merged.linksDiffer, isFalse);
+    });
+
+    test('different links leave none', () {
+      edit([item("a", 10, link: "one"), item("b", 20, link: "one")]);
+      expect(items.merged.linksDiffer, isFalse);
+      edit([item("a", 10, link: "one"), item("b", 20, link: "two")]);
+      expect(items.merged.linksDiffer, isTrue);
+      edit([item("a", 10, link: "one"), item("b", 20)]);
+      expect(items.merged.linksDiffer, isTrue);
+    });
+
+    test('the list in the note stops where the note is full', () {
+      expect(noteWithItems("Card 4 ", ["Milk · 6.40", "Soap · 6.90"]),
+          (note: "Card 4\nMilk · 6.40\nSoap · 6.90", left: 0));
+      expect(noteWithItems("", ["Milk"]), (note: "Milk", left: 0));
+      expect(noteWithItems("1234", ["567", "8901", "2"], limit: 9), (note: "1234\n567", left: 2));
+      expect(noteWithItems("x" * NOTE_LIMIT, ["Milk"]).left, 1);
     });
   });
 }

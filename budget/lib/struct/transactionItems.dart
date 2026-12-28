@@ -42,6 +42,12 @@ class TransactionItems extends ChangeNotifier {
       .._direction = entered.income;
   }
 
+  // Shows the items of a saved transaction. What is not itemized is a line, as before the save.
+  factory TransactionItems.saved(CompositeDraft draft) {
+    takeOpenItemOut(draft);
+    return TransactionItems(draft).._onPage = true;
+  }
+
   final CompositeDraft draft;
 
   // Takes over the fields that a page has for the whole transaction. `entered` is the transaction as the page would save
@@ -339,6 +345,39 @@ class TransactionItems extends ChangeNotifier {
     notifyListeners();
   }
 
+  // What the transaction is without its items, when they are merged into it (docs/features/transaction-editor.md §5.4).
+  // Nothing changes here. A saved transfer stays a transfer, so its amount comes off the total, and the money of one that
+  // was never saved is still in the transaction.
+  MergedItems get merged {
+    List<CompositeItemDraft> transfers = [
+      for (CompositeItemDraft item in draft.items)
+        if (item.isTransfer && item.transactionPk != null) item
+    ];
+    bool open = hasOpenAmount(draft);
+    Set<String?> links = {
+      for (CompositeItemDraft item in _flows) item.mainKey,
+      if (draft.notItemized != 0)
+        draft.restLinkedTransactionFk ??
+            (draft.restLinkedCompositeFk == null ? null : wholeCompositeKey(draft.restLinkedCompositeFk!)),
+    };
+    return MergedItems(
+      amount: sumOf([total, for (CompositeItemDraft item in transfers) -item.amount]),
+      transfers: transfers,
+      tagPks: {
+        for (CompositeItemDraft item in _flows) ...item.tagPks,
+        if (open) ...draft.newItemTagPks,
+      }.toList(),
+      personPks: {
+        for (CompositeItemDraft item in _flows) ...item.personPks,
+        if (open) ...draft.newItemPersonPks,
+      }.toList(),
+      budget: budget,
+      goal: goal,
+      excludedBudgetPks: excludedBudgetPks,
+      linksDiffer: links.length > 1,
+    );
+  }
+
   // Takes categories that are gone off the draft. The transaction then follows its items again, as it does in the
   // database, and so does the Not itemized amount. `mains` holds the keys of every main category.
   void dropDeletedCategories(Set<String> mains) {
@@ -363,4 +402,41 @@ class TransactionItems extends ChangeNotifier {
             .singleWhere((pk) => !draft.emptiedPks.contains(pk));
     return (await mainTransaction(db, key))!;
   }
+}
+
+// The transaction that the items leave when they are merged.
+class MergedItems {
+  const MergedItems({
+    required this.amount,
+    required this.transfers,
+    required this.tagPks,
+    required this.personPks,
+    required this.budget,
+    required this.goal,
+    required this.excludedBudgetPks,
+    required this.linksDiffer,
+  });
+  final double amount;
+  // The saved transfers, which stay transfers of their own.
+  final List<CompositeItemDraft> transfers;
+  // The tags and people of all items.
+  final List<String> tagPks;
+  final List<String> personPks;
+  // The budget and the goal that all items have. Different ones leave none.
+  final SharedChoice budget;
+  final SharedChoice goal;
+  final List<String> excludedBudgetPks;
+  // Whether the items are linked to different transactions. No link stays then.
+  final bool linksDiffer;
+}
+
+// Adds `lines`, one for each item, to a note as long as they fit in it. Returns the note, and how many don't fit.
+({String note, int left}) noteWithItems(String note, List<String> lines, {int limit = NOTE_LIMIT}) {
+  String result = note.trim();
+  for (int i = 0; i < lines.length; i++) {
+    String next = result == "" ? lines[i] : result + "\n" + lines[i];
+    if (next.length > limit) return (note: result, left: lines.length - i);
+    result = next;
+  }
+  return (note: result, left: 0);
 }
