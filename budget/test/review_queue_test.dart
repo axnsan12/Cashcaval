@@ -335,6 +335,10 @@ void main() {
       findsOneWidget,
     );
     expect(find.text("Linked automatically: same amount, same day, names agree"), findsOneWidget);
+    // Outside a picker, the entry has no room for a radio button beside its amount.
+    Finder entry = find.byKey(const ValueKey("external-in-cashcaval-entry"));
+    Rect amount = tester.getRect(find.descendant(of: entry, matching: find.textContaining("23.40")).last);
+    expect(tester.getRect(entry).right - amount.right, closeTo(4, 0.5));
     await tapKey(tester, "external-in-cashcaval-unlink");
     ExternalMatchDecision? decision = await dbWork(tester, () => f.decisionOf("ZIPRIDE"));
     expect(decision?.rejectedEntryRefs, contains("t:zip"));

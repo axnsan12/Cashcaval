@@ -734,6 +734,7 @@ class _EntryPickerSheetState extends State<_EntryPickerSheet> {
                 account: widget.account,
                 transaction: item,
                 category: widget.categories[item.categoryFk],
+                keepControlRoom: true,
                 onTap: () => choose(choice),
               ),
             ),
@@ -820,6 +821,7 @@ class ReviewEntryRow extends StatelessWidget {
     this.category,
     this.sameAmount = false,
     this.control,
+    this.keepControlRoom = false,
     this.onTap,
     super.key,
   });
@@ -833,6 +835,7 @@ class ReviewEntryRow extends StatelessWidget {
   final bool sameAmount;
   // Shows whether the row is chosen, in a list to choose from (PickerRow).
   final PickerControl? control;
+  final bool keepControlRoom;
   final VoidCallback? onTap;
 
   @override
@@ -858,6 +861,7 @@ class ReviewEntryRow extends StatelessWidget {
           : getColor(context, total < 0 ? "expenseAmount" : "incomeAmount"),
       amountNote: entryOriginalText(context, entry.resolved),
       control: control,
+      keepControlRoom: keepControlRoom,
       onTap: onTap,
     );
   }

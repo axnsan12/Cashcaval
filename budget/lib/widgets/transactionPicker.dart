@@ -199,7 +199,7 @@ class PickerRow extends StatelessWidget {
   // The room before the icon, like that of a selected row in a list of transactions (TransactionEntry). The control
   // leaves about as much at the end.
   static const double startPadding = 10;
-  // The room for `control`. A row without one keeps it, so that the amounts line up.
+  // The room for `control`.
   static const double controlWidth = 36;
 
   const PickerRow({
@@ -213,6 +213,7 @@ class PickerRow extends StatelessWidget {
     this.highlight = "",
     this.amountNote,
     this.control,
+    this.keepControlRoom = false,
     super.key,
   });
 
@@ -230,12 +231,16 @@ class PickerRow extends StatelessWidget {
   final String? amountNote;
   // Whether the row is chosen. Without one, the row can't be chosen by itself.
   final PickerControl? control;
+  // Leaves the room of `control` free when there is none, so that the amounts of a picker line up. A row outside a
+  // picker reaches the edges.
+  final bool keepControlRoom;
 
   @override
   Widget build(BuildContext context) {
     ColorScheme colors = Theme.of(context).colorScheme;
     // A tint shows the one row that is chosen. Check boxes say it by themselves.
     bool selected = control != null && control!.checked && !control!.several;
+    bool inPicker = control != null || keepControlRoom;
     Color faint = selected
         ? colors.onSecondaryContainer.withValues(alpha: 0.7)
         : getColor(context, "textLight");
@@ -244,7 +249,7 @@ class PickerRow extends StatelessWidget {
       borderRadius: 12,
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsetsDirectional.only(start: startPadding, end: 4, top: 6, bottom: 6),
+        padding: EdgeInsetsDirectional.only(start: inPicker ? startPadding : 4, end: 4, top: 6, bottom: 6),
         child: Row(
           children: [
             categoryPk != null
@@ -315,7 +320,7 @@ class PickerRow extends StatelessWidget {
                 ),
               ),
             ),
-            SizedBox(width: controlWidth, child: Center(child: control)),
+            if (inPicker) SizedBox(width: controlWidth, child: Center(child: control)),
           ],
         ),
       ),
