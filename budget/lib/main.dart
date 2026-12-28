@@ -2,6 +2,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/accountsPage.dart';
 import 'package:budget/struct/appRestart.dart' show setStartScreenTheme;
 import 'package:budget/struct/external/matchRunner.dart' show startExternalMatching;
+import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/struct/cashewApp.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/exchangeRateUpdates.dart';
@@ -91,7 +92,8 @@ void main() async {
     showMoveFromCashewGuide =
         await shouldShowMoveFromCashewGuide(appStateSettings);
     // Cashcaval: pairs bank rows with Cashcaval transactions in the background.
-    startExternalMatching(database);
+    // Cashcaval: then gets the review queues ready for the next screen that shows them.
+    startExternalMatching(database, afterRun: ReviewStore.of(database).keepReady);
     // Cashcaval: keeps the exchange rates current in the background, also before onboarding ends.
     if (!isDatabaseCorrupted) exchangeRateUpdates.start();
     // Cashcaval: reads the notifications of bank and wallet apps on Android, without holding up the start.

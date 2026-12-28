@@ -253,6 +253,13 @@ class ReviewStore {
     return question.answer.future;
   }
 
+  // Brings the queues of every account up to date, so that the next screen opens with them. The web app leaves it to
+  // the screens, because it has only one thread.
+  Future<void> keepReady() async {
+    if (!await canReadInBackground(_db)) return;
+    await _ask((accountPk: null, walletPk: null, beforeSlate: null), _freshToKeep);
+  }
+
   void _join(_Listener listener) {
     ReviewQueues? last = _lastOf(listener.scope);
     DateTime oldest = DateTime.now().subtract(_freshToOpen);

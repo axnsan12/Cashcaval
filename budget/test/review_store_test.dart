@@ -225,6 +225,18 @@ void main() {
     expect(card.last.queues.single.queue.balances.input.cashcaval.map((k) => k.key), containsAll(["ride", "kiosk"]));
   });
 
+  test("a matching run reads the account's transactions for the balance check once", () async {
+    int reads() => queries.selects.where((sql) => sql.contains("FROM transactions WHERE wallet_fk = ?")).length;
+    // With changes to write, and without.
+    await f.notify([MatchingFixture.row(day(8), -50, "Museum")]);
+    await f.cashcaval("museum", "Museum", -50, day(8));
+    for (int writes in [1, 0]) {
+      queries.selects.clear();
+      expect((await f.run()).writes, writes);
+      expect(reads(), 1);
+    }
+  });
+
   group("a recording", () {
     Future<List<String>> names() async => [
           for (Transaction t in await (f.db.select(f.db.transactions)

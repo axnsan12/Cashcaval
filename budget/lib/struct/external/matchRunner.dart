@@ -3,8 +3,9 @@ import 'dart:async';
 import 'package:budget/database/tables.dart';
 import 'package:budget/database/transferLinks.dart' show transferSideKeys;
 import 'package:budget/struct/compositeCurrency.dart' show currencyOfItems;
-import 'package:budget/struct/compositeTransactions.dart' show isIncomeAsWhole;
+import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, isIncomeAsWhole;
 import 'package:budget/struct/databaseGlobal.dart' show database;
+import 'package:budget/struct/external/backgroundReads.dart';
 import 'package:budget/struct/external/cancelledPairs.dart' show namesCounterpart, pairableEntries;
 import 'package:budget/struct/external/cleanSlates.dart';
 import 'package:budget/struct/external/entryCallbacks.dart';
@@ -12,6 +13,7 @@ import 'package:budget/struct/external/linkState.dart'
     show AccountLinkState, existingEntryKeys, loadLinkState, openWithoutEntry;
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart';
+import 'package:budget/struct/external/recordedReads.dart';
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/settlement.dart';
 import 'package:budget/struct/external/slateKeys.dart';
@@ -505,15 +507,32 @@ Future<Map<String, ExternalMatch>> proposalsFor(FinanceDatabase db, SlateStretch
   };
 }
 
-// Runs the engine for one account and writes the rows that changed, then keeps the statement rates
-// of automatic links and the balance corrections of the clean slates in step. Returns what it wrote.
-Future<MatchRunResult> runMatchingForAccount(FinanceDatabase db, String accountPk,
-    {DateTime? now}) async {
+// What the engine finds for an account, before anything is written.
+class _MatchPlan {
+  const _MatchPlan({
+    required this.account,
+    required this.balances,
+    required this.changed,
+    required this.unlinked,
+  });
+  final ExternalAccount account;
+  final BalanceCheckData balances;
+  // The outcomes that differ from the stored matches, by external transaction.
+  final Map<String, MatchOutcome> changed;
+  // The entries that lose their automatic link.
+  final List<CashcavalEntryRef> unlinked;
+
+  // Whether a clean slate has a balance, which only a balance correction makes Cashcaval's account agree with.
+  bool get correctsSlates => balances.input.balances.any((b) => b.cleanSlate && !b.startOnly);
+}
+
+// Loads what an account's run needs and runs the engine. Returns null when the account or its wallet is gone.
+Future<_MatchPlan?> _planOf(FinanceDatabase db, String accountPk, DateTime? now) async {
   ExternalAccount? account = await db.externalAccountsDao.getAccount(accountPk);
-  if (account == null) return const MatchRunResult(writes: 0, changedExternals: {});
+  if (account == null) return null;
   BalanceCheckData balances = await loadBalanceCheck(db, account, now: now);
   MatchInput? input = await loadMatchInput(db, accountPk, now: now, balances: balances);
-  if (input == null) return const MatchRunResult(writes: 0, changedExternals: {});
+  if (input == null) return null;
   Set<String> beforeSlate = balances.reconciler.lines.beforeSlate;
   Map<String, MatchOutcome> outcomes = await _run(input);
   Map<String, ExternalMatch> stored = {
@@ -540,49 +559,115 @@ Future<MatchRunResult> runMatchingForAccount(FinanceDatabase db, String accountP
       outcomes[m.key] = MatchOutcome.none;
     }
   }
-  DateTime written = DateTime.now();
-  Set<String> changed = {};
-  Set<String> autoBefore = {
-    for (ExternalMatch m in stored.values)
-      if (m.kind == ExternalMatchKind.autoLinked) m.externalTransactionFk,
+  Map<String, MatchOutcome> changed = {
+    for (MapEntry<String, MatchOutcome> o in outcomes.entries)
+      if (stored[o.key] case ExternalMatch? current
+          when current == null ? o.value.kind != ExternalMatchKind.none : _outcomeOf(current) != o.value)
+        o.key: o.value,
   };
-  for (MapEntry<String, MatchOutcome> o in outcomes.entries) {
-    ExternalMatch? current = stored[o.key];
-    if (current == null ? o.value.kind != ExternalMatchKind.none : _outcomeOf(current) != o.value) {
-      changed.add(o.key);
-    }
-  }
-  if (changed.isNotEmpty) {
-    await db.batch((batch) => batch.insertAllOnConflictUpdate(db.externalMatches, [
-          for (String pk in changed) _companionOf(accountPk, pk, outcomes[pk]!, written),
-        ]));
-  }
-  // Automatic links that went give the bank's rate back. Every linked row with amounts from a
-  // statement, a booked bank row or an API keeps its entry's rate in step, also after an import
-  // changed those amounts.
-  for (String pk in changed) {
-    ExternalMatch? before = stored[pk];
-    if (autoBefore.contains(pk) &&
-        before?.entryRef != null &&
-        (outcomes[pk]!.kind != ExternalMatchKind.autoLinked ||
-            outcomes[pk]!.entryKey != entryKey(before!.entryRef!)) &&
-        !settled.contains(pk)) {
-      await clearStatementRateOf(db, before!.entryRef!);
-    }
-  }
+  return _MatchPlan(
+    account: account,
+    balances: balances,
+    changed: changed,
+    unlinked: [
+      for (MapEntry<String, MatchOutcome> o in changed.entries)
+        if (stored[o.key] case ExternalMatch(kind: ExternalMatchKind.autoLinked, entryRef: CashcavalEntryRef entry)
+            when !settled.contains(o.key) &&
+                (o.value.kind != ExternalMatchKind.autoLinked || o.value.entryKey != entryKey(entry)))
+          entry,
+    ],
+  );
+}
+
+// Brings what follows from an account's links up to date: the statement rates of its entries, the payments in another
+// currency that the bank's amount settles, and the balance corrections of the clean slates. `links` and `balances` are
+// those of the account when the caller has them. Returns how many payments and corrections it wrote.
+Future<int> _followLinks(
+  FinanceDatabase db,
+  ExternalAccount account, {
+  required bool correctsSlates,
+  AccountLinkState? links,
+  BalanceCheckData? balances,
+  DateTime? now,
+}) async {
+  // Every linked row with amounts from a statement, a booked bank row or an API keeps its entry's rate in step, also
+  // after an import changed those amounts.
   for (ExternalTransaction x in await (db.select(db.externalTransactions)
-        ..where((x) => x.externalAccountFk.equals(accountPk) & x.originalAmount.isNotNull()))
+        ..where((x) =>
+            x.externalAccountFk.equals(account.externalAccountPk) & x.originalAmount.isNotNull()))
       .get()) {
     if (statementAmountsOf(x) != null) await syncStatementRate(db, x.externalTransactionPk);
   }
-  // The bank's amounts reach the payments in another currency that they are linked to.
-  AccountLinkState links = changed.isEmpty ? balances.linkState : await loadLinkState(db, account);
-  int settledPayments = await settlePayments(db, links);
+  links ??= await loadLinkState(db, account);
+  int settled = await settlePayments(db, links);
+  if (!correctsSlates) return settled + await writeSlateCorrections(db, null);
   // The links decide which entries a clean slate holds, so the corrections come after them.
-  if (changed.isNotEmpty || settledPayments > 0) balances = await loadBalanceCheck(db, account, now: now);
-  int corrections = await writeSlateCorrections(db, balances);
-  return MatchRunResult(
-      writes: changed.length + settledPayments + corrections, changedExternals: changed);
+  if (balances == null || settled > 0) {
+    balances = await loadBalanceCheck(db, account, now: now, linkState: links);
+  }
+  return settled + await writeSlateCorrections(db, balances);
+}
+
+// Returns the work that makes an account's plan. With `tryRest`, it also finds out whether a run would write nothing
+// at all, and then returns no plan.
+Future<_MatchPlan?> Function(ReadSession session) _planJob(String accountPk, DateTime? now,
+        {required bool tryRest}) =>
+    (session) async {
+      var (_MatchPlan? plan, _) = await session.record(() => _planOf(session.db, accountPk, now));
+      if (plan == null || !tryRest || plan.changed.isNotEmpty) return plan;
+      bool idle = await session.writesNothing(() => _followLinks(
+            session.db,
+            plan.account,
+            correctsSlates: plan.correctsSlates,
+            links: plan.balances.linkState,
+            balances: plan.balances,
+            now: now,
+          ));
+      return idle ? null : plan;
+    };
+
+// Returns the work that finds out whether nothing follows from the links that were just written.
+Future<bool> Function(ReadSession session) _nothingFollows(
+        ExternalAccount account, DateTime? now, bool correctsSlates) =>
+    (session) => session.writesNothing(
+        () => _followLinks(session.db, account, correctsSlates: correctsSlates, now: now));
+
+// Runs the engine for one account and writes the rows that changed, then keeps the statement rates
+// of automatic links and the balance corrections of the clean slates in step. Returns what it wrote.
+//
+// On Android, reading and computing happen in another isolate (§7.10). It also tries whether anything would be
+// written, so most runs do nothing on the UI thread.
+Future<MatchRunResult> runMatchingForAccount(FinanceDatabase db, String accountPk,
+    {DateTime? now}) async {
+  bool background = await canReadInBackground(db);
+  _MatchPlan? plan = await runReads(db, _planJob(accountPk, now, tryRest: background));
+  if (plan == null) return const MatchRunResult(writes: 0, changedExternals: {});
+  Map<String, MatchOutcome> changed = plan.changed;
+  if (changed.isNotEmpty) {
+    DateTime written = DateTime.now();
+    await db.batch((batch) => batch.insertAllOnConflictUpdate(db.externalMatches, [
+          for (MapEntry<String, MatchOutcome> o in changed.entries)
+            _companionOf(accountPk, o.key, o.value, written),
+        ]));
+  }
+  // Automatic links that went give the bank's rate back.
+  for (CashcavalEntryRef entry in plan.unlinked) {
+    await clearStatementRateOf(db, entry);
+  }
+  int followed = 0;
+  if (changed.isEmpty ||
+      !background ||
+      !await runReads(db, _nothingFollows(plan.account, now, plan.correctsSlates))) {
+    followed = await _followLinks(
+      db,
+      plan.account,
+      correctsSlates: plan.correctsSlates,
+      links: changed.isEmpty ? plan.balances.linkState : null,
+      balances: changed.isEmpty ? plan.balances : null,
+      now: now,
+    );
+  }
+  return MatchRunResult(writes: changed.length + followed, changedExternals: changed.keys.toSet());
 }
 
 // Returns the keys of the external transactions of an account that the engine would link with a Cashcaval entry by
@@ -596,11 +681,28 @@ Future<Set<String>> linkedByMatching(FinanceDatabase db, String accountPk) async
   };
 }
 
+// Returns the work that looks for the first of some accounts for which a run would write something, and returns how
+// many come before it.
+Future<int> Function(ReadSession session) _countIdle(List<String> accountPks) => (session) async {
+      for (int i = 0; i < accountPks.length; i++) {
+        if (await _planJob(accountPks[i], null, tryRest: true)(session) != null) return i;
+        session.forget();
+      }
+      return accountPks.length;
+    };
+
 // Runs the engine for every external account. Returns whether it wrote anything.
 Future<bool> runMatchingForAll(FinanceDatabase db) async {
   bool wrote = false;
-  for (ExternalAccount account in await db.externalAccountsDao.getAccounts()) {
-    MatchRunResult result = await runMatchingForAccount(db, account.externalAccountPk);
+  bool background = await canReadInBackground(db);
+  List<String> left = [
+    for (ExternalAccount account in await db.externalAccountsDao.getAccounts()) account.externalAccountPk,
+  ];
+  while (left.isNotEmpty) {
+    // One isolate looks through all the accounts that have nothing to write.
+    if (background) left = left.sublist(await runReads(db, _countIdle(left)));
+    if (left.isEmpty) break;
+    MatchRunResult result = await runMatchingForAccount(db, left.removeAt(0));
     wrote = wrote || result.writes > 0;
   }
   return wrote;
@@ -609,10 +711,12 @@ Future<bool> runMatchingForAll(FinanceDatabase db) async {
 // Watches the tables the engine reads and runs it 2 seconds after the last change. A change that
 // arrives during a run schedules one more run after it.
 class MatchScheduler {
-  MatchScheduler(this.db, {this.delay = const Duration(seconds: 2)});
+  MatchScheduler(this.db, {this.delay = const Duration(seconds: 2), this.afterRun});
 
   final FinanceDatabase db;
   final Duration delay;
+  // Runs after each run, once the matches are up to date.
+  final Future<void> Function()? afterRun;
   StreamSubscription<Set<TableUpdate>>? _subscription;
   Timer? _timer;
   bool _running = false;
@@ -651,6 +755,7 @@ class MatchScheduler {
     _again = false;
     try {
       await runMatchingForAll(db);
+      await afterRun?.call();
     } catch (e) {
       print("Matching failed: " + e.toString());
     } finally {
@@ -670,10 +775,10 @@ MatchScheduler? matchScheduler;
 
 // Starts matching for the app's database: the scheduler that watches its tables, and the composite
 // hooks that keep links when the user splits or merges an entry. A first run follows shortly, so
-// rows that arrived while the app was closed get their matches.
-void startExternalMatching(FinanceDatabase db) {
+// rows that arrived while the app was closed get their matches. `afterRun` runs after each run.
+void startExternalMatching(FinanceDatabase db, {Future<void> Function()? afterRun}) {
   matchScheduler?.stop();
-  matchScheduler = MatchScheduler(db)
+  matchScheduler = MatchScheduler(db, afterRun: afterRun)
     ..start()
     ..schedule();
   registerExternalEntryCallbacks(() => database, onChange: () => matchScheduler?.schedule());

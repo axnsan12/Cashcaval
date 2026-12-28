@@ -61,15 +61,16 @@ Future<Set<String>> rowsBeforeSlate(
 
 // Brings the balance corrections of an account's clean slates up to date (§7.9.5): one transaction for each
 // clean slate whose balance the Cashcaval account doesn't reach by itself. Writes only what changes, so a
-// second run finds nothing to do. Returns how many corrections it wrote or deleted.
-Future<int> writeSlateCorrections(FinanceDatabase db, BalanceCheckData data) async {
+// second run finds nothing to do. Without `data`, for an account that has no clean slate with a balance, it only deletes
+// the corrections whose clean slate is gone. Returns how many corrections it wrote or deleted.
+Future<int> writeSlateCorrections(FinanceDatabase db, BalanceCheckData? data) async {
   Map<String, Transaction> stored = {
     for (Transaction t in await (db.select(db.transactions)
           ..where((t) => t.transactionPk.like(correctionPrefix + "%")))
         .get())
       t.transactionPk: t,
   };
-  Map<String, double> wanted = data.reconciler.slateCorrections();
+  Map<String, double> wanted = data?.reconciler.slateCorrections() ?? const {};
   int writes = 0;
   for (MapEntry<String, double> c in wanted.entries) {
     String pk = correctionKey(c.key);
@@ -80,7 +81,7 @@ Future<int> writeSlateCorrections(FinanceDatabase db, BalanceCheckData data) asy
       writes++;
       continue;
     }
-    DateTime date = data.input.balances.firstWhere((b) => b.key == c.key).time;
+    DateTime date = data!.input.balances.firstWhere((b) => b.key == c.key).time;
     // The database keeps whole seconds.
     date = DateTime(date.year, date.month, date.day, date.hour, date.minute, date.second);
     if (current != null &&

@@ -2588,8 +2588,12 @@ A decision runs the engine for its account at once, so the queue shows the next 
 runs it for every account after consolidation, and the results go up with the sync. Otherwise a
 watch on transactions, composites, external transactions, decisions, balances and external accounts runs it
 2 seconds after the last change; the composite plan's split and merge callbacks (§9) commit with the
-split or merge. Runs with more than 400 external transactions, such as two years of PSD2 history,
-compute the passes on a background isolate (`compute`; in place on the web).
+split or merge.
+
+On Android a run reads its inputs and computes the passes in an isolate of its own (§7.10). The UI isolate only
+writes the rows that changed. The isolate also tries out what follows the matches, with writes refused: the
+statement rates, the bank's amounts and the balance corrections. Most runs change nothing, and then the UI isolate does
+nothing. The runs for every account after a change share one isolate until one of them has something to write.
 
 #### 7.4.6 Conflicts
 
@@ -3410,7 +3414,8 @@ one result per account, which the `ReviewStore` (`reviewStore.dart`) keeps. The 
 
 **A screen opens with the last result**, in its first frame. The store then checks whether it still holds, and the screen
 changes only when it doesn't. The review page then moves to the segment that it would have opened on with the new result,
-unless the user has touched it. The last results stay in memory after their screens close.
+unless the user has touched it. The last results stay in memory after their screens close. On Android the store also
+brings them up to date after each matching run (§7.4.5), so a queue is usually ready before the user opens it.
 
 **A result is worked out again only when what it read has changed.** A write names the table that changed, not the
 account. So a `ReadSession` (`recordedReads.dart`) records each query of the computation with a fingerprint of the rows
@@ -3447,7 +3452,7 @@ work runs in place and lets the page draw before each query.
 | Notification processing | App start and resume, and each notification while the app runs; otherwise a one-time job | Per notification; the job batches 10 seconds | §8.3 |
 | API fetch, per service | App start when the last fetch is over an hour old; WorkManager every 12 hours | At most 2 background fetches a day | Network connected |
 | Renewal reminders | Local notifications scheduled at `valid_until` minus 14, 7 and 1 days | 3 per consent | Rescheduled after each renewal |
-| Consolidation and matching | After imports and syncs | — | UI isolate; large runs in `Isolate.run` |
+| Consolidation and matching | After imports and syncs | — | UI isolate; matching reads and computes in an isolate of its own (§7.10) |
 | Statement upload, scan, readings, Gemini requests | User only | — | — |
 | Statement file upload | Right after an import, then as for attachments ([storage.md](storage.md) §8) | Once per file | Network connected |
 
