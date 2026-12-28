@@ -972,8 +972,8 @@ linked entry. The rows of the entry then come first and are checked already.
   entry down, as Change does.
 - A search by merchant or amount finds rows of any day. A picked row stays in the list after the search.
 - Chips set the order: Best match (the same amount first, then rows that no entry has, then the nearest day), Date or
-  Amount. A second tap turns
-  Date and Amount around. The order stays for the next time.
+  Amount. The same amount is the entry's total, or what its linked rows leave open of it (§5.6). A second tap turns Date
+  and Amount around. The order stays for the next time.
 - One picked row links to the entry, several link as a group. With rows linked before, the button is Save Changes, and
   a row that is unchecked is unlinked. The total of the picked rows shows against the entry's. One snackbar with Undo
   covers all of it.
@@ -1037,27 +1037,39 @@ under Unmatched, and Link to Existing does the same.
 A tap on a row under Unmatched opens the row actions sheet, which offers:
 
 - Add: opens the prefilled add page (EA-26).
-- Link to existing…: Cashcaval entries (transactions and composites) of this account within 30 days,
-  closest amount first, or nearest date first for a row without an amount in the account's currency. Those of the
-  same amount stand under "Best match", and scheduled payments under "Scheduled" (below). The chips of Link Bank
-  Rows (§5.5) set another order, Date or Amount, which stays for the next time. A search by title, note, item or amount finds entries of any day, and Show Older, a small
-  button at the end of the list, adds a year each time. A tap chooses an entry with the radio button at its end, and
-  Link stores the choice. The radio button of a composite has an arrow in it: the tap that chooses the composite also
-  folds its items open, and the next one folds them again. A bank row belongs to the whole composite, so a tap on an
-  item chooses that. The sheet is built like the "Link To" picker of a transaction
-  (`transactionPicker.dart`). Pending entries of the same direction are among them, with their due date
-  ("Due Dec 28") and a light amount. When there are any, a line above the list says that linking one
-  marks it paid.
+- Link to existing…: Cashcaval entries (transactions and composites) of this account within 30 days, in the order
+  below. The chips of Link Bank Rows (§5.5) set another order, Date or Amount, which stays for the next time. A search
+  by title, note, item or amount finds entries of any day, and Show Older, a small button at the end of the list, adds
+  a year each time. A tap chooses an entry with the radio button at its end, and Link stores the choice. The radio
+  button of a composite has an arrow in it: the tap that chooses the composite also folds its items open, and the next
+  one folds them again. A bank row belongs to the whole composite, so a tap on an item chooses that. The sheet is
+  built like the "Link To" picker of a transaction (`transactionPicker.dart`). Pending entries of the same direction
+  are among them, with their due date ("Due Dec 28") and a light amount. When there are any, a line above the list
+  says that linking one marks it paid.
+- **The best match in Link to existing** goes by what is still open of an entry (`openAmount.dart`): its total without the
+  bank rows that are linked to it already. An entry of 47 with a row of 20 fits a row of 27.
+  - "Best match" has the entries whose open amount is the row's, and those within 7 days whose name shares a word with
+    the row, whatever their amount: a bill can have another amount every month. The same amount goes first, then the
+    nearest day.
+  - "Scheduled" has the pending entries that are no best match (below).
+  - "Other transactions" has the rest, the closest open amount first. For a row without an amount in the account's
+    currency, the nearest day goes first.
+  - An entry whose rows leave nothing open comes last and is never marked "same amount". Its rows add up to its total, or
+    are more than it, or the user accepted the difference, or one has no amount to compare. It can still be picked. Rows
+    that name what they paid in the entry's own currency count by that. The rows that look for an entry don't count
+    against the one that they are linked to now.
+  - In every order, an entry with bank rows says so below its amount: "✓ Linked", or "✓ Linked · −lei27.00 open".
 - **Scheduled payments in Link to existing** don't go by the 30 days, because a series has one pending occurrence and it
   can be due long after the payment, or be overdue for months (`duePayments.dart`):
   - An overdue one is always in the list. One that repeats is in it up to a whole period before its due date, and at least
     30 days. A payment from before that belongs to an earlier occurrence. One that doesn't repeat is in it at any time.
-  - They have a section of their own below "Best match". One whose name shares a word with the bank row comes first, then
-    one of the same amount, then the one that is due nearest to the row. Other amounts don't count, because a bill can be
-    scheduled at 0. The section shows the first 5, and "Show 3 More" the rest. A search shows all that it finds.
-  - One of the same amount is a best match when it is due within 30 days of the row and the row is no closer to the
-    occurrence before. The next occurrence of a payment that was made today has the same amount as well, and stands
-    under "Scheduled".
+  - They have a section of their own below "Best match", unless their bank rows leave nothing open. One whose name
+    shares a word with the bank row comes first, then one of the same amount, then the one that is due nearest to the
+    row. Other amounts don't count, because a bill can be scheduled at 0. The section shows the first 5, and "Show 3
+    More" the rest. A search shows all that it finds.
+  - One can be a best match only when it is due within 30 days of the row and the row is no closer to the occurrence
+    before. The next occurrence of a payment that was made today has the same name and amount, and stands under
+    "Scheduled".
   - With the order Date or Amount, they are among the other entries.
 - Link to its refund…, or to its payment…: the other half of a pair ([cancelled-pairs.md](cancelled-pairs.md)).
 - Transfer to or from another account….
@@ -1097,10 +1109,11 @@ primary one, and a row without an amount in its account's currency counts in the
 - **Add** takes the rows whose category is known at once. It asks about the others in the sheet of EA-47,
   one after another ("1 of 2"): a category adds the row, Edit opens the add page, and Review Later or
   closing the sheet leaves the row under Unmatched.
-- **Link to existing** links all of them to one Cashcaval entry, as the picker of the transaction page's
-  faded chip does from the other side (§5.5). The entries within 30 days of any of the rows, and the scheduled payments
-  that any of them can pay, come ranked by how close they are to the rows' sum. An entry belongs to one account, so
-  rows of several accounts don't link together; a snackbar says so. When the sum differs from the entry, the group shows under Conflicts.
+- **Link to existing** links all of them to one Cashcaval entry, as the picker of the transaction page's faded chip
+  does from the other side (§5.5). The entries within 30 days of any of the rows, and the scheduled payments that any
+  of them can pay, come ranked by how close what is open of them is to the rows' sum. An entry belongs to one account,
+  so rows of several accounts don't link together; a snackbar says so. When the sum differs from the entry, the group
+  shows under Conflicts.
 - **Ignore** takes one optional reason for all of them. "Ignore everything before this date" is for a single
   row.
 - **Merge** is only in the list of an account, where the rows of one payment stand together (EA-71, §5.11).
@@ -3934,7 +3947,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA3 The home section (EA-58) | `pages/homePage/homePageExternalAccounts.dart`, `pages/homePage/homeExternalData.dart` (one load for this section and the review queue's), `widgets/accountCard.dart` (the card shared with the accounts), `struct/homeLayoutDefaults.dart` | `test/home_external_accounts_test.dart`, `test/home_layout_update_test.dart` |
 | EA4 PDF statements and saved passwords | `pdfText.dart`, `pdfiumText.dart`, `issuers/`, `statementPasswords.dart`; `statementPasswordSheet.dart` | `test/statement_pdf_parsers_test.dart`, `test/statement_pdf_import_test.dart`, `test/statement_pdfium_test.dart`, `test/statement_passwords_test.dart`, `test/statement_password_sheet_test.dart` |
 | EA5 Matching | `matching.dart`, `matchRunner.dart`, `links.dart`, `linkState.dart`, `decisions.dart`, `entryCallbacks.dart`, `postingDelay.dart`, `statementRates.dart`, `settlement.dart` | `test/external_matching_test.dart`, `test/pending_entry_matching_test.dart`, `test/external_match_runner_test.dart`, `test/posting_delay_test.dart`, `test/statement_rates_test.dart` |
-| EA5 The review queue | `reviewQueue.dart`, `duePayments.dart`; `reviewQueuePage.dart`, `reviewActions.dart`, `addFromExternal.dart`, `awaitingStatementPage.dart`, `pages/homePage/homePageReviewQueue.dart`, `widgets/externalMatchCard.dart`, `widgets/externalTransactionChip.dart` | `test/review_queue_test.dart`, `test/review_queue_queries_test.dart`, `test/add_from_external_test.dart`, `test/external_transaction_chip_test.dart`, `test/link_from_entry_test.dart`, `test/pending_entry_links_test.dart`, `test/pending_entry_reach_test.dart`, `test/due_payments_test.dart`, `test/home_review_queue_test.dart` |
+| EA5 The review queue | `reviewQueue.dart`, `duePayments.dart`, `openAmount.dart`; `reviewQueuePage.dart`, `reviewActions.dart`, `addFromExternal.dart`, `awaitingStatementPage.dart`, `pages/homePage/homePageReviewQueue.dart`, `widgets/externalMatchCard.dart`, `widgets/externalTransactionChip.dart` | `test/review_queue_test.dart`, `test/review_queue_queries_test.dart`, `test/add_from_external_test.dart`, `test/external_transaction_chip_test.dart`, `test/link_from_entry_test.dart`, `test/pending_entry_links_test.dart`, `test/pending_entry_reach_test.dart`, `test/due_payments_test.dart`, `test/entry_ranking_test.dart`, `test/home_review_queue_test.dart` |
 | EA5 The link in transaction lists | `linkState.dart` (`watchLinkedEntries`); `widgets/watchAllWallets.dart`, `widgets/transactionEntry/transactionEntryTag.dart` (`AccountTag`), `widgets/transactionEntry/compositeRows.dart` | `test/linked_icon_test.dart` |
 | EA6 Balance check, offsets and readings | `reconcile.dart`; `widgets/balanceCheckCard.dart`, `shownBalancePage.dart`, `recordBalanceSheet.dart`, `balanceHistoryPage.dart` | `test/reconcile_test.dart`, `test/record_balance_test.dart` |
 | EA7 Notifications | `notificationTemplate.dart`, `notificationSource.dart`, `notificationRuntime.dart`, `newRowAsks.dart`, `notificationFailures.dart`, `notificationDiagnostics.dart`, `notificationDiagnosticsBundle.dart`, `struct/backgroundJobs.dart`; `notificationSetupPage.dart`, `notificationTemplatePage.dart`, `notificationSourcePage.dart`, `newRowPrompt.dart`; `CashcavalNotificationListener.kt`, `CashcavalNotifications.kt`, `NotificationDiagnostics.kt`, `CashcavalBackgroundWorker.kt` | `test/notification_template_test.dart`, `test/notification_source_test.dart`, `test/notification_pages_test.dart`, `test/new_row_prompt_test.dart` |

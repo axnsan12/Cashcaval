@@ -12,6 +12,7 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/duePayments.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/merge.dart' show dayGap;
+import 'package:budget/struct/external/openAmount.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/widgets/button.dart';
@@ -106,9 +107,12 @@ List<BankRowChoice> listedBankRows(
 }) {
   DateTime day = entry.date.justDay();
   int gap(BankRowChoice c) => c.row.x.eventDate.justDay().difference(day).inDays.abs();
+  // What the entry's own rows leave open fits as well as its total, which fits a row that takes their place.
+  double? open = openAmountOf(entry, [for (BankRowChoice c in choices) if (c.linkedHere) c.row.x]);
   bool sameAmount(BankRowChoice c) => _inCurrencyOf(entry, c.row)
       ? ((c.row.x.originalAmount ?? 0) - entry.originalAmount!).abs() < 0.005
-      : c.row.x.amount != null && (c.row.amount - entry.total).abs() < 0.005;
+      : c.row.x.amount != null &&
+          [entry.total, ?open].any((amount) => (c.row.amount - amount).abs() < 0.005);
   int byMatch(BankRowChoice a, BankRowChoice b) {
     int bySame = (sameAmount(a) ? 0 : 1).compareTo(sameAmount(b) ? 0 : 1);
     if (bySame != 0) return bySame;

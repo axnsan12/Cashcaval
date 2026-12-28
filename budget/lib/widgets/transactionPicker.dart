@@ -210,6 +210,8 @@ class PickerRow extends StatelessWidget {
     this.category,
     this.highlight = "",
     this.amountNote,
+    this.status,
+    this.statusColor,
     this.control,
     this.keepControlRoom = false,
     super.key,
@@ -227,6 +229,9 @@ class PickerRow extends StatelessWidget {
   final String highlight;
   // A smaller line below the amount.
   final String? amountNote;
+  // A line below that, such as "✓ Linked", in the colour of the state.
+  final String? status;
+  final Color? statusColor;
   // Whether the row is chosen. Without one, the row can't be chosen by itself.
   final PickerControl? control;
   // Leaves the room of `control` free when there is none, so that the amounts of a picker line up. A row outside a
@@ -313,6 +318,14 @@ class PickerRow extends StatelessWidget {
                         textAlign: TextAlign.end,
                         maxLines: 2,
                         textColor: faint,
+                      ),
+                    if (status != null)
+                      TextFont(
+                        text: status!,
+                        fontSize: 12,
+                        textAlign: TextAlign.end,
+                        maxLines: 2,
+                        textColor: statusColor ?? faint,
                       ),
                   ],
                 ),

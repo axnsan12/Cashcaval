@@ -4030,5 +4030,8 @@
   "external-not-merged": "Neunite",
   "external-not-merged-currency": "Monede diferite",
   "changelog-merge-external": "Unirea rândurilor bancare",
-  "changelog-merge-external-description": "Când două rânduri dintr-un cont extern sunt aceeași plată, selectează-le și unește-le. Tu alegi titlul care rămâne."
+  "changelog-merge-external-description": "Când două rânduri dintr-un cont extern sunt aceeași plată, selectează-le și unește-le. Tu alegi titlul care rămâne.",
+  "review-linked-open": "✓ Legată · {} rămas",
+  "changelog-link-matches": "Potriviri mai bune la „Leagă de una existentă”",
+  "changelog-link-matches-description": "Tranzacțiile care au deja rândul lor bancar sunt marcate și apar ultimele. Plățile programate au o secțiune a lor, oricât de departe le e scadența."
 }
