@@ -43,6 +43,7 @@ import 'package:budget/struct/pinnedTransactions.dart';
 import 'package:budget/pages/external/newRowPrompt.dart';
 import 'package:budget/struct/quickActions.dart';
 import 'package:budget/struct/localBackups.dart';
+import 'package:budget/struct/ai/aiSettings.dart' show AiFeature, showsAiFeature;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/storage/storageConnection.dart';
 import 'package:budget/struct/styleSettings.dart';
@@ -759,17 +760,18 @@ class AddMoreThingsPopup extends StatelessWidget {
               extraButton: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  AddThingHeaderButton(
-                    key: const ValueKey("add-sheet-scan-receipt"),
-                    iconData: appStateSettings["outlinedIcons"]
-                        ? Icons.document_scanner_outlined
-                        : Icons.document_scanner_rounded,
-                    tooltip: "scan-receipt".tr(),
-                    onTap: () {
-                      popRoute(context);
-                      openReceiptScanEditor();
-                    },
-                  ),
+                  if (showsAiFeature(AiFeature.receiptScan))
+                    AddThingHeaderButton(
+                      key: const ValueKey("add-sheet-scan-receipt"),
+                      iconData: appStateSettings["outlinedIcons"]
+                          ? Icons.document_scanner_outlined
+                          : Icons.document_scanner_rounded,
+                      tooltip: "scan-receipt".tr(),
+                      onTap: () {
+                        popRoute(context);
+                        openReceiptScanEditor();
+                      },
+                    ),
                   AddThingHeaderButton(
                     iconData: pinIcon(),
                     tooltip: "pinned-transactions".tr(),

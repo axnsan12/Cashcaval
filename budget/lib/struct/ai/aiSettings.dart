@@ -5,6 +5,7 @@ import 'package:budget/struct/ai/aiTestedModels.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/foundation.dart';
 
 // Gemini's alias for its newest Flash-Lite model, so the default keeps working when models are
 // retired. The free tier allows Flash-Lite hundreds of requests a day and Flash only a few dozen.
@@ -23,7 +24,7 @@ const List<String> suggestedDecisionModels = [
   "gemini-decision-1",
 ];
 
-// Settings keys. Consent and the skipped sheets belong to this device: restores and sync keep this
+// Settings keys. Consent, the skipped sheets and the features belong to this device: restores and sync keep this
 // device's values (settings.dart lists them as device settings). They also keep the models that were
 // picked on this device (keepGeminiModel).
 const String geminiModelSetting = "geminiModel";
@@ -31,6 +32,43 @@ const String geminiDecisionModelSetting = "geminiDecisionModel";
 const String geminiConsentSetting = "geminiConsent";
 const String geminiSheetSkippedSetting = "geminiSheetSkipped";
 const String openRouterAllowTrainingSetting = "openRouterAllowTraining";
+const String aiFeaturesSetting = "aiFeatures";
+
+// What AI does in Cashcaval (docs/features/ai-providers.md §5.8). The setting holds {name: on} for the switches that the
+// user moved, and belongs to this device, as the keys do. A feature that was turned off has no buttons. One that the user
+// never decided about is off too, but shows them, and they explain it first. Without a key, every feature is off.
+enum AiFeature {
+  receiptScan("ai-feature-receipt-scan"),
+  statementScan("ai-feature-statement-scan"),
+  appScan("ai-feature-app-scan"),
+  reconcile("ai-feature-reconcile");
+
+  const AiFeature(this.titleKey);
+  final String titleKey;
+  String get descriptionKey => titleKey + "-description";
+}
+
+// Counts the changes of the features, so that the pages with their buttons build again.
+final ValueNotifier<int> aiFeaturesChanged = ValueNotifier(0);
+
+// Returns what the user decided about `feature`, or null.
+bool? _aiFeature(AiFeature feature) {
+  Object? moved = appStateSettings[aiFeaturesSetting];
+  Object? on = moved is Map ? moved[feature.name] : null;
+  return on is bool ? on : null;
+}
+
+// Whether the user turned `feature` on, and a provider has a key, as loadLinkedAiProviders last found it.
+bool isAiFeatureOn(AiFeature feature) => linkedAiProviders.isNotEmpty && _aiFeature(feature) == true;
+
+// Whether the buttons of `feature` are there.
+bool showsAiFeature(AiFeature feature) => _aiFeature(feature) != false;
+
+Future<void> setAiFeature(AiFeature feature, bool on) async {
+  Object? moved = appStateSettings[aiFeaturesSetting];
+  await updateSettings(aiFeaturesSetting, {if (moved is Map) ...moved, feature.name: on}, updateGlobalState: false);
+  aiFeaturesChanged.value++;
+}
 
 // Returns the name of a kind of use, as the sheet and the AI settings show it.
 String aiPurposeName(AiPurpose purpose) {

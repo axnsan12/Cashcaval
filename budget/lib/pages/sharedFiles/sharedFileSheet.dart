@@ -20,19 +20,23 @@ class SharedFileSheet extends StatelessWidget {
   const SharedFileSheet({
     required this.files,
     required this.hasAiKey,
+    this.offersScan = true,
     this.pages,
     super.key,
   });
 
   final List<SharedFile> files;
   final bool hasAiKey;
+  // Whether a receipt scan is offered.
+  final bool offersScan;
   // The number of pages of a single PDF.
   final int? pages;
 
   bool get onlyPhotos => files.every((f) => f.kind == SharedFileKind.image);
 
   // A photo is never a statement, so a share with one among its files isn't offered to the import.
-  bool get canImport => files.every((f) => f.kind == SharedFileKind.pdf);
+  static bool canImportAll(List<SharedFile> files) => files.every((f) => f.kind == SharedFileKind.pdf);
+  bool get canImport => canImportAll(files);
 
   @override
   Widget build(BuildContext context) {
@@ -59,22 +63,23 @@ class SharedFileSheet extends StatelessWidget {
               description: "shared-import-statement-description".tr(),
               onTap: () => popRoute(context, SharedFileChoice.importStatement),
             ),
-          SharedChoiceRow(
-            key: const ValueKey("shared-scan-receipt"),
-            icon: externalIcon(
-              Icons.document_scanner_outlined,
-              Icons.document_scanner_rounded,
+          if (offersScan)
+            SharedChoiceRow(
+              key: const ValueKey("shared-scan-receipt"),
+              icon: externalIcon(
+                Icons.document_scanner_outlined,
+                Icons.document_scanner_rounded,
+              ),
+              title: "scan-receipt".tr(),
+              description: !canScan
+                  ? "shared-scan-limit".tr(args: [receiptPhotoLimit.toString()])
+                  : hasAiKey
+                  ? "shared-scan-description".tr()
+                  : "shared-scan-no-key".tr(),
+              onTap: canScan
+                  ? () => popRoute(context, SharedFileChoice.scanReceipt)
+                  : null,
             ),
-            title: "scan-receipt".tr(),
-            description: !canScan
-                ? "shared-scan-limit".tr(args: [receiptPhotoLimit.toString()])
-                : hasAiKey
-                ? "shared-scan-description".tr()
-                : "shared-scan-no-key".tr(),
-            onTap: canScan
-                ? () => popRoute(context, SharedFileChoice.scanReceipt)
-                : null,
-          ),
           SharedChoiceRow(
             key: const ValueKey("shared-new-transaction"),
             icon: externalIcon(

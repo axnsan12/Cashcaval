@@ -36,7 +36,8 @@ class TransactionItemsBox extends StatelessWidget {
   final void Function(int? index) onEdit;
   // Asks for the category of the Not itemized amount, which has `current` now.
   final void Function(TransactionCategory? current) onPickRestCategory;
-  final VoidCallback onScan;
+  // Null leaves the scan button out.
+  final VoidCallback? onScan;
   // The main transactions of the linked items, by key.
   final Map<String, Transaction> linkTargets;
   // The budgets that transactions are added to and the goals, by key.
@@ -187,17 +188,19 @@ class TransactionItemsBox extends StatelessWidget {
                     onTap: () => onEdit(null),
                   ),
                 ),
-                SizedBox(width: 8),
-                Expanded(
-                  child: _BoxButton(
-                    key: const ValueKey("scan-receipt"),
-                    label: "scan".tr(),
-                    icon: appStateSettings["outlinedIcons"]
-                        ? Icons.document_scanner_outlined
-                        : Icons.document_scanner_rounded,
-                    onTap: onScan,
+                if (onScan != null) ...[
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: _BoxButton(
+                      key: const ValueKey("scan-receipt"),
+                      label: "scan".tr(),
+                      icon: appStateSettings["outlinedIcons"]
+                          ? Icons.document_scanner_outlined
+                          : Icons.document_scanner_rounded,
+                      onTap: onScan!,
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),

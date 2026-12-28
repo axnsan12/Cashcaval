@@ -65,7 +65,8 @@ the user confirms it on the screens that exist today.
 | Case | What happens |
 |---|---|
 | No external account | SH-03 has only "Link External Account": pick the Cashcaval account, name the external one (EA-03 without the choice of a source), and the upload goes on with the file |
-| No AI key | SH-01 says "No AI key" on Scan Receipt. A tap opens the Ask AI sheet, where a key can be added, and the photo stays |
+| No AI key | SH-01 says "No AI key" on Scan Receipt. A tap explains the feature and leads to the AI settings, where a key can be added, and the photo stays |
+| Receipt Scanning turned off ([ai-providers.md](ai-providers.md) §5.8) | Without Scan Receipt. A photo then goes straight to a new transaction, since there is nothing to ask |
 | A model that needs training allowed | The Ask AI sheet says so (AP-11), and Send waits until the user allows it or picks another model ([ai-providers.md](ai-providers.md) §5.4) |
 | A PDF that doesn't open | SH-02. Import Statement says why it can't be read; the file can still be attached |
 | PDF with a password | Cashcaval tries the passwords saved on the phone. When none opens it: SH-03, then the password sheet (EA-07) for the picked account |

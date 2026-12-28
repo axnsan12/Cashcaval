@@ -4,6 +4,7 @@ import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/openTransaction.dart' show openSplitEditor;
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionItems.dart';
 import 'package:budget/widgets/categoryIcon.dart';
@@ -26,6 +27,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'fakes/memory_secret_store.dart';
 import 'helpers/category_picker.dart';
 import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
@@ -53,6 +55,8 @@ void main() {
     global.sharedPreferences = await SharedPreferences.getInstance();
     await EasyLocalization.ensureInitialized();
     await loadAppFonts();
+    // Only a key lets a scan start.
+    secretStore = MemorySecretStore()..values[geminiApiKeySecret] = "fake-gemini-key-1234";
   });
 
   Future<void> seed(WidgetTester tester) async {

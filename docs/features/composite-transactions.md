@@ -577,7 +577,7 @@ user starts a scan. Other links, Google Docs among them, get no icon.
 - **From the attachment's row**, the file is read first, then the scan goes on as in step 2. The page stays open and
   unsaved, and the review fills the box of its items. When there are items already, the page asks before it reads the
   file whether to replace them.
-- **From "Scan Receipt"**, the source sheet offers the attachments above the camera, the gallery and the
+- **From "Scan Receipt"**, the source sheet says that AI reads the photos, and offers the attachments above the camera, the gallery and the
   file picker. One attachment is a button, "Use the Attachment". Several are a list with a box each, for a
   long receipt photographed in parts: up to three can be ticked, they go in the order of the note, and
   "Use Selected" reads them. The rows show the file names and the days they were attached. For links to Drive

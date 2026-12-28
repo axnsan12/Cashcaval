@@ -37,6 +37,7 @@ import 'package:budget/struct/external/merge.dart' show dayGap;
 import 'package:budget/struct/external/newRowAsks.dart' show NewRowAsk;
 import 'package:budget/struct/external/notificationRuntime.dart' show newRowAsks;
 import 'package:budget/struct/external/reviewQueue.dart';
+import 'package:budget/struct/ai/aiSettings.dart' show AiFeature, showsAiFeature;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionLinks.dart' show refundItemsDraft;
@@ -1531,13 +1532,14 @@ class ReviewRowActionsSheet extends StatelessWidget {
               description: "review-action-refund-description".tr(),
               onTap: () => pick(ReviewRowAction.refund),
             ),
-          ReviewOption(
-            key: const ValueKey("review-action-ask-gemini"),
-            icon: externalIcon(Icons.auto_awesome_outlined, Icons.auto_awesome_rounded),
-            title: "review-action-ask-gemini".tr(),
-            description: "review-action-ask-gemini-description".tr(),
-            onTap: () => pick(ReviewRowAction.askAi),
-          ),
+          if (showsAiFeature(AiFeature.reconcile))
+            ReviewOption(
+              key: const ValueKey("review-action-ask-gemini"),
+              icon: externalIcon(Icons.auto_awesome_outlined, Icons.auto_awesome_rounded),
+              title: "review-action-ask-gemini".tr(),
+              description: "review-action-ask-gemini-description".tr(),
+              onTap: () => pick(ReviewRowAction.askAi),
+            ),
           if (offerGoTo) goToBankRowOption(() => pick(ReviewRowAction.goTo)),
           ReviewOption(
             key: const ValueKey("review-action-ignore"),

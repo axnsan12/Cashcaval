@@ -13,6 +13,7 @@ import 'package:budget/pages/external/statementTemplateFlow.dart';
 import 'package:budget/pages/external/statementUploadPage.dart';
 import 'package:budget/pages/sharedFiles/statementAccountSheet.dart';
 import 'package:budget/pages/storage/storageChoices.dart' show ensureStorageForFiles;
+import 'package:budget/struct/ai/aiSettings.dart' show AiFeature;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/issuers/issuers.dart'
@@ -23,6 +24,7 @@ import 'package:budget/struct/external/pdfText.dart' show PdfStatementText;
 import 'package:budget/struct/external/statementDiagnostics.dart';
 import 'package:budget/struct/external/statementFiles.dart';
 import 'package:budget/struct/external/statementImport.dart';
+import 'package:budget/widgets/aiFeatureGate.dart';
 import 'package:budget/widgets/externalMatchCard.dart' show reviewDateRange;
 import 'package:budget/struct/external/statementTableParser.dart';
 import 'package:budget/struct/external/statementTextTemplate.dart';
@@ -630,7 +632,12 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
 
   // Asking for a new layout and sending the statement to the developers, for a stored layout whose
   // rows don't add up.
-  Widget newLayoutActions(TemplateStatementParser stored) {
+  Widget newLayoutActions(TemplateStatementParser stored) => AiFeatureBuilder(
+        feature: AiFeature.statementScan,
+        builder: (context, shown) => _newLayoutActions(stored, offersAi: shown),
+      );
+
+  Widget _newLayoutActions(TemplateStatementParser stored, {required bool offersAi}) {
     return Padding(
       key: ValueKey("statement-preview-new-layout"),
       padding: const EdgeInsetsDirectional.only(top: 8, bottom: 6),
@@ -638,21 +645,24 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           TextFont(
-            text: "statement-preview-new-layout-description".tr(
-              args: [stored.name],
-            ),
+            text: (offersAi
+                    ? "statement-preview-new-layout-description"
+                    : "statement-preview-new-layout-description-no-ai")
+                .tr(args: [stored.name]),
             fontSize: 13,
             maxLines: 8,
             textColor: getColor(context, "textLight"),
           ),
           SizedBox(height: 8),
-          Button(
-            key: ValueKey("statement-preview-ask-gemini"),
-            expandedLayout: true,
-            label: "statement-preview-ask-new-format".tr(),
-            onTap: askForNewLayout,
-          ),
-          SizedBox(height: 8),
+          if (offersAi) ...[
+            Button(
+              key: ValueKey("statement-preview-ask-gemini"),
+              expandedLayout: true,
+              label: "statement-preview-ask-new-format".tr(),
+              onTap: askForNewLayout,
+            ),
+            SizedBox(height: 8),
+          ],
           Button(
             key: ValueKey("statement-preview-send-to-developers"),
             expandedLayout: true,

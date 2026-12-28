@@ -1673,7 +1673,7 @@
   "ask-gemini": "Ask AI",
   "prompt-preview": "Prompt Preview",
   "gemini": "AI",
-  "gemini-settings-description": "Your API keys, the models, the prompts and consent",
+  "gemini-settings-description": "Features, your API keys, models, prompts and consent",
   "gemini-get-key-link": "Get a key in Google AI Studio",
   "gemini-api-key": "API Key",
   "gemini-key-not-set": "Not set",

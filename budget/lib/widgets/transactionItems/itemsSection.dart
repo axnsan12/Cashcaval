@@ -26,7 +26,7 @@ class TransactionItemsSection extends StatefulWidget {
   final NoteLabels noteLabels;
   final void Function(int? index) onEdit;
   final void Function(TransactionCategory? current) onPickRestCategory;
-  final VoidCallback onScan;
+  final VoidCallback? onScan;
   // Called when a main category is deleted while the box shows, with the keys of the ones that are left.
   final void Function(Set<String> mains) onCategoriesDeleted;
   final int photosToAttach;

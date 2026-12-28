@@ -336,14 +336,15 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     // Gemini, with the user's own key (kept in the secret store, not here). The IDs of the text model and
     // the decision model, empty for defaultGeminiModel and defaultDecisionModel; consent per kind of use
     // as {purpose: ISO date}; the kinds whose requests skip the Ask AI sheet; the user's own system
-    // prompts as {purpose: prompt}, empty for the built-in ones. Consent and the skipped sheets are
-    // device settings.
+    // prompts as {purpose: prompt}, empty for the built-in ones; the AI features that the user turned
+    // on or off as {name: on}. Consent, the skipped sheets and the features are device settings.
     geminiModelSetting: "",
     geminiDecisionModelSetting: "",
     geminiConsentSetting: {},
     geminiSheetSkippedSetting: [],
     openRouterAllowTrainingSetting: false,
     geminiPromptsSetting: {},
+    aiFeaturesSetting: {},
     // Receipt scan: the review's "Every line" or "By category", discounts merged into the line above,
     // and sharing category names with Gemini each keep the user's last choice. "Attach the photo"
     // starts each scan from receiptScanAttachPhoto, which the AI settings change.

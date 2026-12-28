@@ -60,7 +60,7 @@ its key is saved, so a user who changes nothing sees the same models as before.
 for OpenRouter, with the masked key or "Not set", one for each server the user added, with its address, and
 "Add Ollama or vLLM Server". All of them can be linked at once. **Models** has the rows Text Model, Decision
 Model and Prompts. Each of the two models can come from any linked provider, whatever the other one is.
-Receipt Scan and Consent follow as today.
+Between them, **Features** has a switch for each thing that AI does (§5.8). Receipt Scan and Consent follow as today.
 
 **AP-02 OpenRouter page.** Opened from its row on AP-01. Gemini's row opens the same page for Gemini,
 without the switch.
@@ -135,6 +135,7 @@ synced devices use them.
 | Consent | Setting `geminiConsent` (this device only) | Today's keys (`receipt`) are for Gemini. The others start with the provider: `openrouter.receipt`, `server.k3f9.receipt` |
 | Sheets turned off | Setting `geminiSheetSkipped` (this device only) | The same names as in `geminiConsent` |
 | Training allowed | Setting `openRouterAllowTraining` (this device only) | `false` by default. Joins `restoreKeepsDeviceKeys` and `deviceSettingsKeys` |
+| Features | Setting `aiFeatures` (this device only) | `{}` by default, else `{"reconcile": true}` for each switch that the user moved. Joins `restoreKeepsDeviceKeys` and `deviceSettingsKeys`, because the keys stay on the device too |
 | OpenRouter's model list | SharedPreferences `openRouterModelList` | As `geminiModelList`: kept until the key changes, never in backups or sync |
 | The user's servers | Setting `aiServers` (this device only) | `[]` by default, else `{"id": "k3f9", "kind": "ollama", "address": "http://192.168.1.20:11434"}` per server. Joins `restoreKeepsDeviceKeys` and `deviceSettingsKeys`, because a home address means nothing on a device elsewhere |
 | A server's optional key | Secure storage, `aiServer.<id>.apiKey` | As the other keys. Goes with its server |
@@ -409,6 +410,28 @@ With vLLM, the messages say "vLLM".
 images and with an open decision model such as `pplx-decider-flash`, and adds what does well to the list of
 §5.6. Until then every model on a server is untested.
 
+### 5.8 Features
+
+A user picks what AI does in Cashcaval. Each feature has a switch in the AI settings, and all of them are off at first:
+
+| Feature | Setting | Its buttons |
+|---|---|---|
+| Receipt Scanning | `receiptScan` | Scan Receipt on the add and edit pages, in the "+" sheet, on attachments, and for shared photos and PDFs |
+| Bank Statement Scanning | `statementScan` | "Ask AI" for a PDF statement that nothing reads, and "Ask AI for a New Format" |
+| Bank App Scanning | `appScan` | "Ask AI for a template" on the scan preview |
+| Balance Reconciliation | `reconcile` | "Ask AI" in the review queue, on a bank row and in the balance check, and the card with the suggestions |
+
+- **Not decided yet:** the buttons are there, so that a user finds out what AI can do. A tap opens a dialog that says what
+  the feature does and that it is off, with "Open AI Settings" and "Don't show again". When the user comes back from the
+  settings with the feature on, the button goes on with what it was tapped for.
+- **Off**, by its switch or by "Don't show again": its buttons are gone, and texts don't offer AI. Suggestions, formats and
+  templates from before stay, and the formats and templates keep reading.
+- **On:** the button works. The Ask AI sheet, the consent and the privacy line are the same as ever.
+- **Without a key** on the device, every feature is off, whatever its switch says. The switches are greyed out until a key
+  is added, and then show what the user had picked. The dialog says that a key is needed.
+
+The Scan Receipt sheet says "Scans with AI" above the camera and the gallery, before the user picks a photo.
+
 ## 6. Measurements
 
 Taken on 2026-12-26 on invented data, at night in Europe, with a free OpenRouter account.
@@ -490,6 +513,9 @@ Gemini 3.5 Flash Lite, and less than $0.001 to reconcile an account with Gemini 
    Romanian "AI" and "Întreabă AI".
 5. **A server of the user's own.** **Decided:** Ollama and vLLM, each under its own name in the app. A user can add
    several servers, because one vLLM server has one model.
+
+6. **What AI does.** **Decided:** a switch per feature, all of them off until the user turns them on. The buttons show
+   from the start and explain themselves, because a hidden feature would never be found.
 
 ## 10. Parts
 
