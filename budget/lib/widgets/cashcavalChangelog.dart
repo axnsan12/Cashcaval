@@ -124,6 +124,11 @@ const List<CashcavalChange> nextVersionChanges = [
     Icons.storefront_rounded,
   ),
   CashcavalChange(
+    "changelog-slate-balance",
+    "changelog-slate-balance-description",
+    Icons.flag_rounded,
+  ),
+  CashcavalChange(
     "changelog-items-on-page",
     "changelog-items-on-page-description",
     Icons.call_split_rounded,

@@ -203,6 +203,7 @@ void main() {
     await settle(tester);
     expect(find.byType(BalanceLineSheet), findsOneWidget);
     expect(find.byKey(const ValueKey("balance-line-change")), findsNothing);
+    expect(find.byKey(const ValueKey("balance-line-delete")), findsNothing);
     await tester.binding.handlePopRoute();
     await settle(tester);
 
@@ -225,11 +226,24 @@ void main() {
     expect(saved.single.amount, closeTo(3727.90, 1e-9));
     expect(find.descendant(of: readingRow, matching: find.text("✓")), findsOneWidget);
 
+    // The sheet of the change can delete it too, and Cancel leaves it.
     await openReading();
     await tapInSheet(tester, find.byKey(const ValueKey("balance-reading-delete")));
     expect(find.text("Delete this reading?"), findsOneWidget);
+    await tester.tap(find.text("Cancel").last);
+    await settle(tester);
+    expect(await run(tester, readings), hasLength(1));
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+
+    await tester.tap(readingRow);
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey("balance-line-delete")));
+    await settle(tester);
+    expect(find.text("Delete this reading?"), findsOneWidget);
     await tester.tap(find.text("Delete"));
     await settle(tester);
+    expect(find.byType(BalanceLineSheet), findsNothing);
     expect(await run(tester, readings), isEmpty);
     List<DeleteLog> logs = await run(tester, () => db.select(db.deleteLogs).get());
     expect(logs.map((l) => (l.type, l.entryPk)), [(DeleteLogType.ExternalBalance, readingPk)]);

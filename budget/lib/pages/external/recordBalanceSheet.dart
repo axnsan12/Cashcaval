@@ -53,6 +53,19 @@ double? parseTypedAmount(String text) {
   return negative ? -value : value;
 }
 
+// Asks before a balance that the user entered is deleted, and deletes it. Returns whether it did.
+Future<bool> deleteBalancePopup(BuildContext context, ExternalBalance balance) async {
+  bool reading = balance.type == ExternalBalanceType.reading;
+  DeletePopupAction? action = await openDeletePopup(
+    context,
+    title: (reading ? "balance-delete-reading-title" : "balance-delete-title").tr(),
+    description: "balance-delete-reading-description".tr(),
+  );
+  if (action != DeletePopupAction.Delete) return false;
+  await database.externalAccountsDao.deleteReading(balance.externalBalancePk);
+  return true;
+}
+
 // Opens Record Balance for a new reading, or for `reading`, a balance that the user entered, to change its
 // value or time or to delete it.
 Future<void> openRecordBalanceSheet(
@@ -262,16 +275,7 @@ class _RecordBalanceSheetState extends State<RecordBalanceSheet> {
   }
 
   Future<void> delete() async {
-    ExternalBalance? reading = widget.reading;
-    if (reading == null) return;
-    DeletePopupAction? action = await openDeletePopup(
-      context,
-      title: (isReading ? "balance-delete-reading-title" : "balance-delete-title").tr(),
-      description: "balance-delete-reading-description".tr(),
-    );
-    if (action != DeletePopupAction.Delete || !mounted) return;
-    await database.externalAccountsDao.deleteReading(reading.externalBalancePk);
-    if (mounted) popRoute(context);
+    if (await deleteBalancePopup(context, widget.reading!) && mounted) popRoute(context);
   }
 
   @override

@@ -27,8 +27,17 @@ Future<void> goToEntry(BuildContext context, ReviewEntry entry) async {
   List<String> pks = entry.ref.transactionPk != null
       ? [entry.ref.transactionPk!]
       : [for (Transaction t in await itemsOf(database, entry.ref.compositePk!)) t.transactionPk];
-  String walletPk = entry.resolved.walletPk;
-  DateTime date = entry.resolved.date;
+  if (!context.mounted) return;
+  await goToTransactions(context, pks, walletPk: entry.resolved.walletPk, date: entry.resolved.date);
+}
+
+// Opens the search page at transactions of one day, with all time and their account as its filters.
+Future<void> goToTransactions(
+  BuildContext context,
+  List<String> pks, {
+  required String walletPk,
+  required DateTime date,
+}) async {
   Expression<int> count = database.transactions.transactionPk.count();
   int newer =
       await (database.selectOnly(database.transactions)

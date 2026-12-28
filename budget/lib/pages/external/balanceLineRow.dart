@@ -377,6 +377,15 @@ class BalanceLineSheet extends StatelessWidget {
                 () => openCleanSlateSheet(page, account, from: line.row),
               ),
             ),
+          if (typed && !slate)
+            SettingsContainer(
+              key: const ValueKey("balance-line-delete"),
+              title: (stored.type == ExternalBalanceType.reading ? "balance-delete-reading" : "balance-line-delete").tr(),
+              icon: externalIcon(Icons.delete_outlined, Icons.delete_rounded),
+              onTap: () async {
+                if (await deleteBalancePopup(context, stored) && context.mounted) popRoute(context);
+              },
+            ),
         ],
       ),
     );
@@ -574,19 +583,19 @@ class BalanceLineSheet extends StatelessWidget {
 
 // A filled box inside a sheet, which has its own margins.
 class ExternalCardFill extends StatelessWidget {
-  const ExternalCardFill({required this.child, super.key});
+  const ExternalCardFill({required this.child, this.onTap, super.key});
 
   final Widget child;
+  final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 14, vertical: 11),
-      decoration: BoxDecoration(
+  Widget build(BuildContext context) => Tappable(
         color: externalCardFill(context),
-        borderRadius: BorderRadius.circular(15),
-      ),
-      child: child,
-    );
-  }
+        borderRadius: 15,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.symmetric(horizontal: 14, vertical: 11),
+          child: child,
+        ),
+      );
 }

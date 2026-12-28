@@ -5927,11 +5927,11 @@ class FinanceDatabase extends _$FinanceDatabase {
   }
 
   //delete transaction given key
-  // Deleting the balance correction of a clean slate deletes the clean slate too, unless `keepSlate` says
+  // Deleting the balance correction of a clean slate removes the clean slate too, unless `keepSlate` says
   // that only the correction goes.
   Future deleteTransaction(String transactionPk,
       {bool updateSharedEntry = true, bool keepSlate = false}) async {
-    if (!keepSlate) await externalAccountsDao.deleteSlatesOfCorrections([transactionPk]);
+    if (!keepSlate) await externalAccountsDao.removeSlatesOfCorrections([transactionPk]);
     await createDeleteLog(DeleteLogType.Transaction, transactionPk);
     await (delete(transactionToTagLinks)
           ..where((l) => l.transactionPk.equals(transactionPk)))
@@ -5952,7 +5952,7 @@ class FinanceDatabase extends _$FinanceDatabase {
 
   Future deleteTransactions(List<String> transactionPks,
       {bool updateSharedEntry = true}) async {
-    await externalAccountsDao.deleteSlatesOfCorrections(transactionPks);
+    await externalAccountsDao.removeSlatesOfCorrections(transactionPks);
     await createDeleteLogs(DeleteLogType.Transaction, transactionPks);
     await (delete(transactionToTagLinks)
           ..where((l) => l.transactionPk.isIn(transactionPks)))

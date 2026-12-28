@@ -199,7 +199,7 @@ class StretchHeader extends StatelessWidget {
     BalanceLine? slate =
         data.reconciler.lines.lines.where((line) => line.row.key == stretch.key).firstOrNull;
     if (slate != null && context.mounted) {
-      await openDeleteCleanSlate(context, data, slate.row, keepBalance: true);
+      await openDeleteCleanSlate(context, data, slate.row);
     }
   }
 

@@ -166,7 +166,6 @@ class ExternalFact extends StatelessWidget {
     return Padding(
       padding: const EdgeInsetsDirectional.only(bottom: 5, top: 5),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Icon(icon, size: MediaQuery.textScalerOf(context).scale(20), color: color),
           SizedBox(width: 10),

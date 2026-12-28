@@ -262,15 +262,16 @@ SlateOutcome previewSlateRemoval(BalanceCheckData data, String key) {
 }
 
 // Removes a clean slate with its balance correction. Its balance stays (§7.9.5): as the one that it was made
-// from, with the source that reported it, or else as one of the user's.
-Future<void> removeSlate(FinanceDatabase db, BalanceCheckData data, String key) async {
+// from, with the source that reported it, or else as one of the user's. With `keepCorrection`, the caller deletes the
+// correction.
+Future<void> removeSlate(FinanceDatabase db, BalanceCheckData data, String key, {bool keepCorrection = false}) async {
   ExternalBalance? stored = await db.externalAccountsDao.getBalance(key);
   if (stored == null || !stored.cleanSlate) return;
   BalanceRowInput slate = balanceRowOf(stored);
   if (hasBankBalance(slate) && _balanceLeft(data, slate) != null) {
-    await db.externalAccountsDao.slateToBalance(key);
+    await db.externalAccountsDao.slateToBalance(key, keepCorrection: keepCorrection);
   } else {
-    await db.externalAccountsDao.deleteSlate(key);
+    await db.externalAccountsDao.deleteSlate(key, keepCorrection: keepCorrection);
   }
 }
 

@@ -92,7 +92,7 @@ Cashcaval's accounts and transactions stay as they are.
     later, there is still only one.
 20. A user is far behind on their bookkeeping. They set a clean slate with the balance the bank shows today.
     Cashcaval corrects the account to it, empties the review queue, and checks only what comes after.
-21. Weeks later the same user has time for the backlog. They delete the clean slate: its correction goes, the
+21. Weeks later the same user has time for the backlog. They remove the clean slate: its correction goes, the
     clean slate before it applies again, and the backlog is back in the review queue.
 22. A user imports a year of data from Cashew and knows that the balance was right around December 12th. Their
     bank offers only app scans and notifications. They link the account from that day and scan the app back to
@@ -1100,7 +1100,7 @@ Both pages open with the balance card, which §5.11 describes. Below it:
   since Nov 30" and "Balance history". When no small set explains the difference: "No single change explains
   the 31.80 difference. 9 scanned rows and 3 Cashcaval transactions since Nov 5 are unmatched." with
   "Review them" and "Ask AI" (EA-46). As a last resort, "Clean slate…" corrects the account, which can be
-  undone by deleting the clean slate (§5.11). Correct Balance stays in the Cashcaval account's own menu.
+  undone by removing the clean slate (§5.11). Correct Balance stays in the Cashcaval account's own menu.
 - **A difference from before the first statement**: a card "Before Dec 1 • 535.04" with "Set a Clean Slate", which
   opens the sheet with the bank's balance at the end of the day before. What the card doesn't account for is
   explained below it, as above.
@@ -1335,7 +1335,7 @@ same ones. It goes on comparing each with Cashcaval's account.
 Lines show under All and under a new **Balances** filter, and are left out while another filter or a search
 hides rows, since the rows on screen would not add up to them.
 
-**A tap on a line** opens its sheet: the clean slate's own (EA-51), with Change and Delete, or that of the
+**A tap on a line** opens its sheet: the clean slate's own (EA-51), or that of the
 balance (EA-50), with the calculation: the balance before, the transactions since, what they add up to, the
 balance that was read, and the difference. A red line then offers, in this order:
 
@@ -1356,6 +1356,7 @@ balance that was read, and the difference. A red line then offers, in this order
    (§7.9.5) stays the bank's balance for the end of a day: the sheet is titled "Change This Balance", names the
    field "Booked balance", asks for a day without a time, and converts nothing.
 4. **Clean slate from here** (EA-51).
+5. **Delete reading**, or "Delete This Balance" for the end of a day, for one the user typed. It asks first.
 
 When Cashcaval counted a row on the other side of the line because its time isn't known (§7.9.2), the
 sheet says so: "FreshMart −15.00 • no time from the bank, counted after".
@@ -1417,24 +1418,28 @@ category, named "Clean slate", at the clean slate's time. Like every balance cor
 nor an expense. When the account agrees already, there is none.
 
 - **The two belong together.** A tap on the correction opens the clean slate's sheet, not the transaction
-  editor. Changing the clean slate changes the correction. Deleting either one asks first, and deletes both.
+  editor. A tap on the box in the sheet that names the correction opens the list of transactions at it. Changing the
+  clean slate changes the correction. Deleting the correction, or removing the clean slate, asks first. Either way the
+  correction goes, and the clean slate becomes an ordinary balance.
 - **It stays right.** When a transaction dated before the clean slate is added, changed or deleted, the
   correction takes up the change, and the account's balance today stays as it is. So a user can work off the
   backlog in small steps with the clean slate still in place.
 
 **Several.** An account can have any number of clean slates. Only the newest by date has an effect. An older
 one stays in the list, faint, with its correction, and is what Cashcaval falls back to: when the newer one is
-deleted, the older one applies again.
+removed, the older one applies again.
 
-**Deleting one** (EA-54) asks first and says what comes back:
+**Removing one** (EA-54) asks first and says what comes back:
 
-- "Correction of −12.50 goes too • Card −1,284.60 → −1,272.10";
+- "Correction of −12.50 goes too";
+- "Card −1,284.60 → −1,272.10";
 - "Clean slate of Nov 30 applies again";
 - "Back in the review • 2 to review • 1 balance doesn't match".
 
-Delete is for a clean slate that was a mistake, so an amount that the user typed into it goes too. A balance that
-the clean slate was made from stays. Remove clean slate, once a review is done, keeps the balance in every case
-(EA-67).
+Only the clean slate goes. Its balance stays in the list as an ordinary one: the balance that it was made from shows
+again, and an amount that the user typed becomes a reading of theirs, which they can delete. A clean slate without a
+balance of the bank's has nothing to leave: one that took Cashcaval's own balance, or one that starts a day without a
+balance. Its button says Delete.
 
 What returns waits in the queue: nothing is added to Cashcaval on its own, whatever the account's setting for
 new transactions. Without any clean slate, Transactions ± starts at 0 and every row can be reviewed.
@@ -3181,7 +3186,7 @@ Every balance is carried forward to now, so what the user entered since then can
   x held by f and not by s`. Without such a line it is `K` at that time. It is computed on read, so rows
   that arrive late don't turn the first line red. It has no correction.
 - **In the future:** not possible. The time is capped at now.
-- **Removing it and keeping its balance** (EA-67) turns it back into the balance that it is. "Clean slate from
+- **Removing it** (EA-54, EA-67), or deleting its correction, turns it back into the balance that it is. "Clean slate from
   here" leaves the balance it starts from in place, so that one shows again, with its kind and its source. A
   clean slate whose amount the user typed keeps its row, its type and its amount, and only stops being a clean
   slate. The type tells which payments the amount holds, so the other lines stay as they are: one for the end of a
@@ -3286,8 +3291,8 @@ of Dec 14 instead. The one of Nov 30 has no correction, because the account agre
 - The new one gets the correction −1,284.60 − (−1,272.10) = −12.50. `A` = `T` = `E` = −1,284.60: green. The
   lines before it have no status, and the queue is empty.
 - At 19:00 ZipRide −18.00 arrives, and the user enters it: all three are −1,302.60.
-- The user deletes the clean slate of Nov 30: nothing changes, since the newer one applies.
-- The user deletes the clean slate of Dec 14 instead: its correction goes, and that of Nov 30 applies again.
+- The user removes the clean slate of Nov 30: nothing changes, since the newer one applies.
+- The user removes the clean slate of Dec 14 instead: its correction goes, and that of Nov 30 applies again.
   `T` = −1,312.10 with the gap of −9.50, `A` = −1,290.10, `E` = −1,302.60, Difference 12.50. The card fee and
   the second Café Luna are back in the queue.
 
@@ -3350,7 +3355,7 @@ bank shows 1,900.00 and Cashcaval 2,650.00.
 - On Dec 15 the user enters a new payment of −35.00: `A` = `T` = `E` = 1,865.00.
 - They add the payment of Dec 2 with the clean slate in place. The correction becomes −630.00, and the
   account stays at 1,865.00.
-- They delete the clean slate. The correction goes: `A` = 2,495.00, `T` = `E` = 1,865.00, Difference 630.00, and
+- They remove the clean slate. The correction goes: `A` = 2,495.00, `T` = `E` = 1,865.00, Difference 630.00, and
   the two payments that are left return to the queue. Once both are added, the card is green again.
 
 **Example 21: a year of data from Cashew.** On Dec 23 the user imports it, links the account from Dec 12, and
@@ -3770,7 +3775,7 @@ sync like other Cashcaval data. The user grants notification access in Android's
 | Moving unsure rows across a line hides a real mistake (§7.9.2) | A line is green by coincidence | At most 3 rows move, only ones whose time isn't known, and the line's sheet names them |
 | The user deletes a row that did happen | The next line turns red | The popup says so before. The sheet of the red line offers to insert it again, and importing the statement again brings it back |
 | A source reports a deleted row again (§7.9.6) | It comes back, for the bank connection at the next update | The popup says so and names Ignore, which keeps the row out of Cashcaval |
-| The correction of a clean slate covers a real mistake from before it (§7.9.5) | The account looks right, and the mistake isn't found | It is what the user asked for. The clean slate's line shows the amount of its correction, and deleting it brings everything back |
+| The correction of a clean slate covers a real mistake from before it (§7.9.5) | The account looks right, and the mistake isn't found | It is what the user asked for. The clean slate's line shows the amount of its correction, and removing it brings everything back |
 | Masked digits change what Gemini infers | A template that misses a format | Masking keeps every separator, sign and length, and dates stay real dates; the self-check runs on the user's real rows on-device before the template is used |
 
 ---
@@ -3854,7 +3859,7 @@ sync like other Cashcaval data. The user grants notification access in Android's
     repetitive transaction marks that occurrence paid. Cashcaval only suggests it, when it is the best
     candidate (§7.4.2), and never does it by itself.
 30. **Mismatches before a clean slate [EA17].** **Decided:** the review queue opens for the stretch between a clean
-    slate and the one before it, while the clean slate stays. The alternative is to delete the clean slate, which
+    slate and the one before it, while the clean slate stays. The alternative is to remove the clean slate, which
     brings the whole backlog back at once.
 31. **Explaining clean slates [EA17].** **Decided:** an introduction before the first one is set, and a card in a
     long review queue that suggests one and can be hidden for good.

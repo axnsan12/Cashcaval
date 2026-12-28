@@ -4,8 +4,11 @@ import 'package:budget/pages/openTransaction.dart' show openStoredTransaction;
 import 'package:budget/pages/external/balanceHistoryPage.dart';
 import 'package:budget/pages/external/balanceLineRow.dart';
 import 'package:budget/pages/external/cleanSlateSheet.dart';
+import 'package:budget/pages/external/externalAccountCards.dart' show ExternalFact;
 import 'package:budget/pages/external/externalAccountPage.dart';
 import 'package:budget/pages/external/externalTransactionsPage.dart';
+import 'package:budget/pages/transactionsSearchPage.dart';
+import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
 import 'package:budget/struct/external/cleanSlates.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/matchRunner.dart';
@@ -16,6 +19,7 @@ import 'package:budget/struct/external/slateKeys.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/balanceCheckCard.dart' show balanceDayText;
 import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/textWidgets.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -169,7 +173,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets("deleting it says what comes back, at text scale $scale", (tester) async {
+    testWidgets("removing it says what comes back, and leaves its balance, at text scale $scale", (tester) async {
       phoneScreen(tester, width: 360, height: 1900);
       await seed(tester);
       String slate = await run(tester, () async {
@@ -186,19 +190,57 @@ void main() {
       await tapKey(tester, "external-balance-" + slate);
       expect(find.byType(CleanSlateSheet), findsOneWidget);
       expect(inKey("slate-effect-correction", "12.50"), findsOneWidget);
+      expect(find.descendant(of: byKey("slate-delete"), matching: find.text("Remove")), findsOneWidget);
       await tapKey(tester, "slate-delete");
+      expect(find.text("Its balance stays in the list"), findsOneWidget);
       expect(inKey("slate-delete-correction", "Correction of "), findsOneWidget);
-      expect(inKey("slate-delete-correction", "1,284.71"), findsOneWidget);
+      expect(inKey("slate-delete-account", "1,284.71"), findsOneWidget);
+      // An icon is centred on its text, however many lines that has.
+      for (Element fact in find.byType(ExternalFact).evaluate()) {
+        Finder within(Type type) => find.descendant(of: find.byWidget(fact.widget), matching: find.byType(type));
+        expect(tester.getCenter(within(Icon)).dy, closeTo(tester.getCenter(within(TextFont)).dy, 0.5));
+      }
       expect(find.text("Clean slate of ${day(30)} applies again"), findsOneWidget);
       expect(find.text("Back in the review • 2 to review • 1 balance doesn't match"), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tapKey(tester, "slate-delete-confirm");
       await dismissSnackbars(tester);
       expect(await correctionOf(tester, slate), isNull);
+      ExternalBalance left = (await run(tester, () => db.externalAccountsDao.getBalance(slate)))!;
+      expect((left.cleanSlate, left.type, left.amount), (false, ExternalBalanceType.reading, 3702.79));
       expect((await newestSlate(tester)).key, firstSlateKey(account.externalAccountPk));
       expect((await check(tester)).check.cashcaval, closeTo(-1284.71, 1e-9));
     });
   }
+
+  testWidgets("it opens with the line for what lies before it, at its final height", (tester) async {
+    phoneScreen(tester, width: 360, height: 1900);
+    await seed(tester);
+    String slate = await run(tester, () async {
+      String pk = await db.externalAccountsDao.saveSlate(
+        accountPk: account.externalAccountPk,
+        type: ExternalBalanceType.reading,
+        amount: 3702.79,
+        referenceDate: daysAgo(0),
+      );
+      await runMatchingForAccount(db, account.externalAccountPk);
+      return pk;
+    });
+    late BuildContext page;
+    await pumpAndOpen(tester, (context) async => page = context);
+    openCleanSlateSheet(page, account, editing: slate);
+    while (find.byType(CleanSlateSheet).evaluate().isEmpty) {
+      await tester.runAsync(pumpEventQueue);
+      // Takes no time, so the wait for the line doesn't run out on a slow machine.
+      await tester.pump();
+    }
+    // The first frame of the sheet already holds the line.
+    expect(byKey("slate-before-" + slate), findsOneWidget);
+    double height = tester.getSize(find.byType(CleanSlateSheet)).height;
+    await settle(tester, rounds: 12);
+    expect(byKey("slate-before-" + slate), findsOneWidget);
+    expect(tester.getSize(find.byType(CleanSlateSheet)).height, height);
+  });
 
   testWidgets("for an earlier day it offers what Cashcaval had then", (tester) async {
     phoneScreen(tester, height: 1900);
@@ -292,7 +334,44 @@ void main() {
     await pumpAndOpen(tester, (context) => openStoredTransaction(context, correction));
     expect(find.byType(CleanSlateSheet), findsOneWidget);
     expect(byKey("slate-delete"), findsOneWidget);
+    // The user is at the correction already, so the box leads nowhere.
+    expect(tester.widget<ExternalCardFill>(byKey("slate-effects")).onTap, isNull);
   });
+
+  for (double scale in [1.0, 1.5]) {
+    testWidgets("its line leads to the balance correction, at text scale $scale", (tester) async {
+      phoneScreen(tester, width: 360, height: 1900);
+      await seed(tester);
+      String slate = await run(tester, () async {
+        String pk = await db.externalAccountsDao.saveSlate(
+          accountPk: account.externalAccountPk,
+          type: ExternalBalanceType.reading,
+          amount: 3702.79,
+          referenceDate: daysAgo(0),
+        );
+        await runMatchingForAccount(db, account.externalAccountPk);
+        return pk;
+      });
+      await openList(tester, textScale: scale);
+      await tapKey(tester, "external-balance-" + slate);
+      expect(tester.takeException(), isNull);
+      // Another amount has no correction yet.
+      await enterAmount(tester, "3700");
+      expect(tester.widget<ExternalCardFill>(byKey("slate-effects")).onTap, isNull);
+      await enterAmount(tester, "3702.79");
+      await tapKey(tester, "slate-effects");
+      await settle(tester, rounds: 12);
+      expect(find.byType(CleanSlateSheet), findsNothing);
+      TransactionsSearchPage page = tester.widget(find.byType(TransactionsSearchPage));
+      expect(page.scrollTo!.transactionPks, [correctionKey(slate)]);
+      expect(
+        find.byWidgetPredicate(
+            (w) => w is TransactionEntry && w.transaction.transactionPk == correctionKey(slate)),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets("the balance history lists it with its correction", (tester) async {
     phoneScreen(tester, height: 1900);

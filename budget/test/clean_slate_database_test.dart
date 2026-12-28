@@ -132,17 +132,37 @@ void main() {
       expect(await correction(slate), isNull);
     });
 
-    test("deleting the correction deletes the clean slate, and the other way round", () async {
+    test("deleting the correction leaves the clean slate as an ordinary balance", () async {
       await f.cashcaval("opening", "Opening", 500, dec(1));
       for (bool several in [false, true]) {
         String slate = await setSlate(450, dec(5));
         await f.run();
         String key = correctionKey(slate);
         await (several ? f.db.deleteTransactions([key]) : f.db.deleteTransaction(key));
-        expect(await f.db.externalAccountsDao.getBalance(slate), isNull);
+        ExternalBalance left = (await f.db.externalAccountsDao.getBalance(slate))!;
+        expect((left.type, left.amount, left.enteredByUser, left.cleanSlate),
+            (ExternalBalanceType.reading, 450, true, false));
+        expect(
+          [
+            for (DeleteLog l in await f.db.select(f.db.deleteLogs).get())
+              if (l.entryPk == key || l.entryPk == slate) l.type,
+          ],
+          [DeleteLogType.Transaction],
+        );
         expect((await f.run()).writes, 0);
         expect(await account(), 500);
+        await f.db.externalAccountsDao.deleteReading(slate);
       }
+      // Cashcaval's own balance was never the bank's, so nothing of it stays.
+      await f.cashcaval("late", "Late", -20, dec(2));
+      String own = await setSlate(480, dec(5), type: ExternalBalanceType.cashcaval);
+      await f.cashcaval("later", "Later", -5, dec(3));
+      await f.run();
+      expect(await correction(own), isNotNull);
+      await f.db.deleteTransaction(correctionKey(own));
+      expect(await f.db.externalAccountsDao.getBalance(own), isNull);
+      for (String pk in ["late", "later"]) await f.db.deleteTransaction(pk);
+
       String slate = await setSlate(450, dec(5));
       await f.run();
       await f.db.externalAccountsDao.deleteSlate(slate);
