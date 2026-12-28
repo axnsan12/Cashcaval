@@ -500,7 +500,7 @@ class ExternalTransactionRow extends StatelessWidget {
     required this.transaction,
     required this.account,
     required this.onTap,
-    this.statementExtension,
+    required this.statementExtension,
     this.beforeSlate = false,
     this.state,
     this.inCashcaval = false,

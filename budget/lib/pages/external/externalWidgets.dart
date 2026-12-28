@@ -87,11 +87,12 @@ Color externalSourceColor(ExternalSourceKind kind) => switch (kind) {
 class ExternalSourceBadge extends StatelessWidget {
   const ExternalSourceBadge({
     required this.kind,
-    this.statementExtension,
+    required this.statementExtension,
     super.key,
   });
 
   final ExternalSourceKind kind;
+  // The file type of the account's statements. Null before the first one.
   final String? statementExtension;
 
   @override
@@ -108,7 +109,7 @@ class ExternalSourceBadge extends StatelessWidget {
 class ExternalSourceBadges extends StatelessWidget {
   const ExternalSourceBadges({
     required this.sourceKinds,
-    this.statementExtension,
+    required this.statementExtension,
     super.key,
   });
 
@@ -147,6 +148,12 @@ String? statementExtensionOf(ExternalImport? import) {
   int dot = name.lastIndexOf(".");
   return dot < 0 ? null : name.substring(dot);
 }
+
+// Returns the extension of an account's last statement, for the badges of its transactions.
+Future<String?> lastStatementExtension(FinanceDatabase db, String accountPk) async =>
+    statementExtensionOf(await db.externalAccountsDao
+        .watchLastImportOfKind(accountPk, ExternalSourceKind.statement)
+        .first);
 
 // Returns the bits of the kinds of `sources`, a bit per ExternalSourceKind, as ExternalSourceBadges
 // reads them.

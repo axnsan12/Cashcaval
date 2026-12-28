@@ -221,7 +221,7 @@ class ExternalMergedCard extends StatelessWidget {
   const ExternalMergedCard({
     required this.transaction,
     required this.account,
-    this.statementExtension,
+    required this.statementExtension,
     super.key,
   });
 
@@ -673,6 +673,7 @@ class _InCashcaval {
     this.implausibleRate = false,
     this.fromPerson = false,
     this.counterpart,
+    this.statementExtension,
   });
 
   final ExternalMatchDecision? decision;
@@ -688,6 +689,8 @@ class _InCashcaval {
   final bool fromPerson;
   // The refund that cancels a payment out, or the payment that a refund cancels out.
   final ExternalTransaction? counterpart;
+  // The file type of the account's statements, for the badge of `counterpart`.
+  final String? statementExtension;
 
   // A pair that no longer holds ignores nothing.
   bool get ignored =>
@@ -712,6 +715,7 @@ Future<_InCashcaval> _loadInCashcaval(FinanceDatabase db, ExternalTransaction x)
   if (link == null) {
     return _InCashcaval(
       counterpart: await counterpartOf(db, pk),
+      statementExtension: await lastStatementExtension(db, x.externalAccountFk),
       decision: decision,
       match: match,
       fromPerson: fromPerson,
@@ -858,6 +862,7 @@ class _ExternalInCashcavalSectionState extends State<ExternalInCashcavalSection>
             key: const ValueKey("external-cancelled-pair-row"),
             transaction: other,
             account: account,
+            statementExtension: data.statementExtension,
             details: [externalDateText(other.eventDate, timeKnown: other.eventTimeKnown)],
             onTap: () => pushRoute(
               context,

@@ -671,7 +671,7 @@ class ReviewUnmatchedRow extends StatelessWidget {
     required this.selected,
     required this.onToggle,
     required this.onTap,
-    this.statementExtension,
+    required this.statementExtension,
     this.selectedAbove = false,
     this.selectedBelow = false,
     this.checkbox = false,

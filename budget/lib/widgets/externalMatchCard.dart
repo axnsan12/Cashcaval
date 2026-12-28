@@ -605,7 +605,7 @@ class ExternalSuggestionCard extends StatefulWidget {
   const ExternalSuggestionCard({
     required this.card,
     required this.account,
-    this.statementExtension,
+    required this.statementExtension,
     this.kindHint,
     this.otherAccount,
     super.key,
@@ -1008,7 +1008,7 @@ class ExternalConflictCard extends StatefulWidget {
   const ExternalConflictCard({
     required this.card,
     required this.account,
-    this.statementExtension,
+    required this.statementExtension,
     this.postingDelay = defaultPostingDelay,
     super.key,
   });
@@ -1119,6 +1119,7 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
             key: ValueKey("review-group-row-" + r.pk),
             transaction: r.x,
             account: account,
+            statementExtension: widget.statementExtension,
             onTap: onTap,
           ),
         ),
@@ -1165,6 +1166,7 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
             key: ValueKey("review-merge-" + o.externalTransactionPk),
             transaction: o,
             account: account,
+            statementExtension: widget.statementExtension,
             onTap: onTap,
           ),
         ),

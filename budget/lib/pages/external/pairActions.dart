@@ -72,10 +72,16 @@ Future<bool> reviewPickPair(
   ExternalAccount account,
 ) async {
   List<PairCandidate> candidates = await pairCandidates(database, account, x);
+  String? statementExtension = await lastStatementExtension(database, account.externalAccountPk);
   if (!context.mounted) return false;
   dynamic picked = await openBottomSheet(
     context,
-    _PairPickerSheet(x: x, account: account, candidates: candidates),
+    _PairPickerSheet(
+      x: x,
+      account: account,
+      candidates: candidates,
+      statementExtension: statementExtension,
+    ),
     fullSnap: true,
   );
   if (picked is! ExternalTransaction || !context.mounted) return false;
@@ -90,11 +96,17 @@ String pairGapText(ExternalTransaction payment, ExternalTransaction refund) {
 }
 
 class _PairPickerSheet extends StatelessWidget {
-  const _PairPickerSheet({required this.x, required this.account, required this.candidates});
+  const _PairPickerSheet({
+    required this.x,
+    required this.account,
+    required this.candidates,
+    required this.statementExtension,
+  });
 
   final ExternalTransaction x;
   final ExternalAccount account;
   final List<PairCandidate> candidates;
+  final String? statementExtension;
 
   @override
   Widget build(BuildContext context) {
@@ -131,6 +143,7 @@ class _PairPickerSheet extends StatelessWidget {
               key: ValueKey("review-pair-" + candidate.transaction.externalTransactionPk),
               transaction: candidate.transaction,
               account: account,
+              statementExtension: statementExtension,
               details: [
                 externalDateText(candidate.transaction.eventDate),
                 payment
@@ -152,6 +165,7 @@ class PairedRow extends StatelessWidget {
   const PairedRow({
     required this.transaction,
     required this.account,
+    required this.statementExtension,
     required this.details,
     required this.onTap,
     super.key,
@@ -159,6 +173,7 @@ class PairedRow extends StatelessWidget {
 
   final ExternalTransaction transaction;
   final ExternalAccount account;
+  final String? statementExtension;
   final List<String> details;
   final VoidCallback onTap;
 
@@ -182,7 +197,7 @@ class PairedRow extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     for (ExternalSourceKind kind in externalSourceKindsOf(transaction.sourceKinds))
-                      ExternalSourceBadge(kind: kind),
+                      ExternalSourceBadge(kind: kind, statementExtension: statementExtension),
                     TextFont(
                       text: details.join(" · "),
                       fontSize: 12,

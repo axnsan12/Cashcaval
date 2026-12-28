@@ -142,12 +142,19 @@ Future<void> pickBankRowsFor(
 }) async {
   // Money that goes the other way can't pay the entry.
   List<BankRowChoice> choices = await bankRowChoices(database, account, ref, entry, income: due?.income);
+  String? statementExtension = await lastStatementExtension(database, account.externalAccountPk);
   if (!context.mounted) return;
   // Never disposed, because the sheet still builds rows with it while it slides out.
   _BankRowPick pick = _BankRowPick(choices);
   dynamic saved = await openBottomSheet(
     context,
-    _PickBankRowsSheet(account: account, entry: entry, pick: pick, pending: due != null),
+    _PickBankRowsSheet(
+      account: account,
+      entry: entry,
+      pick: pick,
+      pending: due != null,
+      statementExtension: statementExtension,
+    ),
     fullSnap: true,
     footer: (context) =>
         _PickBankRowsFooter(account: account, entry: entry, pick: pick, pending: due != null),
@@ -192,12 +199,14 @@ class _PickBankRowsSheet extends StatefulWidget {
     required this.entry,
     required this.pick,
     required this.pending,
+    required this.statementExtension,
   });
 
   final ExternalAccount account;
   final ResolvedEntry entry;
   final _BankRowPick pick;
   final bool pending;
+  final String? statementExtension;
 
   @override
   State<_PickBankRowsSheet> createState() => _PickBankRowsSheetState();
@@ -280,6 +289,7 @@ class _PickBankRowsSheetState extends State<_PickBankRowsSheet> {
                     account: account,
                     state: c.inConflict ? ExternalMatchState.conflict : null,
                     linkedTo: c.linkedTo?.title,
+                    statementExtension: widget.statementExtension,
                     selected: picked,
                     checkbox: true,
                     onToggle: () => widget.pick.toggle(c.pk),

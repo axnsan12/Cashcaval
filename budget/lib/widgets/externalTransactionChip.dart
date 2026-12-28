@@ -26,11 +26,12 @@ import 'package:flutter/material.dart';
 // in its editor, never on its items. An entry that no bank row maps to, in a Cashcaval account with an external account,
 // shows an outline instead, and a tap picks its bank rows. Picking rows for a pending entry marks it paid.
 
-// A bank row linked to a Cashcaval entry, with its external account.
+// A bank row linked to a Cashcaval entry, with its external account and the file type of the account's statements.
 class ExternalRowOfEntry {
-  const ExternalRowOfEntry(this.transaction, this.account);
+  const ExternalRowOfEntry(this.transaction, this.account, {this.statementExtension});
   final ExternalTransaction transaction;
   final ExternalAccount account;
+  final String? statementExtension;
 }
 
 // Returns the bank rows whose effective link is the entry `ref`, oldest first.
@@ -51,6 +52,7 @@ Future<List<ExternalRowOfEntry>> externalRowsOfEntry(
   };
   List<ExternalRowOfEntry> rows = [];
   Map<String, ExternalAccount?> accounts = {};
+  Map<String, String?> extensions = {};
   for (String pk in pks) {
     ExternalMatchDecision? decision = await db.externalAccountsDao.decisionOf(
       pk,
@@ -65,7 +67,11 @@ Future<List<ExternalRowOfEntry>> externalRowsOfEntry(
         ? accounts[x.externalAccountFk]
         : accounts[x.externalAccountFk] = await db.externalAccountsDao
               .getAccount(x.externalAccountFk);
-    if (account != null) rows.add(ExternalRowOfEntry(x, account));
+    if (account == null) continue;
+    if (!extensions.containsKey(x.externalAccountFk)) {
+      extensions[x.externalAccountFk] = await lastStatementExtension(db, x.externalAccountFk);
+    }
+    rows.add(ExternalRowOfEntry(x, account, statementExtension: extensions[x.externalAccountFk]));
   }
   rows.sort((a, b) {
     int byDate = a.transaction.eventDate.compareTo(b.transaction.eventDate);
@@ -220,7 +226,10 @@ class _ExternalTransactionChipState extends State<ExternalTransactionChip> {
           description: "external-chip-bank-rows".tr(args: [list.length.toString()]),
           badges: list.length > 1
               ? null
-              : ExternalSourceBadges(sourceKinds: list.single.transaction.sourceKinds),
+              : ExternalSourceBadges(
+                  sourceKinds: list.single.transaction.sourceKinds,
+                  statementExtension: list.single.statementExtension,
+                ),
           onTap: () => open(list),
           onLongPress: () => pickMore(list.first.account),
         );
@@ -249,6 +258,7 @@ class _BankRowsSheet extends StatelessWidget {
               ),
               transaction: row.transaction,
               account: row.account,
+              statementExtension: row.statementExtension,
               onTap: () =>
                   popRoute(context, row.transaction.externalTransactionPk),
             ),

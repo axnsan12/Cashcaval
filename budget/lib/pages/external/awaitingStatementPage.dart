@@ -79,7 +79,12 @@ class _AwaitingList extends StatelessWidget {
         ));
         day = rowDay;
       }
-      rows.add(_AwaitingRow(data: data, transaction: x, statementEnd: end));
+      rows.add(_AwaitingRow(
+        data: data,
+        transaction: x,
+        statementEnd: end,
+        statementExtension: statementExtensionOf(data.statementImports[checkpoint.row.key]),
+      ));
     }
     Color mark = checkpoint.agrees
         ? getColor(context, "incomeAmount")
@@ -181,11 +186,13 @@ class _AwaitingRow extends StatelessWidget {
     required this.data,
     required this.transaction,
     required this.statementEnd,
+    required this.statementExtension,
   });
 
   final BalanceCheckData data;
   final ExternalTransaction transaction;
   final DateTime statementEnd;
+  final String? statementExtension;
 
   @override
   Widget build(BuildContext context) {
@@ -220,7 +227,10 @@ class _AwaitingRow extends StatelessWidget {
                 runSpacing: 2,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  ExternalSourceBadges(sourceKinds: x.sourceKinds),
+                  ExternalSourceBadges(
+                    sourceKinds: x.sourceKinds,
+                    statementExtension: statementExtension,
+                  ),
                   if (linked)
                     TextFont(
                       text: "balance-in-cashcaval".tr(),
