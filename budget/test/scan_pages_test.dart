@@ -482,6 +482,37 @@ void main() {
     return (result, source);
   }
 
+  testWidgets('a start that waits for the service runs once, and ends when the user leaves the page', (tester) async {
+    phoneScreen(tester, width: 360, height: 2600);
+    await accept();
+    bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "com.android.vending");
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount account = await seed(tester, db);
+    await pumpAndOpen(tester, (context) => openScanSetup(context, account));
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-choose-app"))));
+    await tester.tap(find.byKey(const ValueKey("scan-choose-app")));
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-app-ro.example.meridian"))));
+    await tester.tap(find.byKey(const ValueKey("scan-app-ro.example.meridian")));
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-start"))));
+
+    bridge.startHeld = Completer();
+    await tester.ensureVisible(find.byKey(const ValueKey("scan-start")));
+    for (int tap = 0; tap < 2; tap++) {
+      await tester.tap(find.byKey(const ValueKey("scan-start")));
+      await settle(tester);
+    }
+    expect(bridge.starts, 1);
+    expect(find.byKey(const ValueKey("scan-running")), findsNothing);
+
+    tester.state<NavigatorState>(find.byType(Navigator).last).pop();
+    await settleIo(tester, until: disappears(find.byKey(const ValueKey("scan-start"))));
+    expect(bridge.stops, 0);
+    bridge.startHeld!.complete();
+    await settle(tester);
+    expect(bridge.stops, 1);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a scan with no rows offers to send the diagnostics and cannot be imported', (tester) async {
     phoneScreen(tester, width: 360, height: 2600);
     FinanceDatabase db = await openTestDatabase(tester);

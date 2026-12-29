@@ -37,9 +37,11 @@ import kotlin.math.abs
  * `isAccessibilityTool="false"`.
  *
  * While a scan runs, a content or scroll event schedules one capture after a short quiet period, or a little
- * later when the events go on. The capture serialises the tree to JSON on a thread of its own and hands it to
- * [CashcavalScanHub], which delivers it to Dart (`classifier.dart`). Cashcaval's own overlay shows the number
- * of rows, a "Done" button and a ring, which fills until the screen is read and starts over with each event.
+ * later when the events go on. The capture serialises the tree to JSON on a thread of its own and hands it to the
+ * scan's [ScanLink], which delivers it to Dart (`classifier.dart`) in the app's process. This service runs in a small
+ * process of its own, because Android keeps it for as long as the user leaves the service on. Cashcaval's own overlay
+ * shows the number of rows, a "Done" button and a ring, which fills until the screen is read and starts over with each
+ * event.
  *
  * Reading the tree takes many calls to the app, which can scroll its list in between and give the view of
  * one row to another. One reading of such a row holds the texts of two payments. The service therefore reads
@@ -61,7 +63,7 @@ class CashcavalScanService : AccessibilityService() {
         /** How many readings in a row may be given up because the list moved on too fast. */
         private const val MAX_GIVEN_UP = 3
 
-        @Volatile
+        /** The service while Android has it connected. Only its own process has one, and only the main thread uses it. */
         var instance: CashcavalScanService? = null
             private set
 
@@ -79,6 +81,7 @@ class CashcavalScanService : AccessibilityService() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var reader: Reader? = null
+    private var link: ScanLink? = null
     private var overlay: View? = null
     private var overlayText: TextView? = null
     private var overlayRing: ReadingRing? = null
@@ -106,28 +109,42 @@ class CashcavalScanService : AccessibilityService() {
 
     override fun onInterrupt() {}
 
-    val scanning: Boolean get() = reader != null
-
-    /** Starts reading [packageName]'s window and shows the overlay. */
-    fun startScan(packageName: String, labels: OverlayLabels) {
+    /**
+     * Starts reading [packageName]'s window, sends the screens over [link] and shows the overlay. Returns false when
+     * the app's process has ended meanwhile.
+     */
+    fun startScan(packageName: String, labels: OverlayLabels, link: ScanLink): Boolean {
         stopScan()
+        if (!link.open(this) { stopScan(link) }) return false
+        this.link = link
         this.labels = labels
         applyFilter(packageName)
         showOverlay()
         // The app's current screen counts even before its next event.
         reader = Reader(packageName).also { it.readSoon(FIRST_MILLIS) }
+        return true
     }
 
-    /** Stops reading: the filter goes back to a package that does not exist. */
-    fun stopScan() {
+    /** Ends the scan of [link], unless it has ended already. */
+    fun stopScan(link: ScanLink) {
+        if (this.link === link) stopScan()
+    }
+
+    private fun stopScan() {
+        stopReading()?.close()
+    }
+
+    /** Stops reading: the filter goes back to a package that does not exist. Returns the link, which stays open. */
+    private fun stopReading(): ScanLink? {
         reader?.stop()
         reader = null
         applyFilter(null)
         hideOverlay()
+        return link.also { link = null }
     }
 
-    fun setRows(count: Int) {
-        overlayText?.text = overlayLabel(count)
+    fun setRows(link: ScanLink, count: Int) {
+        if (this.link === link) overlayText?.text = overlayLabel(count)
     }
 
     private fun overlayLabel(count: Int) = "Cashcaval · ${labels.reading} · $count ${labels.rows}"
@@ -248,7 +265,7 @@ class CashcavalScanService : AccessibilityService() {
             handler.post {
                 // The scan can be over by now, and another one can be running.
                 if (reader !== this) return@post
-                snapshot?.let(CashcavalScanHub::deliver)
+                snapshot?.let { link?.send(it) }
                 answered = number
                 readMillis = (readMillis + millis) / 2
                 if (number == asked) overlayRing?.complete()
@@ -486,14 +503,15 @@ class CashcavalScanService : AccessibilityService() {
     /** "Done": takes the last snapshot, stops reading and brings Cashcaval back to the front. */
     private fun finish() {
         reader?.finish {
-            if (reader == null) return@finish
-            stopScan()
-            CashcavalScanHub.done()
-            startActivity(
-                Intent(this, MainActivity::class.java).addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT,
-                ),
-            )
+            val link = stopReading() ?: return@finish
+            link.done {
+                link.close()
+                startActivity(
+                    Intent(this, MainActivity::class.java).addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT,
+                    ),
+                )
+            }
         }
     }
 }

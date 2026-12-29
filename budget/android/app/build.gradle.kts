@@ -65,6 +65,11 @@ android {
         }
     }
 
+    // The calls between the app's process and that of the scan's service (src/main/aidl).
+    buildFeatures {
+        aidl = true
+    }
+
     // The unit tests run on the computer, where Android's own classes do nothing.
     testOptions {
         unitTests.isReturnDefaultValues = true

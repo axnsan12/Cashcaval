@@ -87,6 +87,8 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
   ScanDiagnosticsStore? store;
   bool consent = hasScanConsent();
   ScanRun? run;
+  // A start waits for the service's process.
+  bool starting = false;
   bool finishing = false;
   bool imported = false;
   StoredScanTemplate? template;
@@ -205,7 +207,8 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
 
   Future<void> startScan() async {
     ExternalSource? current = source;
-    if (current == null || !config.hasApp || run != null) return;
+    if (current == null || !config.hasApp || run != null || starting) return;
+    starting = true;
     ScanRun started = ScanRun(
       package: config.package!,
       sourcePk: current.externalSourcePk,
@@ -229,6 +232,12 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
         icon: Icons.warning_outlined,
       ));
       refreshStatus();
+      return;
+    } finally {
+      starting = false;
+    }
+    if (!mounted) {
+      await started.cancel();
       return;
     }
     setState(() => run = started);

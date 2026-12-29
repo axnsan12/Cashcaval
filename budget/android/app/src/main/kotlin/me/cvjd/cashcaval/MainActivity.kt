@@ -114,6 +114,7 @@ class MainActivity: FlutterFragmentActivity() {
     override fun onResume() {
         super.onResume()
         attachScrollCapture()
+        ServicesProcess.start(this)
     }
 
     private fun attachScrollCapture() {

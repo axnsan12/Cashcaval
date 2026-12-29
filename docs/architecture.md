@@ -288,6 +288,38 @@ Preview. [features/README.md](features/README.md) lists the documents of these f
 | Translations | `translations.csv` → `generate-translations.py` (pulls the upstream Google Sheet) → `generated/<lang>.json`; easy_localization | 49 locales. `assets/translations/translations.csv` in the repository is the source; `generate-translations.py` writes the JSON from it and pulls nothing |
 | Scrolling screenshots | None. Android 12+ offers no "Capture more" | The frontmost list answers Android's scroll capture (see below) |
 
+### Processes on Android
+
+Android never ends a process while it has an accessibility service or a notification listener bound in it, and it keeps
+both bound for as long as the user leaves them on. The two services therefore run in a process of their own, `:services`
+(`AndroidManifest.xml`), which holds no Flutter and takes a few megabytes. The app's own process can then go when the
+phone needs memory. With both services off, `:services` never starts.
+
+The code in `:services` shares nothing in memory with the rest: `CashcavalNotificationListener`,
+`CashcavalScanService`, `ScanControlService` and what they call. A static field or a `SharedPreferences` file that both
+processes use would silently hold two different states. They work together in four ways:
+
+- **Files.** Notifications wait in the files of `NotificationStore.kt`, which both processes change. A change reads the
+  file, changes it and replaces it in one step, under a lock that the kernel takes back from a process that ends
+  (`ProcessLock.kt`). A process that ends at any point leaves the state before or after its change. Waiting for the
+  lock has an end, because Android can freeze the app's process while it holds it. The listener tries again later, with
+  everything behind the notification that waits.
+- **A call to the app.** After a new notification, the listener sends a broadcast to `NotificationQueueReceiver`, which
+  starts the app's process when needed and confirms once a WorkManager job is stored
+  (`NotificationIntake.kt`). An unconfirmed call is repeated.
+- **A restart.** Android restarts a service whose process has ended, but it waits longer each time, up to hours. It starts
+  both at once when their process runs for another reason, so the app starts that process whenever it opens or runs a job
+  (`ServicesProcess.kt`), unless both services are off.
+- **A scan's line.** While a scan runs, the two processes are bound to each other
+  (`ScanLink.kt`). That keeps the app's process from being cleared or frozen behind the bank's app, brings the screens over
+  whole and in their order, and tells each side when the other one ends.
+
+An activity in a third process, `:restart`, restarts the app after its data was replaced
+([features/backup-and-sync.md §4.8](features/backup-and-sync.md)).
+
+The tests of the native code run on the computer, with `gradlew :app:testDebugUnitTest` in `budget/android/`. The ones
+that kill real processes need Linux, and CI runs them.
+
 ### Scrolling screenshots
 
 Android's scrolling screenshot ("Capture more", Android 12 and later) looks for a scrolling view in the

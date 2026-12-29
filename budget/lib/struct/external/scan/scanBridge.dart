@@ -13,8 +13,6 @@ class ScanServiceStatus {
   const ScanServiceStatus({
     this.supported = false,
     this.enabled = false,
-    this.connected = false,
-    this.scanning = false,
     this.sdk = 0,
     this.installer,
   });
@@ -23,9 +21,6 @@ class ScanServiceStatus {
   final bool supported;
   // The user turned the service on in Android's accessibility settings.
   final bool enabled;
-  // Android has bound the service.
-  final bool connected;
-  final bool scanning;
   final int sdk;
   // The package name of the app that installed Cashcaval: a store, or Android's package installer for
   // an APK that the user opened. Null for an install with adb.
@@ -130,8 +125,6 @@ class MethodChannelScanBridge implements ScanBridge {
     return ScanServiceStatus(
       supported: true,
       enabled: map["enabled"] == true,
-      connected: map["connected"] == true,
-      scanning: map["scanning"] == true,
       sdk: (map["sdk"] as num?)?.toInt() ?? 0,
       installer: map["installer"] as String?,
     );

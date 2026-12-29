@@ -176,11 +176,15 @@
                 <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
             </intent-filter>
         </receiver>
+        <!-- Android binds the two services below for as long as the user leaves them on, and never clears the
+             process they run in. They have a small one of their own, without Flutter, so that Android can clear
+             the app's (docs/architecture.md, "Processes on Android"). -->
         <!-- Keeps the notifications of the bank apps the user picked (docs/features/external-accounts.md
              §8.3). Android binds it while the user grants Cashcaval notification access. From Android
              12, conversations (chat messages) and ongoing notifications never reach it, and the user
              can't turn them on in the app's notification access settings. -->
         <service android:name=".CashcavalNotificationListener"
+            android:process=":services"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
             android:exported="false">
             <intent-filter>
@@ -193,6 +197,7 @@
              on in Android's accessibility settings. It reads one app's window only while a scan runs:
              the package filter is set at run time (res/xml/cashcaval_scan_service.xml). -->
         <service android:name=".CashcavalScanService"
+            android:process=":services"
             android:label="@string/scan_service_name"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
             android:exported="false">
@@ -202,7 +207,16 @@
             <meta-data android:name="android.accessibilityservice"
                 android:resource="@xml/cashcaval_scan_service" />
         </service>
-        <!-- Takes the listener's call to read its queue. -->
+        <!-- Starts and ends a scan in the process of the service above (ScanLink.kt). -->
+        <service android:name=".ScanControlService"
+            android:process=":services"
+            android:exported="false" />
+        <!-- Starts the process of the two services when Android puts its restart off. -->
+        <receiver android:name=".ServicesProcess"
+            android:process=":services"
+            android:exported="false" />
+        <!-- Keeps the app's process while a scan runs, and takes the listener's call to read its queue. -->
+        <service android:name=".ScanHoldService" android:exported="false" />
         <receiver android:name=".NotificationQueueReceiver" android:exported="false" />
         <receiver android:name="PlusWidgetProvider"
             android:exported="true" android:label="@string/widget_name_add_transaction">

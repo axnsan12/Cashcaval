@@ -266,6 +266,7 @@ class CashcavalBackgroundWorker(context: Context, params: WorkerParameters) :
 
     override suspend fun doWork(): Result {
         val task = inputData.getString(CashcavalBackground.KEY_TASK) ?: return Result.success()
+        ServicesProcess.start(applicationContext)
         if (task != StorageSync.TASK) return oneAtATime.withLock { run(task) }
         // Looks once it is its turn, because the job before it may have sent everything.
         oneAtATime.withLock { if (StorageSync.shouldRun(applicationContext)) run(task) }

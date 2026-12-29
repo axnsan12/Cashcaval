@@ -18,6 +18,9 @@ class FakeScanBridge implements ScanBridge {
   bool doneWhileAway = false;
   // Thrown once by the next drain.
   Object? drainError;
+  // What a start waits for, as it does for the service's process.
+  Completer<void>? startHeld;
+  int starts = 0;
   String? startedPackage;
   ScanOverlayLabels? startedLabels;
   int stops = 0;
@@ -56,6 +59,8 @@ class FakeScanBridge implements ScanBridge {
 
   @override
   Future<String?> start(String package, ScanOverlayLabels labels) async {
+    starts++;
+    await startHeld?.future;
     if (!serviceStatus.enabled) throw PlatformException(code: "not_enabled");
     startedPackage = package;
     startedLabels = labels;
