@@ -134,7 +134,7 @@ class TransactionItemRow extends StatelessWidget {
         text: title,
         fontSize: 15,
         maxLines: 1,
-        textColor: unnamed ? getColor(context, "textLight") : null,
+        textColor: unnamed ? getColor(context, "textInactive") : null,
       ),
     );
     return Tappable(
@@ -151,7 +151,7 @@ class TransactionItemRow extends StatelessWidget {
                 child: Icon(
                   Icons.drag_indicator_rounded,
                   size: 20,
-                  color: getColor(context, "textLight").withValues(alpha: 0.5),
+                  color: getColor(context, "textInactive").withValues(alpha: 0.5),
                 ),
               ),
             ),
@@ -240,7 +240,7 @@ class NotItemizedRow extends StatelessWidget {
             border: Border.all(
               color: exceeds
                   ? warning
-                  : getColor(context, "textLight").withValues(alpha: 0.4),
+                  : getColor(context, "textInactive").withValues(alpha: 0.4),
               width: 1.2,
             ),
           ),

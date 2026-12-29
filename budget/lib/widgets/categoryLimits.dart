@@ -107,11 +107,7 @@ class _CategoryLimitsState extends State<CategoryLimits> {
                             fontSize: 15,
                             textColor: isOver
                                 ? getColor(context, "expenseAmount")
-                                : getColor(context, "black").withOpacity(
-                                    appStateSettings["increaseTextContrast"] ==
-                                            true
-                                        ? 0.7
-                                        : 0.5),
+                                : getColor(context, "textLight"),
                             text: widget.isAbsoluteSpendingLimit
                                 ? (convertToMoney(
                                     currencyKey: widget.currencyKey,

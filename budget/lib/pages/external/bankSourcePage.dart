@@ -322,7 +322,7 @@ class _BankSourceDetailsState extends State<_BankSourceDetails> {
             {bool warning = true}) =>
         ExternalCard(
           key: ValueKey(key),
-          borderColor: warning ? Theme.of(context).colorScheme.error : getColor(context, "textLight"),
+          borderColor: warning ? Theme.of(context).colorScheme.error : getColor(context, "textInactive"),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -473,7 +473,7 @@ class _BankAccessNotice extends StatelessWidget {
         String bank = config?.aspspName ?? source.label;
         return ExternalCard(
           key: ValueKey("eb-access-banner-${source.externalSourcePk}"),
-          borderColor: ended ? Theme.of(context).colorScheme.error : getColor(context, "textLight"),
+          borderColor: ended ? Theme.of(context).colorScheme.error : getColor(context, "textInactive"),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

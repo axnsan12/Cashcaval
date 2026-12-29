@@ -637,7 +637,7 @@ class _TransferBalancePageState extends State<TransferBalancePage>
                       child: TextFont(
                         text: "select-account".tr(),
                         fontSize: 16,
-                        textColor: getColor(context, "textLight"),
+                        textColor: getColor(context, "textInactive"),
                       ),
                     ),
                   )
@@ -734,10 +734,8 @@ class _TransferBalancePageState extends State<TransferBalancePage>
   }
 }
 
-// The colour of the numbers and the small buttons beside the amounts. They stand on cards, where the text
-// colour "textLight" is hard to read in the dark theme and makes a button look switched off.
-Color _secondaryText(BuildContext context) =>
-    getColor(context, "black").withValues(alpha: 0.65);
+// The colour of the numbers and the small buttons beside the amounts.
+Color _secondaryText(BuildContext context) => getColor(context, "textLight");
 
 /// Formats an exchange rate with up to four decimals and no trailing zeros.
 String formatTransferRate(double rate) {

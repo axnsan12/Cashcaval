@@ -364,10 +364,7 @@ class CategoryEntry extends StatelessWidget {
                                           text: text,
                                           fontSize: 14,
                                           maxLines: 2,
-                                          textColor: selected
-                                              ? getColor(context, "black")
-                                                  .withOpacity(0.4)
-                                              : getColor(context, "textLight"),
+                                          textColor: getColor(context, "textLight"),
                                         ),
                                       );
                                     }),
@@ -379,9 +376,7 @@ class CategoryEntry extends StatelessWidget {
                                       ? "transaction".tr().toLowerCase()
                                       : "transactions".tr().toLowerCase()),
                               fontSize: 14,
-                              textColor: selected
-                                  ? getColor(context, "black").withOpacity(0.4)
-                                  : getColor(context, "textLight"),
+                              textColor: getColor(context, "textLight"),
                             ),
                           ],
                         ),

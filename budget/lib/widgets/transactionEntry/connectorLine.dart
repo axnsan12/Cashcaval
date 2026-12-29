@@ -6,7 +6,7 @@ import 'package:flutter/rendering.dart';
 
 // The connector's colour: opaque, so the strokes of adjoining rows meet without darker overlaps.
 Color connectorColor(BuildContext context) => Color.alphaBlend(
-  getColor(context, "textLight").withOpacity(0.35),
+  getColor(context, "textInactive").withOpacity(0.35),
   Theme.of(context).colorScheme.background,
 );
 

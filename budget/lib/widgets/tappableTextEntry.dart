@@ -63,7 +63,7 @@ class TappableTextEntry extends StatelessWidget {
                 titlePassed == null ||
                 titlePassed == "" ||
                 titlePassed == showPlaceHolderWhenTextEquals
-            ? getColor(context, "textLight")
+            ? getColor(context, "textInactive")
             : getColor(context, "black"),
       );
     }

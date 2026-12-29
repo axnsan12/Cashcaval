@@ -23,8 +23,8 @@ import 'package:provider/provider.dart';
 // of the account page (EA-01) and the row of the account editor (EA-02). Each shows the balance
 // check's state in one line, or the last statement while the balance can't be checked.
 
-Color externalSecondaryText(BuildContext context) =>
-    getColor(context, "black").withValues(alpha: 0.7);
+// Returns the colour of secondary text on the external account pages.
+Color externalSecondaryText(BuildContext context) => getColor(context, "textLight");
 
 IconData externalLinkIcon() =>
     externalIcon(Icons.link_outlined, Icons.link_rounded);

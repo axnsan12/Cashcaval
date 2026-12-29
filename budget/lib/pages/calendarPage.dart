@@ -711,7 +711,7 @@ class CalendarDayCell extends StatelessWidget {
   final VoidCallback onTap;
 
   Color amountColor(BuildContext context, double amount) {
-    if (amount.round() == 0) return getColor(context, "textLight");
+    if (amount.round() == 0) return getColor(context, "textInactive");
     return amount < 0
         ? getColor(context, "expenseAmount")
         : getColor(context, "incomeAmount");
@@ -721,7 +721,7 @@ class CalendarDayCell extends StatelessWidget {
     double dayTotal = total?.total ?? 0;
     if (dayTotal < 0) return getColor(context, "expenseAmount");
     if (dayTotal > 0) return getColor(context, "incomeAmount");
-    return getColor(context, "textLight");
+    return getColor(context, "textInactive");
   }
 
   @override

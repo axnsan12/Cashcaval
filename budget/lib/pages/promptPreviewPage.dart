@@ -11,10 +11,8 @@ import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
-// Returns the colour of secondary text on the Gemini screens: the text colour at 70 %, which stays
-// readable on their cards in both themes.
-Color aiSecondaryText(BuildContext context) =>
-    getColor(context, "black").withValues(alpha: 0.7);
+// Returns the colour of secondary text on the Gemini screens.
+Color aiSecondaryText(BuildContext context) => getColor(context, "textLight");
 
 // Returns a file size as people read it: "980 B", "412 KB", "1.2 MB". A no-break space keeps the
 // number and the unit on one line.

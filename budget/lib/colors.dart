@@ -10,6 +10,13 @@ import 'package:system_theme/system_theme.dart';
 //import 'package:budget/colors.dart';
 //getColor(context, "lightDarkAccent")
 
+// The text colors, from the strongest to the faintest:
+// - "black" is the main text.
+// - "textLight" is secondary text that people read, such as dates, counts and explanations. Its contrast is
+//   at least 4.5 : 1 on every background and card of the app.
+// - "textInactive" marks what is empty, switched off or doesn't count, such as a placeholder, a disabled
+//   button or an amount that isn't paid. It is also the color of thin lines and drag handles.
+
 Color getColor(BuildContext context, String colorName) {
   return Theme.of(context).extension<AppColors>()?.colors[colorName] ??
       Colors.red;
@@ -49,10 +56,12 @@ AppColors getAppColors(
           colors: {
             "white": Colors.white,
             "black": Colors.black,
-            "textLight": appStateSettings["increaseTextContrast"]
+            "textLight": Colors.black.withOpacity(
+                appStateSettings["increaseTextContrast"] ? 0.87 : 0.7),
+            "textInactive": appStateSettings["increaseTextContrast"]
                 ? Colors.black.withOpacity(0.7)
                 : appStateSettings["materialYou"]
-                    ? Colors.black.withOpacity(0.4)
+                    ? Colors.black.withOpacity(0.47)
                     : Color(0xFF888888),
             "lightDarkAccent": appStateSettings["materialYou"]
                 ? lightenPastel(accentColor, amount: 0.6)
@@ -85,11 +94,13 @@ AppColors getAppColors(
           colors: {
             "white": Colors.black,
             "black": Colors.white,
-            "textLight": appStateSettings["increaseTextContrast"]
+            "textLight": Colors.white.withOpacity(
+                appStateSettings["increaseTextContrast"] ? 0.87 : 0.7),
+            "textInactive": appStateSettings["increaseTextContrast"]
                 ? Colors.white.withOpacity(0.65)
                 : appStateSettings["materialYou"]
-                    ? Colors.white.withOpacity(0.25)
-                    : Color(0xFF494949),
+                    ? Colors.white.withOpacity(0.4)
+                    : Color(0xFF7A7A7A),
             "lightDarkAccent": appStateSettings["materialYou"]
                 ? darkenPastel(accentColor, amount: 0.83)
                 : Color(0xFF161616),

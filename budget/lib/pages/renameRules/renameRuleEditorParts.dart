@@ -360,7 +360,7 @@ class _RenamePatternWordsState extends State<RenamePatternWords> {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
-                color: isChosen ? colors.primary : faint.withValues(alpha: 0.6),
+                color: isChosen ? colors.primary : getColor(context, "textInactive").withValues(alpha: 0.6),
                 width: 1.2,
               ),
             ),
@@ -544,7 +544,6 @@ class RenameMerchantChangeRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Color faint = getColor(context, "textLight");
     return Padding(
       padding: const EdgeInsetsDirectional.symmetric(vertical: 7),
       child: Column(
@@ -562,7 +561,7 @@ class RenameMerchantChangeRow extends StatelessWidget {
                 ),
             fontSize: 14,
             maxLines: 5,
-            textColor: change.renamedByRule ? null : faint,
+            textColor: change.renamedByRule ? null : getColor(context, "textInactive"),
           ),
         ],
       ),

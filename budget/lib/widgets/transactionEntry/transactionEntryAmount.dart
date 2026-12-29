@@ -135,22 +135,22 @@ Color getTransactionAmountColor(BuildContext context, Transaction transaction) {
               ? getColor(context, "unPaidUpcoming")
               : transaction.type == TransactionSpecialType.debt
                   ? getColor(context, "unPaidOverdue")
-                  : getColor(context, "textLight")
+                  : getColor(context, "textInactive")
           : (transaction.type == TransactionSpecialType.credit ||
                       transaction.type == TransactionSpecialType.debt) &&
                   transaction.paid == false
-              ? getColor(context, "textLight")
+              ? getColor(context, "textInactive")
               : transaction.paid
                   ? transaction.income == true
                       ? getColor(context, "incomeAmount")
                       : getColor(context, "expenseAmount")
                   : transaction.skipPaid
-                      ? getColor(context, "textLight")
+                      ? getColor(context, "textInactive")
                       : transaction.dateCreated.millisecondsSinceEpoch <=
                               DateTime.now().millisecondsSinceEpoch
-                          ? getColor(context, "textLight")
+                          ? getColor(context, "textInactive")
                           // getColor(context, "unPaidOverdue")
-                          : getColor(context, "textLight");
+                          : getColor(context, "textInactive");
   if (transaction.paid == true && transaction.categoryFk == "0") {
     if (appStateSettings["balanceTransferAmountColor"] == "no-color") {
       return getColor(context, "black").withOpacity(0.95);

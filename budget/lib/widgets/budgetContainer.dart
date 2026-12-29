@@ -1310,10 +1310,7 @@ class _BudgetSpenderSummaryState extends State<BudgetSpenderSummary> {
                                               .toStringAsFixed(0)) +
                                       "% of budget",
                                   fontSize: 14,
-                                  textColor: selectedMember == spender.member
-                                      ? getColor(context, "black")
-                                          .withOpacity(0.4)
-                                      : getColor(context, "textLight"),
+                                  textColor: getColor(context, "textLight"),
                                 )
                               ],
                             ),
@@ -1353,11 +1350,7 @@ class _BudgetSpenderSummaryState extends State<BudgetSpenderSummary> {
                                                   .tr()
                                                   .toLowerCase()),
                                       fontSize: 14,
-                                      textColor:
-                                          selectedMember == spender.member
-                                              ? getColor(context, "black")
-                                                  .withOpacity(0.4)
-                                              : getColor(context, "textLight"),
+                                      textColor: getColor(context, "textLight"),
                                     );
                                   }
                                   return SizedBox.shrink();

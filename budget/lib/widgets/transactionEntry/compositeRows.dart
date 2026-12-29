@@ -865,7 +865,7 @@ class CompositeItemRow extends StatelessWidget {
         text: title,
         fontSize: fontSize - 1,
         maxLines: 1,
-        textColor: unnamed ? getColor(context, "textLight") : null,
+        textColor: unnamed ? getColor(context, "textInactive") : null,
       ),
     );
     return _RowFrame(

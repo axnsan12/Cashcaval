@@ -210,7 +210,7 @@ class _AddTransactionPromptsPageState extends State<AddTransactionPromptsPage> {
               padding: const EdgeInsetsDirectional.symmetric(
                   horizontal: 8, vertical: 10),
               child: Icon(Icons.drag_handle_rounded,
-                  color: getColor(context, "textLight").withOpacity(0.3)),
+                  color: getColor(context, "textInactive").withOpacity(0.3)),
             ),
         ],
       ),

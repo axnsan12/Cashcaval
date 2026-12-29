@@ -376,7 +376,7 @@ class _DateRangePickerPopupState extends State<DateRangePickerPopup> {
                               child: TextFont(
                                 fontSize: materialYou ? 15 : 13,
                                 textColor: allTime
-                                    ? getColor(context, "textLight")
+                                    ? getColor(context, "textInactive")
                                     : Theme.of(context).colorScheme.primary,
                                 text: materialYou
                                     ? MaterialLocalizations.of(context)

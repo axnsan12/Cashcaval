@@ -573,7 +573,7 @@ class TransactionEntry extends StatelessWidget {
               text: transaction.note.replaceAll("\n", ", "),
               fontSize: fontSize - 4,
               maxLines: 2,
-              textColor: getColor(context, "textLight").withOpacity(0.7),
+              textColor: getColor(context, "textLight"),
             ),
           ),
         ],

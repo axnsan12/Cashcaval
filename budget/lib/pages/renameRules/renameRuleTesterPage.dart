@@ -527,7 +527,7 @@ class TesterMerchantList extends StatelessWidget {
                     style: renameTextStyle(
                       context,
                       fontSize: 15,
-                      color: changes[i].renamedByRule ? null : faint,
+                      color: changes[i].renamedByRule ? null : getColor(context, "textInactive"),
                     ),
                   ),
                 ],

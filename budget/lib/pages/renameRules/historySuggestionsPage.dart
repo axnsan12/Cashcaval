@@ -112,7 +112,7 @@ class _HistorySuggestionsPageState extends State<HistorySuggestionsPage> {
           ),
         ExternalCard(
           key: const ValueKey("rename-history-people"),
-          borderColor: getColor(context, "textLight").withValues(alpha: 0.4),
+          borderColor: getColor(context, "textInactive").withValues(alpha: 0.4),
           child: TextFont(
             text: "rename-history-people".tr(),
             fontSize: 13,

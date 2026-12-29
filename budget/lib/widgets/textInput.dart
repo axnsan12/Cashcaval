@@ -213,7 +213,7 @@ class TextInput extends StatelessWidget {
                   amount: 0.2, inverse: false),
               decoration: new InputDecoration(
                 counterText: "",
-                hintStyle: TextStyle(color: getColor(context, "textLight")),
+                hintStyle: TextStyle(color: getColor(context, "textInactive")),
                 alignLabelWithHint: true,
                 prefix: prefix != null ? TextFont(text: prefix ?? "") : null,
                 suffix: suffix != null ? TextFont(text: suffix ?? "") : null,

@@ -131,8 +131,8 @@ void main() {
         find.ancestor(of: find.text('×5'), matching: find.byType(TextFont)));
     TextFont normal = tester.widget<TextFont>(
         find.ancestor(of: find.text('×6'), matching: find.byType(TextFont)));
-    expect(dimmed.textColor, getColor(context, 'textLight'));
-    expect(normal.textColor, isNot(getColor(context, 'textLight')));
+    expect(dimmed.textColor, getColor(context, 'textInactive'));
+    expect(normal.textColor, isNot(getColor(context, 'textInactive')));
   });
 
   group('repeatsLeftDescription', () {

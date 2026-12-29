@@ -182,7 +182,7 @@ class ReviewPairLine extends StatelessWidget {
                   textAlign: TextAlign.end,
                   maxLines: 2,
                   textColor: faintAmount
-                      ? getColor(context, "textLight")
+                      ? getColor(context, "textInactive")
                       : amount < 0
                       ? getColor(context, "expenseAmount")
                       : getColor(context, "incomeAmount"),
