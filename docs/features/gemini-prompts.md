@@ -41,6 +41,10 @@ Reconciliation (`reconcileRows`) has no prompt on the page. It is a conversation
 on each other ([external-accounts.md](external-accounts.md) §7.8). A prompt that a user saved for reconciliation in an
 earlier version is ignored.
 
+The receipt scan can add a message of its own after the first answer, when the lines don't add up to the total
+([composite-transactions.md](composite-transactions.md), "The sum check"). That message isn't on the page. The system
+prompt, built-in or the user's, goes along unchanged.
+
 Only the system prompt is editable. The data parts (today's date, category names, sample rows), the
 attachments, the response schema and the temperature stay Cashcaval's. The model is a choice of its own
 (§3.1). The schema still constrains the answer, and Cashcaval still validates every answer before it uses

@@ -10,13 +10,12 @@ import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/dateFormats.dart';
-import 'package:budget/struct/ai/aiClient.dart';
-import 'package:budget/struct/ai/aiProviders.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/ai/aiSettings.dart' show AiFeature;
 import 'package:budget/struct/phoneBars.dart';
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/receiptScan.dart';
+import 'package:budget/struct/receiptSum.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/aiFeatureGate.dart';
 import 'package:budget/widgets/askAiSheet.dart';
@@ -122,11 +121,14 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
         todayLabel: "gemini-todays-date".tr(),
         categoriesLabel: "gemini-category-names".tr(),
       ),
-      send: (request, cancellation) async {
+      send: (request, cancellation) {
         lastModel = request.model;
-        AiResponse response =
-            await sendAi(request, cancellation: cancellation);
-        return parseReceipt(response.json, dayFirst: dayFirst);
+        return scanReceipt(
+          request,
+          read: (response) => parseReceipt(response.json, dayFirst: dayFirst),
+          cancellation: cancellation,
+          onCheck: () => cancellation.progress.value = "checking-receipt-total".tr(),
+        );
       },
       describeError: (error, request) => error is ReceiptParseException
           ? AiSheetError(

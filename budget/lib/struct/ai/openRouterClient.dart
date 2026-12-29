@@ -73,7 +73,8 @@ class OpenRouterClient implements AiClient {
   static final Uri keyUri = Uri.parse(openRouterApiBase + "/key");
 
   // Returns the JSON body of the call for `request`. For a text model: the instructions as the system
-  // message, then each data part and each attachment as one part of the user message, in order. For a
+  // message, then each data part and each attachment as one part of the user message, in order, then the follow-ups
+  // as messages of the assistant and the user. For a
   // decision model: the instructions as the state, and the questions.
   Map<String, Object?> encodeBody(AiRequest request) {
     String id = aiModelId(request.model);
@@ -104,6 +105,10 @@ class OpenRouterClient implements AiClient {
             for (AiAttachment attachment in request.attachments) _attachment(attachment),
           ],
         },
+        for (AiFollowUp followUp in request.followUps) ...[
+          {"role": "assistant", "content": followUp.answer},
+          {"role": "user", "content": followUp.message},
+        ],
       ],
       if (_takesTemperature(id)) "temperature": request.temperature,
       if (request.responseSchema != null)

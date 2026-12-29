@@ -4115,5 +4115,8 @@
   "changelog-sync-every-change-description": "Opțiunea acoperă acum totul, inclusiv bonurile, persoanele, fișierele, regulile de redenumire, conturile oglindă și rândurile de la bancă.",
   "balance-use-bank-all": "Conexiunea bancară",
   "changelog-ai-unfinished": "Fără sugestii dintr-un răspuns neterminat",
-  "changelog-ai-unfinished-description": "Când modelul de text dă greș, Întreabă AI arată de ce și când să încerci din nou, în loc de sugestii neverificate."
+  "changelog-ai-unfinished-description": "Când modelul de text dă greș, Întreabă AI arată de ce și când să încerci din nou, în loc de sugestii neverificate.",
+  "checking-receipt-total": "Liniile nu dau totalul. Se verifică din nou bonul…",
+  "changelog-receipt-check": "Bonuri cu suma corectă",
+  "changelog-receipt-check-description": "Când liniile scanate nu dau totalul, Cashcaval mai verifică o dată bonul"
 }

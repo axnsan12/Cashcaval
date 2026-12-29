@@ -465,7 +465,8 @@ Flow:
    - When the sheet is off, a scan sends as soon as the photos are picked; the review page's ⋮ →
      "Show Prompt" still shows the request that was sent.
 3. "Reading receipt…" with a progress indicator and Cancel, on the same sheet. Nothing leaves the device
-   except what the sheet listed. After 3 seconds it counts the elapsed seconds, after 15 it says that
+   except what the sheet listed, and once more when the lines don't add up
+   (see [The sum check](#the-sum-check)). After 3 seconds it counts the elapsed seconds, after 15 it says that
    the model is taking longer than usual, and the request gives up after two minutes with Gemini and after
    three with OpenRouter. Cancel and Back close the connection and bring the Ask AI sheet back as it was. A
    swipe or a tap outside does nothing while the request runs, and the sheet has no close button then.
@@ -512,8 +513,7 @@ Flow:
      49.80, which also becomes the total of a new transaction, unless the user typed an amount. The
      vouchers come off the printed total when the other lines alone make it up, as read or as the user
      corrected them. The amount follows the user's changes: without the voucher line it is the printed
-     total again. Any other difference shows as a mismatch. So does a discount read from under the total,
-     because it can repeat discounts that the lines already count.
+     total again. Any other difference shows as a mismatch, after [the sum check](#the-sum-check).
    - VAT summary lines and payment lines are left out by the prompt; they repeat amounts already
      counted.
    - Switch "Attach the photo": attaches the photos like any other file and puts
@@ -534,6 +534,27 @@ Flow:
      later and without a connection ([storage.md](storage.md) §8). The editor closes without waiting for it.
    - A user without a storage is asked to pick one (ST-13). When they don't, the transaction stays without the
      photos, and a snackbar says so.
+
+#### The sum check
+
+`scanReceipt` in `struct/receiptSum.dart` compares the lines with the printed total before the review opens. A deposit
+voucher counts as part of the total or as a payment under it, whichever fits better. When the lines don't add up:
+
+1. **Repeats go.** Shops name a coupon, or the deposits, again under the total, and an answer can hold them as lines of
+   their own. A discount or a deposit at the end of the lines goes when it has the amount of an earlier one of its
+   kind, or of all of them together, and only when the lines add up without it. This needs no request.
+2. **The model looks again, once.** The same request goes out with the first answer and a message that states both sums
+   and the difference, and names a line whose amount is the difference. It asks for the whole answer again and not to
+   change a line only to make the sum fit. The sheet says "The lines don't add up to the total. Checking the receipt
+   again…".
+
+The second answer counts only when it adds up. Otherwise the review shows the first one with its difference, as for a photo
+of a part of a receipt. A second request that fails is no error for the user. It isn't sent when the receipt prints no
+total, or when the first answer took more than 30 seconds, and it is given up after 30 seconds, so that a slow model
+doesn't keep the user waiting for minutes more. It counts as one more request of the day.
+
+The user's agreement for receipts covers both requests, because the second one goes to the same model with the same
+photos.
 
 States (screen 8):
 
@@ -1078,7 +1099,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | C5 Editor and item sheet | `pages/addTransactionPage.dart`, `pages/openTransaction.dart`, `struct/transactionItems.dart`, `widgets/transactionItems/`, `widgets/compositeItemSheet.dart`, `widgets/categoryHeading.dart` | `test/composite_editor_test.dart`, `test/itemized_page_test.dart`, `test/transaction_items_test.dart`, `test/transaction_items_box_test.dart`, `test/category_heading_test.dart` |
 | C6 Selection, bulk edit, duplicate, delete | `struct/compositeSelection.dart`, `struct/bulkEdit.dart`, `widgets/selectedTransactionsAppBar.dart` | `test/composite_selection_test.dart`, `test/kept_total_test.dart`, `test/bulk_edit_test.dart` |
 | C7 CSV and Export to Cashew | `struct/compositeExport.dart`, `widgets/exportCSV.dart`, `widgets/importCSV.dart` | `test/composite_export_test.dart` |
-| C8 Receipt scan | `struct/receiptScan.dart`, `struct/receiptDate.dart`, `struct/receiptPhotos.dart`, `widgets/receiptScanFlow.dart`, `pages/receiptReviewPage.dart` | `test/receipt_scan_test.dart`, `test/receipt_date_test.dart`, `test/receipt_scan_flow_test.dart` |
+| C8 Receipt scan | `struct/receiptScan.dart`, `struct/receiptDate.dart`, `struct/receiptPhotos.dart`, `struct/receiptSum.dart`, `widgets/receiptScanFlow.dart`, `pages/receiptReviewPage.dart` | `test/receipt_scan_test.dart`, `test/receipt_date_test.dart`, `test/receipt_sum_test.dart`, `test/receipt_scan_flow_test.dart` |
 | C8 Saving a scanned receipt: the photos, the date question | `struct/uploadAttachment.dart`, `struct/files/attachFiles.dart`, `struct/unusualDate.dart`, `widgets/unusualDatePopup.dart` | `test/file_uploads_test.dart`, `test/unusual_date_test.dart`, `test/receipt_scan_flow_test.dart` |
 | C8 Scanning an attachment | `struct/attachedReceipts.dart`, `widgets/attachedReceiptSources.dart` | `test/attached_receipts_test.dart`, `test/attached_receipt_scan_test.dart` |
 | C8 Gemini requests, shared with external accounts | `struct/ai/`, `widgets/askAiSheet.dart`, `pages/promptPreviewPage.dart`, `pages/aiSettingsPage.dart` | `test/gemini_client_test.dart`, `test/ai_retry_test.dart`, `test/ai_ui_test.dart` |

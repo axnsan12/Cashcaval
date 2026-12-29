@@ -303,6 +303,16 @@ class ReceiptScanResult {
 
   bool get hasTime => hour != null && minute != null;
 
+  ReceiptScanResult copyWith({String? merchant, List<ReceiptLine>? lines}) => ReceiptScanResult(
+        merchant: merchant ?? this.merchant,
+        date: date,
+        hour: hour,
+        minute: minute,
+        currency: currency,
+        total: total,
+        lines: lines ?? this.lines,
+      );
+
   double get linesSum =>
       roundToDecimals(lines.fold(0.0, (sum, line) => sum + line.amount), 9);
 

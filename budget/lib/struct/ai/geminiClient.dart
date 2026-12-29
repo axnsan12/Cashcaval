@@ -55,7 +55,8 @@ class GeminiClient implements AiClient {
   static final Uri decisionsUri = Uri.parse(geminiApiBase + "/decisions");
 
   // Returns the JSON body of the call for `request`. For a text model: the instructions as the system
-  // instruction, then each data part and each attachment as one part of the user turn, in order. For a
+  // instruction, then each data part and each attachment as one part of the user turn, in order, then the follow-ups
+  // as turns of the model and the user. For a
   // decision model: the instructions as the input, and the questions.
   static Map<String, Object?> encodeBody(AiRequest request) {
     List<AiQuestion>? questions = request.questions;
@@ -96,7 +97,21 @@ class GeminiClient implements AiClient {
                 }
               },
           ],
-        }
+        },
+        for (AiFollowUp followUp in request.followUps) ...[
+          {
+            "role": "model",
+            "parts": [
+              {"text": followUp.answer}
+            ],
+          },
+          {
+            "role": "user",
+            "parts": [
+              {"text": followUp.message}
+            ],
+          },
+        ],
       ],
       if (request.functions.isNotEmpty)
         "tools": [

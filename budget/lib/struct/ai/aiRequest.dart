@@ -78,6 +78,15 @@ class AiFunction {
   final Map<String, Object?> parameters;
 }
 
+// An answer of a text model, and what the app says to it in the same conversation.
+class AiFollowUp {
+  const AiFollowUp({required this.answer, required this.message});
+
+  // The answer's text, as the model wrote it.
+  final String answer;
+  final String message;
+}
+
 // Everything an AI request sends. The Ask AI sheet, the Prompt Preview page and the send path
 // all take this object, so what the user reviews is what goes out. Only GeminiClient turns it into
 // an HTTP body.
@@ -95,6 +104,7 @@ class AiRequest {
     this.functions = const [],
     this.questions,
     this.first,
+    this.followUps = const [],
   });
 
   final AiPurpose purpose;
@@ -119,6 +129,8 @@ class AiRequest {
   // Another request that goes out before this one, such as the questions that a decision model answers before a
   // conversation. The sheet and the preview show it with this one.
   final AiRequest? first;
+  // What was said after the first message, oldest first. The model answers the last one. Only for a text model.
+  final List<AiFollowUp> followUps;
 
   AiModelKind get modelKind =>
       questions == null ? AiModelKind.text : AiModelKind.decision;
@@ -133,6 +145,7 @@ class AiRequest {
     List<String>? data,
     List<String>? dataLabels,
     List<AiAttachment>? attachments,
+    List<AiFollowUp>? followUps,
   }) {
     return AiRequest(
       purpose: purpose,
@@ -147,6 +160,7 @@ class AiRequest {
       functions: functions,
       questions: questions,
       first: first,
+      followUps: followUps ?? this.followUps,
     );
   }
 }

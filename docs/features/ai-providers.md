@@ -197,6 +197,10 @@ The rest of this section is about OpenRouter; the user's own servers are in §5.
   fails. Without the setting, OpenRouter would give the file to another company to read, Mistral, for a fee.
 - No limit on the answer's length is sent. Some models think first, and a limit can use up the answer.
 
+**Follow-ups** (`AiRequest.followUps`) are for a second look at an answer, as in the receipt scan's sum check. Each one
+adds the answer as an `assistant` message and Cashcaval's message as a `user` message. Gemini gets the same as turns of
+`model` and `user`. The schema stays.
+
 **Conversations** use the same address. The functions are `tools`, with their parameters in standard JSON Schema where
 what is optional stays optional. `tool_choice` is `auto`, or names the one function that the model has to call. Each turn
 of the model goes back as it came, with its `tool_calls` and `reasoning_details`, followed by one `tool` message for each

@@ -344,6 +344,48 @@ void main() {
         reason: "a split keeps the charge's date");
   });
 
+  // Scans the invented receipt into a new transaction, up to the review. `answers` come one after another.
+  Future<void> scanWith(WidgetTester tester, List<Object> answers) async {
+    geminiClient = GeminiClient(
+        httpClient: () => MockClient((request) async {
+              sent.add(request);
+              return http.Response(geminiBody(answers[sent.length - 1]), 200);
+            }));
+    await pumpAndOpen(tester, (context) => openReceiptScanEditor(),
+        settings: {"receiptScanAttachPhoto": false});
+    await tester.tap(find.byKey(const ValueKey("receipt-source-file")));
+    await settle(tester);
+    await tester.tap(find.text("Agree and Send"));
+    await settle(tester);
+    expect(find.text("Review Receipt"), findsOneWidget);
+  }
+
+  testWidgets('a scan that misses a line looks at the receipt again, and the review shows the corrected lines',
+      (tester) async {
+    await seed(tester);
+    Map<String, Object?> short = receiptAnswer();
+    (short["lines"] as List).removeLast();
+    await scanWith(tester, [short, receiptAnswer()]);
+    expect(sent, hasLength(2));
+    List turns = jsonDecode(sent.last.body)["contents"];
+    expect(turns.map((turn) => turn["role"]), ["user", "model", "user"]);
+    expect(turns.last["parts"].single["text"], contains("add up to 37.60, but the total is 84.20"));
+    expect(find.text("BREAD AND BUTTER"), findsOneWidget);
+    expect(find.byKey(const ValueKey("receipt-mismatch")), findsNothing);
+  });
+
+  testWidgets('a receipt that still does not add up shows the first answer with its gap', (tester) async {
+    await seed(tester);
+    Map<String, Object?> short = receiptAnswer();
+    (short["lines"] as List).removeLast();
+    Map<String, Object?> worse = receiptAnswer();
+    (worse["lines"] as List).removeRange(1, 6);
+    await scanWith(tester, [short, worse]);
+    expect(sent, hasLength(2));
+    expect(find.text("DISH SOAP LEMON"), findsOneWidget);
+    expect(find.byKey(const ValueKey("receipt-mismatch")), findsOneWidget);
+  });
+
   testWidgets('the tags and people of a transaction stay on its items after a scan',
       (tester) async {
     await seed(tester);
@@ -609,7 +651,8 @@ void main() {
     await seed(tester);
     http.Response receipt(double total) =>
         http.Response(geminiBody(receiptAnswer(total: total)), 200);
-    answerWith([receipt(84.20), receipt(90), receipt(95)]);
+    // The lines come to 84.20, so the other two totals make the scan ask twice.
+    answerWith([receipt(84.20), for (double total in [90, 95]) ...[receipt(total), receipt(total)]]);
     await openScan(tester, settings: {"receiptScanAttachPhoto": false});
     Future<void> useScan() async {
       await tester.tap(find.text("Send"));
