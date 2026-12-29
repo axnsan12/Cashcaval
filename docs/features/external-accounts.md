@@ -2868,7 +2868,10 @@ split or merge.
 On Android a run reads its inputs and computes the passes in an isolate of its own (§7.10). The UI isolate only
 writes the rows that changed. The isolate also tries out what follows the matches, with writes refused: the
 statement rates, the bank's amounts and the balance corrections. Most runs change nothing, and then the UI isolate does
-nothing. The runs for every account after a change share one isolate until one of them has something to write.
+nothing. The isolate doesn't have the app's preferences, so code that follows the matches writes to the database first
+and changes anything else after that: the trial ends at the first write. An error in the trial counts as something to
+write, and the UI isolate then does the work itself. The runs for every account after a change share one isolate until
+one of them has something to write.
 
 #### 7.4.6 Conflicts
 

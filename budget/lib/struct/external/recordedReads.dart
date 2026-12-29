@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:budget/database/tables.dart';
 import 'package:drift/drift.dart';
 
@@ -105,15 +107,20 @@ class ReadSession extends QueryInterceptor {
       }, interceptor: this);
 
   // Whether `work` comes to its end without a write. Lets a caller find out that it has nothing to do. An error counts
-  // as a write: the caller then meets it itself.
-  Future<bool> writesNothing(Future<Object?> Function() work) async {
+  // as a write: the caller then meets it itself. So does the error of a future that `work` doesn't wait for, which would
+  // otherwise end the isolate of the job.
+  Future<bool> writesNothing(Future<Object?> Function() work) {
     _refused = false;
-    try {
-      await record(work);
-    } catch (_) {
-      return false;
+    Completer<bool> result = Completer();
+    void end(bool nothing) {
+      if (!result.isCompleted) result.complete(nothing);
     }
-    return !_refused;
+
+    runZonedGuarded(() async {
+      await record(work);
+      end(!_refused);
+    }, (_, __) => end(false));
+    return result.future;
   }
 
   // Forgets the rows it has read, once no other computation needs them.

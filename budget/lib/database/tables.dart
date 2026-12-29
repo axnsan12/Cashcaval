@@ -3805,13 +3805,10 @@ class FinanceDatabase extends _$FinanceDatabase {
 
   Future<bool> createDeleteLog(DeleteLogType type, String deletedPk,
       {Transaction? transaction}) async {
+    Transaction? deleted;
     if (type == DeleteLogType.Transaction) {
-      Transaction? transactionToDelete =
-          await database.tryGetTransactionFromPk(deletedPk);
-      if (transactionToDelete != null)
-        addTransactionToRecentlyDeleted(
-            await namingItsOtherSide(transactionToDelete),
-            save: true);
+      deleted = await database.tryGetTransactionFromPk(deletedPk);
+      if (deleted != null) deleted = await namingItsOtherSide(deleted);
     }
     await into(deleteLogs).insert(
       DeleteLogsCompanion.insert(
@@ -3820,6 +3817,9 @@ class FinanceDatabase extends _$FinanceDatabase {
         dateTimeModified: Value(DateTime.now()),
       ),
     );
+    // Follows the write, because a trial run (recordedReads.dart) stops at the first write. It then leaves the list and
+    // the preferences alone, which its isolate doesn't have.
+    if (deleted != null) addTransactionToRecentlyDeleted(deleted, save: true);
     // print((await getAllDeleteLogs()).length);
     return true;
   }
@@ -3846,15 +3846,16 @@ class FinanceDatabase extends _$FinanceDatabase {
       }
     }));
 
+    await database.batch((batch) {
+      batch.insertAll(deleteLogs, deleteLogsToInsert, mode: InsertMode.replace);
+    });
+
+    // Follows the write, as in createDeleteLog.
     fetchedTransactions.forEach((deletePk, transactionToDelete) {
       if (transactionToDelete != null)
         addTransactionToRecentlyDeleted(transactionToDelete, save: false);
     });
     saveRecentlyDeletedTransactions();
-
-    await database.batch((batch) {
-      batch.insertAll(deleteLogs, deleteLogsToInsert, mode: InsertMode.replace);
-    });
 
     return true;
   }
