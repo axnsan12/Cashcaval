@@ -46,6 +46,16 @@ String externalAccountStatusLine(
   );
 }
 
+// Returns what an account's card says while no balance is known. An account that is filled by hand waits for a balance and
+// not for a statement.
+String _statusWithoutBalance(
+  List<ExternalSource> sources,
+  List<ExternalImport> imports,
+) =>
+    sources.isEmpty
+        ? "external-home-no-balance".tr()
+        : externalAccountStatusLine(sources, imports);
+
 // Returns the extension of the account's last statement, for its badge.
 String? externalStatementExtension(
   List<ExternalSource> sources,
@@ -295,7 +305,7 @@ class ExternalAccountCard extends StatelessWidget {
                 SizedBox(height: 5),
                 BalanceCheckLine(
                   account: account,
-                  fallback: externalAccountStatusLine(sources, imports),
+                  fallback: _statusWithoutBalance(sources, imports),
                 ),
               ],
             ),
@@ -412,7 +422,7 @@ class _StatusCardBody extends StatelessWidget {
               SizedBox(height: 4),
               BalanceCheckLine(
                 account: account,
-                fallback: externalAccountStatusLine(sources, imports),
+                fallback: _statusWithoutBalance(sources, imports),
               ),
             ],
           ),
@@ -517,7 +527,7 @@ class ExternalLinkOffer extends StatelessWidget {
         textColor: externalSecondaryText(context),
       ),
       trailing: Button(
-        label: "link".tr(),
+        label: "add".tr(),
         padding: const EdgeInsetsDirectional.symmetric(
           horizontal: 14,
           vertical: 9,
@@ -604,7 +614,7 @@ class _LinkedWalletRow extends StatelessWidget {
             SizedBox(height: 3),
             BalanceCheckLine(
               account: account,
-              fallback: externalAccountStatusLine(sources, imports),
+              fallback: _statusWithoutBalance(sources, imports),
               fontSize: 13,
             ),
           ],

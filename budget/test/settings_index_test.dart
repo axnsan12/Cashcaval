@@ -236,8 +236,15 @@ Future<void> checkRows(
 ) async {
   List<SettingsEntry> available = [
     for (SettingsEntry e in entry.settings)
-      if (availableEntries.contains(e)) e,
+      if (availableEntries.contains(e) && e is! SettingsActionEntry) e,
   ];
+  for (SettingsEntry action in entry.settings.whereType<SettingsActionEntry>()) {
+    expect(
+      find.descendant(of: scope, matching: find.text(action.title)),
+      findsOneWidget,
+      reason: "$place has no button ${action.title}",
+    );
+  }
   Set<String> ignored = {
     for (String key in rowsThatAreNoSettings[entry.titleKey] ?? const {})
       key.tr().toLowerCase(),
@@ -323,7 +330,7 @@ Future<void> checkPage(
   if (!availableEntries.contains(page)) return;
   List<SettingsPageEntry> pages = [
     for (SettingsEntry child in page.settings)
-      if (child is SettingsPageEntry && availableEntries.contains(child)) child,
+      if (child is SettingsPageEntry && child is! SettingsActionEntry && availableEntries.contains(child)) child,
   ];
   await checkRows(tester, page, find.byKey(key), place);
   // Rows that open a page have to open an indexed one.
@@ -426,7 +433,7 @@ void main() {
           );
           if (titleKey == "external-accounts") {
             // The page lists the accounts on cards, not as rows of settings.
-            for (SettingsEntry account in page.settings) {
+            for (SettingsEntry account in page.settings.where((e) => e is! SettingsActionEntry)) {
               await checkPage(
                 tester,
                 state,

@@ -25,7 +25,7 @@ const int homeReviewQueueCardCount = 1;
 /// card. A tap on the summary or on Review All opens the combined queue.
 ///
 /// While nothing needs review, it states how many external accounts have a
-/// matching balance and opens the External Accounts list. While no external
+/// matching balance and opens the Shadow Accounts list. While no external
 /// account is linked, it invites the user to link one and opens that same
 /// (empty) list. While the queue loads, it keeps the space of the last time.
 class HomePageReviewQueue extends StatefulWidget {
@@ -37,7 +37,7 @@ class HomePageReviewQueue extends StatefulWidget {
 
 class _HomePageReviewQueueState extends State<HomePageReviewQueue>
     with HomeExternalDataState {
-  /// A card that opens the External Accounts list.
+  /// A card that opens the Shadow Accounts list.
   Widget _shortcut({
     required Key key,
     required IconData icon,

@@ -199,7 +199,8 @@ void main() {
       });
       await pumpSection(tester);
       expect(find.byKey(const ValueKey("home-review-queue-link")), findsOneWidget);
-      expect(find.text("Link a Bank Account"), findsOneWidget);
+      expect(find.text("Compare with Your Bank"), findsOneWidget);
+      expect(find.text("From statements, notifications or by hand. No bank access needed."), findsOneWidget);
       expect(find.byKey(const ValueKey("home-review-queue")), findsNothing);
       await tapKey(tester, "home-review-queue-link");
       expect(find.byType(ExternalAccountsPage), findsOneWidget);
@@ -217,7 +218,7 @@ void main() {
       expect(find.byKey(const ValueKey("home-review-queue")), findsNothing);
       expect(find.byKey(const ValueKey("home-review-queue-clear")), findsOneWidget);
       expect(find.text("Nothing to review"), findsOneWidget);
-      expect(find.text("in 1 external account"), findsOneWidget);
+      expect(find.text("in 1 shadow account"), findsOneWidget);
       await tapKey(tester, "home-review-queue-clear");
       expect(find.byType(ExternalAccountsPage), findsOneWidget);
     });
@@ -233,7 +234,7 @@ void main() {
       });
       await pumpSection(tester);
       expect(find.text("Balance matches"), findsOneWidget);
-      expect(find.text("in 1 external account"), findsOneWidget);
+      expect(find.text("in 1 shadow account"), findsOneWidget);
     });
 
     testWidgets('shows the count, the segments and the newest suggestion', (tester) async {

@@ -1,5 +1,6 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/editWalletsPage.dart';
+import 'package:budget/pages/external/addSourceSheet.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/linkExternalAccountSheet.dart';
@@ -9,14 +10,18 @@ import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/util/whenPageOpened.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 // Every external account with the Cashcaval account it mirrors, its sources and its status (EA-04),
-// then Link External Account. A card on top counts the rows to review and opens the combined queue.
+// then Add Shadow Account. A card on top counts the rows to review and opens the combined queue.
 class ExternalAccountsPage extends StatelessWidget {
-  const ExternalAccountsPage({super.key});
+  const ExternalAccountsPage({this.addAccount = false, super.key});
+
+  // Whether the page starts Add Shadow Account by itself once it is open.
+  final bool addAccount;
 
   @override
   Widget build(BuildContext context) {
@@ -24,7 +29,7 @@ class ExternalAccountsPage extends StatelessWidget {
       title: "external-accounts".tr(),
       dragDownToDismiss: true,
       horizontalPaddingConstrained: true,
-      listWidgets: [ExternalAccountsList()],
+      listWidgets: [ExternalAccountsList(addAccount: addAccount)],
     );
   }
 }
@@ -61,7 +66,9 @@ Future<ExternalAccount?> linkExternalAccountToWallet(
 }
 
 class ExternalAccountsList extends StatefulWidget {
-  const ExternalAccountsList({super.key});
+  const ExternalAccountsList({this.addAccount = false, super.key});
+
+  final bool addAccount;
 
   @override
   State<ExternalAccountsList> createState() => _ExternalAccountsListState();
@@ -71,6 +78,24 @@ class _ExternalAccountsListState extends State<ExternalAccountsList> {
   late final Stream<List<ExternalAccount>> accounts = database
       .externalAccountsDao
       .watchAccounts();
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.addAccount) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) whenPageOpened(context, addAccount);
+    });
+  }
+
+  Future<void> addAccount() async {
+    List<ExternalAccount> list =
+        await database.externalAccountsDao.getAccounts();
+    if (!mounted) return;
+    await linkExternalAccountToWallet(context, {
+      for (ExternalAccount account in list) account.walletFk,
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -83,19 +108,7 @@ class _ExternalAccountsListState extends State<ExternalAccountsList> {
           children: [
             if (list.isNotEmpty) ExternalReviewAllCard(),
             if (snapshot.hasData && list.isEmpty)
-              Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 18,
-                  vertical: 8,
-                ),
-                child: TextFont(
-                  key: const ValueKey("external-accounts-empty"),
-                  text: "external-account-list-empty".tr(),
-                  fontSize: 15,
-                  maxLines: 6,
-                  textColor: externalSecondaryText(context),
-                ),
-              ),
+              const _NoExternalAccounts(),
             for (ExternalAccount account in list)
               ExternalAccountCard(account: account),
             Padding(
@@ -108,8 +121,8 @@ class _ExternalAccountsListState extends State<ExternalAccountsList> {
               child: ExternalOutlinedRow(
                 key: const ValueKey("external-accounts-link"),
                 icon: externalIcon(
-                  Icons.add_link_outlined,
-                  Icons.add_link_rounded,
+                  Icons.add_outlined,
+                  Icons.add_rounded,
                 ),
                 title: "external-account-link-action".tr(),
                 onTap: () => linkExternalAccountToWallet(context, {
@@ -120,6 +133,57 @@ class _ExternalAccountsListState extends State<ExternalAccountsList> {
           ],
         );
       },
+    );
+  }
+}
+
+// Says what an external account is, while there is none, and names the ways to fill one.
+class _NoExternalAccounts extends StatelessWidget {
+  const _NoExternalAccounts();
+
+  @override
+  Widget build(BuildContext context) {
+    Color secondary = externalSecondaryText(context);
+    return Padding(
+      key: const ValueKey("external-accounts-empty"),
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextFont(
+            text: "external-account-list-empty".tr(),
+            fontSize: 15,
+            maxLines: 10,
+            textColor: secondary,
+          ),
+          SizedBox(height: 14),
+          TextFont(
+            text: "external-link-first-source".tr(),
+            fontSize: 15,
+            fontWeight: FontWeight.bold,
+            maxLines: 2,
+          ),
+          SizedBox(height: 4),
+          for (ExternalSourceKind kind in waysToFillExternalAccount)
+            if (kind != ExternalSourceKind.api)
+              Padding(
+                padding: const EdgeInsetsDirectional.symmetric(vertical: 5),
+                child: Row(
+                  children: [
+                    Icon(externalSourceKindIcon(kind), size: 20, color: secondary),
+                    SizedBox(width: 12),
+                    Expanded(
+                      child: TextFont(
+                        text: externalWayToFill(kind),
+                        fontSize: 15,
+                        maxLines: 3,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+        ],
+      ),
     );
   }
 }

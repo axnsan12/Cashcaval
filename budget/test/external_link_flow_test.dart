@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:budget/database/tables.dart';
+import 'package:budget/pages/external/externalAccountPage.dart';
 import 'package:budget/pages/external/linkExternalAccountSheet.dart';
 import 'package:budget/pages/external/statementUploadPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
@@ -12,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers/file_storage.dart';
+import 'helpers/settle_io.dart' show appears, settleIo;
 import 'helpers/statement_harness.dart';
 import 'helpers/widget_harness.dart';
 
@@ -92,7 +94,7 @@ void main() {
       tester,
       (context) => openLinkExternalAccountSheet(context, cardWallet),
     );
-    expect(find.text("Link External Account"), findsOneWidget);
+    expect(find.text("Add Shadow Account"), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey("external-source-option-statement")));
     await settle(tester);
   }
@@ -156,5 +158,30 @@ void main() {
       expect(rows.map((t) => t.eventDate).toSet(),
           {DateTime(2026, 11, 13), DateTime(2026, 11, 14)});
     });
+  });
+
+  testWidgets('filling an account by hand creates it without a source and opens its page', (tester) async {
+    phoneScreen(tester);
+    await openDatabase(tester);
+    ExternalAccount? linked;
+    await pumpAndOpen(
+      tester,
+      (context) async => linked = await openLinkExternalAccountSheet(context, cardWallet),
+    );
+    await tester.tap(find.byKey(const ValueKey("external-source-option-manual")));
+    await settleIo(tester, until: appears(find.text("Add Source")));
+    expect(find.byType(ExternalAccountPage), findsOneWidget);
+    expect(
+      find.text("No sources yet. Add one, or record balances and insert transactions by hand."),
+      findsOneWidget,
+    );
+    await run(tester, () async {
+      ExternalAccount account = (await db.externalAccountsDao.getAccounts()).single;
+      expect(account.walletFk, "card");
+      expect(await db.externalAccountsDao.getSources(account.externalAccountPk), isEmpty);
+    });
+    Navigator.of(tester.element(find.byType(ExternalAccountPage))).pop();
+    await settle(tester);
+    expect(linked?.name, "Card");
   });
 }

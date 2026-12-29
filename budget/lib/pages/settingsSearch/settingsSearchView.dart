@@ -36,6 +36,10 @@ class SettingsSearchResult {
   /// The row of [page] that a tap marks, or null when the result is the page.
   SettingsEntry? get row => [...path, entry].elementAtOrNull(_pageIndex + 1);
 
+  /// The steps that are left to reach the setting after a tap. A button is
+  /// pressed for the user, so it leaves none.
+  int get steps => entry is SettingsActionEntry ? 0 : path.length;
+
   IconData? get icon => (page.icon ?? (path.first as SettingsPageEntry).icon)
       ?.call();
 
@@ -94,7 +98,7 @@ List<SettingsSearchResult> searchSettings(
     found,
     compare: (a, b) => a.$1 != b.$1
         ? a.$1.compareTo(b.$1)
-        : a.$2.path.length.compareTo(b.$2.path.length),
+        : a.$2.steps.compareTo(b.$2.steps),
   );
   return [for ((int, SettingsSearchResult) match in found) match.$2];
 }

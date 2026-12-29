@@ -86,7 +86,7 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "showExternalAccountsFullScreen": true,
     // The review queue takes the place Pinned Transactions had among the
     // default sections. While nothing waits for review it links to the
-    // External Accounts list.
+    // Shadow Accounts list.
     "showReviewQueue": true,
     "showReviewQueueFullScreen": true,
     "showPinnedTransactions": false,

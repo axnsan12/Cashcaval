@@ -40,7 +40,7 @@ import 'package:flutter/material.dart';
 
 // The review queue (docs/features/external-accounts.md §5.6): Suggested, Unmatched, Conflicts and
 // Matched, with counts (EA-24, EA-25, EA-27, EA-28, EA-29). One account's queue opens from its page;
-// the combined queue of every account opens from the External Accounts page. The queues come from the
+// the combined queue of every account opens from the Shadow Accounts page. The queues come from the
 // ReviewStore, which has the last ones when the page opens and new ones after each action.
 
 // Match states of the external transactions list (EA-22).
@@ -1143,7 +1143,7 @@ class _ExternalReviewCountButtonState extends State<ExternalReviewCountButton> {
   }
 }
 
-// The card on top of the External Accounts page (EA-04): "12 to review in 3 accounts" and Review
+// The card on top of the Shadow Accounts page (EA-04): "12 to review in 3 accounts" and Review
 // All, which opens the combined queue.
 class ExternalReviewAllCard extends StatefulWidget {
   const ExternalReviewAllCard({super.key});

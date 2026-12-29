@@ -72,7 +72,7 @@ void main() {
   }
 
   testWidgets(
-    'the unlink sheet states the counts; Unlink keeps Cashcaval transactions',
+    'the unlink sheet states the counts; Remove keeps Cashcaval transactions',
     (tester) async {
       phoneScreen(tester);
       FinanceDatabase db = await openTestDatabase(tester);
@@ -88,11 +88,11 @@ void main() {
         unlinked = await openUnlinkAccountSheet(context, account);
       });
 
-      expect(find.text("Unlink Meridian Card?"), findsOneWidget);
+      expect(find.text("Remove Meridian Card?"), findsOneWidget);
       expect(find.text("This removes from Cashcaval:"), findsOneWidget);
-      expect(find.text("the external account and its source"), findsOneWidget);
+      expect(find.text("the shadow account and its source"), findsOneWidget);
       expect(
-        find.text("2 external transactions and their links"),
+        find.text("2 bank transactions and their links"),
         findsOneWidget,
       );
       expect(
@@ -121,7 +121,7 @@ void main() {
         );
       });
       // The snackbar that confirms the unlink comes and goes.
-      expect(find.text("External account unlinked"), findsOneWidget);
+      expect(find.text("Shadow account removed"), findsOneWidget);
       await tester.pump(const Duration(seconds: 4));
       await tester.pumpAndSettle();
     },
@@ -139,8 +139,8 @@ void main() {
       unlinked = await openUnlinkAccountSheet(context, account);
     });
     // An account without rows lists only itself and its source.
-    expect(find.text("the external account and its source"), findsOneWidget);
-    expect(find.textContaining("external transaction"), findsNothing);
+    expect(find.text("the shadow account and its source"), findsOneWidget);
+    expect(find.textContaining("bank transaction"), findsNothing);
     await tester.tap(find.text("Cancel"));
     await settle(tester);
     expect(unlinked, isFalse);
@@ -184,7 +184,7 @@ void main() {
       );
       expect(
         find.text(
-          "1 external transaction was seen only by this source. It goes, with its links.",
+          "1 bank transaction was seen only by this source. It goes, with its links.",
         ),
         findsOneWidget,
       );
@@ -226,9 +226,9 @@ void main() {
       );
       expect(
         notice,
-        "Its external account Meridian Card is unlinked too. "
-        "This removes from Cashcaval: the external account and its source; "
-        "2 external transactions and their links. "
+        "Its shadow account Meridian Card is removed too. "
+        "This removes from Cashcaval: the shadow account and its source; "
+        "2 bank transactions and their links. "
         "The statement files stay. "
         "Its rename rule stays and applies to all accounts: ZIPRIDE* → ZipRide.",
       );
@@ -263,7 +263,7 @@ void main() {
         to: testWallets[0],
       );
     });
-    expect(find.text("Keep Which External Account?"), findsOneWidget);
+    expect(find.text("Keep Which Shadow Account?"), findsOneWidget);
     expect(find.text("Meridian Card"), findsOneWidget);
     await tester.tap(find.text("Pocket"));
     await settle(tester);
@@ -296,7 +296,7 @@ void main() {
           to: testWallets[1],
         );
       });
-      expect(find.text("Keep Which External Account?"), findsNothing);
+      expect(find.text("Keep Which Shadow Account?"), findsNothing);
       expect(keepMoved, isFalse);
     },
   );

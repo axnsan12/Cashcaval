@@ -44,6 +44,7 @@ import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 /// A setting that the settings search can find: a row of a page or of a pop-up.
 ///
@@ -149,6 +150,18 @@ class SettingsSheetEntry extends SettingsPageEntry {
   });
 }
 
+/// A button of a page. A result for it opens [page], which presses the button by
+/// itself.
+class SettingsActionEntry extends SettingsPageEntry {
+  const SettingsActionEntry(
+    super.titleKey, {
+    required super.page,
+    required super.icon,
+    super.words,
+    super.isShown,
+  });
+}
+
 IconData _icon(IconData outlined, IconData rounded) =>
     appStateSettings["outlinedIcons"] == true ? outlined : rounded;
 
@@ -216,8 +229,9 @@ List<SettingsPageEntry> settingsSections() => [
       ),
     ];
 
-/// Returns the pages under Tools & Extras, in their order. The External Accounts
-/// page has the settings of each of [externalAccounts].
+/// Returns the pages under Tools & Extras, in their order. The Shadow Accounts
+/// page has the settings of each of [externalAccounts], and the buttons that add a
+/// source to one of them or another account.
 List<SettingsPageEntry> settingsTools({
   List<ExternalAccount> externalAccounts = const [],
 }) =>
@@ -251,8 +265,36 @@ List<SettingsPageEntry> settingsTools({
               page: () => ExternalAccountPage(
                 externalAccountPk: account.externalAccountPk,
               ),
-              settings: _externalAccount,
+              settings: [
+                ..._externalAccount,
+                SettingsActionEntry(
+                  "external-account-add-source",
+                  words: "search-words-external-sources",
+                  icon: () => _icon(Icons.add_outlined, Icons.add_rounded),
+                  page: () => ExternalAccountPage(
+                    externalAccountPk: account.externalAccountPk,
+                    initialAccount: account,
+                    addSource: true,
+                  ),
+                ),
+              ],
             ),
+          SettingsActionEntry(
+            "external-account-link-action",
+            words: "search-words-external-sources",
+            icon: () => _icon(Icons.add_outlined, Icons.add_rounded),
+            page: () => ExternalAccountsPage(addAccount: true),
+            // Each Cashcaval account has at most one.
+            isShown: (context) {
+              Set<String> linked = {
+                for (ExternalAccount account in externalAccounts)
+                  account.walletFk,
+              };
+              return Provider.of<AllWallets>(context, listen: false)
+                  .list
+                  .any((wallet) => !linked.contains(wallet.walletPk));
+            },
+          ),
         ],
       ),
       SettingsPageEntry(

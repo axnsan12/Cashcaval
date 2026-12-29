@@ -1,5 +1,9 @@
 import 'package:budget/database/tables.dart' show AllWallets, ExternalAccount;
 import 'package:budget/functions.dart';
+import 'package:budget/pages/external/addSourceSheet.dart';
+import 'package:budget/pages/external/externalAccountPage.dart';
+import 'package:budget/pages/external/externalAccountsPage.dart';
+import 'package:budget/pages/external/linkExternalAccountSheet.dart';
 import 'package:budget/pages/settingsPage.dart';
 import 'package:budget/pages/settingsSearch/settingsSearchView.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
@@ -13,11 +17,13 @@ import 'package:budget/widgets/settingsContainers.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show SemanticsNode;
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/memory_secret_store.dart';
 import 'helpers/external_pages_harness.dart';
+import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
 
 // The search on the Settings page: the field, the results, and the page that a result opens.
@@ -76,6 +82,8 @@ void main() {
   });
 
   setUp(() async {
+    // A text that an earlier test loaded never arrives in the fake time of a later one.
+    rootBundle.clear();
     secretStore = MemorySecretStore();
     await loadTestSettings({"selectedWalletPk": "card"});
   });
@@ -115,8 +123,11 @@ void main() {
       await search(tester, "bill splitter");
       expect(results(tester).first, ("Bill Splitter", ""));
       // The page comes before the row of the same name on Edit Home Page.
+      await search(tester, "shadow accounts");
+      expect(results(tester).first, ("Shadow Accounts", ""));
+      // Their name in Cashcaval up to 7.3.0.
       await search(tester, "external accounts");
-      expect(results(tester).first, ("External Accounts", ""));
+      expect(results(tester).first, ("Shadow Accounts", ""));
       await search(tester, "tab labels");
       expect(results(tester), [("Tab Labels", "General › Navigation Bar")]);
       await search(tester, "greeting");
@@ -199,8 +210,103 @@ void main() {
       await dbRun(tester, () => seedCardAccount(global.database));
       await search(tester, "posting delay");
       expect(results(tester), [
-        ("Posting Delay", "External Accounts › Meridian Card"),
+        ("Posting Delay", "Shadow Accounts › Meridian Card"),
       ]);
+    });
+  });
+
+  group('a source of shadow accounts', () {
+    // The names of the sources in the app, other words for them, and Cashew's name for the notifications.
+    const Map<String, List<String>> queries = {
+      "en": [
+        "statements", "csv", "pdf", "notifications", "app scan", "scan", "by hand", "bank connection",
+        "enable banking", "open banking", "notification transactions", "splitwise",
+      ],
+      "ro": [
+        "extrase", "notificari", "scanarea aplicatiei", "scanare", "manual", "conexiune bancara",
+        "tranzactii din notificari", "notification transactions",
+      ],
+    };
+
+    for (String language in queries.keys) {
+      testWidgets('finds the button that adds an account, in $language', (tester) async {
+        await openSettings(tester, height: 2400, locale: Locale(language));
+        (String, String) button = language == "en"
+            ? ("Add Shadow Account", "Shadow Accounts")
+            : ("Adaugă un cont oglindă", "Conturi oglindă");
+        for (String query in queries[language]!) {
+          await search(tester, query);
+          expect(results(tester), contains(button), reason: query);
+        }
+      });
+
+      testWidgets('finds Add Source of each account, in $language', (tester) async {
+        await openSettings(tester, height: 2400, locale: Locale(language));
+        await dbRun(tester, () => seedCardAccount(global.database));
+        String root = language == "en" ? "Shadow Accounts" : "Conturi oglindă";
+        (String, String) source =
+            (language == "en" ? "Add Source" : "Adaugă o sursă", "$root › Meridian Card");
+        (String, String) account =
+            (language == "en" ? "Add Shadow Account" : "Adaugă un cont oglindă", root);
+        for (String query in queries[language]!) {
+          await search(tester, query);
+          List<(String, String)> found = results(tester);
+          expect(found, containsAllInOrder([source, account]), reason: query);
+        }
+      });
+    }
+
+    testWidgets("Cashew's name finds nothing else before the button", (tester) async {
+      await openSettings(tester);
+      await search(tester, "notification transactions");
+      expect(results(tester).first, ("Add Shadow Account", "Shadow Accounts"));
+    });
+
+    testWidgets('leaves out the button when every account has one', (tester) async {
+      await openSettings(
+        tester,
+        height: 2400,
+        allWallets: AllWallets(list: [testWallets[0]], indexedByPk: {"card": testWallets[0]}),
+      );
+      await dbRun(tester, () => seedCardAccount(global.database));
+      await search(tester, "notifications");
+      expect(titles(tester), contains("Add Source"));
+      expect(titles(tester), isNot(contains("Add Shadow Account")));
+    });
+
+    testWidgets('a tap starts a new account when there is none', (tester) async {
+      await openSettings(tester);
+      await search(tester, "notification transactions");
+      await tester.tap(find.byType(SettingsSearchResultRow).first);
+      await settleIo(tester, until: appears(find.text("Pick the Cashcaval account to compare it with")));
+      expect(find.text("Pick the Cashcaval account to compare it with"), findsOneWidget);
+      // The Shadow Accounts page is below, for the way back.
+      expect(find.byType(ExternalAccountsPage), findsOneWidget);
+      await tester.tap(find.text("Card").last);
+      await settleIo(tester, until: appears(find.byType(LinkExternalAccountSheet)));
+      expect(find.byType(LinkExternalAccountSheet), findsOneWidget);
+    });
+
+    testWidgets('a tap opens Add Source on the page of the account', (tester) async {
+      await openSettings(tester);
+      await dbRun(tester, () => seedCardAccount(global.database));
+      await search(tester, "notification transactions");
+      expect(results(tester).first, ("Add Source", "Shadow Accounts › Meridian Card"));
+      await tester.tap(find.byType(SettingsSearchResultRow).first);
+      await settleIo(tester, until: appears(find.byType(AddSourceSheet)));
+      expect(find.byType(AddSourceSheet), findsOneWidget);
+      // It knows the sources that the account has.
+      expect(
+        find.descendant(of: find.byType(AddSourceSheet), matching: find.text("Added")),
+        findsOneWidget,
+      );
+      expect(find.byType(ExternalAccountPage), findsOneWidget);
+
+      // Closing the sheet leaves the page, and the sheet stays closed.
+      Navigator.of(tester.element(find.byType(AddSourceSheet))).pop();
+      await settle(tester);
+      expect(find.byType(AddSourceSheet), findsNothing);
+      expect(find.byType(ExternalAccountPage), findsOneWidget);
     });
   });
 

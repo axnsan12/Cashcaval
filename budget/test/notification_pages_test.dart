@@ -257,7 +257,7 @@ void main() {
     expect(find.textContaining("only when it doesn't know the merchant's category"), findsOneWidget);
     await tester.tap(find.text("Review later"));
     await settle(tester);
-    expect(find.textContaining("New payments stay in the external account"), findsOneWidget);
+    expect(find.textContaining("New payments stay in the shadow account"), findsOneWidget);
     expect(
       (await dbRun(tester, () => db.externalAccountsDao.getAccounts())).single.newRowAction,
       ExternalNewRowAction.review,

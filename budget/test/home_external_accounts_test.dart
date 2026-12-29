@@ -463,7 +463,7 @@ void main() {
         expect(tester.getRect(status).width, closeTo(tester.getSize(status).width, 0.01));
       }
       // The link card's label fits inside it.
-      Rect label = tester.getRect(find.text("Link External Account"));
+      Rect label = tester.getRect(find.text("Add Shadow Account"));
       expect(label.left, greaterThanOrEqualTo(link.left + 6));
       expect(label.right, lessThanOrEqualTo(link.right - 6));
       expect(label.bottom, lessThanOrEqualTo(link.bottom));
@@ -602,11 +602,11 @@ void main() {
   group('Edit Home', () {
     Future<void> pumpEditHome(WidgetTester tester, Size size) async {
       await pumpAndPush(tester, EditHomePage(), size: size);
-      await settleIo(tester, until: appears(find.text("External Accounts")));
+      await settleIo(tester, until: appears(find.text("Shadow Accounts")));
     }
 
     Finder row() => find.ancestor(
-        of: find.text("External Accounts"), matching: find.byType(HomePageEditRowEntry));
+        of: find.text("Shadow Accounts"), matching: find.byType(HomePageEditRowEntry));
     Finder toggle(String tooltip) =>
         find.descendant(of: row(), matching: find.byTooltip(tooltip));
 
@@ -622,7 +622,7 @@ void main() {
       await tester.tap(toggle("Show on Home"));
       await tester.pump(const Duration(milliseconds: 500));
       expect(appStateSettings["showExternalAccounts"], isTrue);
-      await tester.tap(find.text("External Accounts"));
+      await tester.tap(find.text("Shadow Accounts"));
       await settleIo(tester, until: appears(find.byType(ExternalAccountsPage)));
       expect(find.byType(ExternalAccountsPage), findsOneWidget);
     });

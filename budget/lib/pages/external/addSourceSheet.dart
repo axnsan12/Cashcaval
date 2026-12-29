@@ -19,15 +19,26 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
 // The sources a user can add to an external account (EA-06), and the source rows that the link
-// sheet (EA-03) shares. Statement uploads work everywhere. The bank connection, notifications and app scans need
-// the Android app, and say so elsewhere. The other kinds read "Coming later".
+// sheet (EA-03) shares. Statement uploads and typing by hand work everywhere. The bank connection, notifications and app
+// scans need the Android app, and say so elsewhere. The other kinds read "Coming later".
 
-// The kinds in the order the sheets list them.
+// The kinds in the order the sheets list them. The bank connection is the only one with access to the bank, and it takes
+// the longest to set up, so it comes after those that need neither.
 const List<ExternalSourceKind> externalSourceKindsToOffer = [
   ExternalSourceKind.statement,
-  ExternalSourceKind.psd2,
   ExternalSourceKind.notification,
   ExternalSourceKind.scan,
+  ExternalSourceKind.psd2,
+  ExternalSourceKind.api,
+];
+
+// The ways to fill a new external account: the sources, and by hand, which needs no source.
+const List<ExternalSourceKind> waysToFillExternalAccount = [
+  ExternalSourceKind.statement,
+  ExternalSourceKind.notification,
+  ExternalSourceKind.scan,
+  ExternalSourceKind.manual,
+  ExternalSourceKind.psd2,
   ExternalSourceKind.api,
 ];
 
@@ -37,6 +48,7 @@ bool externalSourceAvailable(ExternalSourceKind kind) => switch (kind) {
       ExternalSourceKind.notification => notificationBridge.available,
       ExternalSourceKind.psd2 => ebKeys.available,
       ExternalSourceKind.scan => scanBridge.available,
+      ExternalSourceKind.manual => true,
       _ => false,
     };
 
@@ -63,13 +75,21 @@ String externalSourceOptionDescription(ExternalSourceKind kind) {
       "external-add-source-notifications-description".tr(),
     ExternalSourceKind.scan => "external-add-source-scan-description".tr(),
     ExternalSourceKind.api => "external-add-source-api-description".tr(),
-    // Never offered: the user has nothing to set up for it.
-    ExternalSourceKind.manual => "",
+    ExternalSourceKind.manual => "external-add-source-manual-description".tr(),
   };
   if (externalSourceAvailable(kind)) return description;
   if (androidSourceKinds.contains(kind)) return "android-app-only".tr();
   return description + " · " + "external-add-source-coming-later".tr();
 }
+
+// Names a way to fill an external account, with what the user has to know before choosing it: that it needs access to
+// the bank, or the Android app on another platform.
+String externalWayToFill(ExternalSourceKind kind) => [
+      externalSourceKindName(kind),
+      if (kind == ExternalSourceKind.psd2)
+        "external-add-source-needs-bank-access".tr(),
+      if (!externalSourceAvailable(kind)) "android-app-only".tr(),
+    ].join(" · ");
 
 // Opens the statement upload of an account, adding its statement source first when it has none.
 Future<void> uploadStatementTo(

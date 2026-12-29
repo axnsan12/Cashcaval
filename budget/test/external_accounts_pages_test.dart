@@ -16,6 +16,7 @@ import 'package:budget/struct/external/reviewStore.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -36,6 +37,7 @@ void main() {
     global.sharedPreferences = await SharedPreferences.getInstance();
     await EasyLocalization.ensureInitialized();
     await initializeDateFormatting("en");
+    await loadAppFonts();
   });
 
   setUp(() => loadTestSettings({"selectedWalletPk": "card"}));
@@ -72,10 +74,17 @@ void main() {
     phoneScreen(tester);
     FinanceDatabase db = await openTestDatabase(tester);
     Object? popped = await runLinkSheet(tester, () async {
-      expect(find.text("Link External Account"), findsOneWidget);
+      expect(find.text("Add Shadow Account"), findsOneWidget);
       expect(find.text("RON · the currency of Card"), findsOneWidget);
       expect(find.text("Bank connection"), findsOneWidget);
-      expect(find.text("Enable Banking · Android"), findsOneWidget);
+      expect(find.text("By hand"), findsOneWidget);
+      // The bank connection comes after the ways that need no access to the bank.
+      List<double> tops = [
+        for (ExternalSourceKind kind in waysToFillExternalAccount)
+          tester.getRect(find.byKey(ValueKey("external-source-option-" + kind.name))).top,
+      ];
+      expect(tops, [...tops]..sort());
+      expect(waysToFillExternalAccount.indexOf(ExternalSourceKind.psd2), 4);
       await tester.enterText(
         find.descendant(
           of: find.byKey(const ValueKey("external-link-institution")),
@@ -118,7 +127,7 @@ void main() {
     phoneScreen(tester, width: 360, height: 2600);
     await openTestDatabase(tester);
     await runLinkSheet(tester, () async {
-      expect(find.text("First Source"), findsOneWidget);
+      expect(find.text("Ways to Fill It"), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.tap(find.text("Other"));
     }, textScale: 2);
@@ -142,7 +151,7 @@ void main() {
       );
 
       Finder header = find.byKey(const ValueKey("external-account-header"));
-      for (String text in ["Card · Meridian · ", "mirrors", "Card"]) {
+      for (String text in ["Card · Meridian · compared with", "Card"]) {
         expect(find.descendant(of: header, matching: find.text(text)), findsOneWidget);
       }
       expect(find.descendant(of: header, matching: find.byType(AccountColorDot)), findsOneWidget);
@@ -197,7 +206,7 @@ void main() {
     expect(find.text("2 transactions"), findsOneWidget);
     expect(find.byKey(const ValueKey("external-account-review")), findsOneWidget);
     // The generic title and an empty account's text never show.
-    expect(find.text("External Account"), findsNothing);
+    expect(find.text("Shadow Account"), findsNothing);
     expect(find.text("No transactions yet"), findsNothing);
     await settle(tester);
     expect(find.text("2 transactions"), findsOneWidget);
@@ -285,9 +294,69 @@ void main() {
       );
       expect(find.text("CSV"), findsOneWidget);
       expect(find.text("Last statement Oct 6 – Nov 5, 2026"), findsOneWidget);
-      expect(find.text("Link External Account"), findsOneWidget);
+      expect(find.text("Add Shadow Account"), findsOneWidget);
     },
   );
+
+  for (double scale in [1.0, 1.3]) {
+    for ((String, List<String>) language in [
+      (
+        "en",
+        [
+          "It doesn't need access to your bank.",
+          "Ways to Fill It",
+          "Statements",
+          "Notifications",
+          "App scan",
+          "By hand",
+          "Bank connection · needs bank access",
+          "Add Shadow Account",
+        ],
+      ),
+      (
+        "ro",
+        [
+          "Nu are nevoie de acces la bancă.",
+          "Cum îl completezi",
+          "Extrase",
+          "Notificări",
+          "Scanarea aplicației",
+          "Manual",
+          "Conexiune bancară · cere acces la bancă",
+          "Adaugă un cont oglindă",
+        ],
+      ),
+    ]) {
+      testWidgets('the empty page explains the accounts and names the ways to fill one, '
+          'in ${language.$1} at text scale $scale', (tester) async {
+        phoneScreen(tester, width: 360, height: 760);
+        await openTestDatabase(tester);
+        await pumpExternalApp(
+          tester,
+          const ExternalAccountsPage(),
+          textScale: scale,
+          locale: Locale(language.$1),
+        );
+        await settleIo(tester, until: appears(find.byKey(const ValueKey("external-accounts-empty"))));
+        double previous = 0;
+        for (String text in language.$2) {
+          Finder line = find.textContaining(text);
+          expect(line, findsOneWidget, reason: text);
+          expect(tester.renderObject<RenderParagraph>(
+              find.descendant(of: line, matching: find.byType(RichText)).first).didExceedMaxLines, isFalse,
+              reason: text);
+          Rect rect = tester.getRect(line);
+          expect(rect.top, greaterThanOrEqualTo(previous), reason: text);
+          expect(rect.left, greaterThanOrEqualTo(18), reason: text);
+          expect(rect.right, lessThanOrEqualTo(360 - 18), reason: text);
+          previous = rect.bottom;
+        }
+        // The button is on the first screen, below everything that explains it.
+        expect(previous, lessThan(760));
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
 
   for (double scale in [1.0, 1.5]) {
     testWidgets('the statement source page lines its titles up with the content at text scale $scale', (
@@ -361,7 +430,7 @@ void main() {
       await settle(tester);
       expect(
         find.text(
-          "Removes its 2 rows. 2 external transactions that only this import saw go, with "
+          "Removes its 2 rows. 2 bank transactions that only this import saw go, with "
           "their links. Your Cashcaval transactions and the statement file stay.",
         ),
         findsOneWidget,
@@ -386,7 +455,7 @@ void main() {
   );
 
   for (double textScale in [1, 1.5]) {
-    testWidgets('an account without an external one offers to link one, at text scale $textScale',
+    testWidgets('an account without an external one offers to add one, at text scale $textScale',
         (tester) async {
       phoneScreen(tester);
       await openTestDatabase(tester);
@@ -406,7 +475,7 @@ void main() {
       Rect button = tester.getRect(find.descendant(of: offer, matching: find.byType(Button)));
       expect(box.right - button.right, closeTo(icon.left - box.left, 0.01));
 
-      await tester.tap(find.text("Link"));
+      await tester.tap(find.text("Add"));
       await settleIo(tester, until: appears(find.byType(LinkExternalAccountSheet)));
       expect(find.text("RON · the currency of Card"), findsOneWidget);
     });
@@ -425,9 +494,31 @@ void main() {
     expect(find.byKey(const ValueKey("external-account-link-offer")), findsNothing);
   });
 
+  testWidgets('the card of an account that is filled by hand waits for a balance, not for a statement',
+      (tester) async {
+    phoneScreen(tester);
+    FinanceDatabase db = await openTestDatabase(tester);
+    await dbRun(
+      tester,
+      () => db.externalAccountsDao.createAccount(
+        walletPk: "card",
+        currency: "ron",
+        name: "Card",
+        kind: ExternalAccountKind.card,
+      ),
+    );
+    await pumpExternalApp(
+      tester,
+      Scaffold(body: ListView(children: [ExternalAccountStatusCard(wallet: testWallets[0])])),
+    );
+    await settleIo(tester, until: appears(find.text("No balance yet")));
+    expect(find.text("No balance yet"), findsOneWidget);
+    expect(find.text("No statements yet"), findsNothing);
+  });
+
   // The account editor queries the database while it shows, so the data is in place before it opens.
   testWidgets(
-    'Edit account shows the External Account row, and the linked account',
+    'Edit account shows the Shadow Account row, and the linked account',
     (tester) async {
       phoneScreen(tester, height: 2400);
       FinanceDatabase db = await openTestDatabase(tester);
@@ -443,20 +534,20 @@ void main() {
         ),
       );
       expect(
-        find.descendant(of: row, matching: find.text("External Account")),
+        find.descendant(of: row, matching: find.text("Shadow Account")),
         findsOneWidget,
       );
       expect(
         find.descendant(
           of: row,
           matching: find.text(
-            "Not linked. Mirror a bank account, card statement, bank app or other external API.",
+            "From statements, notifications or by hand. No bank access needed.",
           ),
         ),
         findsOneWidget,
       );
       expect(
-        find.descendant(of: row, matching: find.text("Link")),
+        find.descendant(of: row, matching: find.text("Add")),
         findsOneWidget,
       );
 
@@ -477,7 +568,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.descendant(of: row, matching: find.text("Link")),
+        find.descendant(of: row, matching: find.text("Add")),
         findsNothing,
       );
     },

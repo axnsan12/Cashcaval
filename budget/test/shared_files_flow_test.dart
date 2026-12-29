@@ -301,7 +301,7 @@ void main() {
     expect(find.text("Import Statement"), findsOneWidget);
     expect(find.text("Meridian Card"), findsOneWidget);
     expect(find.text("No statements yet"), findsOneWidget);
-    expect(find.text("Link External Account"), findsOneWidget);
+    expect(find.text("Add Shadow Account"), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

@@ -168,16 +168,16 @@
     been away for one or five minutes.</p>
 
   <h2 id="bank">Your bank and Cashcaval</h2>
-  <p>When you link a bank account, Cashcaval keeps an external account for it, next to your own account. The external
-    account is a copy of the bank's list: every transaction, one to one, with the bank's date, text and amount. Your own
-    account records the same money the way you think about it. There, a supermarket receipt is split into groceries and
-    cat food, money you move to your savings is a transfer, and what you paid for a friend at dinner is something they
-    still owe you.</p>
+  <p>Cashcaval can keep a shadow account next to your own account. It's a copy of what your bank shows: every
+    transaction, one to one, with the bank's date, text and amount. It doesn't need access to your bank, because you can
+    fill it from a statement, from notifications or by hand. Your own account records the same money the way you think
+    about it. There, a supermarket receipt is split into groceries and cat food, money you move to your savings is a
+    transfer, and what you paid for a friend at dinner is something they still owe you.</p>
   <p>Cashcaval links the two, so you can see what's missing. A bank payment that has no transaction is probably one
     you forgot, and if the balances don't agree, Balance Check looks for the reason. You can sort, split and rename in
     your own account as much as you like: the bank's list stays as it is.</p>
-  <p>There are four ways to get payments from your bank into Cashcaval, and you can use more than one for the same
-    account. A payment that two of them report still counts once.</p>
+  <p>There are five ways to fill a shadow account, and you can use more than one for the same account. A payment that
+    two of them report still counts once. Only the last one gives an app access to your bank.</p>
   <table>
     <tr><th>What</th><th>Works on</th><th>Good for</th></tr>
     <tr><td><a href="#bank-statements">Bank statements</a></td><td>Android and web</td>
@@ -186,6 +186,8 @@
       <td>Card payments, added the moment you pay.</td></tr>
     <tr><td><a href="#app-scan">The list in your bank's app</a></td><td>Android</td>
       <td>Banks without a usable statement.</td></tr>
+    <tr><td>By hand</td><td>Android and web</td>
+      <td>Comparing just the balance, or adding a payment that the others missed.</td></tr>
     <tr><td><a href="#bank-connection">Bank connection</a></td><td>Android</td>
       <td>Fetching payments by themselves, a few times a day. It takes the longest to set up.</td></tr>
   </table>
@@ -209,10 +211,10 @@
 
   <h4 id="bank-statements-first">The first statement</h4>
   <ol>
-    <li>Open More, then External Accounts, and tap Link External Account (<a href="#bank">what an external account
+    <li>Open More, then Shadow Accounts, and tap Add Shadow Account (<a href="#bank">what a shadow account
       is</a>).</li>
     <li>Pick the Cashcaval account it belongs to, and choose Bank account or Card.</li>
-    <li>Under First Source, tap Statement upload and pick the file.</li>
+    <li>Under Ways to Fill It, tap Statement upload and pick the file.</li>
     <li>For a CSV or Excel file, the Statement Columns page asks what each column holds. It has usually guessed
       right, so check the date and the amount and tap Continue. It remembers the answer for next time.</li>
     <li>The Statement Preview shows the period, every row, and whether the rows add up to the bank's own totals.
@@ -221,7 +223,7 @@
 
   <h4 id="bank-statements-review">What you forgot</h4>
   <p>Cashcaval compares each row with your transactions by amount, day and name, and links the ones that clearly
-    belong together. The rest wait under Review, on the external account's page:</p>
+    belong together. The rest wait under Review, on the shadow account's page:</p>
   <ul>
     <li>Suggested: Cashcaval thinks it's the same payment, but wants you to confirm it.</li>
     <li>Unmatched: the bank has it and Cashcaval doesn't. Tap it to add it, to link it to a transaction yourself, or
@@ -239,7 +241,7 @@
     Review, because nothing before that day waits there any more.</p>
 
   <h4 id="bank-statements-next">The next statements</h4>
-  <p>Tap Upload Statement on the external account's page, or share the file to Cashcaval from your mail or your
+  <p>Tap Upload Statement on the shadow account's page, or share the file to Cashcaval from your mail or your
     bank's app (on Android). Importing the same file twice changes nothing.</p>
   <p>Banks write shops the way their terminals do: "SUNDOLLARS COFFEE 1138". A rename rule turns that into
     "Sundollars" from then on. Cashcaval offers one when you rename such a payment, and the rules are in Settings, then
@@ -270,7 +272,7 @@
   <p>You need one payment notification from your bank's app that's still fresh, so the easiest time to do this is
     right after you've paid for something.</p>
   <ol>
-    <li>Open More, then External Accounts, and open your bank account there. If it isn't linked yet, tap Link External
+    <li>Open More, then Shadow Accounts, and open your bank account there. If it isn't there yet, tap Add Shadow
       Account and pick the Cashcaval account it belongs to.</li>
     <li>Tap Add Source, then Notifications.</li>
     <li>Cashcaval says what it needs the access for. Tap Allow Access, then Open Settings. On Android's page, switch on
@@ -295,12 +297,12 @@
   <h4 id="notifications-off">Turn it off</h4>
   <span class="player"><video class="screen" src="/media/notifications-off.webm" poster="/media/notifications-off.webp" width="360" height="640"
     muted loop playsinline controls preload="none" aria-label="Android's page for Cashcaval's notification access, and switching it off"></video></span>
-  <p>To stop for a while, open the external account, tap Notifications, then Pause. To take the access away, search
+  <p>To stop for a while, open the shadow account, tap Notifications, then Pause. To take the access away, search
     for "notification access" in Android's settings (the newest versions call that page "Notification read, reply &amp;
     control"), open Cashcaval there and switch it off. The payments it has added stay.</p>
 
   <h4 id="notifications-late">Nothing arrives?</h4>
-  <p>Some phones stop apps in the background to save power. On the Notifications page of the external account, tap
+  <p>Some phones stop apps in the background to save power. On the Notifications page of the shadow account, tap
     Battery and allow Cashcaval to run in the background. If your bank changed its messages, the same page says how
     many it couldn't read, and lets you mark a new one.</p>
 
@@ -330,7 +332,7 @@
 
   <h4 id="app-scan-setup">Set it up</h4>
   <ol>
-    <li>Open More, then External Accounts, and open your bank account there. If it isn't linked yet, tap Link External
+    <li>Open More, then Shadow Accounts, and open your bank account there. If it isn't there yet, tap Add Shadow
       Account and pick the Cashcaval account it belongs to.</li>
     <li>Tap Add Source, then App scan.</li>
     <li>Cashcaval shows what the scan reads. If that's fine with you, tap Turn on in Settings. If it isn't, tap Not
@@ -362,7 +364,7 @@
   <span class="player"><video class="screen" src="/media/scan-off.webm" poster="/media/scan-off.webp" width="360" height="640"
     muted loop playsinline controls preload="none" aria-label="Android's accessibility settings, and switching the scan off"></video></span>
   <p>Open Android's settings, then Accessibility, then Cashcaval scan, and switch it off. You can do that after each
-    scan and switch it on again for the next one. To remove the scan altogether, open the external account, tap the
+    scan and switch it on again for the next one. To remove the scan altogether, open the shadow account, tap the
     scan, then Remove. The transactions stay.</p>
 
   <h4 id="app-scan-wrong">Rows missing or wrong?</h4>
@@ -393,7 +395,7 @@
   </ul>
 
   <h4 id="bank-connection-register">Register your application</h4>
-  <p>Open More, then External Accounts, then your bank account, tap Add Source and choose Bank connection. Cashcaval's
+  <p>Open More, then Shadow Accounts, then your bank account, tap Add Source and choose Bank connection. Cashcaval's
     page leads you through these steps, and has a button that copies each value you have to paste:</p>
   <ol>
     <li>Create an Enable Banking account with your email address.</li>
@@ -422,7 +424,7 @@
     before and the day before. Tap Renew and log in at the bank again. The accounts stay linked.</p>
 
   <h4 id="bank-connection-off">Turn it off</h4>
-  <p>Open the bank connection on the external account's page. Pause stops the updates, and Remove takes the connection
+  <p>Open the bank connection on the shadow account's page. Pause stops the updates, and Remove takes the connection
     and its rows away. Your transactions stay. You can also end the access from your bank's own app or website, where
     it's listed under Enable Banking.</p>
 

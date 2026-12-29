@@ -9,6 +9,10 @@ scans, and matches it with the user's own transactions. Status: parts EA1–EA10
 - Fetches from Enable Banking are not marked as complete imports. "Not confirmed by the bank" (§7.7) therefore
   never shows, and the balance check doesn't rely on the days they cover.
 
+The app calls an external account a **Shadow Account** ("Cont oglindă" in Romanian), and its external transactions
+**Bank Transactions**. The code, the stored names, the mockups and this document say external account and external
+transaction (§4).
+
 Where to look:
 
 - Mockups: [mockups/external-accounts.html](mockups/external-accounts.html). Screens are cited as
@@ -29,13 +33,16 @@ before its adapter is built (§13, question 13).
 
 ## 1. Goal
 
-Cashcaval's own accounts and transactions are what the user keeps. An external account is a read-only
-mirror of one real account: a bank account, a card, a broker's cash account, or a balance that
+Cashcaval's own accounts and transactions are what the user keeps. An external account stands beside one of
+them as a copy of one real account: a bank account, a card, a broker's cash account, or a balance that
 another service keeps, such as Splitwise. It shows what the real account saw, so that Cashcaval can:
 
 - point out transactions the user has not entered yet, and offer to create them;
 - confirm transactions the user entered, by linking each to what the bank booked;
 - check that the Cashcaval account's balance agrees with the real one, and explain a difference.
+
+An external account needs no access to the bank. The user can fill it from statements, notifications or
+scans, or type its balances and transactions by hand. The bank connection is one more way, for those who want it.
 
 Several sources fill one external account at once: statement uploads, PSD2 bank data through
 Enable Banking, notification parsing, a scan of the bank's own app while the user scrolls it, and,
@@ -158,9 +165,15 @@ of a statement, a period or a balance.
 
 ## 4. Concepts
 
+On its screens the app says **Shadow Account** for an external account and **Bank Transaction** for an external
+transaction. On a screen, "external account" and "link" read like a login to the bank, which only one source needs.
+"Shadow" says that the account follows another one, and it also fits Splitwise and brokers. In Romanian the name is
+"Cont oglindă", because "cont umbră" is no common phrase. The invitations say what the feature does ("Compare with Your
+Bank") and that it needs no bank access.
+
 | Term | Meaning |
 |---|---|
-| External account | Mirror of one real account. Linked to exactly one Cashcaval account (wallet) with the same currency |
+| External account | Copy of one real account. Linked to exactly one Cashcaval account (wallet) with the same currency |
 | Source | One feed into an external account: `psd2` (Enable Banking), `notification`, `statement`, `scan`, `api` (another service's API). An external account has at most one source of each kind |
 | API provider | The adapter for one service behind an `api` source, such as Splitwise or a broker. None is built yet: each comes after its service's terms are checked (§5.4, Other APIs) |
 | Import | One run of a source that covers a period: a statement upload, a stretch of PSD2 fetches, a scan session |
@@ -191,9 +204,10 @@ of a statement, a period or a balance.
   Customize home). It shows "N to review in M accounts" with the counts per segment and Review All, and under
   them the newest suggestion card, with the same actions as in the queue. While nothing needs
   review, it reads "Balances match" over "in N external accounts" (or "Nothing to review" when no balance
-  matches yet) and opens the External Accounts list. While no account is linked, it invites the user to link
-  one and opens the same, empty, list. While it loads, it keeps the space that it had the last time (§7.10).
-- **Home page, External Accounts** (EA-58): a row with a card per external account, drawn like the row of
+  matches yet) and opens the Shadow Accounts list. While no account is linked, it reads "Compare with Your Bank"
+  over "From statements, notifications or by hand. No bank access needed." and opens the same, empty, list. While it
+  loads, it keeps the space that it had the last time (§7.10).
+- **Home page, Shadow Accounts** (EA-58): a row with a card per external account, drawn like the row of
   accounts. It is on by default, directly under the accounts and above the Review Queue; in the double column
   layout the Review Queue is at the top of the right column. A card shows:
   - the external account's name. External accounts have no colour of their own, so a bank icon stands where an
@@ -211,32 +225,36 @@ of a statement, a period or a balance.
   In the row of accounts above, the card of an account with a linked external account has a chain in its bottom
   corner.
 
-  A tap opens the external account's page (EA-05). The row ends with Link External Account, which starts
-  linking (§5.2). A card is as wide as its name or its balance, like the card of an account, and a status line
-  shrinks when it would make the card as wide as the screen. As in the row of accounts, archived
-  Cashcaval accounts are left out. With no external account to show, the section takes no space, and the
-  Review Queue's invitation is the only one.
+  A tap opens the external account's page (EA-05). The row ends with Add Shadow Account (§5.2). A card is as wide as
+  its name or its balance, like the card of an account, and a status line shrinks when it would make the card as wide
+  as the screen. As in the row of accounts, archived Cashcaval accounts are left out. With no external account to show,
+  the section takes no space, and the Review Queue's invitation is the only one.
 - **Home layouts stored by an older version** get both sections once, on the first start after the update, or
   when a backup or another device brings the layout. A layout that shows the accounts, as cards or as a list,
-  gets External Accounts directly under them. It also gets the Review Queue, under External Accounts, unless it
+  gets Shadow Accounts directly under them. It also gets the Review Queue, under Shadow Accounts, unless it
   shows it already: then the queue stays where it is. In the double column layout an added Review Queue keeps
-  its own place. A layout without accounts stays as it is, with External Accounts off. The default layout of
+  its own place. A layout without accounts stays as it is, with Shadow Accounts off. The default layout of
   7.0.1 takes the new defaults, with Pinned Transactions off.
-- **More page**: an External Accounts tile opens the External Accounts page, in the place Bill Splitter had.
+- **More page**: a Shadow Accounts tile opens the Shadow Accounts page, in the place Bill Splitter had.
   Bill Splitter stays in the More page's editor, hidden by default, and in Settings. A More page that was
   customized before the tile existed keeps its order and what it shows, with the tile off; a layout that still
   equals the old defaults gets the new ones.
 - **Account page** (`pages/walletDetailsPage.dart`): when the account is linked, a status card sits
   under the totals (EA-01). It shows the external account, its sources as badges, the balance check
   and "N to review". A tap opens the external account page. When the account isn't linked, the outlined row of
-  the account editor (EA-02) stands in its place and offers to link one.
-- **Edit account** (`pages/addWalletPage.dart`): a new "External account" row next to Correct
-  Balance and Transfer Balance (EA-02). Not linked, it reads "Not linked. Mirror a bank account, card
-  statement, bank app or other external API." with "Link". Linked: its name and sources, and a tap
-  opens it.
-- **Settings → Tools and extras → External accounts** (EA-04): every external account with its Cashcaval
+  the account editor (EA-02) stands in its place and offers to add one.
+- **Edit account** (`pages/addWalletPage.dart`): a "Shadow Account" row next to Correct
+  Balance and Transfer Balance (EA-02). Not linked, it reads "From statements, notifications or by hand. No bank
+  access needed." with "Add". Linked: its name and sources, and a tap opens it.
+- **Settings → Tools and extras → Shadow Accounts** (EA-04): every external account with its Cashcaval
   account and that account's color circle, review count and source health, plus "Review all". This page replaces the debug-only
-  "Notification Transactions" entry in `pages/settingsPage.dart`.
+  "Notification Transactions" entry in `pages/settingsPage.dart`. Without an account, the page says what a shadow
+  account is and that it doesn't need access to the bank, and names the ways to fill one in the order of EA-03. The
+  bank connection adds "needs bank access".
+- **Settings search**: the name of any source, and "notification transactions" as Cashew calls them, find the button
+  to add one. That is Add Source of each external account, which opens the account's page with EA-06 on top. Add
+  Shadow Account comes after them, while a Cashcaval account has none yet, and starts §5.2 on the Shadow Accounts
+  page.
 - **Transaction page**: a chip "Seen by Northbank card · Bank · Notif" (EA-30).
 - **Android notifications**: new transactions with Add and Edit actions, for the payments that Cashcaval
   asks about (EA-17), renewal reminders, sources that stopped working.
@@ -244,19 +262,21 @@ of a statement, a period or a balance.
 
 ### 5.2 Linking an external account (EA-02, EA-03)
 
-Edit account → Link external account opens a sheet (EA-03):
+Add Shadow Account asks for the Cashcaval account first, unless it starts from one, and opens a sheet (EA-03):
 
 - **Name**, defaulting to the Cashcaval account's name. **Kind**: bank account, card, or other (Splitwise,
   a broker's cash account, a wallet). A card starts with "Balance in the bank app" set to available
   credit (§5.7). **Institution**: free text ("Northbank"). The currency is the Cashcaval account's and
   cannot change.
-- **First source**: Statement upload (PDF, CSV or XLSX; works everywhere, no setup), Bank
-  connection (Enable Banking, Android), Notifications (Android), Scan the bank's app
-  (Android), Other API (EA-43, where each service reads "Coming later" until its adapter ships). Elsewhere, those that
-  need Android are greyed and read "Android app only".
+- **Ways to Fill It**: Statement upload (CSV, XLSX or PDF; works everywhere), Notifications (Android), App scan
+  (Android), By hand, Bank connection (Enable Banking, Android), Other API (EA-43, where each service reads "Coming
+  later" until its adapter ships). The bank connection comes after the others, because it alone needs access to the
+  bank and takes the longest to set up. EA-06 has the same order. Elsewhere, those that need Android are greyed and
+  read "Android app only".
 
-Saving creates the external account and opens the first source's setup. The Enable Banking flow can
-also create several external accounts at once, one per bank account it returns (EA-14).
+Picking a way creates the external account and opens the source's setup. By hand has none: it opens the external
+account's page (EA-05), where the user records a balance or inserts transactions (EA-39, EA-52). The Enable Banking
+flow can also create several external accounts at once, one per bank account it returns (EA-14).
 
 Rules:
 
@@ -278,7 +298,7 @@ Rules:
    covers are filled in. It explains where the balance check can start.
 6. **Settings**: Balance in the bank app (the offset, EA-38); Clean slate (§5.11); Link automatically (on by
    default); "New transactions from notifications": Add directly (default), Ask me, or Review later;
-   Balance history (EA-40); Upload statement; Unlink (EA-36).
+   Balance history (EA-40); Upload statement; Remove Shadow Account (EA-36).
 
 ### 5.4 Sources
 
@@ -1390,7 +1410,7 @@ that used it.
 
 ### 5.8 Unlinking (EA-36, EA-37)
 
-- **Unlink the external account**, from its page or from Edit account. The sheet states the counts:
+- **Remove Shadow Account**, on the external account's page, unlinks and removes it. The sheet states the counts:
   "Removes the external account, its 3 sources, 412 external transactions and their links, 4 balance
   readings and the credit limit, and the saved statement password on this phone. Your Cashcaval
   transactions stay, including the 58 created from it. The statement files stay. Its 3
@@ -1518,7 +1538,7 @@ Transactions ± is off it says "⚠ 1 balance doesn't match". While the result i
 the last balance, as it does for timing today. The count of rows to review leaves out what is before the clean
 slate.
 
-In the subtitle of the account page, "mirrors Card" shows the account's color circle before the name.
+In the subtitle of the account page, "compared with Card" shows the account's color circle before the name.
 
 The card's amber is a color of its own (`#E0B44C` on dark, `#8A6200` on light), because `warningOrange`
 is close to the red of expenses. Color never stands alone: "≠", the clock, ✓ and the words say the same.
@@ -1861,7 +1881,8 @@ twice.
   user typed, and the "By hand" card in the detail (EA-23) has Edit too. The page then offers no rename rule, because
   the name isn't a merchant text.
 
-"By hand" is not listed under Sources or in Add source, because it has nothing to set up.
+"By hand" is not listed under Sources or in Add source, because it has nothing to set up. A new account can start with
+it (EA-03).
 
 #### Editing (EA-72)
 

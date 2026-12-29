@@ -81,7 +81,7 @@ void main() {
             f.db, x.externalTransactionPk, const CashcavalEntryRef(transactionPk: "zip")));
     expect(iconIn("Card"), findsOneWidget);
     expect(iconIn("Cash"), findsNothing);
-    expect(tester.getSemantics(icon).label, contains("Linked to an external transaction"));
+    expect(tester.getSemantics(icon).label, contains("Linked to a bank transaction"));
     await change(tester, unlinkExternal(f.db, x.externalTransactionPk));
     expect(icon, findsNothing);
   });

@@ -70,7 +70,7 @@ class _HomePageExternalAccountsState extends State<HomePageExternalAccounts>
               label: "external-account-link-action".tr(),
               labelMaxLines: 2,
               icon:
-                  externalIcon(Icons.add_link_outlined, Icons.add_link_rounded),
+                  externalIcon(Icons.add_outlined, Icons.add_rounded),
               onTap: () => linkExternalAccountToWallet(context, {
                 for (ExternalAccount a in loaded.queues.accounts.values)
                   a.walletFk,

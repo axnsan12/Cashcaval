@@ -77,7 +77,7 @@ def add_page(d, **parameters):
 def external_account(d):
     d.tap("More")
     d.scroll(900)
-    d.tap("External Accounts", wait=2)
+    d.tap("Shadow Accounts", wait=2)
     d.tap("Attract", wait=2.5)
 
 
@@ -161,7 +161,7 @@ def review(d):
 @picture("bank-transactions", database="review.sqlite")
 def bank_transactions(d):
     external_account(d)
-    d.tap("External Transactions", wait=3)
+    d.tap("Bank Transactions", wait=3)
 
 
 @picture("shared-bill")
@@ -281,11 +281,11 @@ SCANNER = f"{APP}/{APP}.CashcavalScanService"
 
 
 def pages_of_attract(d):
-    """Links the bank account in a data set that doesn't know the bank, up to the list of sources."""
+    """Adds the bank account's shadow account in a data set that doesn't know the bank, up to the list of sources."""
     d.tap("More")
     d.scroll(900)
-    d.tap("External Accounts", wait=2)
-    d.tap((540, 765), wait=1.5)
+    d.tap("Shadow Accounts", wait=2)
+    d.tap("Add Shadow Account", wait=1.5)
     d.tap("Attract", wait=1.5)
     d.scroll(700)
 
@@ -482,7 +482,7 @@ def google_play_accessibility(d):
     d.tap("More", wait=1.0)
     d.scroll(900)
     d.read(0.5)
-    d.tap("External Accounts", wait=1.4)
+    d.tap("Shadow Accounts", wait=1.4)
     d.read(0.5)
     d.tap("Attract", wait=1.4)
     d.read(0.5)

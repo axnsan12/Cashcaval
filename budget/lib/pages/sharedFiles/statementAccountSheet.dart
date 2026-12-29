@@ -28,11 +28,11 @@ class StatementAccountOption {
   final bool sameFormat;
 }
 
-// The sheet's answer for Link External Account.
+// The sheet's answer for Add Shadow Account.
 const String _linkNew = "link";
 
 // Asks which external account a shared statement goes to (SH-03). The accounts in `sameFormat` come first.
-// `currentPk` marks the account that the statement goes to now. Link External Account links one for this
+// `currentPk` marks the account that the statement goes to now. Add Shadow Account adds one for this
 // statement. Returns null when the user stops.
 Future<ExternalAccount?> pickStatementAccount(
   BuildContext context, {
@@ -133,7 +133,7 @@ class StatementAccountSheet extends StatelessWidget {
             ),
           SharedChoiceRow(
             key: const ValueKey("shared-account-link"),
-            icon: externalIcon(Icons.add_link_outlined, Icons.add_link_rounded),
+            icon: externalIcon(Icons.add_outlined, Icons.add_rounded),
             title: "external-account-link-action".tr(),
             onTap: () => popRoute(context, _linkNew),
           ),

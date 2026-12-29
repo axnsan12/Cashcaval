@@ -455,7 +455,7 @@ void main() {
       await settle(tester);
 
       expect(find.byType(ExternalTransactionPage), findsOneWidget);
-      expect(find.text("External Transaction"), findsOneWidget);
+      expect(find.text("Bank Transaction"), findsOneWidget);
       Finder merged = find.byKey(const ValueKey("external-merged"));
       expect(
         find.descendant(of: merged, matching: find.text("ZipRide")),

@@ -32,6 +32,7 @@ import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/util/whenPageOpened.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -43,10 +44,13 @@ class ExternalAccountPage extends StatefulWidget {
   const ExternalAccountPage({
     required this.externalAccountPk,
     this.initialAccount,
+    this.addSource = false,
     super.key,
   });
 
   final String externalAccountPk;
+  // Whether the page opens Add Source by itself once it is open.
+  final bool addSource;
   // The account when the caller has it. The page then opens with its title and sections in place, instead of
   // empty until the database answers.
   final ExternalAccount? initialAccount;
@@ -72,7 +76,10 @@ class _ExternalAccountPageState extends State<ExternalAccountPage> {
           horizontalPaddingConstrained: true,
           listWidgets: [
             if (current != null)
-              ExternalAccountDetails(account: current),
+              ExternalAccountDetails(
+                account: current,
+                addSource: widget.addSource,
+              ),
           ],
         );
       },
@@ -83,9 +90,14 @@ class _ExternalAccountPageState extends State<ExternalAccountPage> {
 // The sections of the external account page. They show together, once everything that decides their height is known. A part
 // that came later would move the rows below it under the user's finger.
 class ExternalAccountDetails extends StatefulWidget {
-  const ExternalAccountDetails({required this.account, super.key});
+  const ExternalAccountDetails({
+    required this.account,
+    this.addSource = false,
+    super.key,
+  });
 
   final ExternalAccount account;
+  final bool addSource;
 
   @override
   State<ExternalAccountDetails> createState() => _ExternalAccountDetailsState();
@@ -109,7 +121,23 @@ class _ExternalAccountDetailsState extends State<ExternalAccountDetails> {
     super.initState();
     known = ReviewStore.of(database).lastForPage(account.externalAccountPk);
     ready = known != null && _banksOf(known!).every((s) => _bankStates.containsKey(s.externalSourcePk));
-    if (!ready) load();
+    if (ready) {
+      openAddSource();
+    } else {
+      load();
+    }
+  }
+
+  // Opens Add Source when the page was opened for it. The sheet starts with the sources that the page shows.
+  void openAddSource() {
+    if (!widget.addSource) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      whenPageOpened(
+        context,
+        () => openAddSourceSheet(context, account, sources: known?.sources, imports: known?.imports),
+      );
+    });
   }
 
   Future<void> load() async {
@@ -123,7 +151,9 @@ class _ExternalAccountDetailsState extends State<ExternalAccountDetails> {
       // Each section still loads by itself.
       logService.logError(error, stackTrace);
     }
-    if (mounted) setState(() => ready = true);
+    if (!mounted) return;
+    setState(() => ready = true);
+    openAddSource();
   }
 
   @override
@@ -154,7 +184,7 @@ class _ExternalAccountDetailsState extends State<ExternalAccountDetails> {
   }
 }
 
-// "Card · Northbank · •• 4821 · mirrors Card": the kind, the institution, the masked number and the
+// "Card · Northbank · •• 4821 · compared with Card": the kind, the institution, the masked number and the
 // Cashcaval account, with the circle in its color before its name.
 class _HeaderLine extends StatelessWidget {
   const _HeaderLine({required this.account});
@@ -170,13 +200,14 @@ class _HeaderLine extends StatelessWidget {
       if ((account.institution ?? "").trim() != "") account.institution!.trim(),
       if ((account.maskedNumber ?? "").trim() != "")
         account.maskedNumber!.trim(),
-      if (wallet != null) "",
+      if (wallet != null) "external-account-mirrors".tr(),
     ].join(" · ");
     return Padding(
       key: const ValueKey("external-account-header"),
       padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
       child: Wrap(
         crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 5,
         children: [
           TextFont(
             text: line,
@@ -186,7 +217,7 @@ class _HeaderLine extends StatelessWidget {
           ),
           if (wallet != null)
             LinkedAccountName(
-              prefix: "external-account-mirrors".tr(),
+              arrow: false,
               wallet: wallet,
               fontWeight: FontWeight.bold,
               maxLines: 4,

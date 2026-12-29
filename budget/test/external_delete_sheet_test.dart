@@ -237,7 +237,7 @@ void main() {
       tester,
       (context) => pushRoute(context, ExternalTransactionPage(externalTransactionPk: "market")),
     );
-    Rect title = tester.getRect(find.text("External Transaction").last);
+    Rect title = tester.getRect(find.text("Bank Transaction").last);
     expect(title.right, lessThan(tester.getRect(find.byIcon(Icons.more_vert_rounded).last).left));
   });
 

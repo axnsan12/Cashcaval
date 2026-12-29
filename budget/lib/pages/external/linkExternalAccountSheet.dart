@@ -5,6 +5,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/external/addSourceSheet.dart';
 import 'package:budget/pages/external/bankConsentPage.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
+import 'package:budget/pages/external/externalAccountPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/notificationSetupPage.dart';
 import 'package:budget/pages/external/scanSourcePage.dart';
@@ -20,8 +21,8 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
 // Links an external account to a Cashcaval account (EA-03): opens the link sheet, and once it created
-// the account, the first source's setup: the statement upload or the notification setup. Returns
-// the new account, or null when the user closed the sheet.
+// the account, the setup of the source that the user picked, or the account's page when they fill it by hand.
+// Returns the new account, or null when the user closed the sheet.
 //
 // With `forStatement`, the account is for a statement that the caller holds already. The sheet then has one
 // button instead of the sources, and the caller goes on with the statement.
@@ -32,6 +33,7 @@ Future<ExternalAccount?> openLinkExternalAccountSheet(
 }) async {
   dynamic linked = await openBottomSheet(
     context,
+    fullSnap: true,
     LinkExternalAccountSheet(wallet: wallet, forStatement: forStatement),
   );
   if (linked is! LinkedExternalAccount) return null;
@@ -42,6 +44,14 @@ Future<ExternalAccount?> openLinkExternalAccountSheet(
       await openBankConnection(context, linked.account);
     } else if (linked.firstSource == ExternalSourceKind.scan) {
       await openScanSetup(context, linked.account);
+    } else if (linked.firstSource == ExternalSourceKind.manual) {
+      await pushRoute(
+        context,
+        ExternalAccountPage(
+          externalAccountPk: linked.account.externalAccountPk,
+          initialAccount: linked.account,
+        ),
+      );
     } else {
       await openStatementUpload(context, linked.account);
     }
@@ -49,7 +59,7 @@ Future<ExternalAccount?> openLinkExternalAccountSheet(
   return linked.account;
 }
 
-// What the link sheet pops: the new account and the source the user picked first.
+// What the link sheet pops: the new account and the way to fill it that the user picked. `manual` has no source.
 class LinkedExternalAccount {
   const LinkedExternalAccount(this.account, this.firstSource);
   final ExternalAccount account;
@@ -60,9 +70,8 @@ String _clampName(String text) =>
     text.substring(0, min(text.length, NAME_LIMIT));
 
 // The link sheet (EA-03): name, kind, institution, the currency of the Cashcaval account and
-// the first source. Picking Statement upload creates the account and its statement source;
-// picking Notifications creates the account, whose source the notification setup adds. Either
-// pops a LinkedExternalAccount.
+// the ways to fill the new account. Picking one creates the account and pops a LinkedExternalAccount.
+// Statement upload also creates the statement source. The setup of the other sources adds theirs.
 class LinkExternalAccountSheet extends StatefulWidget {
   const LinkExternalAccountSheet({
     required this.wallet,
@@ -160,7 +169,7 @@ class _LinkExternalAccountSheetState extends State<LinkExternalAccountSheet> {
           if (widget.forStatement)
             Button(
               key: const ValueKey("external-link-for-statement"),
-              label: "link".tr(),
+              label: "add".tr(),
               expandedLayout: true,
               onTap: () => link(ExternalSourceKind.statement),
             )
@@ -174,7 +183,7 @@ class _LinkExternalAccountSheetState extends State<LinkExternalAccountSheet> {
             ),
             _HelpText(text: "external-link-first-source-help".tr()),
             SizedBox(height: 4),
-            for (ExternalSourceKind source in externalSourceKindsToOffer)
+            for (ExternalSourceKind source in waysToFillExternalAccount)
               ExternalSourceOption(
                 kind: source,
                 description: externalSourceOptionDescription(source),

@@ -55,15 +55,15 @@ class AccountColorDot extends StatelessWidget {
 class LinkedAccountName extends StatelessWidget {
   const LinkedAccountName({
     required this.wallet,
-    this.prefix,
+    this.arrow = true,
     this.fontWeight = FontWeight.normal,
     this.maxLines = 2,
     super.key,
   });
 
   final TransactionWallet wallet;
-  // The word before the name. Null draws an arrow.
-  final String? prefix;
+  // Whether an arrow comes before the name.
+  final bool arrow;
   final FontWeight fontWeight;
   final int maxLines;
 
@@ -89,10 +89,7 @@ class LinkedAccountName extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (prefix != null) ...[
-          text(prefix!),
-          SizedBox(width: 5),
-        ] else ...[
+        if (arrow) ...[
           // The drawing fills the middle two thirds of the icon's box. Without the empty margins, the space
           // on its two sides is what the layout gives it.
           level(Align(

@@ -128,6 +128,8 @@ Work after the first frame happens in `PageNavigationFrameworkState.initState`
 - A search result opens its page in a `SettingHighlightScope` (`lib/widgets/settingHighlight.dart`), which
   scrolls to the row with the setting's title and tints it. `SettingsContainer` takes part by itself. A row
   built from another widget needs a `SettingHighlightTarget` around it.
+- A `SettingsActionEntry` is a button of a page, such as Add Source of a shadow account. Its result opens the page,
+  which presses the button by itself.
 
 ### Lists that grow with the user's data
 
