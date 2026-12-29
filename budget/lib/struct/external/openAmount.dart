@@ -10,8 +10,9 @@ const double _sameAmount = 0.005;
 
 // Returns the part of an entry's total that its `linked` rows don't cover, signed like an amount, or its total when it has
 // none. Returns null when nothing is open: the rows add up, the user `accepted` that they don't, or a row has no amount to
-// compare. Rows that name what they paid in the entry's own currency count by that.
-double? openAmountOf(ResolvedEntry entry, List<ExternalTransaction> linked, {bool accepted = false}) {
+// compare. Rows that name what they paid in the entry's own currency count by that. `net` is what the entry comes to with
+// its fees and what came back (entryNet.dart), and rows that add up to it leave nothing open either.
+double? openAmountOf(ResolvedEntry entry, List<ExternalTransaction> linked, {bool accepted = false, double? net}) {
   if (linked.isEmpty) return entry.total;
   if (accepted) return null;
   double? original = entry.originalAmount;
@@ -23,7 +24,7 @@ double? openAmountOf(ResolvedEntry entry, List<ExternalTransaction> linked, {boo
     return open.abs() < _sameAmount ? null : entry.total * (open / original);
   }
   double? paid = totalOfRows(linked);
-  if (paid == null) return null;
+  if (paid == null || net != null && (net - paid).abs() < _sameAmount) return null;
   double open = entry.total - paid;
   return open.abs() < _sameAmount ? null : open;
 }

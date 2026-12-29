@@ -384,6 +384,10 @@ are pending entries as today, each with its own amount.
 - **Use Bank Amount**, under Conflicts, works for a receipt too, by the same rule.
 - The other account's bank row, +1,000.00, matches the other side of the transfer.
 - Undo in the snackbar takes the payment back and unlinks the row.
+- **A bank can list one amount for a payment with its fee and what came back.** Such a row fits what the paid entry
+  comes to with what is linked to it on the same day and in the same account. Link to Existing and Link Bank Rows put it
+  among the best matches and show "net", and it raises no "Amounts differ". A linked transaction with a bank row of its
+  own doesn't count, because the bank lists it apart. The engine doesn't suggest such a link by itself.
 
 ### 4.7 App links
 
@@ -738,7 +742,7 @@ one (§5.2).
 
 ## 12. Out of scope
 
-- One bank row for a transfer and its fee together. Banks are assumed to list a fee as a transaction of its own.
+- Suggesting one bank row for a payment and its fee together. A user can link them (§4.6).
 - Items that belong to a loan, such as the principal and the interest of a mortgage payment.
 - Fees that are computed, such as 0.5 % of the transfer.
 - A receipt that is paid in several payments.

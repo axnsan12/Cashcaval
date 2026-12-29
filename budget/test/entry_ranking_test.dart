@@ -1,9 +1,16 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/external/reviewActions.dart';
 import 'package:budget/struct/compositeTransactions.dart';
+import 'package:budget/pages/external/aiSuggestionsPage.dart' show SuggestionCardData, loadSuggestionCards;
+import 'package:budget/struct/external/aiReconcile.dart';
+import 'package:budget/struct/external/aiSuggestionActions.dart';
 import 'package:budget/struct/external/externalImporter.dart';
+import 'package:budget/struct/external/decisions.dart' show ExternalConflict;
+import 'package:budget/struct/external/links.dart' show entryKey;
 import 'package:budget/struct/external/openAmount.dart';
+import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/transactionLinks.dart' show linkTransaction;
 import 'package:budget/widgets/bankRowPicker.dart';
 import 'package:budget/widgets/transactionPicker.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
@@ -266,6 +273,62 @@ void main() {
         for (BankRowChoice c in listedBankRows(await bankRowChoices(f.db, f.account, ref, entry), entry))
           c.row.x.counterparty,
       ], ["FIRST PART", "WHOLE ROW", "SECOND PART", "NEAR ROW"]);
+    });
+  });
+
+  testWidgets("a bank row that has the fee and the cashback in it fits the payment that they are linked to",
+      (tester) async {
+    MatchingFixture f = await open(tester);
+    await dbWork(tester, () async {
+      // 500 with a fee of 2 and 3 back. The fee of another day isn't in the bank's amount.
+      await f.cashcaval("bill", "Card bill", -500, noon(3));
+      for ((String, double, TransactionLinkType, int) t in [
+        ("fee", -2, TransactionLinkType.fee, 3),
+        ("cashback", 3, TransactionLinkType.cashback, 3),
+        ("late fee", -7, TransactionLinkType.fee, 1),
+      ]) {
+        await f.cashcaval(t.$1, "", t.$2, noon(t.$4));
+        await linkTransaction(f.db, await f.db.getTransactionFromPk(t.$1), await f.db.getTransactionFromPk("bill"), t.$3);
+      }
+      await f.cashcaval("near", "Rent", -499.5, noon(3));
+      await f.notify([MatchingFixture.row(daysAgo(3), -499, "BILL PAYMENTS")]);
+      ExternalTransaction row = await f.external("BILL");
+      ReviewEntryChoice first = (await cashcavalEntriesNear(f.db, f.account, [row])).first;
+      expect((first.entry.ref.transactionPk, first.net, first.isBestFor(-499)), ("bill", -499, true));
+
+      CashcavalEntryRef ref = const CashcavalEntryRef(transactionPk: "bill");
+      Future<List<ExternalConflict>> conflicts() async =>
+          [for (ConflictCard c in (await loadReviewQueue(f.db, f.account)).conflicts) c.kind];
+      // Linking what AI suggests leaves the amounts alone, and nothing is left to suggest then.
+      AiSuggestion suggestion = AiSuggestion(
+        kind: ReconcileKind.link,
+        accountPk: f.account.externalAccountPk,
+        certainty: 0.9,
+        daysApart: 0,
+        createdAt: DateTime.now(),
+        externalPks: [row.externalTransactionPk],
+        entryKeys: [entryKey(ref)],
+      );
+      Future<List<AiSuggestion>> applicable() => applicableSuggestions(f.db, f.account, [suggestion]);
+      Future<int> gaps() async => (await loadReconcileInput(f.db, f.account)).gaps.length;
+      SuggestionCardData card = (await loadSuggestionCards(f.db, f.account.externalAccountPk, await applicable())).single;
+      expect((card.corrects, card.net), (false, -499));
+      await confirmLinkSuggestion(f.db, suggestion);
+      expect((await f.db.getTransactionFromPk("bill")).amount, -500);
+      expect(await conflicts(), isEmpty);
+      expect(await gaps(), 0);
+      expect(await applicable(), isEmpty);
+      ReviewEntryChoice taken =
+          (await cashcavalEntriesNear(f.db, f.account, [row.copyWith(externalTransactionPk: "another")]))
+              .singleWhere((c) => c.entry.ref == ref);
+      expect((taken.linked, taken.open), (true, null));
+
+      // A fee with a bank row of its own isn't in the amount of the other one.
+      await f.notify([MatchingFixture.row(daysAgo(3), -2, "BANK FEE")]);
+      await link(f, "BANK FEE", "fee");
+      expect(await conflicts(), [ExternalConflict.amountsDiffer]);
+      expect(await gaps(), 1);
+      expect(await applicable(), hasLength(1));
     });
   });
 }

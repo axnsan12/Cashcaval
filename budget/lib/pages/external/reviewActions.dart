@@ -43,6 +43,7 @@ import 'package:budget/struct/external/linkState.dart' show AccountLinkState, lo
 import 'package:budget/struct/external/merge.dart' show dayGap;
 import 'package:budget/struct/external/newRowAsks.dart' show NewRowAsk;
 import 'package:budget/struct/external/notificationRuntime.dart' show newRowAsks;
+import 'package:budget/struct/external/entryNet.dart';
 import 'package:budget/struct/external/openAmount.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/ai/aiSettings.dart' show AiFeature, showsAiFeature;
@@ -446,6 +447,7 @@ class ReviewEntryChoice {
     this.gap = 0,
     this.linked = false,
     this.open,
+    this.net,
   });
   final ReviewEntry entry;
   // The plain transaction, for its category icon. Null for a composite.
@@ -464,9 +466,16 @@ class ReviewEntryChoice {
   final bool linked;
   // What those leave open for the bank rows (openAmount.dart). Null when they leave nothing.
   final double? open;
+  // What a paid entry without rows comes to with its fees and the money that came back that day, or null without any
+  // (entryNet.dart).
+  final double? net;
 
-  // Whether what is open is `amount`.
-  bool hasOpen(double? amount) => amount != null && open != null && (open! - amount).abs() < 0.005;
+  // Whether what is open is `amount`, alone or with the fees and what came back.
+  bool hasOpen(double? amount) => amount != null && distanceTo(amount) < 0.005 && open != null;
+
+  // How far `amount` is from what is open, or from the total when nothing is.
+  double distanceTo(double amount) =>
+      [open ?? entry.resolved.total, ?net].map((fits) => (fits - amount).abs()).reduce(min);
 
   // Whether the entry stands among the best matches for bank rows of `amount`: it has the same amount open, or its name
   // agrees and it is a few days away. An occurrence that is due much later has the name and the amount of the one before
@@ -530,6 +539,8 @@ Future<List<ReviewEntryChoice>> cashcavalEntriesNear(
     for (CashcavalEntryRef ref in parts.keys)
       if (ref.compositePk != null) ref,
   });
+  Map<String, double> sums =
+      await linkedSums(db, account.walletFk, linked: state.externalsByEntry.keys.toSet());
   SearchQuery query = SearchQuery(search);
   String rowText = [
     for (ExternalTransaction x in rows) ...[x.displayName, x.counterparty, x.note],
@@ -553,9 +564,12 @@ Future<List<ReviewEntryChoice>> cashcavalEntriesNear(
         if (!picked.contains(pk) && state.transactions[pk]!.status != ExternalRowStatus.voided)
           state.transactions[pk]!,
     ];
+    double? sum = first.paid ? sums[entryKey(ref)] : null;
+    double? net = sum == null ? null : resolved.total + sum;
     double? open = openAmountOf(
       resolved,
       linked,
+      net: net,
       accepted: linked.any((x) => state.decisions[x.externalTransactionPk]?.acceptedDifference ?? false),
     );
     // Money that goes the other way can't fill what is open.
@@ -572,15 +586,15 @@ Future<List<ReviewEntryChoice>> cashcavalEntriesNear(
       gap: [for (DateTime day in dates) dayGap(day, resolved.date).abs()].reduce(min),
       linked: linked.isNotEmpty,
       open: open,
+      net: linked.isEmpty ? net : null,
     ));
   });
-  double amountOf(ReviewEntryChoice c) => c.open ?? c.entry.resolved.total;
   return found..sort((a, b) {
     int byOpen = _yesFirst(a.open != null, b.open != null);
     if (byOpen != 0) return byOpen;
     int byAmount = amount == null
         ? 0
-        : (amountOf(a) - amount).abs().compareTo((amountOf(b) - amount).abs());
+        : a.distanceTo(amount).compareTo(b.distanceTo(amount));
     if (byAmount != 0) return byAmount;
     int byGap = a.gap.compareTo(b.gap);
     return byGap != 0 ? byGap : a.entry.key.compareTo(b.entry.key);
@@ -849,12 +863,19 @@ class _EntryPickerSheetState extends State<_EntryPickerSheet> {
           transaction: choice.transaction,
           pending: choice.pending,
           linkStatus: !choice.linked
-              ? null
+              ? choice.net == null
+                    ? null
+                    : "links-net".tr(args: [
+                        externalAmountText(context, choice.net!, account: widget.account),
+                      ])
               : choice.open == null
               ? externalMatchStateLabel(ExternalMatchState.linked)
               : "review-linked-open".tr(args: [
                   externalAmountText(context, choice.open!, account: widget.account),
                 ]),
+          linkStatusColor: choice.linked || choice.net == null
+              ? null
+              : getColor(context, choice.net! < 0 ? "expenseAmount" : "incomeAmount"),
           category: widget.categories[choice.transaction?.categoryFk],
           sameAmount: sameAmount,
           control: choice.items.isEmpty
@@ -1008,6 +1029,7 @@ class ReviewEntryRow extends StatelessWidget {
     this.category,
     this.sameAmount = false,
     this.linkStatus,
+    this.linkStatusColor,
     this.control,
     this.keepControlRoom = false,
     this.onTap,
@@ -1021,8 +1043,10 @@ class ReviewEntryRow extends StatelessWidget {
   final bool? pending;
   final TransactionCategory? category;
   final bool sameAmount;
-  // Tells that bank rows are linked to the entry, or null for none.
+  // Tells that bank rows are linked to the entry, or what it comes to with its fees and what came back. Null for neither.
   final String? linkStatus;
+  // Null for the colour of a linked row.
+  final Color? linkStatusColor;
   // Shows whether the row is chosen, in a list to choose from (PickerRow).
   final PickerControl? control;
   final bool keepControlRoom;
@@ -1051,7 +1075,7 @@ class ReviewEntryRow extends StatelessWidget {
           : getColor(context, total < 0 ? "expenseAmount" : "incomeAmount"),
       amountNote: entryOriginalText(context, entry.resolved),
       status: linkStatus,
-      statusColor: externalMatchStateColor(context, ExternalMatchState.linked),
+      statusColor: linkStatusColor ?? externalMatchStateColor(context, ExternalMatchState.linked),
       control: control,
       keepControlRoom: keepControlRoom,
       onTap: onTap,

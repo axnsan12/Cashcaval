@@ -12,6 +12,7 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/duePayments.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/merge.dart' show dayGap;
+import 'package:budget/struct/external/entryNet.dart';
 import 'package:budget/struct/external/openAmount.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/external/reviewStore.dart';
@@ -96,7 +97,8 @@ bool _inCurrencyOf(ResolvedEntry entry, ReviewRow r) =>
 // Returns what the picker lists, in order: the entry's own rows first, then the others by `sort`. Without a search,
 // those are the rows near the entry's date and the ones that are `picked`. For an entry that is still `due`, those are the
 // rows from shortly before its due date on, however late, and the recent ones that can pay it before (canPayOn). A search
-// finds rows of any day.
+// finds rows of any day. `net` is what the entry comes to with its fees and what came back (entryNet.dart), which a row
+// can match too.
 List<BankRowChoice> listedBankRows(
   List<BankRowChoice> choices,
   ResolvedEntry entry, {
@@ -104,6 +106,7 @@ List<BankRowChoice> listedBankRows(
   PickerSort sort = PickerSort.defaultSort,
   Set<String> picked = const {},
   Transaction? due,
+  double? net,
 }) {
   DateTime day = entry.date.justDay();
   int gap(BankRowChoice c) => c.row.x.eventDate.justDay().difference(day).inDays.abs();
@@ -112,7 +115,7 @@ List<BankRowChoice> listedBankRows(
   bool sameAmount(BankRowChoice c) => _inCurrencyOf(entry, c.row)
       ? ((c.row.x.originalAmount ?? 0) - entry.originalAmount!).abs() < 0.005
       : c.row.x.amount != null &&
-          [entry.total, ?open].any((amount) => (c.row.amount - amount).abs() < 0.005);
+          [entry.total, ?open, ?net].any((amount) => (c.row.amount - amount).abs() < 0.005);
   int byMatch(BankRowChoice a, BankRowChoice b) {
     int bySame = (sameAmount(a) ? 0 : 1).compareTo(sameAmount(b) ? 0 : 1);
     if (bySame != 0) return bySame;
@@ -168,11 +171,17 @@ Future<void> pickBankRowsFor(
   List<BankRowChoice> choices = await bankRowChoices(database, account, ref, entry, income: due?.income);
   if (!context.mounted) return;
   // The choices come from this result.
-  String? statementExtension = ReviewStore.of(database)
+  ReviewAccountQueue? queue = ReviewStore.of(database)
       .last(accountPk: account.externalAccountPk)
       ?.queues
-      .firstOrNull
-      ?.statementExtension;
+      .firstOrNull;
+  String? statementExtension = queue?.statementExtension;
+  double? sum = due != null
+      ? null
+      : (await linkedSums(database, account.walletFk,
+          linked: {...?queue?.queue.state.externalsByEntry.keys}))[entryKey(ref)];
+  double? net = sum == null ? null : entry.total + sum;
+  if (!context.mounted) return;
   // Never disposed, because the sheet still builds rows with it while it slides out.
   _BankRowPick pick = _BankRowPick(choices);
   dynamic saved = await openBottomSheet(
@@ -182,11 +191,12 @@ Future<void> pickBankRowsFor(
       entry: entry,
       pick: pick,
       due: due,
+      net: net,
       statementExtension: statementExtension,
     ),
     fullSnap: true,
     footer: (context) =>
-        _PickBankRowsFooter(account: account, entry: entry, pick: pick, pending: due != null),
+        _PickBankRowsFooter(account: account, entry: entry, net: net, pick: pick, pending: due != null),
   );
   Set<String> picked = pick.picked;
   if (saved != true) return;
@@ -228,6 +238,7 @@ class _PickBankRowsSheet extends StatefulWidget {
     required this.entry,
     required this.pick,
     required this.due,
+    required this.net,
     required this.statementExtension,
   });
 
@@ -236,6 +247,8 @@ class _PickBankRowsSheet extends StatefulWidget {
   final _BankRowPick pick;
   // The entry's transaction while it waits to be paid.
   final Transaction? due;
+  // What the entry comes to with its fees and what came back, or null without any.
+  final double? net;
   final String? statementExtension;
 
   @override
@@ -258,6 +271,7 @@ class _PickBankRowsSheetState extends State<_PickBankRowsSheet> {
       sort: sort,
       picked: widget.pick.picked,
       due: widget.due,
+      net: widget.net,
     );
     return PopupFramework(
       title: "external-pick-title".tr(),
@@ -266,6 +280,8 @@ class _PickBankRowsSheetState extends State<_PickBankRowsSheet> {
           entry.title,
           widget.due != null ? "review-due".tr(args: [day]) : day,
           externalAmountText(context, entry.total, account: account),
+          if (widget.net != null)
+            "links-net".tr(args: [externalAmountText(context, widget.net!, account: account)]),
         ].join(" · "),
         if (widget.due != null) "external-pick-marks-paid".tr(),
       ].join("\n"),
@@ -340,14 +356,19 @@ class _PickBankRowsFooter extends StatelessWidget {
   const _PickBankRowsFooter({
     required this.account,
     required this.entry,
+    required this.net,
     required this.pick,
     required this.pending,
   });
 
   final ExternalAccount account;
   final ResolvedEntry entry;
+  final double? net;
   final _BankRowPick pick;
   final bool pending;
+
+  // What the picked rows are compared with: the entry, or what it comes to when that is closer.
+  double get compared => net != null && (pick.sum - net!).abs() < (pick.sum - entry.total).abs() ? net! : entry.total;
 
   String get label {
     if (pending) return "external-pick-mark-paid".tr();
@@ -371,11 +392,11 @@ class _PickBankRowsFooter extends StatelessWidget {
                   key: const ValueKey("external-pick-sum"),
                   text: "external-pick-sum".tr(args: [
                     externalAmountText(context, pick.sum, account: account),
-                    externalAmountText(context, entry.total, account: account),
+                    externalAmountText(context, compared, account: account),
                   ]),
                   fontSize: 14,
                   maxLines: 3,
-                  textColor: (pick.sum - entry.total).abs() < 0.005
+                  textColor: (pick.sum - compared).abs() < 0.005
                       ? getColor(context, "incomeAmount")
                       : getColor(context, "warningOrange"),
                 ),

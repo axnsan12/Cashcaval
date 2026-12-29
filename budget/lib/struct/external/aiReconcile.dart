@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/external/entryNet.dart';
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/postingDelay.dart' show CompletePeriod;
 import 'package:budget/struct/external/reconcile.dart';
@@ -594,6 +595,8 @@ Future<ReconcileInput> loadReconcileInput(
         });
   List<ReconcileRow> cashcaval = entriesOf(ReconcileSide.cashcaval).take(limit).toList();
 
+  Map<String, double> linkedOfEntries =
+      await linkedSums(db, account.walletFk, linked: state.externalsByEntry.keys.toSet());
   List<ReconcileGap> gaps = [];
   for (ReconcileRow entry in entriesOf(ReconcileSide.linked)) {
     List<ExternalTransaction> rows = [
@@ -603,7 +606,9 @@ Future<ReconcileInput> loadReconcileInput(
     if (rows.any((x) =>
         x.amount == null || !past(x.eventDate) || beforeSlate.contains(x.externalTransactionPk))) continue;
     double sum = rows.fold(0.0, (sum, x) => sum + x.amount!);
-    if ((sum - entry.amount).abs() < unit) continue;
+    // A bank row can have the entry's fees and what came back in its amount.
+    double net = entry.amount + (linkedOfEntries[entry.key] ?? 0);
+    if ((sum - entry.amount).abs() < unit || (sum - net).abs() < unit) continue;
     gaps.add(ReconcileGap(
       banks: [
         for (ExternalTransaction x in rows)

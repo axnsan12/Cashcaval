@@ -988,8 +988,8 @@ linked entry. The rows of the entry then come first and are checked already.
   entry down, as Change does.
 - A search by merchant or amount finds rows of any day. A picked row stays in the list after the search.
 - Chips set the order: Best match (the same amount first, then rows that no entry has, then the nearest day), Date or
-  Amount. The same amount is the entry's total, or what its linked rows leave open of it (§5.6). A second tap turns Date
-  and Amount around. The order stays for the next time.
+  Amount. The same amount is the entry's total, what its linked rows leave open of it, or its net (§5.6). A second tap
+  turns Date and Amount around. The order stays for the next time.
 - One picked row links to the entry, several link as a group. With rows linked before, the button is Save Changes, and
   a row that is unchecked is unlinked. The total of the picked rows shows against the entry's. One snackbar with Undo
   covers all of it.
@@ -1078,6 +1078,11 @@ A tap on a row under Unmatched opens the row actions sheet, which offers:
   says that linking one marks it paid.
 - **The best match in Link to existing** goes by what is still open of an entry (`openAmount.dart`): its total without the
   bank rows that are linked to it already. An entry of 47 with a row of 20 fits a row of 27.
+  - A paid entry with fees or money that came back on the same day and in the same account also fits its net, what it
+    comes to with those (`entryNet.dart`). A bank can take a fee together with the payment, or book cashback at once. An
+    entry of 500 with a fee of 2 and 3 back fits a row of 499, and shows "net −lei499.00". A linked transaction with a
+    bank row of its own doesn't count. A row that is the net of its entry is no conflict (§7.4.6), and AI suggestions
+    leave the pair alone.
   - "Best match" has the entries whose open amount is the row's, and those within 7 days whose name shares a word with
     the row, whatever their amount: a bill can have another amount every month. The same amount goes first, then the
     nearest day.

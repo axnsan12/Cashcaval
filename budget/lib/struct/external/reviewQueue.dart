@@ -6,6 +6,7 @@ import 'package:budget/struct/compositeTransactions.dart'
 import 'package:budget/struct/exchangeRateHistory.dart' show StatementAmounts;
 import 'package:budget/struct/external/cancelledPairs.dart' show cancelOut;
 import 'package:budget/struct/external/decisions.dart';
+import 'package:budget/struct/external/entryNet.dart';
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart' show MatchReason, autoLinkSimilarity;
@@ -524,6 +525,14 @@ Future<ReviewQueue> _queueOf(
       state.posting[pk]?.state == PostingState.notConfirmed &&
       confirmedByCompleteSource(state.transactions[other]!);
 
+  // Whether an amount is what the entry comes to with the fees and the money that came back that day.
+  Map<String, double> linkedOfEntries =
+      await linkedSums(db, account.walletFk, linked: state.externalsByEntry.keys.toSet());
+  bool isNet(ReviewEntry entry, double amount) {
+    double? sum = linkedOfEntries[entry.key];
+    return sum != null && (entry.resolved.total + sum - amount).abs() < unit;
+  }
+
   // Conflicts first: a row with one leaves Suggested and Unmatched.
   List<ConflictCard> conflicts = [];
   Set<String> inConflict = {};
@@ -550,7 +559,8 @@ Future<ReviewQueue> _queueOf(
         x.amount != null &&
         !(d?.acceptedDifference ?? false) &&
         (state.externalsByEntry[linked.key]?.length ?? 0) <= 1 &&
-        (linked.resolved.total - x.amount!).abs() >= unit) {
+        (linked.resolved.total - x.amount!).abs() >= unit &&
+        !isNet(linked, x.amount!)) {
       raise(ConflictCard(kind: ExternalConflict.amountsDiffer, row: row, entry: linked));
     }
     // Not confirmed by the bank, or not on the statements.
@@ -581,7 +591,7 @@ Future<ReviewQueue> _queueOf(
     if (entry == null) continue;
     List<ReviewRow> rows = [for (String pk in e.value) rowOf(state.transactions[pk]!)];
     double? sum = totalOfRows([for (ReviewRow r in rows) r.x]);
-    if (sum == null || (sum - entry.resolved.total).abs() < unit) continue;
+    if (sum == null || (sum - entry.resolved.total).abs() < unit || isNet(entry, sum)) continue;
     raise(ConflictCard(
         kind: ExternalConflict.groupDoesntAddUp, row: rows.first, entry: entry, groupRows: rows));
   }

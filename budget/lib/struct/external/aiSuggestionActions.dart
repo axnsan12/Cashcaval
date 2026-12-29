@@ -5,6 +5,7 @@ import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/aiReconcile.dart';
 import 'package:budget/struct/external/aiSuggestionStore.dart';
 import 'package:budget/struct/external/cleanSlates.dart' show rowsBeforeSlate;
+import 'package:budget/struct/external/entryNet.dart';
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/statementRates.dart' show linkOf;
@@ -91,7 +92,7 @@ Future<List<AiSuggestion>> applicableSuggestions(
       !linked.contains(key) &&
       !pending.contains(key) &&
       !items.contains(key);
-  Set<String> gaps = await _openGaps(db, state, {
+  Set<String> gaps = await _openGaps(db, account, state, {
     for (AiSuggestion s in suggestions) ...[
       ...s.entryKeys,
       for (String pk in s.externalPks) ?state.links[pk]?.key,
@@ -180,9 +181,14 @@ bool _isOpen(AccountLinkState state, String pk) =>
     !state.links.containsKey(pk) &&
     !decisionSettles(state.decisions[pk]);
 
-// Returns which of the entries `keys` are linked to bank rows with another amount, without the ones whose difference
-// the user accepted.
-Future<Set<String>> _openGaps(FinanceDatabase db, AccountLinkState state, Iterable<String> keys) async {
+// Returns which of the entries `keys` are linked to bank rows with another amount than theirs and than their net
+// (entryNet.dart), without the ones whose difference the user accepted.
+Future<Set<String>> _openGaps(
+  FinanceDatabase db,
+  ExternalAccount account,
+  AccountLinkState state,
+  Iterable<String> keys,
+) async {
   Map<CashcavalEntryRef, List<String>> linked = {
     for (String key in keys)
       if (state.externalsByEntry[key] case List<String> pks) entryRefOfKey(key): pks,
@@ -196,10 +202,11 @@ Future<Set<String>> _openGaps(FinanceDatabase db, AccountLinkState state, Iterab
   }
 
   Map<CashcavalEntryRef, ResolvedEntry> entries = await resolveEntries(db, linked.keys.toSet());
+  Map<String, double> sums = await linkedSums(db, account.walletFk, linked: state.externalsByEntry.keys.toSet());
   return {
     for (MapEntry<CashcavalEntryRef, ResolvedEntry> e in entries.entries)
       if (totalOfRows([for (String pk in linked[e.key]!) state.transactions[pk]!]) case double sum
-          when amountsDiffer(sum, e.value.total) && !linked[e.key]!.any(accepted))
+          when _isOff(sum, e.value.total, sums[entryKey(e.key)]) && !linked[e.key]!.any(accepted))
         entryKey(e.key),
   };
 }
@@ -249,8 +256,8 @@ Future<Set<String>> _movableKeys(
   };
 }
 
-// Links the rows of a link or group suggestion to its entry. An entry with another amount than its bank row gets the
-// bank's, as "Use bank amount" does.
+// Links the rows of a link or group suggestion to its entry. An entry gets the amount of its bank row, as "Use bank
+// amount" does, unless the row has the entry's own amount or its net.
 Future<void> confirmLinkSuggestion(FinanceDatabase db, AiSuggestion s) async {
   CashcavalEntryRef entry = entryRefOfKey(s.entryKeys.single);
   await _unlinkFromOthers(db, s);
@@ -260,7 +267,8 @@ Future<void> confirmLinkSuggestion(FinanceDatabase db, AiSuggestion s) async {
     await linkExternal(db, s.externalPks.single, entry, note: geminiDecisionNote);
     ExternalTransaction? bank = await db.externalAccountsDao.getTransaction(s.externalPks.single);
     ResolvedEntry? linked = await resolveEntry(db, entry);
-    if (bank?.amount != null && linked != null && amountsDiffer(bank!.amount!, linked.total)) {
+    if (bank?.amount == null || linked == null) return;
+    if (_isOff(bank!.amount!, linked.total, await linkedSumOf(db, bank, entry))) {
       await useBankAmount(db, s.externalPks.single);
     }
   }
@@ -268,6 +276,20 @@ Future<void> confirmLinkSuggestion(FinanceDatabase db, AiSuggestion s) async {
 
 // Whether two amounts of one account differ by more than rounding.
 bool amountsDiffer(double a, double b) => (a - b).abs() >= 0.005;
+
+// Returns the sum of the fees and of what came back for `entry` in the account of the bank row `x`, or null without any
+// (linkedSums).
+Future<double?> linkedSumOf(FinanceDatabase db, ExternalTransaction x, CashcavalEntryRef entry) async {
+  ExternalAccount? account = await db.externalAccountsDao.getAccount(x.externalAccountFk);
+  if (account == null) return null;
+  AccountLinkState state = await loadLinkState(db, account);
+  return (await linkedSums(db, account.walletFk, linked: state.externalsByEntry.keys.toSet()))[entryKey(entry)];
+}
+
+// Whether an amount of the bank is neither an entry's total nor its net. `linked` is the sum of its fees and of what came
+// back, or null without any (linkedSums).
+bool _isOff(double bank, double total, double? linked) =>
+    amountsDiffer(bank, total) && (linked == null || amountsDiffer(bank, total + linked));
 
 // Combines the entries of a split suggestion into one receipt and links the bank row to it.
 Future<void> confirmSplitSuggestion(FinanceDatabase db, AiSuggestion s) async {

@@ -72,7 +72,9 @@ String suggestionKindTitle(ReconcileKind kind) => switch (kind) {
 String suggestionReason(SuggestionCardData data, {required String Function(double amount) money}) {
   AiSuggestion s = data.suggestion;
   double gap = data.gap;
-  String amount = amountsDiffer(gap, 0)
+  String amount = data.fitsNet
+      ? "links-net".tr(args: [money(data.net!)])
+      : amountsDiffer(gap, 0)
       ? data.oppositeSign
           ? "gemini-reason-opposite-sign".tr()
           : "review-reason-amount-differs".tr(args: [money(gap.abs())])
@@ -111,6 +113,7 @@ class SuggestionCardData {
     required this.accountPk,
     required this.banks,
     required this.entries,
+    this.net,
     this.accounts = const {},
   });
   final AiSuggestion suggestion;
@@ -118,6 +121,8 @@ class SuggestionCardData {
   final String accountPk;
   final List<ExternalTransaction> banks;
   final List<SuggestionEntry> entries;
+  // What the entry of a link comes to with its fees and what came back, or null without any (entryNet.dart).
+  final double? net;
   // The accounts of the bank rows of a transfer, by key.
   final Map<String, ExternalAccount> accounts;
   SuggestionOutcome? outcome;
@@ -128,10 +133,13 @@ class SuggestionCardData {
   // How much more the bank rows have than the entries, or than the price of what came back. 0 for the kinds whose rows
   // always agree.
   double get gap => switch (suggestion.kind) {
-        ReconcileKind.link => _bank - _entries,
+        ReconcileKind.link => fitsNet ? 0 : _bank - _entries,
         ReconcileKind.refund => _bank + _entries,
         _ => 0,
       };
+
+  // Whether the bank row has the entry's net, and not its own amount.
+  bool get fitsNet => net != null && amountsDiffer(_bank, _entries) && !amountsDiffer(_bank, net!);
 
   // The days between the first and the last of the rows, as they are now.
   int get daysApart {
@@ -213,11 +221,15 @@ Future<List<SuggestionCardData>> loadSuggestionCards(
       ));
     }
     if (banks.length == s.externalPks.length && entries.length == keys.length + s.purchaseKeys.length) {
+      double? linked = s.kind == ReconcileKind.link
+          ? await linkedSumOf(db, banks.single, entries.single.entry.ref)
+          : null;
       cards.add(SuggestionCardData(
         suggestion: s,
         accountPk: accountPk,
         banks: banks,
         entries: entries,
+        net: linked == null ? null : entries.single.entry.resolved.total + linked,
         accounts: {
           if (s.kind == ReconcileKind.transfer)
             for (ExternalTransaction x in banks)
