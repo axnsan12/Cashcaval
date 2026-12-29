@@ -977,10 +977,13 @@ Future<void> restoreDecision(FinanceDatabase db, String externalTransactionPk,
   ExternalTransaction x = await _externalOf(db, externalTransactionPk);
   EffectiveLink? before = await linkOf(db, externalTransactionPk);
   if (previous != null) {
+    // As a companion, because an update with the row itself leaves out the columns that are null in it.
     await db.into(db.externalMatchDecisions).insertOnConflictUpdate(
-          previous.copyWith(
-              pairedExternalFk: Value(previous.pairedExternalFk ?? noCounterpart),
-              dateTimeModified: Value(DateTime.now())),
+          previous
+              .copyWith(
+                  pairedExternalFk: Value(previous.pairedExternalFk ?? noCounterpart),
+                  dateTimeModified: Value(DateTime.now()))
+              .toCompanion(false),
         );
   } else {
     await db.into(db.externalMatchDecisions).insertOnConflictUpdate(ExternalMatchDecisionsCompanion(

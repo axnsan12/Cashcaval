@@ -481,6 +481,21 @@ void main() {
       expect(await stored(), before);
     });
 
+    // After the first Undo, the transaction that stayed has a decision that says nothing. The next Undo has to empty it
+    // again.
+    test("Undo takes the picked title and note back each time", () async {
+      await bank([byBank(note: "Rent")]);
+      await scan([byApp()]);
+      Map<String, Object?> before = await stored();
+      for (int round = 0; round < 2; round++) {
+        for (List<String> names in [["ANA", "Credit Refund"], ["Credit Refund", "ANA"]]) {
+          await undoManualMerge(f.db, (await merge(names))!);
+          expect(await stored(), before, reason: "round $round, ${names.first}");
+          expect((await f.external("Credit Refund")).note, isNull);
+        }
+      }
+    });
+
     test("Undo opens a row again that had no decision, and pairs a cancelled payment again", () async {
       await bank([byBank()]);
       await scan([byApp(), row(4, 500, "Credit Return")]);
