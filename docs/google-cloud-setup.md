@@ -354,13 +354,15 @@ server under `/api/`.
      key `upload` has the release certificate (§4) and that the password opens the keystore and the
      key, and writes `android/key.properties`. Then `apk` builds the release APK for 64-bit ARM only
      (`--target-platform android-arm64`, about 58 MB, less than half of what all three types take)
-     and deletes the keystore and the file. Either way it refuses the APK unless `apksigner` reports
+     and deletes the keystore and the file. The names of Dart's functions stay out of the APK
+     (`--split-debug-info`), because they would take memory in the running app. Either way it refuses the APK unless `apksigner` reports
      the release certificate's SHA-256 for every signer, and writes `latest.json`.
   4. `release` publishes the APK as `cashcaval-<version>.apk` (the version from `budget/pubspec.yaml`
      without its build number, such as `cashcaval-7.0.1.apk`) in the GitHub release of the tag, titled
      "Cashcaval <version>", with its SHA-256 and notes that GitHub generates from the changes since
      the previous release, and marks it as the latest release. It creates the release as a draft,
-     attaches the APK and then publishes it, as a repository with immutable releases requires. A
+     attaches the APK and `cashcaval-<version>.symbols`, the names of its functions, and then
+     publishes it, as a repository with immutable releases requires. A
      release that exists already must hold the same APK. A release made while the APK was still called
      `cashcaval.apk` keeps that name, and a deploy of its tag reuses it under that name. This job alone
      has `contents: write`.
@@ -381,6 +383,14 @@ server under `/api/`.
   changes the Android build files or `pubspec.lock`, builds the release APK without
   `android/key.properties`, which signs it with the debug key, and saves the cache under a key of
   those files. `apk` saves no cache, so no cache holds anything of the release key.
+- **Reading a stack trace.** The stack traces in a log from the released app hold addresses instead of names. Dart's
+  decoder puts the names back, with the symbols of the same release. `flutter symbolize` of Flutter 3.50 can't read these
+  traces.
+
+  ```sh
+  dart pub global activate native_stack_traces
+  dart pub global run native_stack_traces:decode translate -d cashcaval-<version>.symbols -i <log file>
+  ```
 - **Runner memory.** `apk` caps Gradle at 3 GB and has it compile Kotlin in its own process, because
   the project's `gradle.properties` allows 8 GB, which the Kotlin daemon would also take, and the
   Dart compiler needs its share. With the cap the build fits a runner with 8 GB of memory, the

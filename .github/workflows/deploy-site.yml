@@ -20,6 +20,10 @@ name: Deploy site
 # so each tag stands for one APK. The APK job checks the signature of a reused APK just like a new
 # one. The APK is named cashcaval-<version>.apk, with the version from budget/pubspec.yaml. A release
 # made before that has cashcaval.apk, which a deploy of its tag keeps using under that name.
+#
+# The APK leaves out the names of Dart's functions, which would take memory in the running app. They are in
+# cashcaval-<version>.symbols, next to the APK in the release, which puts them back into the stack traces of
+# a log (docs/google-cloud-setup.md §6).
 
 on:
   push:
@@ -205,7 +209,8 @@ jobs:
             cat .github/actions/*/action.yml
           } | sha256sum | cut -c 1-16)
           echo "key=$GITHUB_JOB-$(git rev-parse HEAD:budget)-$recipe" >> "$GITHUB_OUTPUT"
-      # APK_FILE is the name of the APK in the release and in the later steps' files.
+      # APK_FILE and SYMBOLS_FILE are the names of the APK and its symbols in the release and in the later
+      # steps' files.
       - name: Name the APK
         run: |
           version=$(sed -n 's/^version: *//p' pubspec.yaml)
@@ -215,6 +220,7 @@ jobs:
             exit 1
           fi
           echo "APK_FILE=cashcaval-$version.apk" >> "$GITHUB_ENV"
+          echo "SYMBOLS_FILE=cashcaval-$version.symbols" >> "$GITHUB_ENV"
       # A tag whose release exists deploys the APK of that release again, under the name it has there.
       # A release made before the APK carried the version holds cashcaval.apk.
       - name: Fetch the APK of the tag's release
@@ -239,7 +245,9 @@ jobs:
         if: steps.released.outputs.found != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/download/${{ env.APK_FILE }}
+          path: |
+            ${{ runner.temp }}/download/${{ env.APK_FILE }}
+            ${{ runner.temp }}/download/${{ env.SYMBOLS_FILE }}
           key: ${{ steps.build.outputs.key }}
       - name: Decide whether to build
         if: steps.released.outputs.found != 'true' && steps.cached.outputs.cache-hit != 'true'
@@ -265,9 +273,10 @@ jobs:
       # 32-bit ARM and x86_64 code as well it would be almost three times the size.
       - if: env.BUILD == 'true'
         run: |
-          flutter build apk --release --target-platform android-arm64
+          flutter build apk --release --target-platform android-arm64 --split-debug-info=build/symbols
           mkdir -p "$RUNNER_TEMP/download"
           cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/download/$APK_FILE"
+          cp build/symbols/app.android-arm64.symbols "$RUNNER_TEMP/download/$SYMBOLS_FILE"
       - name: Remove the signing config
         if: always()
         run: rm -f android/key.properties "$RUNNER_TEMP/cashcaval-upload.jks"
@@ -292,7 +301,9 @@ jobs:
         if: env.BUILD == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/download/${{ env.APK_FILE }}
+          path: |
+            ${{ runner.temp }}/download/${{ env.APK_FILE }}
+            ${{ runner.temp }}/download/${{ env.SYMBOLS_FILE }}
           key: ${{ steps.build.outputs.key }}
       # latest.json describes the release for the site, which shows it under the download button.
       - name: Describe the release
@@ -310,10 +321,13 @@ jobs:
             --arg page "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG" \
             '{$version, $tag, $size, $sha256, $commit, $file, $url, $page}' > "$RUNNER_TEMP/latest/latest.json"
           cat "$RUNNER_TEMP/latest/latest.json"
+      # Holds no symbols when the APK comes from the tag's release, which has them already.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: apk
-          path: ${{ runner.temp }}/download/${{ env.APK_FILE }}
+          path: |
+            ${{ runner.temp }}/download/${{ env.APK_FILE }}
+            ${{ runner.temp }}/download/${{ env.SYMBOLS_FILE }}
           if-no-files-found: error
           retention-days: 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -375,7 +389,7 @@ jobs:
             echo
             sed "s| by @$GITHUB_REPOSITORY_OWNER in | in |" "$RUNNER_TEMP/changes.md"
           } > "$RUNNER_TEMP/notes.md"
-          gh release create "$TAG" "$dir/$file" --repo "$GITHUB_REPOSITORY" --verify-tag \
+          gh release create "$TAG" "$dir/$file" "$dir/${file%.apk}.symbols" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --draft --title "Cashcaval $version" --notes-file "$RUNNER_TEMP/notes.md"
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
           echo "Published $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG"

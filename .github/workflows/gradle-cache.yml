@@ -48,7 +48,7 @@ jobs:
         run: flutter pub get
       # The same build as the APK job of deploy-site.yml.
       - if: steps.gradle.outputs.cache-hit != 'true'
-        run: flutter build apk --release --target-platform android-arm64
+        run: flutter build apk --release --target-platform android-arm64 --split-debug-info=build/symbols
       - if: steps.gradle.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
