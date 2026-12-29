@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addBudgetPage.dart';
@@ -39,16 +42,64 @@ Future saveCSV(
   );
 }
 
-Map<String, String> createRowOutput(
-  TransactionWithCategory transactionWithCategory,
-  Map<String, String Function(TransactionWithCategory)> lookups,
-) {
-  Map<String, String> output = {};
-  for (String key in lookups.keys) {
-    String entry = lookups[key]!(transactionWithCategory);
-    output[key] = entry;
+// Returns the value of each column for a transaction.
+Map<String, String> _csvRow(
+  TransactionWithCategory row, {
+  required AllComposites composites,
+  required Map<String, String> categoryNames,
+  required Map<String, String> driveFileIds,
+}) =>
+    {
+      "account": row.wallet?.name ?? "",
+      "amount": row.transaction.amount.toString(),
+      "currency": (row.wallet?.currency ?? "").allCaps,
+      "title": row.transaction.name,
+      "note": withDriveLinks(row.transaction.note, driveFileIds),
+      "date": row.transaction.dateCreated.toString(),
+      "income": row.transaction.income.toString(),
+      "type": row.transaction.type.toString(),
+      "category name": row.category.name,
+      "subcategory name": row.subCategory?.name ?? "",
+      "color": row.category.colour ?? "",
+      "icon": row.category.iconName ?? "",
+      "emoji": row.category.emojiIconName ?? "",
+      "budget": row.budget?.name ?? "",
+      "objective": row.objective?.name ?? "",
+      // Cashcaval's fixed rate, filled only where set.
+      ...fixedRateCsvValues(row.transaction),
+      // Cashcaval's original amount, filled for a transaction in another currency.
+      ...transactionCurrencyCsvValues(row.transaction),
+      // Cashcaval's composite columns, filled for items and legs.
+      for (MapEntry<String, String> column in compositeCsvValues(
+              row.transaction, composites,
+              categoryNames: categoryNames)
+          .entries)
+        column.key: withDriveLinks(column.value, driveFileIds),
+      // Cashcaval's link columns: the row's id, and the id of the row it gives money back for.
+      ...linkCsvValues(row.transaction),
+    };
+
+// Returns the transactions as a CSV file, with the names of the columns in its first line. Each line is encoded on its
+// own, so only the file itself grows with the number of transactions.
+BytesBuilder transactionsCsv(
+  List<TransactionWithCategory> transactions, {
+  required AllComposites composites,
+  required Map<String, String> categoryNames,
+  required Map<String, String> driveFileIds,
+}) {
+  CsvEncoder encoder = Csv().encoder;
+  BytesBuilder file = BytesBuilder();
+  for (TransactionWithCategory transaction in transactions) {
+    Map<String, String> row = _csvRow(
+      transaction,
+      composites: composites,
+      categoryNames: categoryNames,
+      driveFileIds: driveFileIds,
+    );
+    if (file.isEmpty) file.add(utf8.encode(encoder.convert([row.keys.toList()])));
+    file.add(utf8.encode(encoder.lineDelimiter + encoder.convert([row.values.toList()])));
   }
-  return output;
+  return file;
 }
 
 String cleanFileNameString(String inputString) {
@@ -86,7 +137,6 @@ class ExportCSV extends StatelessWidget {
     required List<String>? selectedWalletPks,
   }) async {
     await openLoadingPopupTryCatch(() async {
-      List<Map<String, String>> output = [];
       List<TransactionWithCategory> transactions = await database
           .getAllTransactionsWithCategoryWalletBudgetObjectiveSubCategory(
         (tbl) =>
@@ -119,73 +169,12 @@ class ExportCSV extends StatelessWidget {
             in await database.select(database.categories).get())
           category.categoryPk: category.name,
       };
-      for (TransactionWithCategory transactionWithCategory in transactions) {
-        Map<
-            String,
-            String Function(
-                TransactionWithCategory transactionWithCategory)> lookups = {
-          "account": (transactionWithCategory) =>
-              transactionWithCategory.wallet?.name ?? "",
-          "amount": (transactionWithCategory) =>
-              transactionWithCategory.transaction.amount.toString(),
-          "currency": (transactionWithCategory) =>
-              (transactionWithCategory.wallet?.currency ?? "").allCaps,
-          "title": (transactionWithCategory) =>
-              transactionWithCategory.transaction.name,
-          "note": (transactionWithCategory) =>
-              withDriveLinks(transactionWithCategory.transaction.note, driveFileIds),
-          "date": (transactionWithCategory) =>
-              transactionWithCategory.transaction.dateCreated.toString(),
-          "income": (transactionWithCategory) =>
-              transactionWithCategory.transaction.income.toString(),
-          "type": (transactionWithCategory) =>
-              transactionWithCategory.transaction.type.toString(),
-          "category name": (transactionWithCategory) =>
-              transactionWithCategory.category.name,
-          "subcategory name": (transactionWithCategory) =>
-              transactionWithCategory.subCategory?.name ?? "",
-          "color": (transactionWithCategory) =>
-              transactionWithCategory.category.colour ?? "",
-          "icon": (transactionWithCategory) =>
-              transactionWithCategory.category.iconName ?? "",
-          "emoji": (transactionWithCategory) =>
-              transactionWithCategory.category.emojiIconName ?? "",
-          "budget": (transactionWithCategory) =>
-              transactionWithCategory.budget?.name ?? "",
-          "objective": (transactionWithCategory) =>
-              transactionWithCategory.objective?.name ?? "",
-          // Cashcaval's fixed rate, filled only where set.
-          for (MapEntry<String, String> rateColumn in fixedRateCsvValues(
-                  transactionWithCategory.transaction)
-              .entries)
-            rateColumn.key: (_) => rateColumn.value,
-          // Cashcaval's original amount, filled for a transaction in another currency.
-          for (MapEntry<String, String> currencyColumn in transactionCurrencyCsvValues(
-                  transactionWithCategory.transaction)
-              .entries)
-            currencyColumn.key: (_) => currencyColumn.value,
-          // Cashcaval's composite columns, filled for items and legs.
-          for (MapEntry<String, String> compositeColumn in compositeCsvValues(
-                  transactionWithCategory.transaction, composites,
-                  categoryNames: categoryNames)
-              .entries)
-            compositeColumn.key: (_) => withDriveLinks(compositeColumn.value, driveFileIds),
-          // Cashcaval's link columns: the row's id, and the id of the row it gives money back for.
-          for (MapEntry<String, String> linkColumn
-              in linkCsvValues(transactionWithCategory.transaction).entries)
-            linkColumn.key: (_) => linkColumn.value,
-        };
-        Map<String, String> outMap =
-            createRowOutput(transactionWithCategory, lookups);
-
-        output.add(outMap);
-      }
-
-      List<List<dynamic>> csvData = [];
-      csvData.add(output.first.keys.toList()); // Add first row headers
-      csvData.addAll(output.map((map) => map.values.toList()));
-      // print(csvData);
-      String csv = Csv().encode(csvData);
+      BytesBuilder csv = transactionsCsv(
+        transactions,
+        composites: composites,
+        categoryNames: categoryNames,
+        driveFileIds: driveFileIds,
+      );
 
       String fileName;
       if (dateTimeRange != null) {
@@ -209,7 +198,14 @@ class ExportCSV extends StatelessWidget {
             "cashcaval-" + cleanFileNameString(DateTime.now().toString()) + ".csv";
       }
 
-      await saveCSV(boxContext: boxContext, csv: csv, fileName: fileName);
+      await saveFile(
+        boxContext: boxContext,
+        dataStore: csv.takeBytes(),
+        dataString: null,
+        fileName: fileName,
+        successMessage: "csv-saved-success".tr(),
+        errorMessage: "error-exporting".tr(),
+      );
     });
   }
 
