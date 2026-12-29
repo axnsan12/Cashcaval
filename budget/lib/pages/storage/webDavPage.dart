@@ -106,6 +106,10 @@ class _WebDavPageState extends State<WebDavPage> {
 
   bool get isBusy => connecting || pickingFolder;
 
+  // Whether the user is still on the form, or on a question over it. Going back ends that at once, before the page has
+  // moved off the screen.
+  bool get isOpen => mounted && ModalRoute.of(context)?.isActive != false;
+
   // Whether the server can be asked for its folders.
   bool get hasServer =>
       parseServerAddress(textOf(_Field.address)) != null &&
@@ -172,6 +176,7 @@ class _WebDavPageState extends State<WebDavPage> {
     await withServer((address, user, password) async {
       String? serverMark;
       (address, serverMark) = await widget.check(address, user, password, folder);
+      if (!isOpen) return;
       StorageConnection connection =
           StorageConnection.webDav(address: address.toString(), user: user, folder: folder, serverMark: serverMark);
       bool changed = await fileUploads.whilePaused(() async {
@@ -179,6 +184,7 @@ class _WebDavPageState extends State<WebDavPage> {
           liveContext(context),
           to: connection,
           open: () => openFileStorage(connection, password: password, byUser: true),
+          isWanted: () => isOpen,
         )) return false;
         await useWebDavStorage(connection, password);
         return true;

@@ -48,13 +48,15 @@ Future<void> _syncBeforeChange(BuildContext context) async {
 }
 
 // Offers to copy the backups and the files of the storage in use to the one that takes its place, which `open` opens.
-// Returns false when the user wants to keep the storage in use. The caller pauses the uploads until the storage has
-// changed, so that no file goes to the old one meanwhile.
+// Returns false when the user wants to keep the storage in use, also without a question once `isWanted` returns false.
+// The caller pauses the uploads until the storage has changed, so that no file goes to the old one meanwhile.
 Future<bool> offerToCopy(
   BuildContext context, {
   required StorageConnection to,
   required Future<FileStorage> Function() open,
+  bool Function() isWanted = _always,
 }) async {
+  if (!isWanted()) return false;
   StorageConnection? from = storageConnection;
   if (from == null || from.isSameStorage(to)) return true;
   // With sync and automatic backups off, the app doesn't sign in to Google at its start.
@@ -82,6 +84,7 @@ Future<bool> offerToCopy(
                 toPlace: to.place,
               );
           FilesCopy files = await compare();
+          if (!isWanted()) return false;
           _CopyJob found = _CopyJob(files, backups);
           if (found.copy.count == 0) {
             await files.finish();
@@ -104,6 +107,7 @@ Future<bool> offerToCopy(
         failure = e;
       }
       print("Error copying to another storage: " + _forLog(failure));
+      if (!isWanted()) return false;
       StorageConnection failed = failure is StorageCopyException && !failure.whileReading ? to : from;
       switch (await _askAfterFailure(liveContext(context), failure, job?.copy, failed, canGoOn: true)) {
         case _AfterFailure.tryAgain:
@@ -120,6 +124,8 @@ Future<bool> offerToCopy(
     target?.close();
   }
 }
+
+bool _always() => true;
 
 // The files and the backups on their way. The files go first: the new storage gets a new backup right after the change,
 // but nothing else brings the files there.

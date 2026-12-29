@@ -525,8 +525,9 @@ abstract class FileStorage {
 a server can be the one at which the user copied it there. Rotation leaves files with other names alone. Two devices can
 delete the same old backup, which is harmless.
 
-**Copying to a new storage** (ST-11, ST-12) happens before the storage changes. When the user cancels, or the
-app ends in the middle of it, the old storage stays in use, and the next try copies only what is missing. The files go first
+**Copying to a new storage** (ST-11, ST-12) happens before the storage changes. When the user cancels, goes back
+while the form still connects, or the app ends in the middle of it, the old storage stays in use, and the next try copies
+only what is missing. The files go first
 and then the backups, the newest ones first: the new storage gets a new backup right after the change, but nothing else
 brings the files there. The originals stay. When a copy fails, the user sees which of the two storages failed and why, and
 can try again or change without the rest.

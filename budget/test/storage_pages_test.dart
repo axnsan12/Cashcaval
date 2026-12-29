@@ -730,6 +730,81 @@ void main() {
       expect(find.byType(WebDavPage), findsNothing);
     });
 
+    group('does not happen when the user goes back', () {
+      // Goes back while the last sync with the old storage runs, and lets that sync end.
+      Future<void> goBackDuringSync(WidgetTester tester, {void Function()? meanwhile}) async {
+        old.waitBeforeSync = Completer();
+        await connectNext(tester);
+        expect(old.listed, contains("Sync"));
+        expect(connectButton(tester).disabled, isTrue);
+        popRoute(navigatorKey.currentContext!);
+        await tester.pump();
+        meanwhile?.call();
+        old.waitBeforeSync!.complete();
+        await settle(tester);
+        expect(find.byType(WebDavPage), findsNothing);
+        expect(isChanged(), isFalse);
+        expect(secrets.values.values, ["x"]);
+      }
+
+      testWidgets('during the last sync with the old storage', (tester) async {
+        await goBackDuringSync(tester);
+        expect(find.text("Copy to WebDAV?"), findsNothing);
+        expect(next.files, isEmpty);
+        // The next try is a new one.
+        await connectNext(tester);
+        await tap(tester, "Don't Copy");
+        expect(isChanged(), isTrue);
+      });
+
+      testWidgets('and there is nothing to copy', (tester) async {
+        next.files.addAll(old.files);
+        // Another device has copied this file already.
+        Uint8List receipt = Uint8List(1024);
+        const String path = "2026-12-26-093000receipt.jpg";
+        await global.database.into(global.database.namedFiles).insert(NamedFilesCompanion.insert(
+              filePk: fileKeyOf(receipt),
+              provider: nextcloud.place,
+              path: path,
+              size: receipt.length,
+            ));
+        old.files[path] = next.files[path] = receipt;
+        await goBackDuringSync(tester);
+        expect((await namedFileOf(global.database, fileKeyOf(receipt)))!.provider, nextcloud.place);
+      });
+
+      testWidgets('and the old storage fails after that', (tester) async {
+        await goBackDuringSync(tester, meanwhile: () {
+          openFileStorage = (_, {password, byUser = false}) => throw const StorageException(StorageProblem.unreachable);
+        });
+        expect(find.text("Nothing Copied"), findsNothing);
+      });
+
+      testWidgets('while the app still tries the new server', (tester) async {
+        Completer<void> answer = Completer();
+        await open(tester, const Scaffold());
+        pushRoute(
+          navigatorKey.currentContext!,
+          WebDavPage(
+            check: (address, _, _, _) async {
+              await answer.future;
+              return (address, null);
+            },
+          ),
+        );
+        await settle(tester);
+        await fill(tester, address: "https://nas.example.org/dav");
+        await tester.tap(find.text("Connect"));
+        await tester.pump();
+        popRoute(navigatorKey.currentContext!);
+        await tester.pump();
+        answer.complete();
+        await settle(tester);
+        expect(old.listed, isEmpty);
+        expect(isChanged(), isFalse);
+      });
+    });
+
     testWidgets('is none with a new password for the same server', (tester) async {
       await open(tester, WebDavPage(current: nextcloud, check: (address, _, _, _) async => (address, null)));
       await fill(tester, address: nextcloud.address);
@@ -1058,11 +1133,16 @@ final Uint8List content = Uint8List(2 * 1024 * 1024);
 // Notes the folders that are listed. A sync ends at its first request.
 class _LoggedStorage extends FakeFileStorage {
   final List<String> listed = [];
+  // Holds back every sync until it completes.
+  Completer<void>? waitBeforeSync;
 
   @override
-  Future<StorageListing> list(String folder) {
+  Future<StorageListing> list(String folder) async {
     listed.add(folder);
-    if (folder == "Sync") throw const StorageException(StorageProblem.unreachable);
+    if (folder == "Sync") {
+      await waitBeforeSync?.future;
+      throw const StorageException(StorageProblem.unreachable);
+    }
     return super.list(folder);
   }
 }
