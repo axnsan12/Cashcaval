@@ -1,3 +1,4 @@
+import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/pages/correctBalancePage.dart';
 import 'package:budget/pages/transferBalancePage.dart';
 import 'package:budget/database/tables.dart';
@@ -638,18 +639,18 @@ class _AddWalletPageState extends State<AddWalletPage> {
                     Flexible(
                       child: TappableTextEntry(
                         title: convertToMoney(
-                          Provider.of<AllWallets>(context),
+                          walletsForField(context, initialBalance),
                           currencyKey: selectedCurrency,
                           initialBalance,
                           decimals: selectedDecimals,
                         ),
                         placeholder: convertToMoney(
-                          Provider.of<AllWallets>(context),
+                          Provider.of<AllWallets>(context).unhidden,
                           currencyKey: selectedCurrency,
                           initialBalance,
                         ),
                         showPlaceHolderWhenTextEquals: convertToMoney(
-                          Provider.of<AllWallets>(context),
+                          Provider.of<AllWallets>(context).unhidden,
                           currencyKey: selectedCurrency,
                           0,
                         ),
@@ -725,16 +726,20 @@ Future<bool> correctWalletBalance(
     DateTime? dateTime,
     String title,
     {MethodAdded? methodAdded}) async {
-  String transferString = wallet.name +
+  AllWallets allWallets = Provider.of<AllWallets>(context, listen: false);
+  String balanceText(AllWallets wallets) =>
+      wallet.name +
       ": " +
       convertToMoney(
-        Provider.of<AllWallets>(context, listen: false),
+        wallets,
         newAmount,
         currencyKey: wallet.currency,
         decimals: wallet.decimals,
       );
 
-  String note = "updated-total-balance".tr() + "\n" + transferString;
+  // The note keeps the real balance. The message on the screen may hide it.
+  String note =
+      "updated-total-balance".tr() + "\n" + balanceText(allWallets.unhidden);
 
   if (differenceAmount != null) {
     await createCorrectionTransaction(
@@ -750,7 +755,7 @@ Future<bool> correctWalletBalance(
   openSnackbar(
     SnackbarMessage(
       title: "updated-total-balance".tr(),
-      description: transferString,
+      description: balanceText(allWallets),
       icon: appStateSettings["outlinedIcons"]
           ? Icons.library_add_outlined
           : Icons.library_add_rounded,

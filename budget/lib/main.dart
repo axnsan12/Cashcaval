@@ -23,6 +23,8 @@ import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/tagsFromNotes.dart' show runPeopleFromNotesIfPending;
+import 'package:budget/struct/privateMode.dart';
+import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/sync/syncTriggers.dart';
 import 'package:budget/struct/styleSettings.dart';
@@ -76,6 +78,8 @@ void main() async {
     registerFontLicenses();
     await EasyLocalization.ensureInitialized();
     sharedPreferences = await SharedPreferences.getInstance();
+    // Cashcaval: private mode hides amounts from the first frame on.
+    loadPrivateMode();
     database = await constructDb('db');
     // Loads Google's sign-in script early on web, so the sign-in popup can open right from a tap.
     if (kIsWeb) {
@@ -223,7 +227,9 @@ class App extends StatelessWidget {
                               child: WatchAllComposites(
                                 child: WatchAllLinks(
                                   child: WatchLinkedEntries(
-                                    child: child ?? SizedBox.shrink(),
+                                    child: RebuildOnPrivateMode(
+                                      child: child ?? SizedBox.shrink(),
+                                    ),
                                   ),
                                 ),
                               ),

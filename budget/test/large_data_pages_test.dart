@@ -74,7 +74,12 @@ void main() {
   largePage("Edit goals", (_) => EditObjectivesPage(objectiveType: ObjectiveType.goal));
   largePage("Edit loans", (_) => EditObjectivesPage(objectiveType: ObjectiveType.loan));
   largePage("Edit home", (_) => EditHomePage());
-  largePage("Exchange rates", (_) => ExchangeRatesPage());
+  largePage(
+    "Exchange rates",
+    (_) => ExchangeRatesPage(),
+    // "1 RON = 0.2 EUR", in parts.
+    limits: ScreenLimits(visibleInPrivateMode: RegExp(r"^(?:1| = [\d.]+) [A-Z]{3}$")),
+  );
   largePage("Tags from notes", (_) => const TagsFromNotesPage());
   largePage("New transaction", (_) => AddTransactionPage(routesToPopAfterDelete: _none));
   largePage(

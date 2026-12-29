@@ -2,6 +2,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/modified/open_container.dart';
 import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/amountUnlock.dart';
 import 'package:flutter/material.dart';
 
 class OpenContainerNavigation extends StatelessWidget {
@@ -50,7 +51,8 @@ class OpenContainerNavigation extends StatelessWidget {
       },
       transitionType: ContainerTransitionType.fade,
       openBuilder: (BuildContext context, VoidCallback _) {
-        return openPage;
+        // Cashcaval: private mode can show the amounts of one page.
+        return AmountUnlockScope(child: openPage);
       },
       tappable: false,
       transitionDuration: getPlatform() == PlatformOS.isIOS

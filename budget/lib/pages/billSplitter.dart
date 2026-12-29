@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addBudgetPage.dart';
@@ -286,12 +287,12 @@ class _BillSplitterState extends State<BillSplitter> {
                 }
               }
               String totalAccountedForString = convertToMoney(
-                Provider.of<AllWallets>(context),
+                Provider.of<AllWallets>(context).unhidden,
                 totalAccountedFor,
                 finalNumber: totalAccountedFor.abs(),
               );
               String totalCostString = convertToMoney(
-                Provider.of<AllWallets>(context),
+                Provider.of<AllWallets>(context).unhidden,
                 totalCost,
                 finalNumber: totalCost.abs(),
               );
@@ -588,17 +589,15 @@ class BillSplitterItemEntry extends StatelessWidget {
           billSplitterItem.cost *
           multiplierAmount;
     }
-    String totalString = convertToMoney(
-      Provider.of<AllWallets>(context),
-      total,
-    );
+    AllWallets allWallets = Provider.of<AllWallets>(context);
+    if (billSplitterItem.evenSplit && billSplitterItem.userAmounts.length > 0) {
+      total = billSplitterItem.cost * multiplierAmount;
+    }
+    String totalString = convertToMoney(allWallets.unhidden, total);
     String originalCostString = convertToMoney(
-      Provider.of<AllWallets>(context),
+      allWallets.unhidden,
       billSplitterItem.cost * multiplierAmount,
     );
-    if (billSplitterItem.evenSplit && billSplitterItem.userAmounts.length > 0) {
-      totalString = originalCostString;
-    }
     Color? errorColor = totalString == originalCostString
         ? null
         : total < billSplitterItem.cost * multiplierAmount
@@ -668,7 +667,7 @@ class BillSplitterItemEntry extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
                           TextFont(
-                            text: totalString,
+                            text: convertToMoney(allWallets, total),
                             fontSize: 23,
                             fontWeight: FontWeight.bold,
                             textColor: errorColor,
@@ -971,7 +970,7 @@ class _AddBillItemPageState extends State<AddBillItemPage> {
                   padding: const EdgeInsetsDirectional.only(bottom: 7.5),
                   child: TappableTextEntry(
                     title: convertToMoney(
-                      Provider.of<AllWallets>(context),
+                      walletsForField(context, billSplitterItem.cost),
                       billSplitterItem.cost,
                     ),
                     placeholder: convertToPercent(0),
@@ -1522,13 +1521,14 @@ Future<bool> generateLoanTransactionsFromBillSummary(
         note += billSplitterItem.name +
             ": " +
             convertToMoney(
-              Provider.of<AllWallets>(context, listen: false),
+              // The note is stored with the loan.
+              Provider.of<AllWallets>(context, listen: false).unhidden,
               amountSpent,
             ) +
             (percentOfTotal < 1
                 ? (" / " +
                     convertToMoney(
-                      Provider.of<AllWallets>(context, listen: false),
+                      Provider.of<AllWallets>(context, listen: false).unhidden,
                       billSplitterItem.cost * multiplierAmount,
                     ))
                 : "");

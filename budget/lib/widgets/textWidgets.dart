@@ -1,6 +1,8 @@
 import 'package:budget/colors.dart';
 import 'package:budget/struct/fonts.dart';
+import 'package:budget/struct/privateMode.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/fogText.dart';
 import 'package:budget/widgets/util/contextMenu.dart';
 import 'package:flutter/material.dart';
 import 'package:auto_size_text/auto_size_text.dart';
@@ -245,6 +247,38 @@ class TextFont extends StatelessWidget {
             ]
           : [],
     );
+    // Draws the amounts that private mode hides as fog. Such a text can't be selected.
+    Widget foggedText(String textPassed, TextStyle style) {
+      FogSpans fog = FogSpans(
+        [TextSpan(text: textPassed), ...?richTextSpan],
+        base: style,
+      );
+      TextSpan span = TextSpan(children: fog.spans);
+      return FogPaint(
+        ranges: fog.ranges,
+        child: autoSizeText
+            ? AutoSizeText.rich(
+                span,
+                maxLines: maxLines,
+                textAlign: textAlign,
+                overflow: overflowReplacement != null
+                    ? null
+                    : overflow ?? TextOverflow.ellipsis,
+                minFontSize: minFontSize ?? fontSize - 10,
+                maxFontSize: maxFontSize ?? fontSize + 10,
+                softWrap: softWrap,
+                overflowReplacement: overflowReplacement,
+              )
+            : Text.rich(
+                span,
+                maxLines: maxLines,
+                textAlign: textAlign,
+                overflow: overflow ?? TextOverflow.ellipsis,
+                softWrap: softWrap,
+              ),
+      );
+    }
+
     Widget textWidget(textPassed) {
       return AnimatedDefaultTextStyle(
         duration: Duration(milliseconds: 200),
@@ -254,7 +288,9 @@ class TextFont extends StatelessWidget {
               0,
               _textFontGlyphShift(
                   MediaQuery.textScalerOf(context).scale(this.fontSize))),
-          child: selectableText == true
+          child: hasHiddenAmount(textPassed) || hasHiddenAmountIn(richTextSpan)
+              ? foggedText(textPassed, textStyle)
+              : selectableText == true
               ? SelectableText(
                   textPassed,
                   maxLines: maxLines,

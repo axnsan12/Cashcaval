@@ -1,3 +1,4 @@
+import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
@@ -160,6 +161,8 @@ class TransactionRateLine extends StatelessWidget {
       color: Colors.transparent,
       borderRadius: 10,
       onTap: () async {
+        if (!await unlockAmount(context, transaction.amount, currency: accountCurrency)) return;
+        if (!context.mounted) return;
         FixedRateChoice? choice = await openBottomSheet(
           context,
           fullSnap: true,
@@ -284,7 +287,8 @@ class _ExchangeRateSheetState extends State<ExchangeRateSheet> {
 
   @override
   Widget build(BuildContext context) {
-    AllWallets allWallets = Provider.of<AllWallets>(context);
+    // The sheet opens with an amount that shows.
+    AllWallets allWallets = Provider.of<AllWallets>(context).unhidden;
     DatedRates rates = watchDatedRatesOf(context);
     String day = dayOf(widget.transaction.dateCreated);
     bool statement = widget.transaction.exchangeRateOrigin ==

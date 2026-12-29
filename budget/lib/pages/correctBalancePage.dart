@@ -1,3 +1,4 @@
+import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
@@ -273,7 +274,12 @@ class _CorrectBalancePageState extends State<CorrectBalancePage>
                             padding: const EdgeInsetsDirectional.symmetric(
                                 horizontal: 9, vertical: 4),
                             child: TextFont(
-                              text: money(newTotal ?? 0),
+                              text: convertToMoney(
+                                walletsForField(context, newTotal),
+                                newTotal ?? 0,
+                                currencyKey: widget.wallet.currency,
+                                decimals: widget.wallet.decimals,
+                              ),
                               fontSize: 24,
                               fontWeight: FontWeight.bold,
                             ),

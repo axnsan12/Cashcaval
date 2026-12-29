@@ -58,6 +58,7 @@ points:
 | Secrets | The API keys of Gemini and OpenRouter, the saved statement passwords, the password of a WebDAV server and the Enable Banking application and sessions live in secure storage: Keystore-backed on Android, browser storage encrypted with WebCrypto on the web (`struct/secureSecrets.dart`). They never enter the settings JSON, the database, backups, exports or sync |
 | Gemini's model list | SharedPreferences key `geminiModelList`: the models Gemini listed for the saved key, and when. Kept until the key changes, and never in the settings JSON, backups, exports or sync (`struct/ai/aiModels.dart`) |
 | OpenRouter's model list | SharedPreferences key `openRouterModelList`: the models of OpenRouter that can answer, and when they were loaded. Kept until the key changes, and never in the settings JSON, backups, exports or sync (`struct/ai/openRouterModels.dart`) |
+| Private mode | SharedPreferences key `privateMode`: which amounts are hidden, and the limit with its currency. It belongs to the device: never in the settings JSON, backups, exports or sync (`struct/privateMode.dart`). Android's own backup of the phone has it, with all other SharedPreferences |
 | Web build | sqlite3 WASM over IndexedDB (§5.2) |
 
 ### Is there a server?

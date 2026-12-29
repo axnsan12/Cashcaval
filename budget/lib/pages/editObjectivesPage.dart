@@ -278,7 +278,7 @@ class _EditObjectivesPageState extends State<EditObjectivesPage> {
                                     String amountSpentLabel =
                                         getObjectiveAmountSpentLabel(
                                       objective: objective,
-                                      context: context,
+                                      wallets: Provider.of<AllWallets>(context),
                                       showTotalSpent: showTotalSpent,
                                       objectiveAmount: objectiveAmount,
                                       totalAmount: totalAmount,

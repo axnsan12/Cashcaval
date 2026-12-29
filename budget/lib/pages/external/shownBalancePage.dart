@@ -1,3 +1,4 @@
+import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
@@ -438,6 +439,8 @@ Future<void> openOffsetSheet(
   BalanceCheckData data = await loadBalanceCheck(database, account);
   List<ExternalBalanceOffset> offsets =
       await database.externalAccountsDao.getOffsets(account.externalAccountPk);
+  if (!context.mounted) return;
+  if (offset != null && !await unlockAmount(context, offset.amount, currency: account.currency)) return;
   if (!context.mounted) return;
   await openBottomSheet(
     context,

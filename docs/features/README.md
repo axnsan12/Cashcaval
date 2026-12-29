@@ -22,6 +22,7 @@ code comments also call them plans, as in "rename plan §6.1".
 | Storage (sync, backups, attachments and statement files on Google Drive or WebDAV; a local folder and S3 are designed, not built) | [storage.md](storage.md) | 17 screens |
 | Attachment compression (a Compress box on each upload; AVIF or JPEG at 1080p) | [attachment-compression.md](attachment-compression.md) | — |
 | Gemini prompts (one page to edit the system prompt of each kind of Gemini request) | [gemini-prompts.md](gemini-prompts.md) | — |
+| Private mode (hides all amounts, or the large ones, while the app is shown to somebody) | [private-mode.md](private-mode.md) | — |
 | AI providers (OpenRouter beside Gemini; Ollama and vLLM are designed, not built) | [ai-providers.md](ai-providers.md) | 15 screens |
 | Sharing files to Cashcaval (statements and receipts from Android's share menu) | [share-target.md](share-target.md) | 5 screens |
 
@@ -73,6 +74,8 @@ finished to the standard of the rest of the app:
 - Amounts follow the Number Format setting: they come from `convertToMoney`, or from `signedMoneyText` when they
   carry a sign. Its Currency Label shows the symbol ("lei123") or the code ("RON 123"). Only the total on an account's
   page, the list in Edit Accounts and the net worth show both, "€140 EUR".
+- Amounts can be hidden (private mode): draw them with `TextFont`, or with `FogRichText` in a rich text of your own. A text that
+  is compared, stored, copied or sent is formatted with `allWallets.unhidden`.
 - Amounts in a list share one right-aligned column; nested rows (receipt items) hang from one continuous
   connector line.
 - Outlined and dashed boxes keep at least 8 dp inside and 6 dp outside.

@@ -1,3 +1,4 @@
+import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addBudgetPage.dart';
@@ -356,7 +357,8 @@ class CategoryLimitEntry extends StatelessWidget {
                 SizedBox(width: 10),
                 TappableTextEntry(
                   title: isAbsoluteSpendingLimit
-                      ? convertToMoney(Provider.of<AllWallets>(context),
+                      ? convertToMoney(
+                          walletsForField(context, categoryLimit?.amount),
                           categoryLimit?.amount ?? 0,
                           currencyKey:
                               Provider.of<AllWallets>(context, listen: true)
@@ -369,7 +371,7 @@ class CategoryLimitEntry extends StatelessWidget {
                           shouldRemoveTrailingZeroes: true,
                         ),
                   placeholder: isAbsoluteSpendingLimit
-                      ? convertToMoney(Provider.of<AllWallets>(context), 0,
+                      ? convertToMoney(Provider.of<AllWallets>(context).unhidden, 0,
                           currencyKey:
                               Provider.of<AllWallets>(context, listen: true)
                                   .indexedByPk[categoryLimit?.walletFk ??
@@ -377,7 +379,7 @@ class CategoryLimitEntry extends StatelessWidget {
                                   ?.currency)
                       : convertToPercent(0),
                   showPlaceHolderWhenTextEquals: isAbsoluteSpendingLimit
-                      ? convertToMoney(Provider.of<AllWallets>(context), 0,
+                      ? convertToMoney(Provider.of<AllWallets>(context).unhidden, 0,
                           currencyKey:
                               Provider.of<AllWallets>(context, listen: true)
                                   .indexedByPk[categoryLimit?.walletFk ??

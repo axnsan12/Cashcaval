@@ -5,6 +5,8 @@ import 'package:budget/pages/external/typedTransactionSheet.dart';
 import 'package:budget/struct/external/editExternal.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/parsedRow.dart';
+import 'package:budget/struct/initializeBiometrics.dart' show screenLockForTesting;
+import 'package:budget/struct/privateMode.dart';
 import 'package:budget/widgets/balanceCheckCard.dart' show balanceDayText;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/textInput.dart';
@@ -84,6 +86,34 @@ void main() {
     await tester.tap(byKey("external-insert-save"));
     await settle(tester);
     expect(find.byType(TypedTransactionSheet), findsNothing);
+  }
+
+  for (bool confirmed in [false, true]) {
+    testWidgets("private mode opens the form of a payment in another currency ${confirmed ? "after" : "not without"} the "
+        "screen lock", (tester) async {
+      int asked = 0;
+      screenLockForTesting = () async {
+        asked++;
+        return confirmed;
+      };
+      privateMode.value = const PrivateMode(hides: HiddenAmounts.all);
+      addTearDown(() {
+        privateMode.value = const PrivateMode();
+        screenLockForTesting = null;
+      });
+      phoneScreen(tester, width: 360, height: 1900);
+      (db, account) = await openStatementDatabase(tester);
+      // The account's amount isn't known yet.
+      await import(tester, ExternalSourceKind.notification, [payment(null, originalAmount: -20)]);
+      await openPage(tester);
+      await tester.tap(find.byTooltip("Edit"));
+      await settle(tester);
+      expect(asked, 1);
+      expect(find.byType(TypedTransactionSheet), confirmed ? findsOneWidget : findsNothing);
+      if (confirmed) {
+        expect(tester.widget<TextInput>(byKey("external-edit-original")).controller!.text, "20.00");
+      }
+    });
   }
 
   for (double scale in [1.0, 1.5]) {

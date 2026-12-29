@@ -407,9 +407,10 @@ class CenteredAmountAndNumTransactions extends StatelessWidget {
                   color: Colors.transparent,
                   borderRadius: 15,
                   onLongPress: () {
-                    copyToClipboard(
-                      convertToMoney(
-                        Provider.of<AllWallets>(context, listen: false),
+                    copyAmount(
+                      Provider.of<AllWallets>(context, listen: false),
+                      (wallets) => convertToMoney(
+                        wallets,
                         totalSpent.abs(),
                         finalNumber: totalSpent,
                       ),

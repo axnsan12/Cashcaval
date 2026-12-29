@@ -1,3 +1,4 @@
+import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
@@ -780,8 +781,8 @@ class TransferAccountCard extends StatelessWidget {
     AllWallets allWallets = Provider.of<AllWallets>(context);
     Color accountColor = HexColor(wallet.colour,
         defaultColor: Theme.of(context).colorScheme.primary);
-    String money(double value) => convertToMoney(
-          allWallets,
+    String money(double value, {bool typed = false}) => convertToMoney(
+          typed ? walletsForField(context, value) : allWallets,
           value,
           currencyKey: wallet.currency,
           decimals: wallet.decimals,
@@ -897,7 +898,7 @@ class TransferAccountCard extends StatelessWidget {
                             applyTextScaling: true,
                           ),
                         TextFont(
-                          text: (estimated && !isZero ? "≈ " : "") + money(signedAmount.abs()),
+                          text: (estimated && !isZero ? "≈ " : "") + money(signedAmount.abs(), typed: true),
                           fontSize: 24,
                           fontWeight: FontWeight.bold,
                           textColor: amountColor,
@@ -912,7 +913,7 @@ class TransferAccountCard extends StatelessWidget {
               _TransferFeeRow(
                 key: ValueKey("transfer-fee-$i"),
                 fee: fees[i],
-                amount: money(fees[i].amount),
+                amount: money(fees[i].amount, typed: true),
                 onAmountTap: () => onFeeAmount?.call(i),
                 onCategoryTap: () => onFeeCategory?.call(i),
               ),

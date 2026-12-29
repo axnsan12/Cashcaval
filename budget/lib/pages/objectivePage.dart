@@ -374,7 +374,7 @@ class _ObjectivePageContentState extends State<_ObjectivePageContent> {
                                     String amountSpentLabel =
                                         getObjectiveAmountSpentLabel(
                                       objective: widget.objective,
-                                      context: context,
+                                      wallets: Provider.of<AllWallets>(context),
                                       showTotalSpent: showTotalSpent,
                                       objectiveAmount: objectiveAmount,
                                       totalAmount: totalAmount,
@@ -385,7 +385,16 @@ class _ObjectivePageContentState extends State<_ObjectivePageContent> {
                                         child: Tappable(
                                           borderRadius: 15,
                                           onLongPress: () {
-                                            copyToClipboard(amountSpentLabel);
+                                            copyAmount(
+                                              Provider.of<AllWallets>(context, listen: false),
+                                              (wallets) => getObjectiveAmountSpentLabel(
+                                                objective: widget.objective,
+                                                wallets: wallets,
+                                                showTotalSpent: showTotalSpent,
+                                                objectiveAmount: objectiveAmount,
+                                                totalAmount: totalAmount,
+                                              ),
+                                            );
                                           },
                                           onTap: () {
                                             if (getIsDifferenceOnlyLoan(

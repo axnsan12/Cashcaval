@@ -81,7 +81,7 @@ class _NetTotalStyleSettingState extends State<NetTotalStyleSetting> {
               height: 9,
             ),
           TextFont(
-            text: convertToMoney(allWallets, colorful ? value.abs() : value),
+            text: convertToMoney(allWallets.unhidden, colorful ? value.abs() : value),
             fontSize: 18,
             fontWeight: FontWeight.bold,
             textColor: colorful

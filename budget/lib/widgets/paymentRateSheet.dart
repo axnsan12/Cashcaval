@@ -1,3 +1,4 @@
+import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
@@ -149,6 +150,8 @@ Future<TransactionCurrency?> openPaymentRateSheet(
   required DateTime date,
   required bool income,
 }) async {
+  if (!await unlockAmount(context, currency.originalAmount, currency: currency.originalCurrency)) return null;
+  if (!context.mounted) return null;
   dynamic changed = await openBottomSheet(
     context,
     fullSnap: true,
@@ -260,7 +263,8 @@ class _PaymentRateSheetState extends State<PaymentRateSheet> {
 
   @override
   Widget build(BuildContext context) {
-    AllWallets allWallets = Provider.of<AllWallets>(context);
+    // The sheet opens with an amount that shows.
+    AllWallets allWallets = Provider.of<AllWallets>(context).unhidden;
     DatedRates rates = watchDatedRatesOf(context);
     double? dayRate = _dayRate(rates);
     TransactionCurrency? picked = _picked(dayRate);

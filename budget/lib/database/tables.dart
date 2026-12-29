@@ -1068,7 +1068,20 @@ List<T> activeOrSelected<T>(
 class AllWallets {
   final List<TransactionWallet> list;
   final Map<String, TransactionWallet> indexedByPk;
-  AllWallets({required this.list, required this.indexedByPk});
+  AllWallets({
+    required this.list,
+    required this.indexedByPk,
+    this.showsHidden = false,
+  });
+
+  // Whether amounts formatted with these wallets show although private mode hides them.
+  final bool showsHidden;
+
+  // The same wallets for amounts that private mode must not hide: a text that is compared, stored or sent, and the
+  // amounts of a page that the user has unlocked.
+  late final AllWallets unhidden = showsHidden
+      ? this
+      : AllWallets(list: list, indexedByPk: indexedByPk, showsHidden: true);
 
   // The wallets to offer for selection: the ones not archived, plus the wallet with selectedWalletPk
   // so that editing an entry in an archived wallet still shows its wallet.

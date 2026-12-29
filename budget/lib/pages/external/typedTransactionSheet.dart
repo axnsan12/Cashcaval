@@ -1,3 +1,4 @@
+import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
@@ -157,6 +158,11 @@ Future<TypedTransaction?> _askTransaction(
       await database.externalAccountsDao.watchTransactions(account.externalAccountPk).first;
   int decimals =
       (await database.getWalletInstanceOrNull(account.walletFk))?.decimals ?? 2;
+  if (!context.mounted) return null;
+  // A payment in another currency can have its original amount alone.
+  double? shown = initial?.amount ?? initial?.originalAmount;
+  String? currency = initial?.amount != null ? account.currency : initial?.originalCurrency;
+  if (shown != null && !await unlockAmount(context, shown, currency: currency)) return null;
   if (!context.mounted) return null;
   dynamic typed = await openBottomSheet(
     context,

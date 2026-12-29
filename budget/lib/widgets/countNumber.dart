@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/privateMode.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:flutter/material.dart';
@@ -119,7 +120,9 @@ class _CountNumberState extends State<CountNumber> {
 
   @override
   Widget build(BuildContext context) {
-    if (appStateSettings["numberCountUpAnimation"] == false ||
+    // A number that private mode hides at its end must not show digits on the way there.
+    if (privateMode.value.isOn ||
+        appStateSettings["numberCountUpAnimation"] == false ||
         appStateSettings["batterySaver"] == true) {
       previousAmount = widget.count;
       return widget.textBuilder(widget.count);

@@ -1,3 +1,4 @@
+import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addCategoryPage.dart';
@@ -713,7 +714,7 @@ class _AddObjectivePageState extends State<AddObjectivePage>
                                       ),
                                       TappableTextEntry(
                                         title: convertToMoney(
-                                          Provider.of<AllWallets>(context),
+                                          walletsForField(context, selectedAmount),
                                           selectedAmount,
                                           currencyKey: Provider.of<AllWallets>(
                                                   context,
@@ -722,7 +723,7 @@ class _AddObjectivePageState extends State<AddObjectivePage>
                                               ?.currency,
                                         ),
                                         placeholder: convertToMoney(
-                                          Provider.of<AllWallets>(context),
+                                          Provider.of<AllWallets>(context).unhidden,
                                           0,
                                           currencyKey: Provider.of<AllWallets>(
                                                   context,
@@ -732,7 +733,7 @@ class _AddObjectivePageState extends State<AddObjectivePage>
                                         ),
                                         showPlaceHolderWhenTextEquals:
                                             convertToMoney(
-                                          Provider.of<AllWallets>(context),
+                                          Provider.of<AllWallets>(context).unhidden,
                                           0,
                                           currencyKey: Provider.of<AllWallets>(
                                                   context,
@@ -810,7 +811,7 @@ class _AddObjectivePageState extends State<AddObjectivePage>
                                   ),
                                   TappableTextEntry(
                                     title: convertToMoney(
-                                      Provider.of<AllWallets>(context),
+                                      walletsForField(context, selectedAmount),
                                       selectedAmount,
                                       currencyKey: Provider.of<AllWallets>(
                                               context,
@@ -819,7 +820,7 @@ class _AddObjectivePageState extends State<AddObjectivePage>
                                           ?.currency,
                                     ),
                                     placeholder: convertToMoney(
-                                      Provider.of<AllWallets>(context),
+                                      Provider.of<AllWallets>(context).unhidden,
                                       0,
                                       currencyKey: Provider.of<AllWallets>(
                                               context,
@@ -829,7 +830,7 @@ class _AddObjectivePageState extends State<AddObjectivePage>
                                     ),
                                     showPlaceHolderWhenTextEquals:
                                         convertToMoney(
-                                      Provider.of<AllWallets>(context),
+                                      Provider.of<AllWallets>(context).unhidden,
                                       0,
                                       currencyKey: Provider.of<AllWallets>(
                                               context,
@@ -1210,7 +1211,10 @@ class _InstallmentObjectivePopupState extends State<InstallmentObjectivePopup> {
                                     .toStringAsFixed(3));
                     String displayAmountPerInstallmentPaymentDisplay =
                         convertToMoney(
-                      Provider.of<AllWallets>(context),
+                      walletsForField(
+                          context,
+                          amountPerInstallmentPayment ??
+                              amountPerInstallmentPaymentDisplay),
                       amountPerInstallmentPaymentDisplay == double.infinity
                           ? 0
                           : amountPerInstallmentPaymentDisplay,

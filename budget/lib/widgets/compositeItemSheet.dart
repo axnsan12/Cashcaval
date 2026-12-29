@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:budget/widgets/fogText.dart';
+import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
@@ -694,7 +696,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
       key: const ValueKey("item-amount"),
       label: "amount".tr(),
       value: convertToMoney(
-        wallets,
+        walletsForField(context, item.amount),
         item.amount.abs(),
         currencyKey: currency,
         decimals: decimals,
@@ -737,7 +739,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
                 value: item.unitPrice == null
                     ? "–"
                     : convertToMoney(
-                        wallets,
+                        walletsForField(context, item.unitPrice),
                         item.unitPrice!,
                         currencyKey: currency,
                         allDecimals: true,
@@ -860,7 +862,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
                     text:
                         (outgoing ? "−" : "+") +
                         convertToMoney(
-                          wallets,
+                          walletsForField(context, item.amount),
                           item.amount.abs(),
                           currencyKey: currency,
                           decimals: decimals,
@@ -930,7 +932,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
         (estimated ? "≈ " : "") +
         (leg >= 0 ? "+" : "−") +
         convertToMoney(
-          wallets,
+          walletsForField(context, item.legAmount == null ? item.amount : leg),
           leg.abs(),
           currencyKey: to.currency,
           decimals: to.decimals,
@@ -949,7 +951,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
     }
     return Padding(
       padding: const EdgeInsetsDirectional.only(start: 22, end: 22, top: 6),
-      child: Text.rich(
+      child: FogRichText(
         TextSpan(
           style: TextStyle(
             fontSize: 14,

@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:budget/widgets/fogText.dart';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
@@ -599,6 +600,20 @@ class _BudgetHistoryLineGraphState extends State<_BudgetHistoryLineGraph> {
                     startAndEndDateString = startAndEndDateString + "\n";
                   }
 
+                  TextStyle amountStyle = TextStyle(
+                    color: lineBarSpot.bar.color ==
+                            lightenPastel(widget.color, amount: 0.3)
+                        ? getColor(context, "black").withOpacity(0.8)
+                        : lineBarSpot.bar.color,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12,
+                    fontFamilyFallback: ['Inter'],
+                    height: index == 0 &&
+                            widget.showDateOnHover &&
+                            lineBarsSpot.length > 1
+                        ? 1.8
+                        : null,
+                  );
                   return LineTooltipItem(
                     "",
                     TextStyle(),
@@ -616,23 +631,13 @@ class _BudgetHistoryLineGraphState extends State<_BudgetHistoryLineGraph> {
                           ),
                         ),
                       TextSpan(
-                        text: convertToMoney(
-                            Provider.of<AllWallets>(context, listen: false),
-                            lineBarSpot.y == -1e-14 ? 0 : lineBarSpot.y,
-                            currencyKey: widget.currencyKey),
-                        style: TextStyle(
-                          color: lineBarSpot.bar.color ==
-                                  lightenPastel(widget.color, amount: 0.3)
-                              ? getColor(context, "black").withOpacity(0.8)
-                              : lineBarSpot.bar.color,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
-                          fontFamilyFallback: ['Inter'],
-                          height: index == 0 &&
-                                  widget.showDateOnHover &&
-                                  lineBarsSpot.length > 1
-                              ? 1.8
-                              : null,
+                        style: amountStyle,
+                        children: blurredSpans(
+                          convertToMoney(
+                              Provider.of<AllWallets>(context, listen: false),
+                              lineBarSpot.y == -1e-14 ? 0 : lineBarSpot.y,
+                              currencyKey: widget.currencyKey),
+                          amountStyle,
                         ),
                       ),
                     ],
@@ -725,6 +730,7 @@ class _BudgetHistoryLineGraphState extends State<_BudgetHistoryLineGraph> {
                         textAlign: TextAlign.end,
                         text: getWordedNumber(
                             context, Provider.of<AllWallets>(context), value,
+                            peak: max(widget.maxY.abs(), widget.minY.abs()),
                             currencyKey: widget.currencyKey),
                         textColor: getColor(context, "textLight"),
                         fontSize: 13,

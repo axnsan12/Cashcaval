@@ -28,6 +28,8 @@ import 'package:universal_io/io.dart';
 import 'package:universal_html/html.dart' as html;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/currencyFunctions.dart';
+import 'package:budget/struct/privateMode.dart';
+import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/struct/randomConstants.dart';
 
 extension CapExtension on String {
@@ -172,6 +174,10 @@ bool hasDecimalPoints(double? value) {
 
 // Formats an amount as the Number Format setting says: with the symbol of its currency or with its code,
 // before or after the number. `addCurrencyName` shows the symbol and the code together, whatever the setting is.
+//
+// The text is for the screen: private mode puts `hiddenAmount` in place of the digits of an amount that it hides. Pass
+// `allWallets.unhidden` for a text that is compared, stored or sent. `currencyKnown` is false for an amount whose
+// currency nobody knows, not even as the primary one.
 String convertToMoney(AllWallets allWallets, double amount,
     {String? currencyKey,
     double? finalNumber,
@@ -187,8 +193,26 @@ String convertToMoney(AllWallets allWallets, double amount,
     bool forceCompactNumberFormatter = false,
     bool forceDefaultNumberFormatter = false,
     bool forceAbsoluteZero = true,
+    bool currencyKnown = true,
     NumberFormat Function(int? decimalDigits, String? locale, String? symbol)?
         getCustomNumberFormat}) {
+  if (hidesAmount(allWallets, finalNumber ?? amount,
+      currency: currencyKey, currencyKnown: currencyKnown)) {
+    // Formats 1 with the same sign and currency, and hides that digit.
+    String hidden = convertToMoney(
+      allWallets.unhidden,
+      amount < 0 ? -1 : 1,
+      currencyKey: currencyKey,
+      decimals: 0,
+      addCurrencyName: addCurrencyName,
+      forceHideCurrencyName: forceHideCurrencyName,
+      forceNonCustomNumberFormat: forceNonCustomNumberFormat,
+      forceCustomNumberFormat: forceCustomNumberFormat,
+      customSymbol: customSymbol,
+      forceDefaultNumberFormatter: true,
+    ).replaceFirst(RegExp(r"\p{Nd}", unicode: true), hiddenAmount);
+    return editFormattedOutput == null ? hidden : editFormattedOutput(hidden);
+  }
   int numberDecimals = decimals ??
       allWallets.indexedByPk[appStateSettings["selectedWalletPk"]]?.decimals ??
       2;
@@ -333,13 +357,14 @@ String spaceCurrencyCode(String text, String code) {
 String signOf(double amount) => amount == 0 ? "" : amount < 0 ? "−" : "+";
 
 // Formats a signed amount with every decimal: "−€12.00", "+€5.00". `plus` adds the sign to amounts above zero.
-// Without a currency, it formats the number alone.
+// Without a currency, or with `showCurrency` off, it formats the number alone.
 String signedMoneyText(
   AllWallets allWallets,
   double amount, {
   required String? currency,
   int decimals = 2,
   bool plus = true,
+  bool showCurrency = true,
 }) =>
     (plus || amount < 0 ? signOf(amount) : "") +
     convertToMoney(
@@ -348,13 +373,14 @@ String signedMoneyText(
       currencyKey: currency?.toLowerCase(),
       decimals: decimals,
       allDecimals: true,
-      forceHideCurrencyName: currency == null,
-      customSymbol: currency == null ? "" : null,
+      forceHideCurrencyName: currency == null || !showCurrency,
+      customSymbol: currency == null || !showCurrency ? "" : null,
+      currencyKnown: currency != null,
     );
 
 // Formats an exchange rate with four decimals, in the user's number format: "4.9700".
 String formatRate(AllWallets allWallets, double rate) => convertToMoney(
-      allWallets,
+      allWallets.unhidden,
       rate,
       decimals: 4,
       forceAllDecimals: true,
@@ -643,9 +669,12 @@ DateTimeRange getBudgetDate(Budget budget, DateTime currentDate) {
   );
 }
 
+// Formats the label of a chart's axis, in short: "€1.2K". `peak` is the largest amount of the chart, whatever its sign.
+// When private mode hides it, every label is empty: the lower ones would tell where the hidden ones are.
 String getWordedNumber(
     BuildContext context, AllWallets allWallets, double value,
-    {String? currencyKey, int? decimals}) {
+    {required double peak, String? currencyKey, int? decimals}) {
+  if (hidesAmount(allWallets, peak, currency: currencyKey)) return "";
   if (removeTrailingZeroes(value.toStringAsFixed(10)) == "0") {
     return convertToMoney(
       allWallets,
@@ -1025,7 +1054,8 @@ Future<dynamic> pushRoute(BuildContext? context, Widget page,
         );
       },
       pageBuilder: (context, animation, secondaryAnimation) {
-        return page;
+        // Cashcaval: private mode can show the amounts of one page.
+        return AmountUnlockScope(child: page);
       },
     ),
   );
@@ -1240,6 +1270,12 @@ void copyToClipboard(String text,
       ),
     );
 }
+
+// Copies a text with an amount in it. `text` formats it with the given accounts: the clipboard gets the real amount, and
+// the message on the screen hides it when private mode does.
+void copyAmount(AllWallets allWallets, String Function(AllWallets) text) =>
+    copyToClipboard(text(allWallets.unhidden),
+        customSnackbarDescription: text(allWallets));
 
 Future shareToClipboard(String text, {required BuildContext context}) async {
   try {

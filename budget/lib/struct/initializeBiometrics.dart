@@ -110,6 +110,25 @@ Future<AuthResult> checkBiometrics({
   }
 }
 
+/// Asks for the device's screen lock and returns whether the user confirmed it. The web app, and a device without a
+/// screen lock, have nothing to ask and return true.
+Future<bool> confirmScreenLock() async {
+  if (screenLockForTesting != null) return screenLockForTesting!();
+  if (kIsWeb) return true;
+  try {
+    // A device with a fingerprint sensor but no screen lock can check biometrics, and isn't supported.
+    if (!await LocalAuthentication().isDeviceSupported()) return true;
+  } catch (e) {
+    print("The screen lock can't be asked for: $e");
+    return true;
+  }
+  return await checkBiometrics(checkAlways: true) == AuthResult.authenticated;
+}
+
+/// Stands in for the device's screen lock in tests.
+@visibleForTesting
+Future<bool> Function()? screenLockForTesting;
+
 // The last answer to the app lock, for code outside the widgets below.
 AuthResult _lastAuthResult = AuthResult.waiting;
 

@@ -165,7 +165,8 @@ class BarGraphState extends State<BarGraph> {
                       child: TextFont(
                         textAlign: TextAlign.end,
                         text: getWordedNumber(
-                            context, Provider.of<AllWallets>(context), value),
+                            context, Provider.of<AllWallets>(context), value,
+                            peak: widget.maxY.abs()),
                         textColor: getColor(context, "textLight"),
                         fontSize: 13,
                       ),

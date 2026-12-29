@@ -1,3 +1,6 @@
+import 'dart:math';
+
+import 'package:budget/widgets/fogText.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/currencyFunctions.dart';
@@ -245,6 +248,8 @@ class _LineChartState extends State<_LineChart> with WidgetsBindingObserver {
                     textAlign: TextAlign.end,
                     text: getWordedNumber(context,
                         Provider.of<AllWallets>(context, listen: false), value,
+                        peak: max(widget.maxPair.y.abs(),
+                            widget.minPair.y.abs()),
                         currencyKey: widget.currencyKey,
                         decimals: widget.decimals),
                     textColor: getColor(context, "textLight"),
@@ -378,23 +383,26 @@ class _LineChartState extends State<_LineChart> with WidgetsBindingObserver {
                   widget.endDate == null ? DateTime.now() : widget.endDate!;
               DateTime tooltipDate = currentDate.justDay(
                   dayOffset: -widget.maxPair.x.toInt() + lineBarSpot.x.toInt());
+              const TextStyle style = TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
+                fontSize: 12,
+                fontFamilyFallback: ['Inter'],
+              );
               return LineTooltipItem(
                 getWordedDateShort(
                       tooltipDate,
                       includeYear: DateTime.now().year != tooltipDate.year,
                     ) +
-                    "\n" +
+                    "\n",
+                style,
+                children: blurredSpans(
                     convertToMoney(
                         Provider.of<AllWallets>(context, listen: false),
                         lineBarSpot.y,
                         currencyKey: widget.currencyKey,
                         decimals: widget.decimals),
-                const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 12,
-                  fontFamilyFallback: ['Inter'],
-                ),
+                    style),
               );
             }).toList();
           },

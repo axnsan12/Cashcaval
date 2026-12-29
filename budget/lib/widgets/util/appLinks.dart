@@ -900,7 +900,8 @@ Future<MainAndSubcategory> _pickCategoryForLink(
               padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
               firstEntry: [
                 convertToMoney(
-                  allWallets,
+                  // The link names the amount of a new transaction.
+                  allWallets.unhidden,
                   fields.amount ?? 0,
                   currencyKey: fields.currency ??
                       allWallets.indexedByPk[walletPk]?.currency,

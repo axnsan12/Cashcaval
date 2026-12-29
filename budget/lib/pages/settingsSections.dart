@@ -9,6 +9,7 @@ import 'package:budget/pages/settingsPage.dart';
 import 'package:budget/pages/settingsSearch/settingsEntries.dart';
 import 'package:budget/pages/transactionsListPage.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/privateModeSheet.dart';
 import 'package:budget/widgets/transactionLinksSection.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/androidAppOnly.dart';
@@ -202,6 +203,7 @@ class GeneralSettings extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         BiometricLockSetting(),
+        const PrivateModeSetting(),
         HapticFeedbackSetting(),
         SettingsContainerOpenPage(
           openPage: EditHomePage(),

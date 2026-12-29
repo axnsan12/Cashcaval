@@ -1,3 +1,4 @@
+import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
@@ -124,7 +125,7 @@ class _PaidAmountsSheetState extends State<PaidAmountsSheet> {
     TransactionWallet? account = wallets.indexedByPk[widget.draft.walletPk];
     String money(double amount) =>
         signOf(amount) +
-        convertToMoney(wallets, amount.abs(),
+        convertToMoney(walletsForField(context, amount), amount.abs(),
             currencyKey: widget.draft.currencyIn(account), decimals: widget.draft.decimalsIn(account));
     Color colorOf(bool income) => getColor(context, income ? "incomeAmount" : "expenseAmount");
     CompositeDraft paid = paidDraft();

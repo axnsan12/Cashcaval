@@ -1,3 +1,4 @@
+import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
@@ -76,6 +77,8 @@ Future<void> openRecordBalanceSheet(
   ExternalAccount current =
       await database.externalAccountsDao.getAccount(account.externalAccountPk) ?? account;
   BalanceCheckData data = await loadBalanceCheck(database, current);
+  if (!context.mounted) return;
+  if (reading != null && !await unlockAmount(context, reading.amount, currency: current.currency)) return;
   if (!context.mounted) return;
   await openBottomSheet(
     context,

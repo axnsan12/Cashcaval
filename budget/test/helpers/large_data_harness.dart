@@ -11,6 +11,8 @@ import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/datedRates.dart' show DatedRates;
 import 'package:budget/struct/external/backgroundReads.dart' show backgroundRead;
 import 'package:budget/struct/languageMap.dart';
+import 'package:budget/struct/privateMode.dart';
+import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart' show flashTransaction;
@@ -27,6 +29,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'large_data.dart';
 import 'settle_io.dart';
+import 'shown_amounts.dart';
 import 'widget_harness.dart';
 
 export 'large_data.dart';
@@ -44,6 +47,7 @@ class ScreenLimits {
     this.repeatedQueries = 0,
     this.readRows = 4000,
     this.rebuiltWidgets = 5000,
+    this.visibleInPrivateMode,
   });
 
   /// The texts that are laid out farther than one screen away. Every row of a list has a text, so their number tells how
@@ -67,6 +71,9 @@ class ScreenLimits {
   /// The widgets that one frame builds again after that change. A screen holds a few thousand, and a list that builds
   /// its rows again without need goes over the limit. An animation spreads its work over many frames.
   final int rebuiltWidgets;
+
+  /// The texts that look like amounts and stay visible in private mode, such as exchange rates.
+  final RegExp? visibleInPrivateMode;
 }
 
 /// The queries that ran, each with its values, and the rows that they returned.
@@ -145,7 +152,7 @@ void largeSheet(
 }) => _largeScreen(name, open, limits);
 
 void _largeScreen(String name, Future<void> Function(BuildContext, FinanceDatabase) open, ScreenLimits limits) {
-  testWidgets("$name stays light with large data", (tester) async {
+  testWidgets("$name stays light with large data, and hides its amounts in private mode", (tester) async {
     BuildContext context = await pumpLargeApp(tester);
     await _settleQueries(tester);
     if (_queriesOfWatchers == null) {
@@ -184,11 +191,23 @@ void _largeScreen(String name, Future<void> Function(BuildContext, FinanceDataba
       );
     }
 
+    privateMode.value = const PrivateMode(hides: HiddenAmounts.all);
+    await settle(tester, rounds: 3, step: const Duration(milliseconds: 400));
+    List<String> amounts = shownAmounts(tester, except: limits.visibleInPrivateMode);
+    privateMode.value = const PrivateMode();
+
     // Closes the app, and lets the last timers of the screen run out.
     await tester.pumpWidget(Container());
     await settle(tester, rounds: 5, step: const Duration(seconds: 5));
 
     expect(texts.onScreen, greaterThanOrEqualTo(3), reason: "$name didn't open");
+    expect(
+      amounts,
+      isEmpty,
+      reason:
+          "$name shows amounts that private mode hides. Format them with convertToMoney, and draw them with TextFont or "
+          "FogRichText (docs/features/private-mode.md §5)",
+    );
     expect(
       texts.far,
       lessThanOrEqualTo(limits.farTexts),
@@ -384,7 +403,7 @@ Future<BuildContext> pumpLargeApp(WidgetTester tester) async {
                               value: const Stream.empty(),
                               child: Stack(
                                 children: [
-                                  child!,
+                                  RebuildOnPrivateMode(child: child!),
                                   GlobalSnackbar(key: snackbarKey),
                                 ],
                               ),

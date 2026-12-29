@@ -126,9 +126,9 @@ void main() {
       context = c;
       return const SizedBox();
     }));
-    expect(getWordedNumber(context, reviewWallets, 0), "0${hair}lei");
+    expect(getWordedNumber(context, reviewWallets, 0, peak: 100), "0${hair}lei");
     appStateSettings["numberFormatCurrencyCode"] = true;
-    expect(getWordedNumber(context, reviewWallets, 0), "0${nb}RON");
+    expect(getWordedNumber(context, reviewWallets, 0, peak: 100), "0${nb}RON");
   });
 
   test("a signed amount puts its sign first and keeps every decimal", () async {

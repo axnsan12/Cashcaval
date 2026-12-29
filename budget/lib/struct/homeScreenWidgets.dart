@@ -11,6 +11,7 @@ import 'package:budget/struct/budgetHistory.dart';
 import 'package:budget/struct/budgetHistoryStorage.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/privateMode.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/periodCyclePicker.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -607,5 +608,6 @@ String homeScreenWidgetSettingsSignature() {
   return jsonEncode([
     DateTime.now().justDay().toIso8601String(),
     for (String key in keys) appStateSettings[key]?.toString(),
+    privateMode.value.toJson(),
   ]);
 }

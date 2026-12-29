@@ -183,7 +183,7 @@ class LocalNewRowNotifier implements NewRowNotifier {
     String? category = await _categoryName(database, draft?.categoryPk);
     List<TransactionWallet> wallets = await database.getAllWallets();
     String amount = bankRowAmountText(
-      AllWallets(list: wallets, indexedByPk: {for (TransactionWallet w in wallets) w.walletPk: w}),
+      AllWallets(list: wallets, indexedByPk: {for (TransactionWallet w in wallets) w.walletPk: w}).unhidden,
       row,
       account,
     );

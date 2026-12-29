@@ -4055,5 +4055,16 @@
   "external-edits-removed": "Edits removed",
   "review-action-edit-description": "Amount, date, name and note",
   "changelog-edit-external": "Edit External Transactions",
-  "changelog-edit-external-description": "Correct the amount, sign, date, name or note that an app scan, a statement or a notification got wrong. Your values stay after later imports."
+  "changelog-edit-external-description": "Correct the amount, sign, date, name or note that an app scan, a statement or a notification got wrong. Your values stay after later imports.",
+  "private-mode": "Private Mode",
+  "private-mode-description": "Amounts in titles, notes and attachments stay visible.",
+  "private-mode-all": "Hide All Amounts",
+  "private-mode-large": "Hide Large Amounts",
+  "private-mode-all-short": "All Amounts",
+  "private-mode-above": "Above {}",
+  "private-mode-limit": "Largest Visible Amount",
+  "hidden-amount": "hidden amount",
+  "search-words-private-mode": "hide amounts, blur, fog, sums, discreet, eye, privacy, screenshot",
+  "changelog-private-mode": "Private mode",
+  "changelog-private-mode-description": "The eye on Home hides all amounts, or only the large ones, while you show the app to someone."
 }

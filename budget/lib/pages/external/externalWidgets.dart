@@ -274,7 +274,8 @@ String _accountAmountText(
     signedMoneyText(
       wallets,
       amount,
-      currency: symbol ? account.currency : null,
+      currency: account.currency,
+      showCurrency: symbol,
       decimals: wallets.indexedByPk[account.walletFk]?.decimals ?? 2,
       plus: plus,
     );

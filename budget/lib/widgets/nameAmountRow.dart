@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:budget/widgets/fogText.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:flutter/material.dart';
 
@@ -8,7 +9,7 @@ double textFontWidth(BuildContext context, String text, double fontSize,
     {FontWeight fontWeight = FontWeight.normal}) {
   TextPainter painter = TextPainter(
     text: TextSpan(
-      text: text,
+      text: textWithFogDigits(text),
       style: TextStyle(
         fontSize: fontSize,
         fontWeight: fontWeight,

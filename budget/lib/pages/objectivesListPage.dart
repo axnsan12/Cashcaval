@@ -620,7 +620,7 @@ class ObjectiveContainer extends StatelessWidget {
                               Builder(builder: (context) {
                                 String amountSpentLabel =
                                     getObjectiveAmountSpentLabel(
-                                  context: context,
+                                  wallets: Provider.of<AllWallets>(context),
                                   showTotalSpent: appStateSettings[
                                       "showTotalSpentForObjective"],
                                   objectiveAmount: objectiveAmount,
@@ -798,7 +798,7 @@ class ObjectiveContainerDifferenceLoan extends StatelessWidget {
       builder: (objectiveAmount, totalAmount, percentageTowardsGoal) {
         String amountSpentLabel = getObjectiveAmountSpentLabel(
           objective: objective,
-          context: context,
+          wallets: Provider.of<AllWallets>(context),
           showTotalSpent: appStateSettings["showTotalSpentForObjective"],
           objectiveAmount: objectiveAmount,
           totalAmount: totalAmount,
@@ -1005,7 +1005,7 @@ String getObjectiveStatus(BuildContext context, Objective objective,
 }
 
 String getObjectiveAmountSpentLabel({
-  required BuildContext context,
+  required AllWallets wallets,
   required Objective objective,
   required bool showTotalSpent,
   required double objectiveAmount,
@@ -1020,7 +1020,7 @@ String getObjectiveAmountSpentLabel({
     amountSpent = amountSpent.abs();
   }
   String amountSpentLabel = convertToMoney(
-    Provider.of<AllWallets>(context),
+    wallets,
     amountSpent,
   );
   return amountSpentLabel;

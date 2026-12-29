@@ -1,3 +1,4 @@
+import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
@@ -1478,21 +1479,21 @@ class _BudgetDetailsState extends State<BudgetDetails> {
               IntrinsicWidth(
                 child: TappableTextEntry(
                   title: convertToMoney(
-                    Provider.of<AllWallets>(context),
+                    walletsForField(context, selectedAmount),
                     selectedAmount ?? 0,
                     currencyKey: Provider.of<AllWallets>(context, listen: true)
                         .indexedByPk[selectedWalletPk]
                         ?.currency,
                   ),
                   placeholder: convertToMoney(
-                    Provider.of<AllWallets>(context),
+                    Provider.of<AllWallets>(context).unhidden,
                     0,
                     currencyKey: Provider.of<AllWallets>(context, listen: true)
                         .indexedByPk[selectedWalletPk]
                         ?.currency,
                   ),
                   showPlaceHolderWhenTextEquals: convertToMoney(
-                    Provider.of<AllWallets>(context),
+                    Provider.of<AllWallets>(context).unhidden,
                     0,
                     currencyKey: Provider.of<AllWallets>(context, listen: true)
                         .indexedByPk[selectedWalletPk]

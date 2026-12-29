@@ -2116,7 +2116,8 @@ class _WalletCategoryPieChartState extends State<WalletCategoryPieChart> {
         child: StackedBarGraph(
           rows: rows,
           axisLabel: (double value) =>
-              getWordedNumber(context, allWallets, value),
+              getWordedNumber(context, allWallets, value,
+                  peak: stackedBarPeak(rows)),
           selectedRowKey: isIncome
               ? summaryStackedBarIncomingKey
               : summaryStackedBarOutgoingKey,
@@ -3090,11 +3091,13 @@ class AmountSpentEntryRow extends StatelessWidget {
               type: ContextMenuButtonType.copy,
               onPressed: () {
                 ContextMenuController.removeAny();
-                copyToClipboard(label +
+                copyAmount(
+                    Provider.of<AllWallets>(context, listen: false),
+                    (wallets) => label +
                     addAmountToString("", totalCount, extraText: extraText) +
                     " • " +
                     convertToMoney(
-                      Provider.of<AllWallets>(context, listen: false),
+                      wallets,
                       totalSpent,
                       currencyKey: account?.currency,
                       decimals: account?.decimals,

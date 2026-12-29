@@ -181,6 +181,12 @@ String getCurrencyString(AllWallets allWallets, {String? currencyKey}) {
           : (currenciesJSON[selectedWalletCurrency]?["Symbol"] ?? "");
 }
 
+// Returns whether a currency has a rate of today, a custom one included.
+bool hasCurrencyExchangeRate(String currencyKey) =>
+    currencyKey == "usd" ||
+    appStateSettings["customCurrencyAmounts"]?[currencyKey] != null ||
+    appStateSettings["cachedCurrencyExchange"]?[currencyKey] != null;
+
 double getCurrencyExchangeRate(
   String? currencyKey, {
   Map<String, dynamic>? appStateSettingsPassed,

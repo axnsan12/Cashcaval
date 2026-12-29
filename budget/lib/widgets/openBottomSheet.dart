@@ -1,5 +1,6 @@
 import 'package:budget/functions.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/widgets/navigationButtonsShade.dart';
 import 'package:budget/widgets/navigationSidebar.dart';
 import 'package:budget/widgets/systemBarStyle.dart';
@@ -116,6 +117,11 @@ Future openBottomSheet(
     });
   }
 
+  // Cashcaval: the sheet shows hidden amounts together with the page below it.
+  AmountUnlock unlock = AmountUnlock.of(context) ?? AmountUnlock();
+  Widget unlockable(Widget child) =>
+      AmountUnlockScope(shared: unlock, child: child);
+
   BuildContext? themeContext =
       useParentContextForTheme && isContextValidForTheme(context)
           ? context
@@ -212,7 +218,7 @@ Future openBottomSheet(
                   color: bottomPaddingColor,
                   child: Theme(
                     data: Theme.of(themeContext ?? context),
-                    child: footer(context),
+                    child: unlockable(footer(context)),
                   ),
                 ),
         customBuilder: customBuilder != null
@@ -224,7 +230,7 @@ Future openBottomSheet(
                     data: Theme.of(themeContext ?? context),
                     child: Container(
                       color: bottomPaddingColor,
-                      child: customBuilder(context, controller, state),
+                      child: unlockable(customBuilder(context, controller, state)),
                     ),
                   ),
                 );
@@ -256,7 +262,7 @@ Future openBottomSheet(
                   child: Theme(
                     data: Theme.of(themeContext ?? context),
                     child: SingleChildScrollView(
-                      child: footer == null
+                      child: unlockable(footer == null
                           ? child
                           // The Builder reads the MediaQuery in place of the sheet, so the frames of
                           // the keyboard's animation don't rebuild the sheet.
@@ -266,7 +272,7 @@ Future openBottomSheet(
                                 removeBottom: true,
                                 child: child,
                               ),
-                            ),
+                            )),
                     ),
                   ),
                 );

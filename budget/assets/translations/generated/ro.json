@@ -4055,5 +4055,16 @@
   "external-edits-removed": "Modificări eliminate",
   "review-action-edit-description": "Sumă, dată, nume și notă",
   "changelog-edit-external": "Editarea tranzacțiilor externe",
-  "changelog-edit-external-description": "Corectează suma, semnul, data, numele sau nota pe care o scanare, un extras sau o notificare le-a citit greșit. Valorile tale rămân după importurile următoare."
+  "changelog-edit-external-description": "Corectează suma, semnul, data, numele sau nota pe care o scanare, un extras sau o notificare le-a citit greșit. Valorile tale rămân după importurile următoare.",
+  "private-mode": "Mod privat",
+  "private-mode-description": "Sumele din titluri, note și atașamente rămân vizibile.",
+  "private-mode-all": "Ascunde toate sumele",
+  "private-mode-large": "Ascunde sumele mari",
+  "private-mode-all-short": "Toate sumele",
+  "private-mode-above": "Peste {}",
+  "private-mode-limit": "Cea mai mare sumă vizibilă",
+  "hidden-amount": "sumă ascunsă",
+  "search-words-private-mode": "ascunde sume, ceață, blur, discret, ochi, confidențialitate, captură de ecran",
+  "changelog-private-mode": "Mod privat",
+  "changelog-private-mode-description": "Ochiul de pe Acasă ascunde toate sumele sau doar pe cele mari, cât timp arătați cuiva aplicația."
 }

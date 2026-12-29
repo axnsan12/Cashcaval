@@ -114,7 +114,8 @@ class _HomePageStackedBarGraphState extends State<HomePageStackedBarGraph> {
             child: StackedBarGraph(
               rows: rows,
               axisLabel: (double value) =>
-                  getWordedNumber(context, allWallets, value),
+                  getWordedNumber(context, allWallets, value,
+                      peak: stackedBarPeak(rows)),
               selectedRowKey: selectedRowKey,
               selectedSegmentKey: selectedSegmentKey,
               onSegmentTap: (StackedBarRow row, StackedBarSegment segment) {

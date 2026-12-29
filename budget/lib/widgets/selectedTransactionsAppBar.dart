@@ -56,7 +56,8 @@ class SelectedTransactionsAppBar extends StatelessWidget {
       required List<String> selectedTransactionPks,
       required double totalAmount,
       bool shareInsteadOfCopy = false}) async {
-    AllWallets allWallets = Provider.of<AllWallets>(context, listen: false);
+    AllWallets allWallets =
+        Provider.of<AllWallets>(context, listen: false).unhidden;
     List<Transaction> transactions =
         await database.getTransactionsSortedFromPk(selectedTransactionPks);
     List<String> transactionOutput = [];
@@ -214,10 +215,11 @@ class SelectedTransactionsAppBar extends StatelessWidget {
                                         color: Colors.transparent,
                                         borderRadius: 15,
                                         onLongPress: () {
-                                          copyToClipboard(
-                                            convertToMoney(
-                                              Provider.of<AllWallets>(context,
-                                                  listen: false),
+                                          copyAmount(
+                                            Provider.of<AllWallets>(context,
+                                                listen: false),
+                                            (wallets) => convertToMoney(
+                                              wallets,
                                               number,
                                               currencyKey: account?.currency,
                                               decimals: account?.decimals,

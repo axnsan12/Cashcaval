@@ -6,6 +6,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/settingsPage.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/accountPicker.dart';
+import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -110,6 +111,7 @@ class SelectAmount extends StatefulWidget {
     this.originalCurrency,
     this.onCurrencySelected,
     this.accountAmountText,
+    this.canBeHidden = true,
   }) : super(key: key);
   final Function(double, String) setSelectedAmount;
   final String amountPassed;
@@ -156,6 +158,8 @@ class SelectAmount extends StatefulWidget {
   final void Function(String? currency)? onCurrencySelected;
   // Returns the line below the amount: what the account pays for an amount in another currency.
   final String? Function()? accountAmountText;
+  // Whether amountPassed is an amount that private mode can hide. The pad then asks for the screen lock first.
+  final bool canBeHidden;
 
   @override
   _SelectAmountState createState() => _SelectAmountState();
@@ -195,11 +199,52 @@ class _SelectAmountState extends State<SelectAmount> {
 
   bool isControlPressed = false;
 
+  // Whether the pad waits for the screen lock, because private mode hides the amount that it opened with.
+  bool locked = false;
+
+  String? _amountCurrency({required bool listen}) =>
+      widget.currencyKey ??
+      originalCurrency ??
+      getSelectedWallet(listen: listen)?.currency;
+
+  // The currency to compare the amount with the limit in. Some pads name only the account whose amount they show.
+  String? get _hiddenCurrency =>
+      _amountCurrency(listen: false) ??
+      Provider.of<AllWallets>(context, listen: false)
+          .indexedByPk[widget.walletPkForCurrency]
+          ?.currency;
+
+  Future<void> _unlock(double amount) async {
+    bool unlocked =
+        await unlockAmount(context, amount, currency: _hiddenCurrency);
+    if (!mounted) return;
+    if (unlocked) {
+      setState(() => locked = false);
+    } else {
+      popRoute(context);
+    }
+  }
+
+  // Hands over an amount that the user typed. The page below shows it from then on.
+  void _setAmount(double amount, String calculation) {
+    if (widget.canBeHidden && widget.convertToMoney)
+      AmountUnlock.of(context)?.addTyped(amount);
+    widget.setSelectedAmount(amount, calculation);
+  }
+
   @override
   void initState() {
     // print(widget.allWallets);
     super.initState();
     walletPkForCurrency = widget.walletPkForCurrency;
+    double? passed = double.tryParse(widget.amountPassed);
+    if (widget.canBeHidden &&
+        widget.convertToMoney &&
+        passed != null &&
+        needsUnlock(context, passed, currency: _hiddenCurrency)) {
+      locked = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _unlock(passed));
+    }
     try {
       amount = widget.allDecimals
           ? double.parse(widget.amountPassed).toString()
@@ -228,6 +273,8 @@ class _SelectAmountState extends State<SelectAmount> {
       if (keyIsPressed && event.logicalKey.keyLabel == "Go Back" ||
           event.logicalKey == LogicalKeyboardKey.escape) {
         popRoute(context);
+      } else if (locked) {
+        return KeyEventResult.handled;
       } else if (isControlPressed &&
           keyIsPressed &&
           event.logicalKey == LogicalKeyboardKey.keyC) {
@@ -374,7 +421,7 @@ class _SelectAmountState extends State<SelectAmount> {
     setState(() {
       amount = next == "" && sign == "-" ? "" : sign + next;
     });
-    widget.setSelectedAmount(double.tryParse(amount) ?? 0, amount);
+    _setAmount(double.tryParse(amount) ?? 0, amount);
     bottomSheetControllerGlobal.reMeasure();
   }
 
@@ -446,7 +493,7 @@ class _SelectAmountState extends State<SelectAmount> {
         amount = "-";
       });
     }
-    widget.setSelectedAmount(
+    _setAmount(
         (amount == ""
             ? 0
             : includesOperations(amount, false)
@@ -471,7 +518,7 @@ class _SelectAmountState extends State<SelectAmount> {
         amount = amount.substring(0, amount.length - 1);
       }
     });
-    widget.setSelectedAmount(
+    _setAmount(
         (amount == ""
             ? 0
             : includesOperations(amount, false)
@@ -486,7 +533,7 @@ class _SelectAmountState extends State<SelectAmount> {
     setState(() {
       amount = "";
     });
-    widget.setSelectedAmount(
+    _setAmount(
         (amount == ""
             ? 0
             : includesOperations(amount, false)
@@ -599,7 +646,7 @@ class _SelectAmountState extends State<SelectAmount> {
       setState(() {
         this.amount = amount.toString();
       });
-      widget.setSelectedAmount(amount, amount.toString());
+      _setAmount(amount, amount.toString());
       bottomSheetControllerGlobal.reMeasure();
     }
   }
@@ -853,9 +900,14 @@ class _SelectAmountState extends State<SelectAmount> {
       : getSelectedWallet(listen: false)?.decimals;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      AbsorbPointer(absorbing: locked, child: _pad(context));
+
+  Widget _pad(BuildContext context) {
     _focusAttachment.reparent();
-    String? accountAmount = originalCurrency == null ? null : widget.accountAmountText?.call();
+    String? accountAmount = originalCurrency == null || locked
+        ? null
+        : widget.accountAmountText?.call();
     String amountConverted = amount;
     if (amountConverted == "") amountConverted = "0";
     amountConverted = widget.convertToMoney == false
@@ -864,11 +916,12 @@ class _SelectAmountState extends State<SelectAmount> {
             .replaceAll(".", getDecimalSeparator())
         : convertToMoney(
             forceAbsoluteZero: false,
-            Provider.of<AllWallets>(context),
+            // The pad shows what the user types.
+            locked
+                ? Provider.of<AllWallets>(context)
+                : Provider.of<AllWallets>(context).unhidden,
             calculateResult(amountConverted),
-            currencyKey: widget.currencyKey ??
-                originalCurrency ??
-                getSelectedWallet(listen: false)?.currency,
+            currencyKey: _amountCurrency(listen: false),
             customSymbol: widget.hideCurrency ? "" : null,
             forceHideCurrencyName: widget.hideCurrency,
             allDecimals: true,
@@ -1056,7 +1109,7 @@ class _SelectAmountState extends State<SelectAmount> {
                                       .onTertiaryContainer,
                                   onTap: () {
                                     removeAll();
-                                    widget.setSelectedAmount(0, "");
+                                    _setAmount(0, "");
                                     widget.onClear!();
                                   },
                                 ),
@@ -1091,7 +1144,7 @@ class _SelectAmountState extends State<SelectAmount> {
                             width: MediaQuery.sizeOf(context).width,
                             onTap: () {
                               if (widget.allowZero && amount == "") {
-                                widget.setSelectedAmount(0, "");
+                                _setAmount(0, "");
                               }
                               if (widget.next != null) {
                                 widget.next!();

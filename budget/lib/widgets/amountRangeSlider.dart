@@ -1,4 +1,4 @@
-import 'package:budget/database/tables.dart';
+import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
@@ -8,7 +8,6 @@ import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
 RangeValues orderAndBoundRangeValues(
     double start, double end, double min, double max) {
@@ -206,7 +205,8 @@ class _AmountSlideRangerState extends State<AmountRangeSlider> {
                       padding: const EdgeInsetsDirectional.symmetric(
                           horizontal: 8, vertical: 6),
                       child: TextFont(
-                        text: convertToMoney(Provider.of<AllWallets>(context),
+                        text: convertToMoney(
+                            walletsForField(context, _currentRangeValues.start),
                             _currentRangeValues.start),
                         fontSize: 14,
                       ),
@@ -221,7 +221,8 @@ class _AmountSlideRangerState extends State<AmountRangeSlider> {
                       padding: const EdgeInsetsDirectional.symmetric(
                           horizontal: 8, vertical: 6),
                       child: TextFont(
-                        text: convertToMoney(Provider.of<AllWallets>(context),
+                        text: convertToMoney(
+                            walletsForField(context, _currentRangeValues.end),
                             _currentRangeValues.end),
                         fontSize: 14,
                       ),

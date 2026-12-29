@@ -1,4 +1,5 @@
 import 'package:budget/colors.dart';
+import 'package:budget/widgets/fogText.dart';
 import 'package:flutter/material.dart';
 
 class TableEntry extends StatelessWidget {
@@ -57,14 +58,14 @@ class TableEntry extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsetsDirectional.only(
                         start: 11.0, end: 11, top: 6, bottom: 3),
-                    child: Text(
-                      entry,
+                    child: FogRichText(TextSpan(
+                      text: entry,
                       style: TextStyle(
                         fontSize: 15,
                         color:
                             Theme.of(context).colorScheme.onSecondaryContainer,
                       ),
-                    ),
+                    )),
                   )
               ],
             ),

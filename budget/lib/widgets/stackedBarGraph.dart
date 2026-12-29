@@ -39,6 +39,10 @@ class StackedBarRow {
       segments.fold(0.0, (double sum, segment) => sum + segment.value.abs());
 }
 
+/// Returns the total of the longest of [rows].
+double stackedBarPeak(List<StackedBarRow> rows) =>
+    rows.fold(0.0, (double peak, row) => max(peak, row.total));
+
 /// Returns the values the amount axis labels: zero, then one value per
 /// interval up to, but not including, [maxValue].
 List<double> stackedBarAxisValues(double maxValue, {int intervals = 4}) {

@@ -1,3 +1,4 @@
+import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
@@ -60,6 +61,8 @@ Future<bool> openCleanSlateSheet(
   Transaction? correction = slate == null || fromCorrection
       ? null
       : await database.tryGetTransactionFromPk(correctionKey(slate.key));
+  if (!context.mounted) return false;
+  if (slate != null && !await unlockAmount(context, slate.amount, currency: current.currency)) return false;
   if (!context.mounted) return false;
   dynamic result = await openBottomSheet(
     context,

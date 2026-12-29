@@ -1,3 +1,4 @@
+import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/pages/editBudgetPage.dart';
 import 'package:budget/pages/editObjectivesPage.dart';
 import 'package:budget/struct/addTransactionPrompts.dart';
@@ -2167,7 +2168,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
           accountAmountText: () => selectedCurrency == null
               ? null
               : accountAmountLine(
-                  Provider.of<AllWallets>(context, listen: false),
+                  Provider.of<AllWallets>(context, listen: false).unhidden,
                   typed == null
                       ? selectedCurrency!
                       : selectedCurrency!.withOriginalAmount(typed!.$1.abs()),
@@ -2964,9 +2965,11 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                       type: ContextMenuButtonType.copy,
                       onPressed: () {
                         ContextMenuController.removeAny();
-                        copyToClipboard(
-                          convertToMoney(
-                            Provider.of<AllWallets>(context, listen: false),
+                        copyAmount(
+                          walletsForField(context, selectedAmount,
+                              listen: false),
+                          (wallets) => convertToMoney(
+                            wallets,
                             currencyKey: selectedCurrency?.originalCurrency ??
                                 getSelectedWallet(listen: false)?.currency,
                             selectedAmount ?? 0,
@@ -3014,7 +3017,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                                 child: TextFont(
                                   textAlign: TextAlign.end,
                                   text: convertToMoney(
-                                    Provider.of<AllWallets>(context),
+                                    walletsForField(context, selectedAmount),
                                     selectedAmount ?? 0,
                                     decimals: selectedCurrency != null
                                         ? 2
@@ -3041,7 +3044,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                                   child: TextFont(
                                     textAlign: TextAlign.end,
                                     text: accountAmountLine(
-                                          Provider.of<AllWallets>(context),
+                                          walletsForField(context, selectedAmount),
                                           selectedCurrency!,
                                           getSelectedWallet(listen: true)
                                               ?.currency,
@@ -3085,7 +3088,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                                         textAlign: TextAlign.end,
                                         // At the rate of the date or the fixed rate.
                                         text: convertToMoney(
-                                          Provider.of<AllWallets>(context),
+                                          walletsForField(context, selectedAmount),
                                           transactionAmountInTotal(
                                             Provider.of<AllWallets>(context),
                                             createTransaction(),

@@ -303,6 +303,7 @@ List<SettingsEntry> _general() => [
         words: "search-words-lock",
         isShown: (_) => BiometricLockSetting.isShown(),
       ),
+      SettingsEntry("private-mode", words: "search-words-private-mode"),
       SettingsEntry(
         "haptic-feedback",
         words: "search-words-haptics",
