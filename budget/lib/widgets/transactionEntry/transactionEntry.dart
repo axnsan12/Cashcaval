@@ -469,6 +469,8 @@ class TransactionEntry extends StatelessWidget {
         borderRadius: 100,
         onTap: onRowTap,
       );
+      // A tap on the icon does the same as a tap on the row, and a screen reader has no name for the icon.
+      if (transferLegRow == false) categoryIcon = ExcludeSemantics(child: categoryIcon);
       // Rows that expand on tap mark their type with a badge on the category
       // icon. A transfer leg has no category icon and shows the badge alone.
       if (expandOnTap &&
@@ -1057,13 +1059,18 @@ class TransactionEntry extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                              child: transactionContents(
-                                openContainer: openContainer,
-                                onRowTap: onRowTap,
-                                expanded: expanded,
-                                selected: selected,
-                                areTransactionsBeingSelected:
-                                    areTransactionsBeingSelected,
+                              child: Semantics(
+                                selected: areTransactionsBeingSelected == true
+                                    ? selected
+                                    : null,
+                                child: transactionContents(
+                                  openContainer: openContainer,
+                                  onRowTap: onRowTap,
+                                  expanded: expanded,
+                                  selected: selected,
+                                  areTransactionsBeingSelected:
+                                      areTransactionsBeingSelected,
+                                ),
                               ),
                             ),
                           ),

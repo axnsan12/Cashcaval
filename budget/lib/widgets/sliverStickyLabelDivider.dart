@@ -65,30 +65,35 @@ class StickyLabelDivider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      color: color == null ? Theme.of(context).colorScheme.background : color,
-      padding: EdgeInsetsDirectional.symmetric(horizontal: 16, vertical: 5),
-      alignment: AlignmentDirectional.centerStart,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: TextFont(
-              text: info,
-              fontSize: fontSize,
-              textColor: getColor(context, "textLight"),
-              maxLines: maxLines,
+    // The title and its total are one stop for a screen reader, which can also jump from heading to heading.
+    return Semantics(
+      container: true,
+      header: true,
+      child: Container(
+        color: color == null ? Theme.of(context).colorScheme.background : color,
+        padding: EdgeInsetsDirectional.symmetric(horizontal: 16, vertical: 5),
+        alignment: AlignmentDirectional.centerStart,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: TextFont(
+                text: info,
+                fontSize: fontSize,
+                textColor: getColor(context, "textLight"),
+                maxLines: maxLines,
+              ),
             ),
-          ),
-          if (extraInfo != null)
-            TextFont(
-              text: extraInfo ?? "",
-              fontSize: fontSize,
-              textColor: getColor(context, "textLight"),
-              textAlign: TextAlign.end,
-            ),
-          if (extraInfoWidget != null) extraInfoWidget!,
-        ],
+            if (extraInfo != null)
+              TextFont(
+                text: extraInfo ?? "",
+                fontSize: fontSize,
+                textColor: getColor(context, "textLight"),
+                textAlign: TextAlign.end,
+              ),
+            if (extraInfoWidget != null) extraInfoWidget!,
+          ],
+        ),
       ),
     );
   }

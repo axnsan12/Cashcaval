@@ -208,33 +208,41 @@ class ActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: message,
-      child: GestureDetector(
-        onTap: onTap,
-        child: Padding(
-          padding: padding,
-          child: Transform.scale(
-            scale: dealtWith ? 0.92 : 1,
-            child: Tappable(
-              color: !dealtWith
-                  ? Theme.of(context)
-                      .colorScheme
-                      .secondaryContainer
-                      .withOpacity(0.6)
-                  : iconColor.withOpacity(0.7),
-              onTap: onTap,
-              borderRadius: 100,
-              child: Padding(
-                padding: EdgeInsetsDirectional.all(compact ? 4.5 : 6),
-                child: Icon(
-                  iconData,
-                  color: dealtWith
-                      ? (containerColor == null
-                          ? Theme.of(context).colorScheme.background
-                          : containerColor)
-                      : iconColor.withOpacity(0.8),
-                  size: compact ? 19 : 23,
+    // One stop for a screen reader. The tooltip and the two layers that take a tap would each be one.
+    return Semantics(
+      container: true,
+      button: true,
+      label: message,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: message,
+        child: GestureDetector(
+          onTap: onTap,
+          child: Padding(
+            padding: padding,
+            child: Transform.scale(
+              scale: dealtWith ? 0.92 : 1,
+              child: Tappable(
+                color: !dealtWith
+                    ? Theme.of(context)
+                        .colorScheme
+                        .secondaryContainer
+                        .withOpacity(0.6)
+                    : iconColor.withOpacity(0.7),
+                onTap: onTap,
+                borderRadius: 100,
+                child: Padding(
+                  padding: EdgeInsetsDirectional.all(compact ? 4.5 : 6),
+                  child: Icon(
+                    iconData,
+                    color: dealtWith
+                        ? (containerColor == null
+                            ? Theme.of(context).colorScheme.background
+                            : containerColor)
+                        : iconColor.withOpacity(0.8),
+                    size: compact ? 19 : 23,
+                  ),
                 ),
               ),
             ),

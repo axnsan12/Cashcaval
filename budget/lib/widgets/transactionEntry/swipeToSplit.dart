@@ -76,6 +76,9 @@ class _SwipeToSplitState extends State<SwipeToSplit>
       double width = constraints.maxWidth;
       return GestureDetector(
         behavior: HitTestBehavior.translucent,
+        // A screen reader would take the row for a list that scrolls sideways, and its scroll gesture would split the
+        // transaction.
+        excludeFromSemantics: true,
         onHorizontalDragStart: (_) {
           dragging = !selectionActive;
           passedHalf = false;
