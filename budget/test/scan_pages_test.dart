@@ -463,6 +463,7 @@ void main() {
     bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "com.android.vending");
     ScanRun run = ScanRun(
       package: package,
+      sourcePk: source.externalSourcePk,
       appLabel: "Meridian Pay",
       context: context,
       labels: const ScanOverlayLabels(reading: "reading", rows: "rows", done: "Done"),
@@ -1145,8 +1146,8 @@ void main() {
     ], id: "s2");
     await pumpExternalApp(tester, ScanDiagnosticsPage(store: store), textScale: 1.3);
 
-    // No source reads the app yet, so there is no template to edit.
-    Finder template = find.byKey(ValueKey("scan-session-template-" + source.externalSourcePk));
+    // The source doesn't read the app yet, so there is no template to edit.
+    Finder template = find.byKey(const ValueKey("scan-session-template"));
     await openRecording(tester, "s1");
     await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-session-screens"))));
     expect(template, findsNothing);
@@ -1225,7 +1226,7 @@ void main() {
     await openRecording(tester, "s2");
     await settleIo(tester, until: appears(find.text("This scan recorded no screens.")));
     expect(find.text("This scan recorded no screens."), findsOneWidget);
-    expect(find.byKey(ValueKey("scan-session-template-" + source.externalSourcePk)), findsNothing);
+    expect(find.byKey(const ValueKey("scan-session-template")), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -1257,7 +1258,7 @@ void main() {
       await tester.ensureVisible(find.byKey(const ValueKey("scan-preview-diagnostics")));
       await tester.tap(find.byKey(const ValueKey("scan-preview-diagnostics")));
       await openRecording(tester, "s1");
-      Finder template = find.byKey(ValueKey("scan-session-template-" + source.externalSourcePk));
+      Finder template = find.byKey(const ValueKey("scan-session-template"));
       await settleIo(tester, until: appears(template));
       await tester.ensureVisible(template);
       await tester.tap(template);

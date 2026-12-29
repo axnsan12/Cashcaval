@@ -4,12 +4,16 @@ import 'package:budget/pages/external/externalAccountCards.dart' show externalSe
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/scanScreensPage.dart';
 import 'package:budget/pages/external/scanTemplateEditing.dart';
+import 'package:budget/struct/ai/aiSettings.dart' show AiFeature;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/diagnostics/diagnosticsBundle.dart';
 import 'package:budget/struct/external/scan/scanDiagnostics.dart';
 import 'package:budget/struct/external/scan/scanDiagnosticsBundle.dart';
 import 'package:budget/struct/external/scan/scanRows.dart';
 import 'package:budget/struct/external/scan/scanSource.dart';
+import 'package:budget/struct/external/scan/scanTemplateSession.dart' show scanTemplateAttempts, scanTemplateOfAttempt;
+import 'package:budget/struct/external/scan/templateInterpreter.dart';
+import 'package:budget/widgets/aiFeatureGate.dart';
 import 'package:budget/widgets/diagnosticsSheet.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/settingsContainers.dart';
@@ -91,11 +95,9 @@ Future<bool> sendScanDiagnostics(
 }
 
 class ScanDiagnosticsPage extends StatefulWidget {
-  const ScanDiagnosticsPage({required this.store, this.source, super.key});
+  const ScanDiagnosticsPage({required this.store, super.key});
 
   final ScanDiagnosticsStore store;
-  // The scan source whose page this one was opened from.
-  final ExternalSource? source;
 
   @override
   State<ScanDiagnosticsPage> createState() => _ScanDiagnosticsPageState();
@@ -116,7 +118,7 @@ class _ScanDiagnosticsPageState extends State<ScanDiagnosticsPage> {
   }
 
   Future<void> open(ScanSessionMeta meta) async {
-    await pushRoute(context, ScanSessionPage(store: widget.store, meta: meta, source: widget.source));
+    await pushRoute(context, ScanSessionPage(store: widget.store, meta: meta));
     await load();
   }
 
@@ -167,12 +169,10 @@ class _ScanDiagnosticsPageState extends State<ScanDiagnosticsPage> {
 // One recorded scan: its screens, the template editor on it, why rows were left out, what each screen was
 // taken for and what Gemini's template attempts came to, with the actions that hand it to the developers.
 class ScanSessionPage extends StatefulWidget {
-  const ScanSessionPage({required this.store, required this.meta, this.source, super.key});
+  const ScanSessionPage({required this.store, required this.meta, super.key});
 
   final ScanDiagnosticsStore store;
   final ScanSessionMeta meta;
-  // The scan source to prefer when several read the app of this scan.
-  final ExternalSource? source;
 
   @override
   State<ScanSessionPage> createState() => _ScanSessionPageState();
@@ -182,9 +182,14 @@ class _ScanSessionPageState extends State<ScanSessionPage> {
   Map<String, Object?>? session;
   // The recording was read, or turned out to be gone or cut off.
   bool loaded = false;
-  // The sources that read the app of this scan, whose template can be tried on it.
-  List<(ExternalSource, ExternalAccount)> sources = const [];
+  // The source that the scan was started for, whose template can be tried on it. Null when the recording names
+  // none, or when the source is gone or reads another app now.
+  (ExternalSource, ExternalAccount)? scanned;
   bool flagged = false;
+  // What the list knows of the recording. Asking AI for a template can change its verdict.
+  late ScanSessionMeta meta = widget.meta;
+  // AI is being asked for a template.
+  bool asking = false;
 
   @override
   void initState() {
@@ -195,15 +200,13 @@ class _ScanSessionPageState extends State<ScanSessionPage> {
 
   Future<void> load() async {
     Map<String, Object?>? read = await widget.store.read(widget.meta.id);
-    List<(ExternalSource, ExternalAccount)> found = await scanSourcesOfApp(database, widget.meta.package);
+    String? sourcePk = widget.meta.sourcePk;
+    (ExternalSource, ExternalAccount)? found =
+        sourcePk == null ? null : await scanSourceOfApp(database, sourcePk, widget.meta.package);
     if (!mounted) return;
     setState(() {
       session = read;
-      sources = [
-        for (var entry in found)
-          if (entry.$1.externalSourcePk == widget.source?.externalSourcePk) entry,
-      ];
-      if (sources.isEmpty) sources = found;
+      scanned = found;
       loaded = true;
     });
   }
@@ -224,7 +227,29 @@ class _ScanSessionPageState extends State<ScanSessionPage> {
         sessionId: widget.meta.id,
       );
 
-  // The screens of the recording, and the template editor for each source that reads the app.
+  // Asks AI for a template for this recording, then reads the recording again, which holds the attempts.
+  Future<void> askAi(ExternalSource source, ExternalAccount account) async {
+    if (asking) return;
+    setState(() => asking = true);
+    try {
+      await askAiForTemplateOfSource(
+        context,
+        account: account,
+        source: source,
+        store: widget.store,
+        sessionId: meta.id,
+      );
+      ScanSessionMeta? found = (await widget.store.list()).where((s) => s.id == meta.id).firstOrNull;
+      if (!mounted) return;
+      if (found != null) setState(() => meta = found);
+      await load();
+    } finally {
+      if (mounted) setState(() => asking = false);
+    }
+  }
+
+  // The screens of the recording, and for the source of the scan the way to ask AI for a template and the
+  // template editor.
   List<Widget> tools(Map<String, Object?> data) {
     int screens = scanScreenCounts(data).kept;
     return [
@@ -236,14 +261,27 @@ class _ScanSessionPageState extends State<ScanSessionPage> {
         onTap: screens == 0 ? null : () => openScreens(data),
       ),
       if (screens > 0)
-        for (var (ExternalSource source, ExternalAccount account) in sources)
+        if (scanned case (ExternalSource source, ExternalAccount account)) ...[
+          AiFeatureBuilder(
+            feature: AiFeature.appScan,
+            builder: (context, shown) => !shown
+                ? SizedBox.shrink()
+                : SettingsContainer(
+                    key: const ValueKey("scan-session-ask-ai"),
+                    title: "scan-template-ask".tr(),
+                    description: account.name,
+                    icon: externalIcon(Icons.auto_awesome_outlined, Icons.auto_awesome_rounded),
+                    onTap: asking ? null : () => askAi(source, account),
+                  ),
+          ),
           SettingsContainer(
-            key: ValueKey("scan-session-template-" + source.externalSourcePk),
+            key: const ValueKey("scan-session-template"),
             title: "scan-diagnostics-template".tr(),
             description: account.name,
             icon: externalIcon(Icons.rule_outlined, Icons.rule_rounded),
             onTap: () => editTemplate(source, account),
           ),
+        ],
     ];
   }
 
@@ -320,31 +358,47 @@ class _ScanSessionPageState extends State<ScanSessionPage> {
     ];
   }
 
+  // The attempts at a template. One that holds a template opens it in the editor.
   List<Widget> aiAttempts(Map<String, Object?> data) {
-    List<Map> attempts = [
-      for (Object? event in (data["events"] as List?) ?? const [])
-        if (event is Map && event["type"] == "gemini") (event["data"] as Map),
-    ];
+    List<Map> attempts = scanTemplateAttempts(data);
     if (attempts.isEmpty) return const [];
     return [
       ExternalSectionHeader(title: "scan-diagnostics-gemini".tr()),
-      for (Map attempt in attempts)
-        Padding(
-          padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 3),
-          child: TextFont(
-            text: attempt["passed"] == true
-                ? "scan-diagnostics-gemini-passed".tr(args: ["${attempt["attempt"]}"])
-                : "scan-diagnostics-gemini-failed".tr(args: ["${attempt["attempt"]}"]),
-            fontSize: 14,
-            maxLines: 3,
-          ),
-        ),
+      for (int i = 0; i < attempts.length; i++) aiAttempt(i, attempts[i]),
     ];
+  }
+
+  Widget aiAttempt(int index, Map attempt) {
+    bool passed = attempt["passed"] == true;
+    String text = (passed ? "scan-diagnostics-gemini-passed" : "scan-diagnostics-gemini-failed")
+        .tr(args: ["${attempt["attempt"]}"]);
+    ScanTemplate? template = scanTemplateOfAttempt(attempt);
+    if (template != null) {
+      if (scanned case (ExternalSource source, ExternalAccount account)) {
+        return SettingsContainer(
+          key: ValueKey("scan-session-attempt-$index"),
+          title: text,
+          icon: externalIcon(Icons.rule_outlined, Icons.rule_rounded),
+          onTap: () => editAiTemplateOfSource(
+            context,
+            account: account,
+            source: source,
+            store: widget.store,
+            sessionId: meta.id,
+            template: template,
+            passed: passed,
+          ),
+        );
+      }
+    }
+    return Padding(
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 3),
+      child: TextFont(text: text, fontSize: 14, maxLines: 3),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    ScanSessionMeta meta = widget.meta;
     Map<String, Object?>? data = session;
     return PageFramework(
       title: "scan-diagnostics-session".tr(),

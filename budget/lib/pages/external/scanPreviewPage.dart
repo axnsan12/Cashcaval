@@ -22,7 +22,6 @@ import 'package:budget/struct/external/scan/scanRows.dart';
 import 'package:budget/struct/external/scan/scanRun.dart';
 import 'package:budget/struct/external/scan/scanSession.dart';
 import 'package:budget/struct/external/scan/scanSource.dart';
-import 'package:budget/struct/external/scan/scanTemplateSession.dart' show pickScanSamples, pickWorstScanScreen;
 import 'package:budget/struct/external/scan/templateInterpreter.dart';
 import 'package:budget/widgets/aiFeatureGate.dart';
 import 'package:budget/widgets/bottomButtonBar.dart';
@@ -173,19 +172,14 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
 
   Future<void> askAi() async {
     if (busy || !await checkAiFeature(context, AiFeature.appScan) || !mounted) return;
-    List<List<String>> samples = pickScanSamples(read.readings);
-    if (samples.isEmpty) {
-      openSnackbar(SnackbarMessage(title: "scan-template-no-samples".tr(), icon: Icons.info_outline));
-      return;
-    }
+    ScanTemplateQuestion? question = scanTemplateQuestion(read.readings, widget.result.snapshots);
+    if (question == null) return;
     if (inEditor != null && !await confirmReplace()) return;
     if (!mounted || busy) return;
     setState(() => busy = true);
-    int? screen = pickWorstScanScreen(read.readings)?.sequence;
     ScanTemplateResult? asked = await askAiForScanTemplate(
       context,
-      structure: widget.result.snapshots.where((s) => s.sequence == screen).firstOrNull,
-      samples: samples,
+      question: question,
       scanContext: scanContext,
       accountCurrency: widget.account.currency,
       seed: sessionId.hashCode,
@@ -345,7 +339,7 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
 
   // Opens the recorded scans. The template can change there, and the scan is then read with the new one.
   Future<void> openDiagnostics() async {
-    await pushRoute(context, ScanDiagnosticsPage(store: widget.store, source: widget.source));
+    await pushRoute(context, ScanDiagnosticsPage(store: widget.store));
     ExternalSource? source = await database.externalAccountsDao.getSource(widget.source.externalSourcePk);
     StoredScanTemplate? stored = source == null ? null : await scanTemplateOfSource(database, source);
     // A changed template keeps its key.

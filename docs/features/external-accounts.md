@@ -779,6 +779,16 @@ such rows. Gemini is never asked to parse the user's data, only to describe the 
    until the user saves a template, turns it down or leaves the preview. When the editor already holds a
    template, saved or from Gemini, "Ask AI" first warns that it will be replaced and its changes lost. The saved template
    keeps reading scans until another one is saved.
+   The page of a recorded scan offers "Ask AI for a template" too, above the template editor. The
+   recording names the source that the scan was started for, and both work on that one. The samples come
+   from the recording, read with the source's template and the languages, date order and currency of
+   today, whatever share of the rows didn't parse. When a date is in a language that isn't on, a message
+   names the language instead, and a tap on it opens the languages. The answer opens in the editor on
+   that recording, under a card that says whether it passed the check and that it isn't saved. Nothing
+   is stored until the user saves it there. Saved unchanged, it keeps the origin `gemini` and its
+   samples. The recording keeps every attempt, also those from the preview and those that failed the
+   check. A tap on one opens its template in the editor again. For a source without a saved template,
+   the editor starts from the latest attempt of the scan that it opens on.
 5. The template is stored per app package and app version, with the samples it was built and checked
    on (`external_parse_templates`, kind `scan`). Later scans parse on-device with no call. When the
    share of unparsed rows rises after an app update, the preview offers to ask again. A source has one
@@ -848,7 +858,7 @@ the app starts, and also deletes what a save that was cut short left behind. And
 the notification diagnostics in `diagnostics/`, both from the cloud backup and from the transfer to a new
 phone. "Scan diagnostics" (from the scan source page and from the preview)
 shows the session with a one-line verdict, shows why rows were left out, opens its recorded screens,
-opens the template editor on it when a scan source reads that app,
+opens the template editor on it or asks AI for a template, for the source that the scan was started for,
 flags a session as "didn't parse properly", and offers "Send to the developers" (the shared
 encrypted-bundle sheet, `cashcaval@cvjd.me`, with a plain-words warning that real names, amounts and
 account numbers are in the bundle and that people and automated tools may read it), the encrypted file, and an

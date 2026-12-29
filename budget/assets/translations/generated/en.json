@@ -4043,5 +4043,10 @@
   "changelog-link-matches-description": "Transactions that already have their bank row are marked and come last. Scheduled payments have a section of their own, however far they are due.",
   "review-pick-entry": "Which Transaction?",
   "changelog-ai-suggestions-go-to": "Go to Transaction in AI Suggestions",
-  "changelog-ai-suggestions-go-to-description": "An AI suggestion opens its bank row or its Cashcaval transaction in the list that holds it."
+  "changelog-ai-suggestions-go-to-description": "An AI suggestion opens its bank row or its Cashcaval transaction in the list that holds it.",
+  "scan-editor-drafted": "Template from AI · Not saved",
+  "scan-editor-drafted-passed": "Passed the check on the sample rows",
+  "scan-editor-drafted-failed": "Failed the check on the sample rows",
+  "changelog-ai-template-recorded": "AI Templates for Saved Scans",
+  "changelog-ai-template-recorded-description": "Ask AI for a template on any saved scan of your bank's app. Its attempts stay with the scan, also those that failed the check, and open in the editor."
 }

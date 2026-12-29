@@ -65,6 +65,7 @@ class ScanSessionMeta {
     required this.id,
     required this.startedAt,
     required this.package,
+    this.sourcePk,
     this.appLabel,
     this.appVersion,
     this.cashcavalVersion,
@@ -83,6 +84,8 @@ class ScanSessionMeta {
   final String id;
   final DateTime startedAt;
   final String package;
+  // The scan source that the scan was started for.
+  final String? sourcePk;
   final String? appLabel;
   final String? appVersion;
   final String? cashcavalVersion;
@@ -102,6 +105,7 @@ class ScanSessionMeta {
         "id": id,
         "startedAt": startedAt.toIso8601String(),
         "package": package,
+        if (sourcePk != null) "source": sourcePk,
         if (appLabel != null) "appLabel": appLabel,
         if (appVersion != null) "appVersion": appVersion,
         if (cashcavalVersion != null) "cashcavalVersion": cashcavalVersion,
@@ -121,6 +125,7 @@ class ScanSessionMeta {
         id: json["id"] as String,
         startedAt: DateTime.parse(json["startedAt"] as String),
         package: json["package"] as String? ?? "",
+        sourcePk: json["source"] as String?,
         appLabel: json["appLabel"] as String?,
         appVersion: json["appVersion"] as String?,
         cashcavalVersion: json["cashcavalVersion"] as String?,
@@ -140,6 +145,7 @@ class ScanSessionMeta {
         id: id,
         startedAt: startedAt,
         package: package,
+        sourcePk: sourcePk,
         appLabel: appLabel,
         appVersion: appVersion,
         cashcavalVersion: cashcavalVersion,
@@ -185,6 +191,7 @@ class ScanDiagnosticsRecorder extends ScanTrace {
   ScanDiagnosticsRecorder({
     required this.id,
     required this.package,
+    this.sourcePk,
     this.appLabel,
     this.appVersion,
     this.cashcavalVersion,
@@ -198,6 +205,8 @@ class ScanDiagnosticsRecorder extends ScanTrace {
 
   final String id;
   final String package;
+  // The scan source that the scan was started for.
+  final String? sourcePk;
   final String? appLabel;
   final String? appVersion;
   final String? cashcavalVersion;
@@ -294,6 +303,7 @@ class ScanDiagnosticsRecorder extends ScanTrace {
       "startedAt": startedAt.toIso8601String(),
       "endedAt": DateTime.now().toIso8601String(),
       "package": package,
+      if (sourcePk != null) "source": sourcePk,
       if (appLabel != null) "appLabel": appLabel,
       if (appVersion != null) "appVersion": appVersion,
       if (cashcavalVersion != null) "cashcavalVersion": cashcavalVersion,
@@ -329,6 +339,7 @@ class ScanDiagnosticsRecorder extends ScanTrace {
         id: id,
         startedAt: startedAt,
         package: package,
+        sourcePk: sourcePk,
         appLabel: appLabel,
         appVersion: appVersion,
         cashcavalVersion: cashcavalVersion,

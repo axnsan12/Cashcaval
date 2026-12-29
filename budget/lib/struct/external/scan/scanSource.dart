@@ -84,15 +84,12 @@ Future<StoredScanTemplate?> scanTemplateOfSource(FinanceDatabase db, ExternalSou
   return null;
 }
 
-// Returns the scan sources that read `package`, each with its account.
-Future<List<(ExternalSource, ExternalAccount)>> scanSourcesOfApp(FinanceDatabase db, String package) async {
-  List<(ExternalSource, ExternalAccount)> out = [];
-  for (ExternalSource source in await db.externalAccountsDao.sourcesOfKind(ExternalSourceKind.scan)) {
-    if (ScanSourceConfig.of(db.externalAccountsDao.configOf(source)).package != package) continue;
-    ExternalAccount? account = await db.externalAccountsDao.getAccount(source.externalAccountFk);
-    if (account != null) out.add((source, account));
-  }
-  return out;
+// Returns the scan source `sourcePk` with its account, or null when it is gone or reads another app than `package`.
+Future<(ExternalSource, ExternalAccount)?> scanSourceOfApp(FinanceDatabase db, String sourcePk, String package) async {
+  ExternalSource? source = await db.externalAccountsDao.getSource(sourcePk);
+  if (source == null || ScanSourceConfig.of(db.externalAccountsDao.configOf(source)).package != package) return null;
+  ExternalAccount? account = await db.externalAccountsDao.getAccount(source.externalAccountFk);
+  return account == null ? null : (source, account);
 }
 
 // Saves a confirmed template for the source's app and makes the source use it, in place of the one its config

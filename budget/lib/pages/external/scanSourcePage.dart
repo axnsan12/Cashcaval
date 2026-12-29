@@ -208,6 +208,7 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
     if (current == null || !config.hasApp || run != null) return;
     ScanRun started = ScanRun(
       package: config.package!,
+      sourcePk: current.externalSourcePk,
       appLabel: config.appLabel,
       context: scanContext(),
       labels: ScanOverlayLabels(
@@ -304,7 +305,7 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
 
   // Opens the recorded scans. The template can change there.
   Future<void> openDiagnostics() async {
-    await pushRoute(context, ScanDiagnosticsPage(store: store!, source: source));
+    await pushRoute(context, ScanDiagnosticsPage(store: store!));
     await load();
   }
 

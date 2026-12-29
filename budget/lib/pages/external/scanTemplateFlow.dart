@@ -1,5 +1,6 @@
 import 'package:budget/struct/external/scan/classifier.dart';
 import 'package:budget/struct/external/scan/scanDiagnostics.dart';
+import 'package:budget/struct/external/scan/scanRows.dart';
 import 'package:budget/struct/external/scan/scanSnapshot.dart';
 import 'package:budget/struct/external/scan/scanTemplateSession.dart';
 import 'package:budget/struct/external/scan/templateInterpreter.dart';
@@ -8,12 +9,14 @@ import 'package:budget/struct/ai/aiProviders.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/widgets/askAiSheet.dart';
+import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/openPopup.dart';
+import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
-// Asking Gemini for a scan template from the scan preview (EA-44, EA-45). Every request goes through
+// Asking Gemini for a scan template from the scan preview or a recorded scan (EA-44, EA-45). Every request goes through
 // the Ask AI sheet, which shows the sample rows and has the "See prompt" link, so each call to
 // Gemini, the repair round included, starts with the user's tap on Send.
 
@@ -37,19 +40,42 @@ class ScanTemplateResult {
   ScanTemplate? get drafted => template ?? session.drafted;
 }
 
-// Asks the user and Gemini for a template for `samples`, once and, when the self-check finds
+// What a request asks about: the sample rows of the screen of a scan that parsed worst, and that screen.
+class ScanTemplateQuestion {
+  const ScanTemplateQuestion({required this.samples, this.structure});
+
+  final List<List<String>> samples;
+  final ScanSnapshot? structure;
+}
+
+// Returns the question about a scan with these `readings` of its `snapshots`. Returns null, and says so in a
+// snackbar, when the scan has no unread rows to ask about.
+ScanTemplateQuestion? scanTemplateQuestion(List<ScreenReading> readings, List<ScanSnapshot> snapshots) {
+  List<List<String>> samples = pickScanSamples(readings);
+  if (samples.isEmpty) {
+    openSnackbar(SnackbarMessage(title: "scan-template-no-samples".tr(), icon: Icons.info_outline));
+    return null;
+  }
+  int? screen = pickWorstScanScreen(readings)?.sequence;
+  return ScanTemplateQuestion(
+    samples: samples,
+    structure: snapshots.where((s) => s.sequence == screen).firstOrNull,
+  );
+}
+
+// Asks the user and Gemini for a template for the samples of `question`, once and, when the self-check finds
 // disagreements and the user agrees, once more. Records each attempt in the session `sessionId` of
 // `store` when both are given. Returns null when the user cancels the first sheet.
 Future<ScanTemplateResult?> askAiForScanTemplate(
   BuildContext context, {
-  required List<List<String>> samples,
+  required ScanTemplateQuestion question,
   required ScanContext scanContext,
   required String accountCurrency,
   required int seed,
-  ScanSnapshot? structure,
   ScanDiagnosticsStore? store,
   String? sessionId,
 }) async {
+  ScanSnapshot? structure = question.structure;
   ScanTemplateSession? session;
   bool mask = true;
   bool withStructure = structure != null;
@@ -60,7 +86,7 @@ Future<ScanTemplateResult?> askAiForScanTemplate(
     ScanTemplateSession build(bool masked, bool structured) => repairing
         ? session!
         : ScanTemplateSession(
-            samples: samples,
+            samples: question.samples,
             context: scanContext,
             accountCurrency: accountCurrency,
             maskSeed: seed,
@@ -162,6 +188,7 @@ Future<void> _record(
         "masked": session.mask,
         if (rejection != null) "rejection": rejection.toJson(),
         "answer": attempt.answer,
+        if (attempt.template != null) "template": attempt.template!.toJson(),
       },
       templateFailed: !attempt.accepted && !session.canRepair,
     );

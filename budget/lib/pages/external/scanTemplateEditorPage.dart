@@ -52,19 +52,30 @@ const List<String> _patternFields = [
 const int _shownRows = 6;
 
 // A template that the user saved, and the newest saved scan it was tried on, whose app version it is for. The
-// scan is null when there was none.
+// scan is null when there was none. `changed` is whether the user changed the template that the editor opened with.
 class EditedScanTemplate {
-  const EditedScanTemplate({required this.template, this.session});
+  const EditedScanTemplate({required this.template, this.session, this.changed = true});
 
   final ScanTemplate template;
   final ScanSessionMeta? session;
+  final bool changed;
+}
+
+// What the editor says about a template that AI wrote and that isn't saved yet.
+class DraftedScanTemplate {
+  const DraftedScanTemplate({required this.passed, required this.replacesSaved});
+
+  // It passed the self-check on the sample rows.
+  final bool passed;
+  // The source has a saved template, which it reads with until this one is saved.
+  final bool replacesSaved;
 }
 
 // Opens the editor and returns the template the user saved, or null when they leave. `snapshots` are
 // the screens to test on, null when their recording can't be read, and `session` is the saved scan they come
 // from. `sessions` are the saved scans of the app, which the user can pick from when there is a `store` to
 // read them. `onRemove`, when given, adds a button that removes the stored template; the editor closes after
-// it.
+// it. `drafted` marks `template` as one that AI wrote.
 Future<EditedScanTemplate?> openScanTemplateEditor(
   BuildContext context, {
   required ScanContext scanContext,
@@ -73,6 +84,7 @@ Future<EditedScanTemplate?> openScanTemplateEditor(
   List<ScanSessionMeta> sessions = const [],
   ScanDiagnosticsStore? store,
   ScanTemplate? template,
+  DraftedScanTemplate? drafted,
   String? saveLabel,
   Future<void> Function()? onRemove,
 }) async {
@@ -85,6 +97,7 @@ Future<EditedScanTemplate?> openScanTemplateEditor(
       sessions: sessions,
       store: store,
       template: template,
+      drafted: drafted,
       saveLabel: saveLabel,
       onRemove: onRemove,
     ),
@@ -100,6 +113,7 @@ class ScanTemplateEditorPage extends StatefulWidget {
     this.sessions = const [],
     this.store,
     this.template,
+    this.drafted,
     this.saveLabel,
     this.onRemove,
     super.key,
@@ -111,6 +125,7 @@ class ScanTemplateEditorPage extends StatefulWidget {
   final List<ScanSessionMeta> sessions;
   final ScanDiagnosticsStore? store;
   final ScanTemplate? template;
+  final DraftedScanTemplate? drafted;
   final String? saveLabel;
   final Future<void> Function()? onRemove;
 
@@ -236,7 +251,9 @@ class _ScanTemplateEditorPageState extends State<ScanTemplateEditorPage> {
   void save() {
     timer?.cancel();
     setState(read);
-    if (problems.isEmpty) popRoute(context, EditedScanTemplate(template: draft(), session: newest));
+    if (problems.isEmpty) {
+      popRoute(context, EditedScanTemplate(template: draft(), session: newest, changed: unsaved));
+    }
   }
 
   // Removes the stored template once the user confirms, and closes the editor.
@@ -339,6 +356,26 @@ class _ScanTemplateEditorPageState extends State<ScanTemplateEditorPage> {
         ),
     ];
   }
+
+  // Says that the template comes from AI, whether it passed the self-check, and that it isn't saved.
+  Widget draftedCard(BuildContext context, DraftedScanTemplate drafted) => ExternalCard(
+    key: ValueKey(drafted.passed ? "scan-editor-drafted" : "scan-editor-drafted-failed"),
+    borderColor: drafted.passed ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.error,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextFont(text: "scan-editor-drafted".tr(), fontSize: 16, fontWeight: FontWeight.bold, maxLines: 3),
+        for (String line in [
+          (drafted.passed ? "scan-editor-drafted-passed" : "scan-editor-drafted-failed").tr(),
+          if (drafted.replacesSaved) "scan-template-replace-saved".tr(),
+        ])
+          Padding(
+            padding: const EdgeInsetsDirectional.only(top: 4),
+            child: TextFont(text: line, fontSize: 13, maxLines: 6, textColor: externalSecondaryText(context)),
+          ),
+      ],
+    ),
+  );
 
   // Why there is nothing to try the template on.
   String get noScanText => snapshots == null
@@ -498,6 +535,7 @@ class _ScanTemplateEditorPageState extends State<ScanTemplateEditorPage> {
             textColor: externalSecondaryText(context),
           ),
         ),
+        if (widget.drafted case DraftedScanTemplate drafted) draftedCard(context, drafted),
         ...scanRows(context),
         result(context),
         ExternalSectionHeader(title: "scan-editor-fields".tr()),

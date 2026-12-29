@@ -345,6 +345,24 @@ ScanTemplate scanTemplateFromAnswer(Map<String, Object?> answer, {String? decima
   );
 }
 
+// Returns the template of an attempt that a recording holds, also of one that failed the check. An attempt that
+// was recorded without its template has the one of its answer. Returns null when the attempt has none, as after a
+// failed request.
+ScanTemplate? scanTemplateOfAttempt(Map attempt) {
+  ScanTemplate? template = ScanTemplate.fromJson(attempt["template"]);
+  Object? answer = attempt["answer"];
+  if (template == null && answer is Map && answer["template"] is Map) {
+    template = scanTemplateFromAnswer(answer.cast<String, Object?>());
+  }
+  return template == null || template.isEmpty ? null : template;
+}
+
+// Returns the attempts at a template that a recording holds, the oldest first.
+List<Map> scanTemplateAttempts(Map<String, Object?> recording) => [
+      for (Object? event in (recording["events"] as List?) ?? const [])
+        if (event is Map && event["type"] == "gemini" && event["data"] is Map) event["data"] as Map,
+    ];
+
 // Reads Gemini's own parse of the sample rows from a schema-valid answer.
 List<ExpectedScanRow> expectedScanRows(Map<String, Object?> answer) => [
       for (Object? row in (answer["rows"] as List))

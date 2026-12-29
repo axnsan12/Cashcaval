@@ -41,6 +41,7 @@ class ScanRun {
     required this.package,
     required this.context,
     required this.labels,
+    this.sourcePk,
     this.appLabel,
     this.template,
     this.templateId,
@@ -53,6 +54,8 @@ class ScanRun {
   }
 
   final String package;
+  // The scan source that the scan is for, which the recording names.
+  final String? sourcePk;
   final String? appLabel;
   final ScanContext context;
   final ScanOverlayLabels labels;
@@ -141,6 +144,7 @@ class ScanRun {
     ScanDiagnosticsRecorder recorder = ScanDiagnosticsRecorder(
       id: _newId(),
       package: package,
+      sourcePk: sourcePk,
       appLabel: appLabel,
       appVersion: appVersion,
       cashcavalVersion: cashcavalVersion,
