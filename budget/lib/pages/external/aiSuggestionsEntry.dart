@@ -6,6 +6,9 @@ import 'package:budget/pages/external/externalTransactionPage.dart' show externa
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
 import 'package:budget/struct/ai/aiSettings.dart' show AiFeature, aiModelLabel;
+import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/aiReconcile.dart' show AiSuggestion;
+import 'package:budget/struct/external/aiSuggestionActions.dart' show suggestionsAbout;
 import 'package:budget/struct/external/aiSuggestionStore.dart';
 import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/widgets/aiFeatureGate.dart';
@@ -21,8 +24,9 @@ import 'package:flutter/material.dart';
 // More open rows than this, and the review queue offers to ask AI about them.
 const int askAiFromCount = 5;
 
-// The last answer about an account, and how many of its suggestions are open.
-typedef StoredAnswer = ({ReconcileRun run, int open});
+// The last answer about an account, and the fingerprints of its open suggestions. When nobody asked about the account
+// itself, `run` is the answer about another one that found a transfer between the two.
+typedef StoredAnswer = ({ReconcileRun run, bool asked, Set<String> open});
 
 // Reads what the store holds of `accountPks`, and again after each change.
 class StoredAnswersBuilder extends StatefulWidget {
@@ -59,10 +63,14 @@ class _StoredAnswersBuilderState extends State<StoredAnswersBuilder> {
   }
 
   Future<void> read() async {
-    Map<String, StoredAnswer> found = {
-      for (String pk in widget.accountPks)
-        if (await store.runOf(pk) case ReconcileRun run) pk: (run: run, open: (await store.pending(pk)).length),
-    };
+    Map<String, StoredAnswer> found = {};
+    for (String pk in widget.accountPks) {
+      ReconcileRun? own = await store.runOf(pk);
+      List<AiSuggestion> open = await suggestionsAbout(database, pk);
+      ReconcileRun? run = own ?? (open.isEmpty ? null : await store.runOf(open.first.accountPk));
+      if (run == null) continue;
+      found[pk] = (run: run, asked: own != null, open: {for (AiSuggestion s in open) s.fingerprint});
+    }
     if (mounted) setState(() => answers = found);
   }
 
@@ -80,7 +88,8 @@ class AiSuggestionsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    int open = answers.fold(0, (sum, answer) => sum + answer.open);
+    // A transfer is among the suggestions of both its accounts.
+    int open = {for (StoredAnswer answer in answers) ...answer.open}.length;
     ReconcileRun newest = answers.map((answer) => answer.run).reduce((a, b) => b.at.isAfter(a.at) ? b : a);
     return ExternalCard(
       key: const ValueKey("ai-suggestions-card"),
@@ -176,9 +185,9 @@ class ReviewQueueAi extends StatelessWidget {
       builder: (context, answers) {
         List<ReviewAccountQueue> open = [
           for (ReviewAccountQueue q in queues)
-            if (!answers.containsKey(q.account.externalAccountPk) && q.queue.badgeCount > 0) q,
+            if (!(answers[q.account.externalAccountPk]?.asked ?? false) && q.queue.badgeCount > 0) q,
         ];
-        int count = open.fold(0, (sum, q) => sum + q.queue.badgeCount);
+        int count = ReviewQueues(queues: open, accounts: const {}).badgeCount;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

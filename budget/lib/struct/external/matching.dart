@@ -196,6 +196,18 @@ class MatchOtherExternal {
   final String? kindHint;
 }
 
+// Returns the days between an external transaction and one of another account that can be the two sides of one
+// transfer, or null when they can't be: opposite amounts within transferPairDays, or an exchange on the same day.
+int? transferGap(MatchAccount account, MatchExternal x, MatchOtherExternal other) {
+  double amount = x.amount ?? 0;
+  if (amount == 0 || other.amount.isNegative == amount.isNegative) return null;
+  int gap = dayGap(x.eventDate, other.eventDate);
+  bool fits = other.currency == account.currency
+      ? (other.amount + amount).abs() < 0.5 / pow(10, account.decimals) && gap.abs() <= transferPairDays
+      : gap == 0 && (other.kindHint == "exchange" || x.kindHint == "exchange");
+  return fits ? gap : null;
+}
+
 // An earlier debit of the account that is linked to a Cashcaval entry, for refund suggestions.
 class MatchPastDebit {
   const MatchPastDebit({
@@ -416,6 +428,30 @@ int _comparePairs(_Pair a, _Pair b) {
   return byKey != 0 ? byKey : a.e.key.compareTo(b.e.key);
 }
 
+// Rows of two accounts that can be one transfer.
+class _Transfer {
+  _Transfer(this.x, this.other, this.gap);
+  final MatchExternal x;
+  final MatchOtherExternal other;
+  final int gap;
+
+  bool get _out => x.amount!.isNegative;
+  (DateTime, String) get from => _out ? (x.eventDate, x.pk) : (other.eventDate, other.pk);
+  (DateTime, String) get to => _out ? (other.eventDate, other.pk) : (x.eventDate, x.pk);
+}
+
+int _compareTransfers(_Transfer a, _Transfer b) {
+  int byGap = a.gap.abs().compareTo(b.gap.abs());
+  if (byGap != 0) return byGap;
+  for (var ((DateTime, String) one, (DateTime, String) two) in [(a.from, b.from), (a.to, b.to)]) {
+    int byDate = one.$1.compareTo(two.$1);
+    if (byDate != 0) return byDate;
+    int byKey = one.$2.compareTo(two.$2);
+    if (byKey != 0) return byKey;
+  }
+  return 0;
+}
+
 // Whether two external transactions show the same merchant.
 bool _sameMerchant(MatchExternal a, MatchExternal b) {
   String name(MatchExternal x) => (x.displayName ?? x.counterparty ?? "").trim().toLowerCase();
@@ -446,8 +482,6 @@ class _Engine {
   final List<MatchExternal> externals;
   final Map<String, MatchOutcome> results = {};
   final Set<String> usedEntries = {};
-  // The other accounts' external transactions that a transfer suggestion took.
-  final Set<String> usedOthers = {};
   // Whether pass 1 may link. Only the first round of passes does.
   bool linking = true;
 
@@ -560,7 +594,6 @@ class _Engine {
     bool again = pending.any((p) => done(p.x));
     if (again) {
       results.removeWhere((_, outcome) => outcome.kind != ExternalMatchKind.autoLinked);
-      usedOthers.clear();
       usedEntries
         ..clear()
         ..addAll([for (MatchOutcome link in results.values) link.entryKey!]);
@@ -883,37 +916,22 @@ class _Engine {
     }
   }
 
-  // Pass 7: opposite amounts in two linked accounts within 3 days, or an exchange on the same day.
+  // Pass 7: opposite amounts in two linked accounts within 3 days, or an exchange on the same day. The nearest rows
+  // go together first. Ties go by the side that the money left, so that the runs of both accounts pair the same rows.
   void transferPass() {
-    for (MatchExternal x in externals) {
-      if (done(x) || x.amount == null || x.amount == 0) continue;
-      MatchOtherExternal? other;
-      for (MatchOtherExternal o in input.otherExternals) {
-        if (usedOthers.contains(o.pk) || o.amount.isNegative == x.amount!.isNegative) continue;
-        int gap = dayGap(x.eventDate, o.eventDate);
-        bool transfer = o.currency == input.account.currency &&
-            equal(o.amount, -x.amount!) &&
-            gap.abs() <= transferPairDays;
-        bool exchange = o.currency != input.account.currency &&
-            gap == 0 &&
-            (o.kindHint == "exchange" || x.kindHint == "exchange");
-        if (!transfer && !exchange) continue;
-        if (other == null ||
-            dayGap(x.eventDate, other.eventDate).abs() > gap.abs() ||
-            (dayGap(x.eventDate, other.eventDate).abs() == gap.abs() &&
-                o.pk.compareTo(other.pk) < 0)) {
-          other = o;
-        }
-      }
-      if (other == null) continue;
-      usedOthers.add(other.pk);
-      results[x.pk] = MatchOutcome(
+    List<_Transfer> pairs = [
+      for (MatchExternal x in externals)
+        if (!done(x))
+          for (MatchOtherExternal o in input.otherExternals)
+            if (transferGap(input.account, x, o) case int gap) _Transfer(x, o, gap),
+    ]..sort(_compareTransfers);
+    Set<String> taken = {};
+    for (_Transfer t in pairs) {
+      if (done(t.x) || !taken.add(t.other.pk)) continue;
+      results[t.x.pk] = MatchOutcome(
         kind: ExternalMatchKind.transferSuggested,
         pass: 7,
-        reason: MatchReason(
-          gap: dayGap(x.eventDate, other.eventDate),
-          otherExternal: other.pk,
-        ).encode(),
+        reason: MatchReason(gap: t.gap, otherExternal: t.other.pk).encode(),
       );
     }
   }

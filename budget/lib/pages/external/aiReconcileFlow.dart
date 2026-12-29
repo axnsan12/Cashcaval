@@ -8,6 +8,7 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/diagnostics/diagnosticsBundle.dart';
 import 'package:budget/struct/external/aiReconcile.dart';
 import 'package:budget/struct/external/aiReconcileDiagnostics.dart';
+import 'package:budget/struct/external/aiSuggestionActions.dart' show suggestionsAbout;
 import 'package:budget/struct/external/aiSuggestionStore.dart';
 import 'package:budget/struct/external/reconcileConversation.dart';
 import 'package:budget/struct/external/reviewStore.dart';
@@ -156,7 +157,7 @@ Future<_AskScope?> _pickScope(
   required int saved,
   required List<ReviewAccountQueue> queues,
 }) async {
-  int rowsOf(Iterable<ReviewAccountQueue> of) => of.fold(0, (sum, q) => sum + q.queue.badgeCount);
+  int rowsOf(Iterable<ReviewAccountQueue> of) => ReviewQueues(queues: of.toList(), accounts: const {}).badgeCount;
   int own = rowsOf(queues.where((q) => q.account.externalAccountPk == account.externalAccountPk));
   int others = queues.where((q) => q.account.externalAccountPk != account.externalAccountPk).length;
   dynamic picked = await openBottomSheet(
@@ -221,7 +222,7 @@ Future<void> askAiToReconcile(
   if (!await checkAiFeature(context, AiFeature.reconcile)) return;
   String pk = account.externalAccountPk;
   // The page with the suggestions doesn't offer to open them.
-  int saved = onAnswer == null ? (await aiSuggestionStore.pending(pk)).length : 0;
+  int saved = onAnswer == null ? (await suggestionsAbout(database, pk)).length : 0;
   List<ReviewAccountQueue> queues = [
     for (ReviewAccountQueue q in (await ReviewStore.of(database).load()).queues)
       if (q.queue.badgeCount > 0) q,

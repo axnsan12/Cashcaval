@@ -13,6 +13,7 @@ import 'package:budget/struct/external/linkState.dart'
     show AccountLinkState, existingEntryKeys, loadLinkState, openWithoutEntry;
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart';
+import 'package:budget/struct/external/postingDelay.dart' show longestPostingDelay;
 import 'package:budget/struct/external/recordedReads.dart';
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/settlement.dart';
@@ -372,21 +373,23 @@ Future<MatchInput?> loadMatchInput(
               o.eventDate.isSmallerThanValue(to)))
         .get();
     Map<String, ExternalSourceRow> otherPrimary = await _primaryRows(db, candidates);
-    for (ExternalTransaction o in candidates) {
-      if (o.status == ExternalRowStatus.voided ||
-          decisionSettles(otherDecisions[o.externalTransactionPk]) ||
-          autoLinked.contains(o.externalTransactionPk)) {
-        continue;
-      }
-      otherExternals.add(MatchOtherExternal(
-        pk: o.externalTransactionPk,
-        accountPk: other.externalAccountPk,
-        currency: other.currency,
-        eventDate: o.eventDate,
-        amount: o.amount!,
-        kindHint: otherPrimary[o.primaryRowFk]?.kindHint,
-      ));
-    }
+    List<MatchOtherExternal> open = [
+      for (ExternalTransaction o in candidates)
+        if (o.status != ExternalRowStatus.voided &&
+            !decisionSettles(otherDecisions[o.externalTransactionPk]) &&
+            !autoLinked.contains(o.externalTransactionPk))
+          MatchOtherExternal(
+            pk: o.externalTransactionPk,
+            accountPk: other.externalAccountPk,
+            currency: other.currency,
+            eventDate: o.eventDate,
+            amount: o.amount!,
+            kindHint: otherPrimary[o.primaryRowFk]?.kindHint,
+          ),
+    ];
+    // The review of a stretch before a clean slate also looks at what the other accounts had by then.
+    if (only == null) open = await _afterOwnSlate(db, other, matchAccount, externals, open);
+    otherExternals.addAll(open);
   }
 
   Map<String, ExternalMatch> matches = {
@@ -427,6 +430,30 @@ Future<MatchInput?> loadMatchInput(
     pairableEntries: pairable,
     previous: previous,
   );
+}
+
+// Leaves out those of `rows` that the clean slate of `other`, their account, holds, since nothing asks about them there.
+// Only the balance check of `other` tells which ones those are. It takes long, so it is loaded only when a row that can
+// be one transfer with one of `externals` is old enough.
+Future<List<MatchOtherExternal>> _afterOwnSlate(FinanceDatabase db, ExternalAccount other, MatchAccount account,
+    List<MatchExternal> externals, List<MatchOtherExternal> rows) async {
+  ExternalBalance? slate = await (db.select(db.externalBalances)
+        ..where((b) => b.externalAccountFk.equals(other.externalAccountPk) & b.cleanSlate.equals(true))
+        ..orderBy([(b) => OrderingTerm.desc(b.referenceDate)])
+        ..limit(1))
+      .getSingleOrNull();
+  if (slate == null) return rows;
+  // A payment that the bank booked shortly after the clean slate can still belong before it.
+  DateTime until =
+      _day(slate.referenceDate).add(Duration(days: (other.postingDelayDays ?? longestPostingDelay) + 1));
+  bool asks(MatchOtherExternal o) =>
+      !o.eventDate.isAfter(until) && externals.any((x) => transferGap(account, x, o) != null);
+  if (!rows.any(asks)) return rows;
+  Set<String> held = await rowsBeforeSlate(db, other);
+  return [
+    for (MatchOtherExternal o in rows)
+      if (!held.contains(o.pk)) o,
+  ];
 }
 
 // Returns the primary source rows of external transactions, by key. Their kind hint and group
@@ -550,12 +577,12 @@ Future<_MatchPlan?> _planOf(FinanceDatabase db, String accountPk, DateTime? now)
   };
   // Rows the engine no longer looks at, because they are voided, lose their proposal; rows with a decision
   // that settles them keep theirs, so Matched can still show when they were linked. So do the rows before the
-  // clean slate, which it leaves as they are.
+  // clean slate, which it leaves as they are, except for a transfer: the other account would go on asking about it.
   for (MapEntry<String, ExternalMatch> m in stored.entries) {
-    if (!inInput.contains(m.key) &&
-        !settled.contains(m.key) &&
-        !beforeSlate.contains(m.key) &&
-        m.value.kind != ExternalMatchKind.none) {
+    bool keeps = beforeSlate.contains(m.key)
+        ? m.value.kind != ExternalMatchKind.transferSuggested
+        : settled.contains(m.key);
+    if (!inInput.contains(m.key) && !keeps && m.value.kind != ExternalMatchKind.none) {
       outcomes[m.key] = MatchOutcome.none;
     }
   }

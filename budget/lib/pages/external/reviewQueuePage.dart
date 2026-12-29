@@ -318,10 +318,7 @@ class _ReviewQueuePageState extends State<ReviewQueuePage> {
   );
 
   List<Widget> suggestedList(ReviewQueues loaded) {
-    List<(ReviewAccountQueue, SuggestionCard)> cards = [
-      for (ReviewAccountQueue q in loaded.queues)
-        for (SuggestionCard c in q.queue.suggested) (q, c),
-    ]..sort((a, b) => b.$2.row.x.eventDate.compareTo(a.$2.row.x.eventDate));
+    List<(ReviewAccountQueue, SuggestionCard)> cards = loaded.suggested;
     // Rules from the user's naming history, offered once after a first large import (RR-08).
     Widget history = const HistorySuggestionsCard();
     if (cards.isEmpty) return [history, empty("review-empty-suggested")];
@@ -329,7 +326,7 @@ class _ReviewQueuePageState extends State<ReviewQueuePage> {
       history,
       for ((ReviewAccountQueue, SuggestionCard) c in cards)
         ExternalSuggestionCard(
-          key: ValueKey("review-card-" + c.$2.row.pk),
+          key: ValueKey("review-card-" + c.$2.id),
           card: c.$2,
           account: c.$1.account,
           statementExtension: c.$1.statementExtension,
@@ -954,22 +951,23 @@ class _ExternalRowSuggestionState extends State<ExternalRowSuggestion> {
   Widget build(BuildContext context) {
     ReviewQueues? loaded = data;
     if (loaded == null) return SizedBox.shrink();
-    for (ReviewAccountQueue q in loaded.queues) {
-      for (SuggestionCard card in q.queue.suggested) {
-        if (!card.rows.any((r) => r.pk == widget.externalTransactionPk)) continue;
-        return ExternalSuggestionCard(
-          key: ValueKey("external-row-suggestion-" + card.row.pk),
-          card: card,
-          account: q.account,
-          statementExtension: q.statementExtension,
-          kindHint: q.kindHints[card.row.pk],
-          otherAccount: card.otherExternal == null
-              ? null
-              : loaded.accounts[card.otherExternal!.externalAccountFk],
-        );
-      }
-    }
-    return SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var (ReviewAccountQueue q, SuggestionCard card) in loaded.suggested)
+          if (card.rows.any((r) => r.pk == widget.externalTransactionPk))
+            ExternalSuggestionCard(
+              key: ValueKey("external-row-suggestion-" + card.id),
+              card: card,
+              account: q.account,
+              statementExtension: q.statementExtension,
+              kindHint: q.kindHints[card.row.pk],
+              otherAccount: card.otherExternal == null
+                  ? null
+                  : loaded.accounts[card.otherExternal!.externalAccountFk],
+            ),
+      ],
+    );
   }
 }
 

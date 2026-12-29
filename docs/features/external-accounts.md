@@ -1035,6 +1035,20 @@ the row to another entry, adds it or ignores it. Kinds:
 | Refund or cashback (needs linked transactions, §9) | "+49.00 GadgetHub looks like a refund of −249.00 on Nov 20" | Add as refund (Add as cashback when the row's kind hint says cashback) |
 | Payment and refund that cancel each other out ([cancelled-pairs.md](cancelled-pairs.md)) | "−14.12 ZipRide and +14.12 ZipRide on Dec 3" | Link both. Neither needs a transaction |
 
+**A transfer between linked accounts** stands in the queues of both its accounts, with the same button and the same
+result.
+
+- Each queue shows it from its own side. The account's own row comes first, and Link to existing, Add instead, Ignore and
+  Go to Transaction are about that row. Go to Candidate opens the row in the other account.
+- The queue of every account has one card for it, that of the account that the money left. There it counts once: a
+  transfer makes "1 to review" of each account, of Home and of all accounts together. The counts of the accounts can
+  therefore add up to more than that of all of them.
+- The matching of one account can find it alone, because each bank row has one proposal: the other row may also look like
+  an entry that Cashcaval has. The other account's queue then has both cards for that row. A row in a conflict keeps its
+  transfer card too.
+- It goes from every queue as soon as one of its rows is linked or ignored, and comes back with Undo. A row that a clean
+  slate holds makes no transfer either (§7.9.5).
+
 **Unmatched** (EA-25): external transactions with no candidate. One whose amount in the account's currency
 isn't known yet shows the amount that its source stated, "−€12.00", like everywhere else. Split, Transfer and
 Refund then start from what it is worth at the rate of the payment's day, as the balance check does (§7.9.1),
@@ -1219,6 +1233,11 @@ of this document.
   results.
 - A question that fails on the way goes on where it stopped when the user sends it again. What the model had reported by
   then is kept.
+- **A transfer is a suggestion for both its accounts**, whichever of them the question was about. It counts for each of
+  them, and once for all of them. The page of each account shows the row of that account first, and the page of every
+  account has the card once, under the account that it is stored with. When nobody has asked about the other account, its
+  page and its queue still show the transfer, and the queue goes on offering Ask AI. Clear Suggestions on either page
+  removes it.
 - **The suggestions have a page of their own**, apart from the review queue, and stay on the device until the user presses
   "Clear Suggestions", asks again, or unlinks the account: an answer is slow and can cost money. A card with their number,
   the model and the day leads there from the page of the account and from above the tabs of the review queue. The queue of
@@ -1274,7 +1293,7 @@ of this document.
   when it is confirmed: when a row was linked or deleted meanwhile, the card says so and goes away.
   A transaction of another account counts as linked when a bank row of any external account links it,
   and it no longer fits when it is in another currency. An entry that became an item of a receipt, and a purchase
-  that no refund can name any more, don't fit either.
+  that no refund can name any more, don't fit either. Nor does a transfer with a row before a clean slate.
   Suggestions are never synced (§6.6).
 - Cancel or Back while Gemini works drops the answer and returns to the Ask AI sheet (§7.8): the
   suggestions of the earlier request stay.
@@ -2893,6 +2912,13 @@ then 0. A row without an amount in the account's currency matches only like this
 
 Pass 5 runs after the group passes: run earlier, it takes rows that belong to an exact group.
 
+**Transfers between two linked accounts** are found by the run of each account. The other account's rows count while no
+link, pair or decision settles them and its clean slate doesn't hold them. The review of what lies before a clean slate
+(§7.9.9) also takes those. The pairs are taken by their gap, then by the row that the money left, then by the row that
+it reached, so both runs pair the same rows of several equal transfers. A run gives a transfer only to the rows that no
+other pass took, so one account can store it without the other. The queue of an account therefore reads the transfers
+that the other accounts' runs stored for its rows as well, in one query however many accounts there are.
+
 **Pending entries** fit an external transaction of the same direction in two ways:
 
 - the amount is within 5 % (at least 0.50), and the due date within 7 days of the payment;
@@ -2983,7 +3009,8 @@ automatic link does not move to another candidate when new transactions arrive. 
 whose amounts stop agreeing, after the user edits the Cashcaval transaction, drops back to a
 suggestion; a link the user confirmed stays and shows "Amounts differ". Rows the engine no longer
 looks at because they are voided get kind `none`; rows with a decision that settles them keep
-their match, so Matched can still say when they were linked, and so do rows before the clean slate. The run
+their match, so Matched can still say when they were linked, and so do rows before the clean slate, except for a
+transfer, which the other account's queue would go on showing. The run
 ends with the bank's amounts of payments in another currency
 ([transaction-currency.md](transaction-currency.md#53-settlement)) and the balance corrections of the clean slates
 (§7.9.5).
@@ -3636,8 +3663,9 @@ Every balance is carried forward to now, so what the user entered since then can
   it, each with a delete log. Everything below is worked out from the stored rows on each read, so
   deleting the newest brings the one before it back without any other step.
 - **Which rows are before it:** the ones it holds.
-- **The engine** leaves them out as candidates. It doesn't touch their stored matches, so a clean slate
-  set today keeps every automatic link, and the entry of such a link goes to no other row.
+- **The engine** leaves them out as candidates, also for a transfer with a row of another account. It doesn't touch their
+  stored matches, so a clean slate set today keeps every automatic link, and the entry of such a link goes to no other
+  row. Only a proposed transfer goes.
 - **The queue** leaves them out of all four segments, and conflicts on them don't show. The badge counts
   leave them out too.
 - **Adding directly and asking** (§5.4) are only for rows that the newest clean slate doesn't hold. The asks

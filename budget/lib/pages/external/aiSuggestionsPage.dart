@@ -85,7 +85,8 @@ String suggestionReason(SuggestionCardData data, {required String Function(doubl
   String days = apart == 0
       ? "review-reason-same-day".tr()
       : externalCount("review-reason-days-apart", apart);
-  return amount.substring(0, 1).toUpperCase() + amount.substring(1) + " · " + days;
+  String text = [if (!data.inTwoCurrencies) amount, days].join(" · ");
+  return text.substring(0, 1).toUpperCase() + text.substring(1);
 }
 
 // A Cashcaval entry of a suggestion, as a card lists it.
@@ -105,9 +106,16 @@ class SuggestionEntry {
 
 // A suggestion with the rows it names, read from the database.
 class SuggestionCardData {
-  SuggestionCardData(
-      {required this.suggestion, required this.banks, required this.entries, this.accounts = const {}});
+  SuggestionCardData({
+    required this.suggestion,
+    required this.accountPk,
+    required this.banks,
+    required this.entries,
+    this.accounts = const {},
+  });
   final AiSuggestion suggestion;
+  // The account that the card is shown for. A transfer can come from an answer about the other one.
+  final String accountPk;
   final List<ExternalTransaction> banks;
   final List<SuggestionEntry> entries;
   // The accounts of the bank rows of a transfer, by key.
@@ -143,9 +151,12 @@ class SuggestionCardData {
   // Whether linking changes the amount of the entry to the bank's.
   bool get corrects => suggestion.kind == ReconcileKind.link && amountsDiffer(gap, 0);
 
+  // Whether the accounts of a transfer have different currencies, so that its amounts don't compare.
+  bool get inTwoCurrencies => {for (ExternalAccount a in accounts.values) a.currency}.length > 1;
+
   // The bank row of the other account of a transfer.
   ExternalTransaction? get otherLeg => suggestion.kind == ReconcileKind.transfer
-      ? banks.lastWhere((x) => x.externalAccountFk != suggestion.accountPk, orElse: () => banks.last)
+      ? banks.lastWhere((x) => x.externalAccountFk != accountPk, orElse: () => banks.last)
       : null;
 
   // The bank rows that "Go to Transaction" can open.
@@ -159,9 +170,11 @@ class SuggestionCardData {
       {for (SuggestionEntry e in entries.reversed) e.entry.key: e.entry}.values.toList().reversed.toList();
 }
 
-// Reads the rows of each suggestion. A suggestion whose rows are gone is left out.
+// Reads the rows of each suggestion, for a page that shows them for `accountPk`. A suggestion whose rows are gone is left
+// out. Of a transfer, the row of that account comes first.
 Future<List<SuggestionCardData>> loadSuggestionCards(
   FinanceDatabase db,
+  String accountPk,
   List<AiSuggestion> suggestions,
 ) async {
   List<SuggestionCardData> cards = [];
@@ -170,7 +183,9 @@ Future<List<SuggestionCardData>> loadSuggestionCards(
     List<ExternalTransaction> banks = [];
     for (String pk in s.externalPks) {
       ExternalTransaction? x = await db.externalAccountsDao.getTransaction(pk);
-      if (x != null) banks.add(x);
+      if (x == null) continue;
+      bool first = s.kind == ReconcileKind.transfer && x.externalAccountFk == accountPk;
+      banks.insert(first ? 0 : banks.length, x);
     }
     List<SuggestionEntry> entries = [];
     List<String> keys = [?s.linkedKey, ...s.entryKeys, ...s.otherKeys];
@@ -200,6 +215,7 @@ Future<List<SuggestionCardData>> loadSuggestionCards(
     if (banks.length == s.externalPks.length && entries.length == keys.length + s.purchaseKeys.length) {
       cards.add(SuggestionCardData(
         suggestion: s,
+        accountPk: accountPk,
         banks: banks,
         entries: entries,
         accounts: {
@@ -251,9 +267,12 @@ class _AiSuggestionsPageState extends State<AiSuggestionsPage> {
   }
 
   // Reads what the store holds of an account. Suggestions that no longer fit, such as one whose row was linked
-  // meanwhile, are not shown. With `forget`, the store loses them too.
+  // meanwhile, are not shown. With `forget`, the store loses them too. The page of one account also has the transfers that
+  // an answer about another account found. The page of every account shows those there.
   Future<_AccountSuggestions> read(ExternalAccount found, {bool forget = true}) async {
-    List<AiSuggestion> stored = await aiSuggestionStore.pending(found.externalAccountPk);
+    List<AiSuggestion> stored = shown == null
+        ? await aiSuggestionStore.pending(found.externalAccountPk)
+        : await suggestionsAbout(database, found.externalAccountPk);
     List<AiSuggestion> fitting = await applicableSuggestions(database, found, stored);
     for (AiSuggestion s in stored) {
       if (forget && !fitting.contains(s)) await aiSuggestionStore.confirm(s);
@@ -262,7 +281,7 @@ class _AiSuggestionsPageState extends State<AiSuggestionsPage> {
     return _AccountSuggestions(
       account: found,
       run: lastRun,
-      cards: await loadSuggestionCards(database, fitting),
+      cards: await loadSuggestionCards(database, found.externalAccountPk, fitting),
       missing: await countOpenBankRows(database, found, lastRun?.missing ?? const []),
     );
   }
@@ -502,7 +521,9 @@ class _AiSuggestionsPageState extends State<AiSuggestionsPage> {
     );
     if (agreed != true) return;
     for (_AccountSuggestions group in groups) {
-      await aiSuggestionStore.clear(group.account.externalAccountPk);
+      await aiSuggestionStore.clear(group.account.externalAccountPk, further: [
+        for (SuggestionCardData card in group.cards) card.suggestion,
+      ]);
     }
     if (mounted) await load();
   }
@@ -621,7 +642,8 @@ class _Header extends StatelessWidget {
           "gemini-suggestions-nothing-fits".tr()
         else
           externalCount("gemini-suggestions-matches", r.asked),
-        if (r.found == 0 || (r.found == null && r.asked > 0 && cards.isEmpty)) "gemini-suggestions-none".tr(),
+        // An answer about another account can have found a transfer.
+        if (cards.isEmpty && (r.found == 0 || (r.found == null && r.asked > 0))) "gemini-suggestions-none".tr(),
       ].join(" · ");
     }
     return ExternalCard(
@@ -888,7 +910,7 @@ class SuggestionCard extends StatelessWidget {
             name: externalTransactionName(x),
             date: externalDateText(x.eventDate),
             amount: x.amount ?? x.originalAmount ?? 0,
-            amountText: externalRowAmountText(context, x, account: account),
+            amountText: externalRowAmountText(context, x, account: data.accounts[x.externalAccountFk] ?? account),
             account: account,
           ),
         for (SuggestionEntry e in data.entries)

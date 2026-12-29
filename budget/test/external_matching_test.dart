@@ -421,6 +421,29 @@ void main() {
       expect(MatchReason.decode(result["X"]!.reason).otherExternal, "Y");
     });
 
+    test("both accounts pair the same rows of several equal transfers, the nearest first", () {
+      const MatchAccount savings =
+          MatchAccount(pk: "b", walletPk: "v", currency: "ron", autoLink: true, decimals: 2);
+      List<MatchExternal> out = [x("A1", 12, 1, -100), x("A2", 12, 2, -100), x("A3", 12, 9, -100)];
+      List<MatchExternal> into = [x("B1", 12, 2, 100), x("B2", 12, 3, 100), x("B3", 12, 3, 100)];
+      Map<String, String?> pairsOf(MatchAccount account, List<MatchExternal> own, List<MatchExternal> others) => {
+            for (MapEntry<String, MatchOutcome> o in runMatching(MatchInput(
+              account: account,
+              externals: own,
+              entries: [],
+              otherExternals: [
+                for (MatchExternal o in others)
+                  MatchOtherExternal(
+                      pk: o.pk, accountPk: "other", currency: "ron", eventDate: o.eventDate, amount: o.amount!),
+              ],
+            )).entries)
+              if (o.value.kind == ExternalMatchKind.transferSuggested)
+                o.key: MatchReason.decode(o.value.reason).otherExternal,
+          };
+      expect(pairsOf(current, out, into), {"A1": "B2", "A2": "B1"});
+      expect(pairsOf(savings, into, out), {"B1": "A2", "B2": "A1"});
+    });
+
     test("the bank paid an unpaid bill", () {
       Map<String, MatchOutcome> result = runMatching(MatchInput(
         account: current,

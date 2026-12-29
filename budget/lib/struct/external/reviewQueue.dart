@@ -88,6 +88,12 @@ class SuggestionCard {
 
   ReviewRow get row => rows.first;
 
+  // Tells the cards apart. A row can have a proposal of its own and also be a side of a transfer that the other account
+  // proposes. The two cards of a transfer, in the queues of its two accounts, have the same ID.
+  String get id => kind == ExternalMatchKind.transferSuggested
+      ? ([row.pk, otherExternal!.externalTransactionPk]..sort()).join(" ")
+      : row.pk;
+
   // The payment and the refund of a pair suggestion.
   ExternalTransaction get payment => otherExternal ?? rows.first.x;
   ExternalTransaction get refund => rows.last.x;
@@ -356,21 +362,32 @@ Map<String, SuggestionCard> _pairCards(AccountLinkState state, List<ExternalTran
   return cards;
 }
 
-// Returns the other accounts' external transactions that the transfer suggestions name, by key.
-Future<Map<String, ExternalTransaction>> _transferLegsOf(
-    FinanceDatabase db, AccountLinkState state) async {
-  Set<String> pks = {
-    for (ExternalMatch m in state.matches.values)
-      if (m.kind == ExternalMatchKind.transferSuggested)
-        if (MatchReason.decode(m.reason).otherExternal case String pk) pk,
-  };
-  return {
-    if (pks.isNotEmpty)
-      for (ExternalTransaction x in await (db.select(db.externalTransactions)
-            ..where((x) => x.externalTransactionPk.isIn(pks)))
+// Returns the transfers that are proposed for `open`, the account's rows that wait for the user: the other accounts' rows,
+// by the key of the account's row. The run of either account can have proposed one. It gives each of its own rows one
+// proposal, so a transfer can be stored on one side alone. With `ownOnly`, the runs of the other accounts don't count.
+// Leaves out the transfers whose other side no longer waits.
+Future<Map<String, List<ExternalTransaction>>> _transfersOf(
+    FinanceDatabase db, AccountLinkState state, Set<String> open, {required bool ownOnly}) async {
+  $ExternalMatchesTable matches = db.externalMatches;
+  Set<(String, String)> pairs = {
+    for (String pk in open)
+      if (state.matches[pk] case ExternalMatch m when m.kind == ExternalMatchKind.transferSuggested)
+        if (MatchReason.decode(m.reason).otherExternal case String other) (pk, other),
+    if (!ownOnly)
+      for (TypedResult m in await (db.selectOnly(matches)
+            ..addColumns([matches.externalTransactionFk, matches.reason])
+            ..where(matches.kind.equalsValue(ExternalMatchKind.transferSuggested) &
+                matches.externalAccountFk.equals(state.account.externalAccountPk).not()))
           .get())
-        x.externalTransactionPk: x,
+        if (MatchReason.decode(m.read(matches.reason)).otherExternal case String pk when open.contains(pk))
+          (pk, m.read(matches.externalTransactionFk)!),
   };
+  Map<String, ExternalTransaction> others = await openTransactions(db, {for (var (_, String other) in pairs) other});
+  Map<String, List<ExternalTransaction>> transfers = {};
+  for (var (String pk, String other) in pairs) {
+    if (others[other] case ExternalTransaction x) transfers.putIfAbsent(pk, () => []).add(x);
+  }
+  return transfers;
 }
 
 // Loads the queue of an account, without the rows that its clean slate holds. The number of queries is
@@ -477,7 +494,17 @@ Future<ReviewQueue> _queueOf(
     });
 
   _Entries entries = await _Entries.load(db, state, current);
-  Map<String, ExternalTransaction> transferLegs = await _transferLegsOf(db, state);
+  Map<String, List<ExternalTransaction>> transfers = await _transfersOf(
+    db,
+    state,
+    {
+      for (ExternalTransaction x in current)
+        if (!state.links.containsKey(x.externalTransactionPk) &&
+            !decisionSettles(state.decisions[x.externalTransactionPk]))
+          x.externalTransactionPk,
+    },
+    ownOnly: stretch != null,
+  );
   // A payment in another currency takes the bank's amount instead of a rate, and "Amounts differ" asks about it.
   bool rateImplausible(ExternalTransaction x, ReviewEntry entry) {
     StatementAmounts? amounts = statementAmountsOf(x);
@@ -563,23 +590,29 @@ Future<ReviewQueue> _queueOf(
   List<SuggestionCard> suggested = [];
   List<ReviewRow> unmatched = [];
   Map<String, List<ReviewRow>> groups = {};
+  // A row that a transfer card names doesn't wait under Unmatched.
+  void unmatch(ReviewRow row) {
+    if (!transfers.containsKey(row.pk)) unmatched.add(row);
+  }
+
   for (ExternalTransaction x in current) {
     ReviewRow row = rowOf(x);
-    if (row.link != null || inConflict.contains(row.pk)) continue;
-    if (row.decision?.kind == ExternalDecisionKind.ignored) continue;
-    if (row.decision?.kind == ExternalDecisionKind.confirmed ||
-        row.decision?.kind == ExternalDecisionKind.created) {
-      continue;
+    if (row.link != null || decisionSettles(row.decision)) continue;
+    // Also for a row in a conflict, which the queue of the other account knows nothing about.
+    for (ExternalTransaction other in transfers[row.pk] ?? const []) {
+      suggested.add(
+          SuggestionCard(kind: ExternalMatchKind.transferSuggested, rows: [row], otherExternal: other));
     }
+    if (inConflict.contains(row.pk)) continue;
     ExternalMatch? m = row.match;
-    if (m == null || !m.kind.isSuggestion) {
-      unmatched.add(row);
+    if (m == null || !m.kind.isSuggestion || m.kind == ExternalMatchKind.transferSuggested) {
+      unmatch(row);
       continue;
     }
     if (m.kind == ExternalMatchKind.pairSuggested) {
       SuggestionCard? card = pairCards[row.pk];
       if (card == null || card.rows.any((r) => inConflict.contains(r.pk))) {
-        unmatched.add(row);
+        unmatch(row);
       } else if (row.pk == card.row.pk) {
         suggested.add(card);
       }
@@ -594,34 +627,25 @@ Future<ReviewQueue> _queueOf(
       for (String key in m.entryRefs ?? const [])
         if (entries.of(entryRefOfKey(key)) case ReviewEntry part) part,
     ];
-    bool entryNeeded = m.kind != ExternalMatchKind.transferSuggested &&
-        m.kind != ExternalMatchKind.splitSuggested;
-    if ((entryNeeded && entry == null) ||
-        (m.kind == ExternalMatchKind.splitSuggested && parts.length != (m.entryRefs?.length ?? 0))) {
-      unmatched.add(row);
+    bool stands = m.kind == ExternalMatchKind.splitSuggested
+        ? parts.length == (m.entryRefs?.length ?? 0)
+        : entry != null;
+    if (!stands) {
+      unmatch(row);
       continue;
-    }
-    ExternalTransaction? other;
-    if (m.kind == ExternalMatchKind.transferSuggested) {
-      other = transferLegs[MatchReason.decode(m.reason).otherExternal];
-      if (other == null) {
-        unmatched.add(row);
-        continue;
-      }
     }
     suggested.add(SuggestionCard(
       kind: m.kind,
       rows: [row],
       entry: entry,
       entries: parts,
-      otherExternal: other,
       implausibleRate: entry != null && rateImplausible(x, entry),
     ));
   }
   for (List<ReviewRow> rows in groups.values) {
     ReviewEntry? entry = entries.of(rows.first.match!.entryRef);
     if (entry == null || rows.length < 2) {
-      unmatched.addAll(rows);
+      rows.forEach(unmatch);
       continue;
     }
     rows.sort((a, b) => b.amount.compareTo(a.amount));

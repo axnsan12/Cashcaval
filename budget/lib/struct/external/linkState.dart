@@ -98,6 +98,45 @@ Future<Set<String>> linkedEntryKeys(FinanceDatabase db, {bool checkExisting = tr
   return linked;
 }
 
+// Returns those of the external transactions `pks`, which can be of any account, that nothing settles yet, by key: no
+// link, and no decision that ignores them or makes them half of a pair.
+Future<Map<String, ExternalTransaction>> openTransactions(FinanceDatabase db, Set<String> pks) async {
+  if (pks.isEmpty) return const {};
+  Map<String, ExternalMatchDecision> decisions = {
+    for (ExternalMatchDecision d in await (db.select(db.externalMatchDecisions)
+          ..where((d) => d.externalTransactionFk.isIn(pks)))
+        .get())
+      d.externalTransactionFk: d,
+  };
+  Map<String, ExternalMatch> linked = {
+    for (ExternalMatch m in await (db.select(db.externalMatches)
+          ..where((m) => m.externalTransactionFk.isIn(pks) & m.kind.equalsValue(ExternalMatchKind.autoLinked)))
+        .get())
+      m.externalTransactionFk: m,
+  };
+  Set<String> existing = await existingEntryKeys(db, {
+    for (ExternalMatchDecision d in decisions.values)
+      if (d.entryRef != null) entryKey(d.entryRef!),
+    for (ExternalMatch m in linked.values)
+      if (m.entryRef != null) entryKey(m.entryRef!),
+  });
+  decisions = openWithoutEntry(decisions, existing);
+  for (ExternalMatchDecision d in [...decisions.values]) {
+    if (namesCounterpart(d) && await counterpartOf(db, d.externalTransactionFk) == null) {
+      decisions[d.externalTransactionFk] = withoutPair(d);
+    }
+  }
+  bool isOpen(String pk) =>
+      !decisionSettles(decisions[pk]) &&
+      effectiveLink(decisions[pk], linked[pk], (ref) => existing.contains(entryKey(ref))) == null;
+  return {
+    for (ExternalTransaction x in await (db.select(db.externalTransactions)
+          ..where((x) => x.externalTransactionPk.isIn(pks)))
+        .get())
+      if (x.status != ExternalRowStatus.voided && isOpen(x.externalTransactionPk)) x.externalTransactionPk: x,
+  };
+}
+
 // The Cashcaval entries that a bank row links, which lists mark with a small link.
 class LinkedEntries {
   const LinkedEntries(this.keys, {this.anyAccount = false});

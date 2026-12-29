@@ -43,9 +43,24 @@ class ReviewQueues {
   final List<ReviewAccountQueue> queues;
   final Map<String, ExternalAccount> accounts;
 
-  int countOf(ReviewSegment segment) =>
-      queues.fold(0, (n, q) => n + q.queue.countOf(segment));
-  int get badgeCount => queues.fold(0, (n, q) => n + q.queue.badgeCount);
+  // The cards of Suggested, each with the account whose queue it comes from, newest first. A transfer stands in the queues
+  // of both its accounts. Of those two cards, this has the one of the account that the money left.
+  late final List<(ReviewAccountQueue, SuggestionCard)> suggested = () {
+    Map<String, (ReviewAccountQueue, SuggestionCard)> cards = {};
+    for (ReviewAccountQueue q in queues) {
+      for (SuggestionCard card in q.queue.suggested) {
+        if (card.row.amount < 0 || !cards.containsKey(card.id)) cards[card.id] = (q, card);
+      }
+    }
+    return cards.values.toList()..sort((a, b) => b.$2.row.x.eventDate.compareTo(a.$2.row.x.eventDate));
+  }();
+
+  // A transfer between two of the accounts counts once.
+  int countOf(ReviewSegment segment) => segment == ReviewSegment.suggested
+      ? suggested.length
+      : queues.fold(0, (n, q) => n + q.queue.countOf(segment));
+  int get badgeCount =>
+      ReviewSegment.values.fold(0, (n, s) => s == ReviewSegment.matched ? n : n + countOf(s));
 }
 
 // Loads the queues of `accountPk`, or of every account. With `beforeSlate`, the queue of the stretch before

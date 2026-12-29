@@ -892,8 +892,12 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
               args: [accountWallet],
             ),
           ),
-          bankLine(
+          // In the currency of its own account. Only that account knows the file type of its statements.
+          _bankLine(
+            context,
             other,
+            widget.otherAccount ?? account,
+            null,
             name: (out ? "review-transfer-into" : "review-transfer-out-of").tr(
               args: [otherWallet],
             ),

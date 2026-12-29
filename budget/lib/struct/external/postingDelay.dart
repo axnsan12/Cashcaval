@@ -8,6 +8,8 @@ import 'package:budget/struct/external/merge.dart' show dayGap;
 
 // The delay used while too few rows have both dates.
 const int defaultPostingDelay = 5;
+// The longest delay that is learned from the account's rows.
+const int longestPostingDelay = 14;
 
 // How many rows with both dates the learned delay needs.
 const int postingDelaySampleSize = 20;
@@ -21,7 +23,7 @@ int postingDelay({int? userDays, required Iterable<(DateTime event, DateTime boo
   List<int> gaps = [for ((DateTime, DateTime) p in pairs) max(0, dayGap(p.$1, p.$2))]..sort();
   if (gaps.length < postingDelaySampleSize) return defaultPostingDelay;
   int covering = gaps[(gaps.length * 0.95).ceil() - 1];
-  return covering.clamp(2, 14);
+  return covering.clamp(2, longestPostingDelay);
 }
 
 // A complete import's period, for the posting states.

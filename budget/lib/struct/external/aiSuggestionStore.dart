@@ -200,12 +200,13 @@ class AiSuggestionStore {
     changes.value++;
   }
 
-  // Returns the suggestions of `accountPk` that wait for the user, newest first.
-  Future<List<AiSuggestion>> pending(String accountPk) => _locked(() async {
+  // Returns the suggestions that wait for the user, newest first: those of `accountPk`, or all of them. A transfer that an
+  // answer about another account found is stored with that account (suggestionsAbout in aiSuggestionActions.dart).
+  Future<List<AiSuggestion>> pending([String? accountPk]) => _locked(() async {
         _State state = await _load();
         return [
           for (AiSuggestion s in state.suggestions)
-            if (s.accountPk == accountPk) s,
+            if (accountPk == null || s.accountPk == accountPk) s,
         ]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
       });
 
@@ -216,7 +217,8 @@ class AiSuggestionStore {
       _locked(() async => (await _load()).runs[accountPk]);
 
   // Stores the suggestions of a new request for `accountPk`. Earlier ones of the account that are
-  // neither confirmed nor rejected give way to the new answer.
+  // neither confirmed nor rejected give way to the new answer, and so does the same transfer from an answer about its
+  // other account.
   Future<void> replacePending(
     String accountPk,
     List<AiSuggestion> suggestions,
@@ -224,17 +226,20 @@ class AiSuggestionStore {
   ) =>
       _locked(() async {
         _State state = await _load();
+        Set<String> again = {for (AiSuggestion s in suggestions) s.fingerprint};
         state.suggestions
-          ..removeWhere((s) => s.accountPk == accountPk)
+          ..removeWhere((s) => s.accountPk == accountPk || again.contains(s.fingerprint))
           ..addAll(suggestions);
         state.runs[accountPk] = run;
         await _save(state);
       });
 
-  // Removes the suggestions of `accountPk` and what its last answer said. The rejected ones stay rejected.
-  Future<void> clear(String accountPk) => _locked(() async {
+  // Removes the suggestions of `accountPk` and what its last answer said, and `further` ones that its page shows. The
+  // rejected ones stay rejected.
+  Future<void> clear(String accountPk, {Iterable<AiSuggestion> further = const []}) => _locked(() async {
         _State state = await _load();
-        state.suggestions.removeWhere((s) => s.accountPk == accountPk);
+        Set<String> shown = {for (AiSuggestion s in further) s.fingerprint};
+        state.suggestions.removeWhere((s) => s.accountPk == accountPk || shown.contains(s.fingerprint));
         state.runs.remove(accountPk);
         await _save(state);
       });

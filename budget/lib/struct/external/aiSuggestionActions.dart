@@ -3,6 +3,8 @@ import 'package:budget/struct/compositeTransactions.dart'
     show CashcavalEntryRef, ResolvedEntry, entryRefOf, resolveEntries, resolveEntry;
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/aiReconcile.dart';
+import 'package:budget/struct/external/aiSuggestionStore.dart';
+import 'package:budget/struct/external/cleanSlates.dart' show rowsBeforeSlate;
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/statementRates.dart' show linkOf;
@@ -14,12 +16,36 @@ import 'package:drift/drift.dart';
 // Gemini". Nothing runs before the user confirms a card, and every function first checks that the rows
 // still fit.
 
+// Returns the suggestions about `accountPk` that wait for the user, newest first: those of its own answer, and the
+// transfers with a bank row of the account that an answer about another account found.
+Future<List<AiSuggestion>> suggestionsAbout(FinanceDatabase db, String accountPk) async {
+  List<AiSuggestion> all = await aiSuggestionStore.pending();
+  Set<String> elsewhere = {
+    for (AiSuggestion s in all)
+      if (s.kind == ReconcileKind.transfer && s.accountPk != accountPk) ...s.externalPks,
+  };
+  $ExternalTransactionsTable x = db.externalTransactions;
+  Set<String> own = {
+    if (elsewhere.isNotEmpty)
+      for (TypedResult row in await (db.selectOnly(x)
+            ..addColumns([x.externalTransactionPk])
+            ..where(x.externalTransactionPk.isIn(elsewhere) & x.externalAccountFk.equals(accountPk)))
+          .get())
+        row.read(x.externalTransactionPk)!,
+  };
+  return [
+    for (AiSuggestion s in all)
+      if (s.accountPk == accountPk || s.kind == ReconcileKind.transfer && s.externalPks.any(own.contains)) s,
+  ];
+}
+
 // Returns the suggestions whose rows still fit: every bank row and entry exists, no bank row is linked
 // or settled, no entry waits to be paid, and none is linked to a bank row of any account, except the one
 // that a duplicate names as linked. An entry of another account must also be able to move into this one, the parts of a
 // split can't be receipts, and a refund needs purchases that money can still come back for. A link whose amounts differ
 // can be corrected, completed or moved, as long as the user hasn't accepted the difference. The amounts of the other
-// kinds still have to agree, since the user can have edited one (_amountsAgree).
+// kinds still have to agree, since the user can have edited one (_amountsAgree). Neither side of a transfer may lie before
+// the clean slate of its account.
 Future<List<AiSuggestion>> applicableSuggestions(
   FinanceDatabase db,
   ExternalAccount account,
@@ -29,14 +55,20 @@ Future<List<AiSuggestion>> applicableSuggestions(
   AccountLinkState state = await loadLinkState(db, account);
   // A transfer also has a row of another account.
   Map<String, AccountLinkState> further = {};
+  Map<String, AccountLinkState> others = {};
   for (AiSuggestion s in suggestions) {
     for (String pk in s.externalPks) {
       if (state.transactions.containsKey(pk) || further.containsKey(pk)) continue;
       ExternalTransaction? x = await db.externalAccountsDao.getTransaction(pk);
       ExternalAccount? other = x == null ? null : await db.externalAccountsDao.getAccount(x.externalAccountFk);
-      if (other != null) further[pk] = await loadLinkState(db, other);
+      if (other != null) further[pk] = others[other.externalAccountPk] ??= await loadLinkState(db, other);
     }
   }
+  Set<String> beforeSlate = {
+    if (suggestions.any((s) => s.kind == ReconcileKind.transfer))
+      for (AccountLinkState side in [state, ...others.values])
+        ...await rowsBeforeSlate(db, side.account, linkState: side),
+  };
   Set<String> existing = await existingEntryKeys(db, [
     for (AiSuggestion s in suggestions) ...[?s.linkedKey, ...s.entryKeys],
     for (AiSuggestion s in suggestions) ...s.otherKeys,
@@ -91,6 +123,7 @@ Future<List<AiSuggestion>> applicableSuggestions(
               s.entryKeys.every((k) => entryRefOfKey(k).transactionPk != null)) &&
           s.purchaseKeys.every(canComeBack) &&
           s.otherKeys.every((k) => free(k) && movable.contains(k)) &&
+          (s.kind != ReconcileKind.transfer || !s.externalPks.any(beforeSlate.contains)) &&
           _amountsAgree(
             s.kind,
             banks: [for (String pk in s.externalPks) bankAmount(pk)],

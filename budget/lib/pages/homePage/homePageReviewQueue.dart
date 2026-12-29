@@ -121,10 +121,7 @@ class _HomePageReviewQueueState extends State<HomePageReviewQueue>
       loaded.countOf(ReviewSegment.unmatched),
       loaded.countOf(ReviewSegment.conflicts),
     );
-    List<(ReviewAccountQueue, SuggestionCard)> cards = [
-      for (ReviewAccountQueue q in loaded.queues)
-        for (SuggestionCard c in q.queue.suggested) (q, c),
-    ]..sort((a, b) => b.$2.row.x.eventDate.compareTo(a.$2.row.x.eventDate));
+    List<(ReviewAccountQueue, SuggestionCard)> cards = loaded.suggested;
     void open() => pushRoute(context, ReviewQueuePage());
     return KeepAliveClientMixin(
       child: Padding(
@@ -175,7 +172,7 @@ class _HomePageReviewQueueState extends State<HomePageReviewQueue>
             for ((ReviewAccountQueue, SuggestionCard) c
                 in cards.take(homeReviewQueueCardCount))
               ExternalSuggestionCard(
-                key: ValueKey("home-review-card-" + c.$2.row.pk),
+                key: ValueKey("home-review-card-" + c.$2.id),
                 card: c.$2,
                 account: c.$1.account,
                 statementExtension: c.$1.statementExtension,
