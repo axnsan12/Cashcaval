@@ -8,7 +8,12 @@ import 'package:flutter/services.dart';
 // snapshots as the service would and reads what the page asked for.
 class FakeScanBridge implements ScanBridge {
   ScanServiceStatus serviceStatus = const ScanServiceStatus(supported: true, sdk: 34, installer: "com.android.vending");
-  List<ScanApp> apps = const [ScanApp(package: "ro.example.meridian", label: "Meridian Pay", version: "5.2.0")];
+  List<ScanApp> apps = const [ScanApp(package: "ro.example.meridian", label: "Meridian Pay")];
+  // The versions that starting a scan reports, by package.
+  Map<String, String> versions = {"ro.example.meridian": "5.2.0", "ro.example.zenit": "9.9.0"};
+  int appRequests = 0;
+  // Answers a request for the apps instead of `apps`, when set.
+  Future<List<ScanApp>> Function()? appsAnswer;
   List<ScanSnapshot> buffered = [];
   bool doneWhileAway = false;
   // Thrown once by the next drain.
@@ -35,7 +40,11 @@ class FakeScanBridge implements ScanBridge {
   @override
   Future<void> openAppDetails() async => openedDetails++;
   @override
-  Future<List<ScanApp>> launchableApps() async => apps;
+  Future<List<ScanApp>> launchableApps() {
+    appRequests++;
+    return appsAnswer?.call() ?? Future.value(apps);
+  }
+
   // The icons asked for, in order; the test fills `icons` to give some a picture.
   List<String> iconRequests = [];
   Map<String, Uint8List> icons = {};
@@ -50,7 +59,7 @@ class FakeScanBridge implements ScanBridge {
     if (!serviceStatus.enabled) throw PlatformException(code: "not_enabled");
     startedPackage = package;
     startedLabels = labels;
-    return apps.where((a) => a.package == package).firstOrNull?.version;
+    return versions[package];
   }
 
   @override

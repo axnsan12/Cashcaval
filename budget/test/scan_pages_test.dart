@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -224,6 +225,139 @@ void main() {
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
+  });
+
+  final Finder loadingApps = find.byKey(const ValueKey("scan-apps-loading"));
+
+  // Opens the source page with the service on, for an account that has no app yet.
+  Future<void> openReadyPage(WidgetTester tester, {double textScale = 1, double height = 800}) async {
+    phoneScreen(tester, width: 360, height: height);
+    await accept();
+    bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "com.android.vending");
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount account = await seed(tester, db);
+    await pumpExternalApp(tester, page(account), textScale: textScale);
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-choose-app"))));
+  }
+
+  Future<void> tapChooseApp(WidgetTester tester) async {
+    await tester.ensureVisible(find.byKey(const ValueKey("scan-choose-app")));
+    await tester.tap(find.byKey(const ValueKey("scan-choose-app")));
+    await settle(tester);
+  }
+
+  for (double textScale in [1.0, 1.5]) {
+    testWidgets('the app list opens at once, loads and keeps its place when the apps arrive, at $textScale',
+        (tester) async {
+      Completer<List<ScanApp>> answer = Completer();
+      bridge.appsAnswer = () => answer.future;
+      await openReadyPage(tester, textScale: textScale);
+      await tapChooseApp(tester);
+      expect(find.descendant(of: loadingApps, matching: find.byType(CircularProgressIndicator)), findsOneWidget);
+      expect(find.text("No app matches."), findsNothing);
+      Rect search = tester.getRect(find.byType(TextField));
+      Rect loading = tester.getRect(loadingApps);
+      expect(loading.left, greaterThanOrEqualTo(0));
+      expect(loading.right, lessThanOrEqualTo(360));
+
+      answer.complete([
+        for (int i = 0; i < 40; i++)
+          ScanApp(package: "ro.example.app$i", label: "Example Banking App With A Long Name ${i + 10}"),
+      ]);
+      await settle(tester);
+      expect(loadingApps, findsNothing);
+      expect(find.byKey(const ValueKey("scan-app-ro.example.app0")), findsOneWidget);
+      expect(tester.getRect(find.byType(TextField)), search);
+      expect(tester.getRect(find.byType(ListView).last), loading);
+      expect(bridge.appRequests, 1);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('a search typed while the apps load filters them when they arrive', (tester) async {
+    Completer<List<ScanApp>> answer = Completer();
+    bridge.appsAnswer = () => answer.future;
+    await openReadyPage(tester);
+    await tapChooseApp(tester);
+    await tester.enterText(find.byType(TextField), "zen");
+    await settle(tester);
+    expect(loadingApps, findsOneWidget);
+    answer.complete(const [
+      ScanApp(package: "ro.example.meridian", label: "Meridian Pay"),
+      ScanApp(package: "ro.example.zenit", label: "Zenit"),
+    ]);
+    await settle(tester);
+    expect(find.byKey(const ValueKey("scan-app-ro.example.zenit")), findsOneWidget);
+    expect(find.byKey(const ValueKey("scan-app-ro.example.meridian")), findsNothing);
+  });
+
+  testWidgets('a phone without apps says so', (tester) async {
+    bridge.apps = const [];
+    await openReadyPage(tester, textScale: 1.5);
+    await tapChooseApp(tester);
+    expect(loadingApps, findsNothing);
+    expect(find.text("No app matches."), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a failure to read the apps shows in the list, and the next tap asks again', (tester) async {
+    Completer<List<ScanApp>> answer = Completer();
+    bridge.appsAnswer = () => answer.future;
+    await openReadyPage(tester, textScale: 1.5);
+    await tapChooseApp(tester);
+    answer.completeError(PlatformException(code: "apps_unavailable"));
+    await settle(tester);
+    expect(loadingApps, findsNothing);
+    expect(find.text("An error occured"), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    bridge.appsAnswer = null;
+    await tapChooseApp(tester);
+    expect(find.byKey(const ValueKey("scan-app-ro.example.meridian")), findsOneWidget);
+    expect(bridge.appRequests, 2);
+  });
+
+  testWidgets('the app list closes while it loads, and keeps the apps for the next time', (tester) async {
+    Completer<List<ScanApp>> answer = Completer();
+    bridge.appsAnswer = () => answer.future;
+    await openReadyPage(tester);
+    await tapChooseApp(tester);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.byType(ScanAppPickerSheet), findsNothing);
+    expect(find.byKey(const ValueKey("scan-start")), findsOneWidget);
+
+    answer.complete(bridge.apps);
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    await tapChooseApp(tester);
+    expect(find.byKey(const ValueKey("scan-app-ro.example.meridian")), findsOneWidget);
+    expect(bridge.appRequests, 1);
+  });
+
+  testWidgets('leaving the page while the apps load causes no error', (tester) async {
+    Completer<List<ScanApp>> answer = Completer();
+    bridge.appsAnswer = () => answer.future;
+    await openReadyPage(tester);
+    expect(bridge.appRequests, 1);
+    await tester.pumpWidget(Container());
+    answer.completeError(PlatformException(code: "apps_unavailable"));
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the apps are read again after the user was outside Cashcaval', (tester) async {
+    await openReadyPage(tester);
+    expect(bridge.appRequests, 1);
+    bridge.apps = const [ScanApp(package: "ro.example.zenit", label: "Zenit")];
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(tester);
+    await tapChooseApp(tester);
+    expect(bridge.appRequests, 2);
+    expect(find.byKey(const ValueKey("scan-app-ro.example.zenit")), findsOneWidget);
   });
 
   testWidgets('the outlined Remove Source button keeps a margin at the screen edges', (tester) async {
@@ -698,8 +832,8 @@ void main() {
     phoneScreen(tester, width: 360, height: 2600);
     await accept();
     bridge.apps = const [
-      ScanApp(package: "ro.example.meridian", label: "Meridian Pay", version: "5.2.0"),
-      ScanApp(package: "ro.example.zenit", label: "Zenit", version: "9.9.0"),
+      ScanApp(package: "ro.example.meridian", label: "Meridian Pay"),
+      ScanApp(package: "ro.example.zenit", label: "Zenit"),
     ];
     FinanceDatabase db = await openTestDatabase(tester);
     ExternalAccount account = await seed(tester, db);

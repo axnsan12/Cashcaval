@@ -121,7 +121,7 @@ class CashcavalScanBridge(
                 )
                 result.success(true)
             }
-            "launchableApps" -> result.success(launchableApps())
+            "launchableApps" -> launchableApps(result)
             "appIcon" -> appIcon(call, result)
             "start" -> start(call, result)
             "setRows" -> {
@@ -152,21 +152,24 @@ class CashcavalScanBridge(
         null
     }
 
-    private fun launchableApps(): List<Map<String, Any?>> {
-        val pm = activity.packageManager
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        return pm.queryIntentActivities(intent, 0)
-            .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
-            .distinctBy { it.first }
-            .filter { it.first != activity.packageName }
-            .sortedBy { it.second.lowercase() }
-            .map { (pkg, label) ->
-                mapOf(
-                    "package" to pkg,
-                    "label" to label,
-                    "version" to versionOf(pkg),
-                )
+    /**
+     * Lists the apps that the launcher shows, on a background thread: reading an app's name opens that
+     * app's resources, which is slow on a phone full of apps.
+     */
+    private fun launchableApps(result: MethodChannel.Result) {
+        background.execute {
+            try {
+                val pm = activity.packageManager
+                val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                val apps = pm.queryIntentActivities(intent, 0)
+                    .distinctBy { it.activityInfo.packageName }
+                    .filter { it.activityInfo.packageName != activity.packageName }
+                    .map { mapOf("package" to it.activityInfo.packageName, "label" to it.loadLabel(pm).toString()) }
+                activity.runOnUiThread { result.success(apps) }
+            } catch (e: Exception) {
+                activity.runOnUiThread { result.error("apps_unavailable", e.message, null) }
             }
+        }
     }
 
     /**
@@ -180,7 +183,7 @@ class CashcavalScanBridge(
             result.success(null)
             return
         }
-        iconExecutor.execute {
+        background.execute {
             val bytes = try {
                 val drawable = activity.packageManager.getApplicationIcon(pkg)
                 val bitmap = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
@@ -197,7 +200,7 @@ class CashcavalScanBridge(
         }
     }
 
-    private val iconExecutor = Executors.newFixedThreadPool(2)
+    private val background = Executors.newFixedThreadPool(2)
 
     private fun versionOf(pkg: String): String? = try {
         activity.packageManager.getPackageInfo(pkg, 0).versionName

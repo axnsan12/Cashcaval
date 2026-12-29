@@ -39,11 +39,10 @@ class ScanServiceStatus {
 
 // An app the user can pick for a scan.
 class ScanApp {
-  const ScanApp({required this.package, required this.label, this.version});
+  const ScanApp({required this.package, required this.label});
 
   final String package;
   final String label;
-  final String? version;
 }
 
 // The words the overlay pill shows, in the user's language.
@@ -70,6 +69,8 @@ abstract class ScanBridge {
   Future<ScanServiceStatus> status();
   Future<void> openAccessibilitySettings();
   Future<void> openAppDetails();
+
+  // The apps the launcher shows. Android reads their names off the main thread, which can take seconds.
   Future<List<ScanApp>> launchableApps();
 
   // The app's icon as PNG bytes, or null when it has none. Android draws it off the main thread.
@@ -156,7 +157,6 @@ class MethodChannelScanBridge implements ScanBridge {
           ScanApp(
             package: item["package"] as String,
             label: item["label"] as String,
-            version: item["version"] as String?,
           ),
     ];
   }

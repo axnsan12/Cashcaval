@@ -90,6 +90,9 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
   bool finishing = false;
   bool imported = false;
   StoredScanTemplate? template;
+  // The apps to choose from. Only this page keeps them, and it reads them again after the user returns to
+  // Cashcaval, because apps can be installed or removed meanwhile.
+  Future<List<ScanApp>>? apps;
 
   ExternalAccountsDao get dao => database.externalAccountsDao;
   ScanSourceConfig get config =>
@@ -112,6 +115,7 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
+    apps = null;
     refreshStatus();
     run?.collect();
   }
@@ -132,11 +136,31 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
       template = stored;
       status = current;
     });
+    prepareApps();
   }
 
   Future<void> refreshStatus() async {
     ScanServiceStatus current = await bridge.status();
-    if (mounted) setState(() => status = current);
+    if (!mounted) return;
+    setState(() => status = current);
+    prepareApps();
+  }
+
+  Future<List<ScanApp>> loadApps() {
+    Future<List<ScanApp>>? kept = apps;
+    if (kept != null) return kept;
+    Future<List<ScanApp>> loading = bridge.launchableApps();
+    apps = loading;
+    // After a failure, the next request asks Android again.
+    loading.then<void>((_) {}, onError: (_) {
+      if (identical(apps, loading)) apps = null;
+    });
+    return loading;
+  }
+
+  // Loads the apps ahead of the tap while no app is chosen, because choosing one is then the next step.
+  void prepareApps() {
+    if (consent && status?.enabled == true && !config.hasApp) loadApps();
   }
 
   Future<void> turnOn() async {
@@ -158,9 +182,7 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
   }
 
   Future<void> chooseApp() async {
-    List<ScanApp> apps = await bridge.launchableApps();
-    if (!mounted) return;
-    dynamic picked = await openBottomSheet(context, ScanAppPickerSheet(apps: apps));
+    dynamic picked = await openBottomSheet(context, ScanAppPickerSheet(apps: loadApps()));
     if (picked is! ScanApp) return;
     ExternalSource current = await ensureSource();
     if (config.package != picked.package) {
@@ -589,11 +611,12 @@ class _DisclosureLine extends StatelessWidget {
   }
 }
 
-// Lists the apps the phone can launch, with a search field. Pops the chosen app.
+// Lists the apps the phone can launch, with a search field. Shows a loading indicator until `apps`
+// arrive. Pops the chosen app.
 class ScanAppPickerSheet extends StatefulWidget {
   const ScanAppPickerSheet({required this.apps, super.key});
 
-  final List<ScanApp> apps;
+  final Future<List<ScanApp>> apps;
 
   @override
   State<ScanAppPickerSheet> createState() => _ScanAppPickerSheetState();
@@ -602,14 +625,67 @@ class ScanAppPickerSheet extends StatefulWidget {
 class _ScanAppPickerSheetState extends State<ScanAppPickerSheet> {
   String query = "";
 
-  @override
-  Widget build(BuildContext context) {
+  Widget message(BuildContext context, String text) => Padding(
+        padding: const EdgeInsetsDirectional.all(18),
+        child: TextFont(
+          text: text,
+          fontSize: 14,
+          maxLines: 3,
+          textAlign: TextAlign.center,
+          textColor: externalSecondaryText(context),
+        ),
+      );
+
+  Widget appRow(BuildContext context, ScanApp app) => Tappable(
+        key: ValueKey("scan-app-" + app.package),
+        color: Colors.transparent,
+        onTap: () => popRoute(context, app),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.symmetric(horizontal: 6, vertical: 9),
+          child: Row(
+            children: [
+              ScanAppIcon(package: app.package),
+              SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextFont(text: app.label, fontSize: 16, fontWeight: FontWeight.bold, maxLines: 2),
+                    TextFont(
+                      text: app.package,
+                      fontSize: 12.5,
+                      maxLines: 2,
+                      textColor: externalSecondaryText(context),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+
+  Widget appList(BuildContext context, List<ScanApp> apps) {
     SearchQuery search = SearchQuery(query);
     List<ScanApp> shown = [
-      for (ScanApp app in widget.apps)
-        if (search.matchesAny([app.label, app.package]))
-          app,
+      for (ScanApp app in apps)
+        if (search.matchesAny([app.label, app.package])) app,
     ]..sort((a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()));
+    if (shown.isEmpty) return message(context, "scan-no-apps".tr());
+    return ListView.builder(
+      // A list inside a sheet would otherwise add the status bar's height above its first row.
+      padding: EdgeInsets.zero,
+      // A short list sizes itself. A long one fills the box and builds only the rows in
+      // view, so the icons of the other apps are not loaded.
+      shrinkWrap: shown.length <= 8,
+      itemCount: shown.length,
+      itemBuilder: (context, index) => appRow(context, shown[index]),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    double listHeight = MediaQuery.sizeOf(context).height * 0.45;
     return PopupFramework(
       title: "scan-choose-app".tr(),
       subtitle: "scan-choose-app-description".tr(),
@@ -622,59 +698,24 @@ class _ScanAppPickerSheetState extends State<ScanAppPickerSheet> {
             onChanged: (value) => setState(() => query = value),
           ),
           SizedBox(height: 4),
-          ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.45),
-            child: ListView.builder(
-              // A list inside a sheet would otherwise add the status bar's height above its first row.
-              padding: EdgeInsets.zero,
-              // A short list sizes itself. A long one fills the box and builds only the rows in
-              // view, so the icons of the other apps are not loaded.
-              shrinkWrap: shown.length <= 8,
-              itemCount: shown.isEmpty ? 1 : shown.length,
-              itemBuilder: (context, index) {
-                if (shown.isEmpty) {
-                  return Padding(
-                    padding: const EdgeInsetsDirectional.all(18),
-                    child: TextFont(
-                      text: "scan-no-apps".tr(),
-                      fontSize: 14,
-                      maxLines: 3,
-                      textAlign: TextAlign.center,
-                      textColor: externalSecondaryText(context),
-                    ),
-                  );
-                }
-                ScanApp app = shown[index];
-                return Tappable(
-                  key: ValueKey("scan-app-" + app.package),
-                  color: Colors.transparent,
-                  onTap: () => popRoute(context, app),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(horizontal: 6, vertical: 9),
-                    child: Row(
-                      children: [
-                        ScanAppIcon(package: app.package),
-                        SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              TextFont(text: app.label, fontSize: 16, fontWeight: FontWeight.bold, maxLines: 2),
-                              TextFont(
-                                text: app.package + (app.version == null ? "" : " · " + app.version!),
-                                fontSize: 12.5,
-                                maxLines: 2,
-                                textColor: externalSecondaryText(context),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+          FutureBuilder<List<ScanApp>>(
+            future: widget.apps,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                // As high as a long list, so the sheet keeps its height when the apps arrive.
+                return SizedBox(
+                  key: const ValueKey("scan-apps-loading"),
+                  height: listHeight,
+                  child: Center(child: CircularProgressIndicator()),
                 );
-              },
-            ),
+              }
+              return ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: listHeight),
+                child: snapshot.hasError
+                    ? message(context, "an-error-occured".tr())
+                    : appList(context, snapshot.data ?? const []),
+              );
+            },
           ),
         ],
       ),

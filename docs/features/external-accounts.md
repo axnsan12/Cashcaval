@@ -619,9 +619,12 @@ of Android's App info page: an arrow leads from the three dots to the open menu,
 highlighted. The notification setup and the notification source page show the same hint, because the
 same Android rule applies to notification access. Android doesn't tell an app that its switch is blocked,
 so on Android 13 and later the hint shows for as long as the access is off, unless the Play Store
-installed Cashcaval. Then the user picks the app. The app list shows each app's icon. Android draws the
-icons off the main thread and the list asks only for the rows in view, with a placeholder until a picture
-arrives.
+installed Cashcaval. Then the user picks the app. The app list opens at once and shows a
+loading indicator until Android has read the names of the apps, off the main thread. The page loads them
+ahead of the tap while no app is chosen. Only the open page keeps them, and it reads them again after the
+user returns to Cashcaval, so installed and removed apps show up. The list shows each app's icon.
+Android draws the icons off the main thread too, and the list asks only for the rows in view, with a
+placeholder until a picture arrives.
 
 In Android 14's sources the consent dialog of an accessibility service is a fixed layout ("View and perform
 actions"), so no declaration in the service's configuration changes it. The service declares only
