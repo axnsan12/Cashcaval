@@ -31,9 +31,17 @@ void _waitForLocks(sqlite.Database db) {
   };
 }
 
+// The number of changed pages that a transaction keeps in memory, 48 MB of them at SQLite's 4 KB a page. SQLite writes the
+// rest to the file before the transaction ends, and from then on no other connection can read: a page that opens during a
+// long merge would wait for its end, or fail after the 5 seconds of `_waitForLocks`. This is enough for a first sync of a
+// few tens of thousands of transactions. The commit frees the memory. A connection that only reads changes no pages, so
+// the limit costs it nothing.
+const int _changedPagesInMemory = 12288;
+
 // Prepares each connection when it opens, in the isolate that uses it.
 void _setUpConnection(sqlite.Database db) {
   _waitForLocks(db);
+  db.execute('PRAGMA cache_spill = $_changedPagesInMemory');
   registerSearchFunctions(db);
 }
 

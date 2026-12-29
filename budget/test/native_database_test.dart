@@ -1,6 +1,7 @@
 @Timeout(Duration(minutes: 2))
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:budget/database/rowVersions.dart';
@@ -101,6 +102,31 @@ void main() {
     await write;
     expect(reads, greaterThan(0));
     expect(await db.select(db.exchangeRates).get(), hasLength(30000));
+    await db.close();
+  });
+
+  test('a read during a large transaction gets the data from before it', () async {
+    FinanceDatabase db = await constructDb("large");
+    await db.into(db.wallets).insert(WalletsCompanion.insert(name: "Account", order: 0));
+    // Reads outside of the transaction, as a page does.
+    Completer<void> written = Completer();
+    Future<List<TransactionWallet>> read = written.future.then((_) => db.select(db.wallets).get());
+    late List<TransactionWallet> seen;
+    await db.transaction(() async {
+      await db.into(db.wallets).insert(WalletsCompanion.insert(name: "Later", order: 1));
+      // 8 MB, several times what SQLite keeps in memory by default.
+      await db.batch((batch) {
+        for (int i = 0; i < 4000; i++) {
+          batch.insert(db.transactions,
+              TransactionsCompanion.insert(name: "Row $i", amount: -1, note: "n" * 2000, categoryFk: "0"));
+        }
+      });
+      written.complete();
+      // The transaction ends only after the read, so a read that waits for its end fails.
+      seen = await read;
+    });
+    expect([for (TransactionWallet wallet in seen) wallet.name], ["Account"]);
+    expect(await db.select(db.wallets).get(), hasLength(2));
     await db.close();
   });
 
