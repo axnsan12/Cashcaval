@@ -23,6 +23,7 @@ class MainActivity: FlutterFragmentActivity() {
     private var diagnosticsMail: DiagnosticsMail? = null
     private var scrollCapture: ScrollCapture? = null
     private var scanBridge: CashcavalScanBridge? = null
+    private var accessibilityTree: AccessibilityTree? = null
     private var appRestart: AppRestart? = null
     private var localNetworkAccess: LocalNetworkAccess? = null
     private var wifiWatch: WifiWatch? = null
@@ -63,6 +64,7 @@ class MainActivity: FlutterFragmentActivity() {
         keystore = KeystoreSigner(this, flutterEngine.dartExecutor.binaryMessenger)
         backgroundSchedule = CashcavalBackgroundSchedule(this, flutterEngine.dartExecutor.binaryMessenger)
         scanBridge = CashcavalScanBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+        accessibilityTree = AccessibilityTree(this, flutterEngine.accessibilityChannel)
         appRestart = AppRestart(this, flutterEngine.dartExecutor.binaryMessenger)
         localNetworkAccess = LocalNetworkAccess(this, flutterEngine.dartExecutor.binaryMessenger)
         wifiWatch = WifiWatch(this, flutterEngine.dartExecutor.binaryMessenger)
@@ -93,6 +95,8 @@ class MainActivity: FlutterFragmentActivity() {
         backgroundSchedule = null
         scanBridge?.detach()
         scanBridge = null
+        accessibilityTree?.detach()
+        accessibilityTree = null
         appRestart?.detach()
         appRestart = null
         localNetworkAccess?.detach()
@@ -110,10 +114,11 @@ class MainActivity: FlutterFragmentActivity() {
     }
 
     // The FlutterFragment creates the FlutterView after the engine is configured, so the scroll
-    // capture callback attaches once the activity resumes.
+    // capture callback attaches once the activity resumes. The view also turns the accessibility tree on.
     override fun onResume() {
         super.onResume()
         attachScrollCapture()
+        accessibilityTree?.update()
         ServicesProcess.start(this)
     }
 

@@ -314,6 +314,11 @@ processes use would silently hold two different states. They work together in fo
   (`ScanLink.kt`). That keeps the app's process from being cleared or frozen behind the bank's app, brings the screens over
   whole and in their order, and tells each side when the other one ends.
 
+While the scan service is the only accessibility service that is on, Flutter's accessibility tree stays off
+(`AccessibilityTree.kt`). Flutter would otherwise build the tree and send its changes to Android with every frame, though
+the scan service reads only other apps. With any other service on, the tree is there. A lookup of texts with `uiautomator`
+finds none while only the scan service is on.
+
 An activity in a third process, `:restart`, restarts the app after its data was replaced
 ([features/backup-and-sync.md §4.8](features/backup-and-sync.md)).
 
