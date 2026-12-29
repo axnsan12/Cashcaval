@@ -1,5 +1,6 @@
 import java.io.FileInputStream
 import java.util.Properties
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 
 plugins {
     id("com.android.application")
@@ -64,6 +65,11 @@ android {
         }
     }
 
+    // The unit tests run on the computer, where Android's own classes do nothing.
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
     buildTypes {
         release {
             signingConfig =
@@ -77,6 +83,11 @@ android {
         checkReleaseBuilds = false
         abortOnError = false
     }
+}
+
+// Prints why a test failed. The reports that Gradle writes stay on the machine that ran it.
+tasks.withType<Test>().configureEach {
+    testLogging.exceptionFormat = TestExceptionFormat.FULL
 }
 
 kotlin {
@@ -95,4 +106,7 @@ dependencies {
     implementation("com.google.android.gms:play-services-auth:22.0.0")
     // CashcavalBackgroundWorker.kt runs Dart while Cashcaval is closed.
     implementation("androidx.work:work-runtime-ktx:2.12.0")
+    testImplementation("junit:junit:4.13.2")
+    // Android has these classes built in, and its stand-ins for unit tests are empty.
+    testImplementation("org.json:json:20250517")
 }

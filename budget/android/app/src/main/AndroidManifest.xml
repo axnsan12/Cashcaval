@@ -202,6 +202,8 @@
             <meta-data android:name="android.accessibilityservice"
                 android:resource="@xml/cashcaval_scan_service" />
         </service>
+        <!-- Takes the listener's call to read its queue. -->
+        <receiver android:name=".NotificationQueueReceiver" android:exported="false" />
         <receiver android:name="PlusWidgetProvider"
             android:exported="true" android:label="@string/widget_name_add_transaction">
             <intent-filter>

@@ -10,6 +10,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.Operation
 import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.await
@@ -20,6 +21,7 @@ import io.flutter.embedding.engine.dart.DartExecutor
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -53,6 +55,9 @@ object CashcavalBackground {
     /** How long the drain waits before it runs, so that a burst of notifications makes one run. */
     private const val DRAIN_DELAY_SECONDS = 10L
 
+    /** How long after its time a job counts as lost. A phone that sleeps can delay one too, and a new one does no harm. */
+    private val OVERDUE_MILLIS = TimeUnit.MINUTES.toMillis(10)
+
     /**
      * Whether the UI's Flutter engine exists. [MainActivity] sets it when it configures the engine
      * and clears it when it cleans the engine up. A background job leaves the database to the UI
@@ -68,50 +73,29 @@ object CashcavalBackground {
     @Volatile
     internal var runInUi: (suspend (task: String) -> Boolean?)? = null
 
-    @Volatile
-    private var drainRunning = false
-
-    @Volatile
-    private var drainRequested = false
+    /** Keeps two calls from looking at the jobs at the same time. */
+    private val enqueuing = Mutex()
 
     /**
-     * Enqueues the notification drain to run in [DRAIN_DELAY_SECONDS]. An enqueued drain is kept,
-     * so a burst makes one run. During a run, the request is remembered, and [drainFinished]
-     * enqueues the next run.
+     * Enqueues a job that drains the notification queue in [DRAIN_DELAY_SECONDS], and returns once it is stored. A job
+     * that hasn't started yet stays the only one, because it reads the queue after this call: a burst makes one run.
+     * One that runs may have read the queue already, so another one follows it.
      */
-    fun enqueueNotificationDrain(context: Context) {
-        if (drainRunning) {
-            drainRequested = true
-            return
+    suspend fun enqueueNotificationDrain(context: Context) = enqueuing.withLock {
+        val manager = WorkManager.getInstance(context.applicationContext)
+        val jobs = manager.getWorkInfosForUniqueWorkFlow(WORK_NOTIFICATIONS).first()
+        // A process that ended right after WorkManager had stored a job can leave one that Android doesn't know of.
+        val overdue = System.currentTimeMillis() - OVERDUE_MILLIS
+        val isLost = jobs.any { it.state == WorkInfo.State.ENQUEUED && it.nextScheduleTimeMillis < overdue }
+        if (!isLost && jobs.any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED }) {
+            return@withLock
         }
-        enqueueDrain(context, ExistingWorkPolicy.KEEP)
-    }
-
-    /** Marks the start of a drain. Requests from here on lead to another run. */
-    internal fun drainStarted() {
-        drainRequested = false
-        drainRunning = true
-    }
-
-    /**
-     * Marks the end of a drain. When notifications were queued during the run and the UI is not
-     * up to take them, appends another run after the one that is ending.
-     */
-    internal fun drainFinished(context: Context) {
-        drainRunning = false
-        if (drainRequested && !uiActive) {
-            drainRequested = false
-            enqueueDrain(context, ExistingWorkPolicy.APPEND_OR_REPLACE)
-        }
-    }
-
-    private fun enqueueDrain(context: Context, policy: ExistingWorkPolicy) {
         val request = OneTimeWorkRequestBuilder<CashcavalBackgroundWorker>()
             .setInitialDelay(DRAIN_DELAY_SECONDS, TimeUnit.SECONDS)
             .setInputData(workDataOf(KEY_TASK to TASK_NOTIFICATIONS))
             .build()
-        WorkManager.getInstance(context.applicationContext)
-            .enqueueUniqueWork(WORK_NOTIFICATIONS, policy, request)
+        val policy = if (isLost) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.APPEND_OR_REPLACE
+        manager.enqueueUniqueWork(WORK_NOTIFICATIONS, policy, request).await()
     }
 
     /**
@@ -268,9 +252,8 @@ class CashcavalBackgroundSchedule(context: Context, messenger: BinaryMessenger, 
  *
  * The engine starts at `cashcavalBackgroundMain` in main.dart, which asks for the task over
  * [CashcavalBackground.CHANNEL], runs it, and calls `done`. The worker then destroys the engine. The
- * engine also gets the notification queue and the Keystore signer. When the UI runs, the worker
- * finishes at once, because the UI drains the queue and fetches from banks itself. A sync with the
- * storage then runs in the UI.
+ * engine also gets the notification queue and the Keystore signer. When the UI runs, the UI drains the queue and syncs
+ * with the storage, while the job keeps the process awake. The UI fetches from banks itself, so that job finishes at once.
  */
 class CashcavalBackgroundWorker(context: Context, params: WorkerParameters) :
     CoroutineWorker(context, params) {
@@ -291,20 +274,23 @@ class CashcavalBackgroundWorker(context: Context, params: WorkerParameters) :
     }
 
     private suspend fun run(task: String): Result {
+        val drains = task == CashcavalBackground.TASK_NOTIFICATIONS
+        // A job that runs again may have been ended after it had emptied the queue, and Dart then has the rest to do.
+        if (drains && runAttemptCount == 0 && !hasNotifications()) return Result.success()
         if (CashcavalBackground.uiActive) {
-            if (task == StorageSync.TASK) {
-                // The UI often stays in memory for days, and Android stops its timers there. The job keeps it awake.
-                Log.i(TAG, "Running $task in the UI")
-                withTimeoutOrNull(TimeUnit.MINUTES.toMillis(TIMEOUT_MINUTES)) {
-                    mayGoOn = CashcavalBackground.runInUi?.invoke(task) ?: true
-                }
+            if (task != StorageSync.TASK && !drains) {
+                Log.i(TAG, "Skipped $task: the UI is running")
                 return Result.success()
             }
-            Log.i(TAG, "Skipped $task: the UI is running")
+            // The UI often stays in memory for days, and Android stops its timers there. The job keeps it awake.
+            Log.i(TAG, "Running $task in the UI")
+            val answer = withTimeoutOrNull(TimeUnit.MINUTES.toMillis(TIMEOUT_MINUTES)) {
+                CashcavalBackground.runInUi?.invoke(task)
+            }
+            if (drains) return if (hasNotifications()) retry(task) else Result.success()
+            mayGoOn = answer ?: true
             return Result.success()
         }
-        val drain = task == CashcavalBackground.TASK_NOTIFICATIONS
-        if (drain) CashcavalBackground.drainStarted()
         val done = CompletableDeferred<Boolean>()
         var isStopping = false
         var engine: FlutterEngine? = null
@@ -346,16 +332,13 @@ class CashcavalBackgroundWorker(context: Context, params: WorkerParameters) :
             Log.i(TAG, "Started $task, attempt ${runAttemptCount + 1}")
             val ok = withTimeoutOrNull(TimeUnit.MINUTES.toMillis(TIMEOUT_MINUTES)) { done.await() }
             Log.i(TAG, "Finished $task: ${ok ?: "timed out"}")
-            return when {
-                ok == true -> Result.success()
-                runAttemptCount + 1 < MAX_ATTEMPTS -> Result.retry()
-                else -> Result.failure()
-            }
+            // Dart leaves the rest of the queue to the UI when that comes up, and Android can end the UI again.
+            return if (ok == true && !(drains && hasNotifications())) Result.success() else retry(task)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Background $task failed", e)
-            return if (runAttemptCount + 1 < MAX_ATTEMPTS) Result.retry() else Result.failure()
+            return retry(task)
         } finally {
             withContext(NonCancellable + Dispatchers.Main) {
                 // Android stops a job when the network goes, for example. The task ends as it does for the UI, and closes
@@ -371,8 +354,24 @@ class CashcavalBackgroundWorker(context: Context, params: WorkerParameters) :
                 // After the engine, whose Dart code may still have been at work.
                 syncLock?.detach()
             }
-            if (drain) CashcavalBackground.drainFinished(applicationContext)
         }
+    }
+
+    /**
+     * Lets a failed job run again, up to [MAX_ATTEMPTS] times. The last failure of the notifications counts as an end,
+     * because WorkManager would give up the job that follows for the notifications that came since.
+     */
+    private fun retry(task: String): Result = when {
+        runAttemptCount + 1 < MAX_ATTEMPTS -> Result.retry()
+        task == CashcavalBackground.TASK_NOTIFICATIONS -> Result.success()
+        else -> Result.failure()
+    }
+
+    /** Whether the queue holds anything. A store that can't be read leaves the question to Dart. */
+    private fun hasNotifications(): Boolean = try {
+        NotificationStore.open(applicationContext, waitMillis = 3000).hasPending()
+    } catch (e: IOException) {
+        true
     }
 
     private companion object {

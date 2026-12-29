@@ -78,8 +78,8 @@ abstract class NotificationBridge {
   // The queue, oldest first. The entries stay until `ack` removes them.
   Future<List<CapturedNotification>> pending();
   Future<void> ack(List<String> ids);
-  // Each notification the listener queues while Cashcaval is open.
-  Stream<CapturedNotification> get queued;
+  // An event each time the listener has queued something while Cashcaval is open.
+  Stream<void> get queued;
 }
 
 class PlatformNotificationBridge implements NotificationBridge {
@@ -140,12 +140,7 @@ class PlatformNotificationBridge implements NotificationBridge {
   @override
   Future<void> ack(List<String> ids) => _call<void>("ack", ids);
   @override
-  Stream<CapturedNotification> get queued => available
-      ? _events
-            .receiveBroadcastStream()
-            .where((e) => e is Map)
-            .map((e) => CapturedNotification.fromMap(e as Map<Object?, Object?>))
-      : const Stream.empty();
+  Stream<void> get queued => available ? _events.receiveBroadcastStream() : const Stream.empty();
 }
 
 NotificationBridge notificationBridge = const PlatformNotificationBridge();
@@ -619,7 +614,7 @@ class _GivenNotifications implements NotificationBridge {
   @override
   Future<List<CapturedNotification>> samples(String package) async => const [];
   @override
-  Stream<CapturedNotification> get queued => const Stream.empty();
+  Stream<void> get queued => const Stream.empty();
 }
 
 // Reads a message given by hand, such as an app link's messageToParse, with the templates of this

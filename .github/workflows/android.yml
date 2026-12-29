@@ -1,0 +1,43 @@
+name: Android
+
+# Runs the tests of the native Android code (budget/android/app/src/test) on pushes to main and pull
+# requests that touch it. Some of them start processes of their own and kill them, which needs Linux.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - budget/android/**
+      - .github/workflows/android.yml
+  pull_request:
+    paths:
+      - budget/android/**
+      - .github/workflows/android.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: budget
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-flutter
+        with:
+          version: 3.50.3
+      - uses: ./.github/actions/setup-gradle
+      - run: flutter pub get
+      # Writes the Gradle wrapper and the settings that the build reads, without a build.
+      - run: flutter build apk --debug --config-only
+      - run: ./gradlew :app:testDebugUnitTest
+        working-directory: budget/android

@@ -178,6 +178,8 @@ flutter test -j 4 <test files>
     and needs no call. Don't wait for the clock.
 - Open a database file of a test with `throwawayDatabase(file)` from `throwaway_database.dart`. It
   keeps SQLite's journal in memory, because a virus scanner makes every write to disk slow.
+- The native Android code has its own tests in `budget/android/app/src/test/`. Run them with
+  `gradlew :app:testDebugUnitTest` in `budget/android/`. The ones that start and kill processes run on Linux only, as in CI.
 - Build fixtures from invented data. Never base a test on a real statement, receipt, backup or bank
   response.
 

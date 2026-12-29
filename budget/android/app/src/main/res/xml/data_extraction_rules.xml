@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Android 12 and later. The diagnostics hold raw bank screens and notifications, Gemini's suggestions
-     hold bank text and people's names, and the last two are the notifications that the app keeps. All of
-     them stay on the phone. The files that wait for their upload would take the space of Google's backup,
+     hold bank text and people's names, and the last two are the notifications that the app keeps, the last one
+     in versions up to 7.3.0. Its successor is in a folder that Android leaves out by itself. All of them stay
+     on the phone. The files that wait for their upload would take the space of Google's backup,
      which has a limit, so only a transfer to another phone takes them along. Everything else is backed
      up. backup_rules.xml holds the same rules for older versions. -->
 <data-extraction-rules>

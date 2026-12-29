@@ -36,8 +36,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 // Runs the notification source in the app and in background jobs (EA7). In the app, Cashcaval
 // drains the listener's queue on start, on resume, and a moment after each notification the
-// listener queues. While Cashcaval is closed, the listener starts a background job, which drains the
-// queue with `drainNotificationsInBackground`. The new rows Cashcaval asks about (newRowAsks.dart) are
+// listener queues. The listener also has a background job enqueued, which drains what is left: in the app while its UI
+// is in memory, and else with `drainNotificationsInBackground`. The new rows Cashcaval asks about (newRowAsks.dart) are
 // posted as local notifications, whose buttons come back through the payloads that
 // `runExternalNotificationPayload` handles, and the app asks about them on its home screen after each
 // drain.
@@ -58,7 +58,7 @@ class _NotificationRuntime with WidgetsBindingObserver {
   _NotificationRuntime(this.db);
 
   final FinanceDatabase db;
-  bool _running = false;
+  Future<void>? _running;
   bool _again = false;
   Timer? _debounce;
 
@@ -68,8 +68,13 @@ class _NotificationRuntime with WidgetsBindingObserver {
       _debounce?.cancel();
       _debounce = Timer(const Duration(seconds: 1), drain);
     });
+    runBackgroundTaskInUi(backgroundTaskNotifications, drain);
     withdrawSettledRows(db);
-    await syncNotificationAllowList(db);
+    try {
+      await syncNotificationAllowList(db);
+    } catch (e) {
+      print("Telling the listener its apps failed: $e");
+    }
     await drain();
   }
 
@@ -78,14 +83,14 @@ class _NotificationRuntime with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) drain();
   }
 
-  // Drains the queue. A call while a drain runs makes that drain run once more.
-  Future<void> drain() async {
-    if (appDataClosed) return;
-    if (_running) {
-      _again = true;
-      return;
-    }
-    _running = true;
+  // Drains the queue. A call while a drain runs makes that drain run once more, and returns when it ends.
+  Future<void> drain() {
+    if (appDataClosed) return Future.value();
+    if (_running != null) _again = true;
+    return _running ??= _drain();
+  }
+
+  Future<void> _drain() async {
     try {
       do {
         _again = false;
@@ -101,7 +106,7 @@ class _NotificationRuntime with WidgetsBindingObserver {
     } catch (e, stack) {
       print("Draining notifications failed: $e\n$stack");
     } finally {
-      _running = false;
+      _running = null;
     }
     newRowPrompts.schedule();
   }

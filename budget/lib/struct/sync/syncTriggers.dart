@@ -75,8 +75,7 @@ class SyncTriggers with WidgetsBindingObserver {
       if (call.method == "wifiConnected") unawaited(catchUp(networkChanged: true));
     });
     // The job, while this app is in memory. It has checked that something waits and that the storage answers.
-    backgroundScheduleChannel.setMethodCallHandler((call) async {
-      if (call.method != "run" || call.arguments != backgroundTaskSync) return null;
+    runBackgroundTaskInUi(backgroundTaskSync, () async {
       await catchUp(networkChanged: true);
       return jobHasWork();
     });

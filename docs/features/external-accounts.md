@@ -2455,7 +2455,7 @@ from1003To1004: (m, schema) async {
 | Gemini API key | `flutter_secure_storage` | Secret |
 | Statement PDF passwords, when the user chose "Remember" (Android and iOS; never on the web) | `flutter_secure_storage`, key `statement.password.<externalAccountPk>` | Secret. Each device keeps its own; never synced, backed up or exported |
 | Gemini suggestions not yet confirmed or rejected, the fingerprints of rejected ones (the newest 2,000), and what the last request of each account asked about, with the model and its advice | App-private file `externalGeminiSuggestions.json` (the browser's local storage on the web); they stay until the user clears them or asks again, and everything of an account goes when the account is unlinked on this device. Android's backup rules leave the file out | Gemini's output is not deterministic, so it stays out of the synced tables, which every device must compute alike (§6.1, principle 3) |
-| Notification queue, recent notifications per app | Native app-private SharedPreferences file `CashcavalNotificationQueue` | Raw text of the user's notifications, including ones that are not transactions. Android's backup rules leave the file out. On a new phone the app writes the list of allowed apps again when it starts |
+| Notification queue, recent notifications per app | App-private folder `no_backup/notifications`: `settings.json` holds what Dart decides, and `notifications.json` what the listener keeps (`NotificationStore.kt`). They move there once from the SharedPreferences file `CashcavalNotificationQueue` of versions up to 7.3.0 | Raw text of the user's notifications, including ones that are not transactions. Android never backs up that folder. On a new phone the app writes the list of allowed apps again when it starts |
 | Notifications that failed to parse, per source | App-private file `externalNotificationFailures.json`. The app moves them there from the SharedPreferences key `externalNotificationFailures` of versions up to 7.2.0 when it starts | The same; kept 30 days, never synced. Android's backup rules leave the file out |
 | The new rows that wait for the user's answer (EA-17, EA-47) | SharedPreferences keys `externalNewRowAsk:<external transaction>`, outside `userSettings` | Only the phone that reads the notifications asks. A key for each row, because the app and the background job write from two isolates |
 | Fetch counters, "back off until", last user-present fetch, per bank | SharedPreferences key `externalFetchState`, outside `userSettings` | Per device and day; neither synced nor backed up |
@@ -3982,7 +3982,7 @@ work runs in place and lets the page draw before each query.
 | PSD2 fetch, background | WorkManager periodic work | Every 8 hours with 2 hours of flex, so at most 3 a day per bank | Network connected, battery not low. No PSU headers |
 | PSD2 history fetch | Right after a consent | Once | Foreground, within the hour after the consent |
 | Notification capture | `CashcavalNotificationListener` | Per notification | Native; keeps the last 100 of all apps, queues only allowed packages |
-| Notification processing | App start and resume, and each notification while the app runs; otherwise a one-time job | Per notification; the job batches 10 seconds | §8.3 |
+| Notification processing | App start and resume, and each notification while the app runs; a one-time job for what is left | Per notification; the job batches 10 seconds | §8.3 |
 | API fetch, per service | App start when the last fetch is over an hour old; WorkManager every 12 hours | At most 2 background fetches a day | Network connected |
 | Renewal reminders | Local notifications scheduled at `valid_until` minus 14, 7 and 1 days | 3 per consent | Rescheduled after each renewal |
 | Consolidation and matching | After imports and syncs | — | UI isolate; matching reads and computes in an isolate of its own (§7.10) |
@@ -4009,25 +4009,30 @@ work runs in place and lets the page draw before each query.
 
 - Cashcaval's own `CashcavalNotificationListener` (Kotlin) takes the place of the
   `notification_listener_service` plugin. Android binds the service while notification access is
-  granted, whether or not Cashcaval's process runs, and binds it again after a reboot.
+  granted, whether or not the app runs, and binds it again after a reboot.
 - The service declares the `conversations` and `ongoing` filter types as unsupported, so from
   Android 12 chat messages and ongoing notifications never reach it. Notification access itself is
   all or nothing: the system's grant dialog always says that the app can read every notification
   and act on them, and no read-only form of the permission exists.
 - Every notification (except ongoing ones, group summaries and Cashcaval's own) joins the recent list:
   the last 100 of all apps together, with each app's label. Its package is then checked against the
-  allow-list, which Dart writes into native SharedPreferences. During a notification setup (§5.4)
+  allow-list, which Dart writes. During a notification setup (§5.4)
   the last 50 per app are also kept as samples until the setup ends or 24 hours pass. For an allowed
   package the service stores {key, package, post time, title, text} in the queue (at most 500
   entries, 30 days) and in the per-app sample list, and logs the post for diagnostics (§5.4).
-- When the Flutter engine is attached (the app is open), the service passes the notification to Dart
-  over an `EventChannel`, and Dart handles it at once.
-- Otherwise the service enqueues a unique one-time WorkManager job (`CashcavalBackgroundWorker`) with a
+- Android doesn't repeat what came while the listener wasn't running, such as after a crash or during an update. When
+  Android connects it again, the notifications of allowed packages that are still in the shade and were posted since the
+  last one it received join the queue. The ones from before their package was allowed don't.
+- After each queued notification, the service calls the app's process and starts it when needed. When the Flutter engine
+  is attached (the app is open), an `EventChannel` tells Dart, which drains the queue at once.
+- The call also enqueues a unique one-time WorkManager job (`CashcavalBackgroundWorker`) with a
   10-second delay, which batches bursts. Expedited work can't be delayed, so the job is ordinary
-  work. The job starts a Flutter engine without a UI at the Dart entry point `cashcavalBackgroundMain`,
+  work. It ends at once when the queue is empty. While the UI is in memory, the job has the UI drain the queue, because
+  Android can freeze or end an app that the user has left. Otherwise it starts a Flutter engine without a UI at the Dart entry point
+  `cashcavalBackgroundMain`,
   which drains the queue, parses, writes rows, merges and matches. It then adds the transactions of
   accounts set to "Add directly" and posts a notification for each row it asks about (EA-17); the
-  sheet of EA-47 opens with the app. A notification that arrives while a job runs makes the job run once more when it ends.
+  sheet of EA-47 opens with the app. A notification that arrives while a job runs makes another one follow it.
 - Some vendors stop background services to save battery. The notification setup links to Android's
   battery optimisation settings and explains why.
 
@@ -4036,7 +4041,7 @@ work runs in place and lets the page draw before each query.
 Drift's streams do not see writes made through another isolate's connection. A background job
 therefore works on the database only while no UI isolate runs. The activity sets a native flag when
 it configures its Flutter engine and clears it when it cleans the engine up: the UI isolate lives as
-long as the engine, also while the activity is stopped, and it drains the queue itself. The job
+long as the engine, also while the activity is stopped, and it drains the queue itself, when a job asks it to as well. The job
 checks the flag before it opens the database and before each account's write. When the UI comes up
 during a job, the job stops there and leaves the rest of the queue to the UI, which drains it on
 start. Every connection waits up to 5 seconds for another connection's lock (`busy_timeout`), since
@@ -4148,7 +4153,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA5 The review queue | `reviewQueue.dart`, `duePayments.dart`, `openAmount.dart`; `reviewQueuePage.dart`, `reviewActions.dart`, `addFromExternal.dart`, `awaitingStatementPage.dart`, `pages/homePage/homePageReviewQueue.dart`, `widgets/externalMatchCard.dart`, `widgets/externalTransactionChip.dart` | `test/review_queue_test.dart`, `test/review_queue_queries_test.dart`, `test/add_from_external_test.dart`, `test/external_transaction_chip_test.dart`, `test/link_from_entry_test.dart`, `test/pending_entry_links_test.dart`, `test/pending_entry_reach_test.dart`, `test/due_payments_test.dart`, `test/entry_ranking_test.dart`, `test/home_review_queue_test.dart` |
 | EA5 The link in transaction lists | `linkState.dart` (`watchLinkedEntries`); `widgets/watchAllWallets.dart`, `widgets/transactionEntry/transactionEntryTag.dart` (`AccountTag`), `widgets/transactionEntry/compositeRows.dart` | `test/linked_icon_test.dart` |
 | EA6 Balance check, offsets and readings | `reconcile.dart`; `widgets/balanceCheckCard.dart`, `shownBalancePage.dart`, `recordBalanceSheet.dart`, `balanceHistoryPage.dart` | `test/reconcile_test.dart`, `test/record_balance_test.dart` |
-| EA7 Notifications | `notificationTemplate.dart`, `notificationSource.dart`, `notificationRuntime.dart`, `newRowAsks.dart`, `notificationFailures.dart`, `notificationDiagnostics.dart`, `notificationDiagnosticsBundle.dart`, `struct/backgroundJobs.dart`; `notificationSetupPage.dart`, `notificationTemplatePage.dart`, `notificationSourcePage.dart`, `newRowPrompt.dart`; `CashcavalNotificationListener.kt`, `CashcavalNotifications.kt`, `NotificationDiagnostics.kt`, `CashcavalBackgroundWorker.kt` | `test/notification_template_test.dart`, `test/notification_source_test.dart`, `test/notification_pages_test.dart`, `test/new_row_prompt_test.dart` |
+| EA7 Notifications | `notificationTemplate.dart`, `notificationSource.dart`, `notificationRuntime.dart`, `newRowAsks.dart`, `notificationFailures.dart`, `notificationDiagnostics.dart`, `notificationDiagnosticsBundle.dart`, `struct/backgroundJobs.dart`; `notificationSetupPage.dart`, `notificationTemplatePage.dart`, `notificationSourcePage.dart`, `newRowPrompt.dart`; `CashcavalNotificationListener.kt`, `NotificationIntake.kt`, `NotificationStore.kt`, `CashcavalNotifications.kt`, `NotificationDiagnostics.kt`, `CashcavalBackgroundWorker.kt` | `test/notification_template_test.dart`, `test/notification_source_test.dart`, `test/notification_runtime_test.dart`, `test/notification_pages_test.dart`, `test/new_row_prompt_test.dart`; `NotificationStoreTest.kt`, `ProcessesTest.kt` |
 | EA8 Enable Banking | `enableBanking/`; `enableBankingSetupPage.dart`, `bankConsentPage.dart`, `bankAccountsMappingPage.dart`, `bankAccountPicker.dart`, `bankSourcePage.dart`; `KeystoreSigner.kt`; the callback page and the IP echo in `server/cashcaval-site/` | `test/enable_banking_client_test.dart`, `test/enable_banking_fetch_test.dart`, `test/psd2_rows_test.dart`, `test/bank_pages_test.dart`, `test/bank_login_test.dart` |
 | EA9a Gemini templates for PDF statements | `statementTextTemplate.dart`, `statementTemplateSession.dart`, `statementTemplateChecks.dart`, `printedDates.dart`, `patternSafety.dart`, `struct/ai/digitMask.dart`, `struct/ai/schemaValidator.dart`; `statementTemplateFlow.dart` | `test/statement_template_test.dart`, `test/statement_template_flow_test.dart`, `test/printed_dates_test.dart`, `test/pattern_safety_test.dart` |
 | EA9a Sending a file to the developers ([../diagnostics.md](../diagnostics.md)) | `struct/diagnostics/`, `widgets/diagnosticsSheet.dart`, `statementDiagnostics.dart` | `test/diagnostics_envelope_test.dart`, `test/diagnostics_sheet_test.dart` |

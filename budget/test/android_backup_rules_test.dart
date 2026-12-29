@@ -53,7 +53,10 @@ void main() {
       expect(File("lib/struct/external/$store.dart").readAsStringSync(),
           contains(r'getApplicationSupportDirectory()).path}/$fileName"'));
     }
-    expect(File("$_main/kotlin/me/cvjd/cashcaval/CashcavalNotificationListener.kt").readAsStringSync(),
-        contains('const val PREFS = "CashcavalNotificationQueue"'));
+    String store = File("$_main/kotlin/me/cvjd/cashcaval/NotificationStore.kt").readAsStringSync();
+    // Android leaves this folder out by itself.
+    expect(store, contains('File(app.noBackupFilesDir, "notifications")'));
+    // The file of versions up to 7.3.0, until the app has moved it there.
+    expect(store, contains('const val PREFS = "CashcavalNotificationQueue"'));
   });
 }

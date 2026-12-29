@@ -201,7 +201,7 @@ class Device:
         self.shell("rm /data/local/tmp/prefs.xml /data/local/tmp/showcase.sqlite")
         file.unlink()
         # The notifications that the app has seen before, of every app.
-        self.as_app("rm -f shared_prefs/CashcavalNotificationQueue.xml")
+        self.as_app("rm -f no_backup/notifications/*.json")
 
     def start(self, wait=2.0):
         self.shell(f"am start -n {APP}/.MainActivity")

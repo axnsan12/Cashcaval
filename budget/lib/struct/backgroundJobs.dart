@@ -16,11 +16,22 @@ const String backgroundTaskNotifications = "notifications";
 const String backgroundTaskBank = "bank";
 const String backgroundTaskSync = "storageSync";
 
-// Schedules periodic tasks. The job of a sync runs its task over it in the UI, when the UI is in memory.
+// Schedules periodic tasks. The jobs of a sync and of the notifications run their tasks over it in the UI, when the UI is
+// in memory.
 const MethodChannel backgroundScheduleChannel = MethodChannel("me.cvjd.cashcaval/backgroundSchedule");
 
 // A task can return whether the job has to run again, which StorageSync.kt goes by.
 typedef BackgroundTask = Future<Object?> Function();
+
+final Map<String, BackgroundTask> _uiTasks = {};
+
+// Lets the job of `task` run `run` in the UI.
+void runBackgroundTaskInUi(String task, BackgroundTask run) {
+  _uiTasks[task] = run;
+  backgroundScheduleChannel.setMethodCallHandler(
+    (call) async => call.method == "run" ? await _uiTasks[call.arguments]?.call() : null,
+  );
+}
 
 // Asks the job for its task, runs the matching entry of `tasks`, and reports whether it finished.
 // An unknown task finishes at once.

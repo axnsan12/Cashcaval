@@ -39,6 +39,6 @@ class FakeBridge implements NotificationBridge {
   Future<List<CapturedNotification>> samples(String package) async =>
       [for (CapturedNotification n in kept) if (n.package == package) n];
   @override
-  Stream<CapturedNotification> get queued => const Stream.empty();
+  Stream<void> get queued => const Stream.empty();
 }
 
