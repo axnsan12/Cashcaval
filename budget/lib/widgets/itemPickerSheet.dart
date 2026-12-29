@@ -37,6 +37,8 @@ class ItemPickerConfig<T> {
     required this.onSelect,
     this.subtitle,
     this.multiSelect = true,
+    this.getPartly,
+    this.showsSelection = true,
     this.getMarkColor,
     this.getAvatar,
     this.getEndInfo,
@@ -67,6 +69,11 @@ class ItemPickerConfig<T> {
   // Toggles the item of a multi-select list, or picks the item of a single-select list.
   final void Function(T item) onSelect;
   final bool multiSelect;
+  // Whether some but not all of what a multi-select list stands for has the item. Its box shows a dash.
+  final bool Function(T item)? getPartly;
+  // Whether a multi-select list has Done and the chips of the selected items. Without them, the caller has a button of its
+  // own.
+  final bool showsSelection;
   // The color of a row's radio button or checkbox. Null draws it in the theme's colors.
   final Color? Function(T item)? getMarkColor;
   final Widget? Function(T item)? getAvatar;
@@ -268,7 +275,7 @@ class _ItemPickerSheetState<T> extends State<ItemPickerSheet<T>> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (c.multiSelect && selected.isNotEmpty) ...[
+          if (c.multiSelect && c.showsSelection && selected.isNotEmpty) ...[
             const SizedBox(height: 10),
             Row(
               children: [
@@ -310,7 +317,7 @@ class _ItemPickerSheetState<T> extends State<ItemPickerSheet<T>> {
               ],
             ),
           ],
-          if (c.multiSelect && searching && active.isNotEmpty)
+          if (c.multiSelect && c.showsSelection && searching && active.isNotEmpty)
             Padding(
               padding: const EdgeInsetsDirectional.only(top: 8, start: _inset),
               child: GestureDetector(
@@ -470,7 +477,7 @@ class _ItemPickerSheetState<T> extends State<ItemPickerSheet<T>> {
                 padding: EdgeInsetsDirectional.zero,
               ),
             ),
-            if (c.multiSelect) ...[
+            if (c.multiSelect && c.showsSelection) ...[
               const SizedBox(width: 10),
               Button(
                 key: const ValueKey("picker-done"),
@@ -546,6 +553,7 @@ class _ItemPickerSheetState<T> extends State<ItemPickerSheet<T>> {
   }) {
     T item = hit.item;
     bool isSelected = c.getSelected(item);
+    bool isPartly = !isSelected && c.getPartly?.call(item) == true;
     String label = c.getLabel(item);
     String? end = c.getEndInfo?.call(item);
     String? description = c.getDescription?.call(item);
@@ -592,11 +600,17 @@ class _ItemPickerSheetState<T> extends State<ItemPickerSheet<T>> {
                 child: besideLabel(
                   _drawnPart(
                     Icon(
-                      isSelected ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+                      isPartly
+                          ? Icons.indeterminate_check_box_rounded
+                          : isSelected
+                              ? Icons.check_box_rounded
+                              : Icons.check_box_outline_blank_rounded,
                       // Draws a box as wide as a radio button.
                       size: 24,
                       color: markColor ??
-                          (isSelected ? scheme.primary : getColor(context, "textLight")),
+                          (isSelected || isPartly
+                              ? scheme.primary
+                              : getColor(context, "textLight")),
                     ),
                     emptySides: 3,
                   ),

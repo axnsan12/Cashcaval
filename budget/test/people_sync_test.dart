@@ -312,6 +312,19 @@ void main() {
       });
     }
 
+    test('a tag that one takes off stays off an item that the other changes', () async {
+      await start("random");
+      await changeLabelsOf(a.db, ["i1", "i2"], remove: [(LabelKind.tag, await label(a, "#lisbon"))]);
+      now = now.add(const Duration(minutes: 1));
+      await b.db.customStatement(
+          "UPDATE transactions SET amount = -5, date_time_modified = ? WHERE transaction_pk = 'i1'",
+          [now.millisecondsSinceEpoch ~/ 1000]);
+      await settle();
+      expect((await receiptNote(a)).note, "Tram");
+      expect(await notes(a), {"i1": NoteState("", {}), "i2": NoteState("Cake", {})});
+      expect((await a.db.getTransactionFromPk("i1")).amount, -5);
+    });
+
     for (bool deviceBFirst in [true, false]) {
       test('items keep the tag of a receipt that one made one payment of, with '
           '${deviceBFirst ? "the items" : "the payment"} sent first', () async {

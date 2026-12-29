@@ -78,6 +78,11 @@ const List<CashcavalChange> nextVersionChanges = [
     "changelog-labels-in-notes-description",
     Icons.label_rounded,
   ),
+  CashcavalChange(
+    "changelog-bulk-labels",
+    "changelog-bulk-labels-description",
+    Icons.checklist_rounded,
+  ),
 ];
 
 /// The releases after [cashewComparisonVersion] that have cards, newest first.

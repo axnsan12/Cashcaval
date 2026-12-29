@@ -346,6 +346,8 @@ void main() {
       "date",
       "title",
       "note",
+      "tags",
+      "people",
       "Category",
       "amount",
       "account",
@@ -410,6 +412,8 @@ void main() {
         "date",
         "title",
         "note",
+        "tags",
+        "people",
         "Category",
         "amount",
         "goal"

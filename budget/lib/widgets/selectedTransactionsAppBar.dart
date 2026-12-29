@@ -5,12 +5,17 @@ import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/editBudgetPage.dart';
 import 'package:budget/pages/editObjectivesPage.dart';
 import 'package:budget/pages/editWalletsPage.dart';
+import 'package:budget/struct/localBackups.dart';
+import 'package:budget/struct/labels.dart';
+import 'package:budget/struct/labelNotes.dart';
 import 'package:budget/struct/bulkEdit.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/listenableSelector.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionCurrency.dart';
+import 'package:budget/widgets/setNoteSheet.dart';
+import 'package:budget/widgets/bulkLabelsSheet.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
@@ -22,7 +27,6 @@ import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/outlinedButtonStacked.dart';
 import 'package:budget/widgets/selectAmount.dart';
 import 'package:budget/widgets/tappable.dart';
-import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
 import 'package:budget/widgets/transactionEntry/transactionLabel.dart';
@@ -513,6 +517,8 @@ enum EditSelectedTransactionsAction {
   date,
   title,
   note,
+  tags,
+  people,
   category,
   amount,
   account,
@@ -578,6 +584,10 @@ Future editSelectedTransactions(BuildContext context, String pageID,
       return editSelectedTransactionsTitle(context, pageID, transactionPks);
     case EditSelectedTransactionsAction.note:
       return editSelectedTransactionsNote(context, pageID, transactionPks);
+    case EditSelectedTransactionsAction.tags:
+      return editSelectedTransactionsLabels(context, pageID, transactionPks, LabelKind.tag);
+    case EditSelectedTransactionsAction.people:
+      return editSelectedTransactionsLabels(context, pageID, transactionPks, LabelKind.person);
     case EditSelectedTransactionsAction.category:
       return editSelectedTransactionsCategory(context, pageID, transactionPks);
     case EditSelectedTransactionsAction.amount:
@@ -721,54 +731,43 @@ Future editSelectedTransactionsTitle(BuildContext context, String pageID,
   );
 }
 
-// Replaces the note of every transaction. The field starts with the note the transactions share,
-// if they share one. An empty note changes nothing.
+// Replaces the note of every transaction, with its tags and people. An empty note changes nothing.
 Future editSelectedTransactionsNote(BuildContext context, String pageID,
     List<String> transactionPks) async {
   List<Transaction> transactions =
       await database.getTransactionsFromPk(transactionPks);
   if (transactions.length <= 0) return;
-  TextEditingController noteController = TextEditingController(
-      text: withSpaceAfterLastLink(
-          sharedValue(transactions.map((t) => t.note)) ?? ""));
+  String? sharedNote = sharedValue(transactions.map((t) => t.note));
+  Set<String> offWords = {};
+  if (sharedNote != null) {
+    for (String pk in transactionPks) {
+      offWords.addAll(await offWordsOfRow(database, pk));
+    }
+  }
+  // What all of them have, for a box that starts without their notes.
+  Future<List<String>> sharedPks(LabelKind kind) async => sharedNote != null
+      ? []
+      : [
+          for (MapEntry<String, int> label
+              in (await countLabelsOf(kind, transactionPks)).entries)
+            if (label.value == transactions.length) label.key,
+        ];
+  List<String> tagPks = await sharedPks(LabelKind.tag);
+  List<String> personPks = await sharedPks(LabelKind.person);
+  if (!context.mounted) return;
 
   dynamic result = await openBottomSheet(
     context,
     popupWithKeyboard: true,
-    PopupFramework(
-      title: "set-note".tr(),
-      child: Column(
-        children: [
-          TextInput(
-            labelText: "notes-placeholder".tr(),
-            icon: appStateSettings["outlinedIcons"]
-                ? Icons.sticky_note_2_outlined
-                : Icons.sticky_note_2_rounded,
-            padding: EdgeInsetsDirectional.zero,
-            controller: noteController,
-            keyboardType: TextInputType.multiline,
-            maxLines: null,
-            minLines: 3,
-            autoFocus: true,
-          ),
-          SizedBox(
-            height: 15,
-          ),
-          Button(
-            label: "set-note".tr(),
-            onTap: () {
-              popRoute(context, true);
-            },
-          ),
-        ],
-      ),
+    SetNoteSheet(
+      transactions: transactions,
+      sharedNote: sharedNote,
+      sharedOffWords: offWords,
+      sharedTagPks: tagPks,
+      sharedPersonPks: personPks,
     ),
   );
-
-  String note = noteController.text.trim();
-  if (result != true || note == "") return;
-
-  await database.changeTransactionsNote(transactions, note);
+  if (result != true) return;
 
   finishEditSelectedTransactions(
     pageID,
@@ -777,6 +776,45 @@ Future editSelectedTransactionsNote(BuildContext context, String pageID,
         : Icons.sticky_note_2_rounded,
     title: "changed-note".tr(),
     count: transactions.length,
+  );
+}
+
+// Adds tags or people to every transaction and takes others off, in their notes.
+Future editSelectedTransactionsLabels(BuildContext context, String pageID,
+    List<String> transactionPks, LabelKind kind) async {
+  List<String> pks = [
+    for (Transaction t in await database.getTransactionsFromPk(transactionPks))
+      t.transactionPk
+  ];
+  if (pks.isEmpty) return;
+  List<Label> labels = await labelSpecOf(kind).store.getAll();
+  Map<String, int> counts = await countLabelsOf(kind, pks);
+  Map<String, ({int receipts, int items})> receipts =
+      await receiptsWithLabels(database, kind, pks);
+  if (!context.mounted) return;
+  BulkLabels? chosen = await openBulkLabelsSheet(context,
+      kind: kind,
+      labels: labels,
+      counts: counts,
+      count: pks.length,
+      receipts: receipts);
+  if (chosen == null) return;
+  if (pks.length >= safetySnapshotDeleteThreshold) {
+    await createSafetySnapshot(SafetySnapshotReason.tags);
+  }
+  LabelsChange change = await applyBulkLabels(kind, pks, chosen);
+  finishEditSelectedTransactions(
+    pageID,
+    icon: editSelectedTransactionsIcon(kind == LabelKind.tag
+        ? EditSelectedTransactionsAction.tags
+        : EditSelectedTransactionsAction.people),
+    title: (kind == LabelKind.tag ? "changed-tags" : "changed-people").tr(),
+    count: change.changed,
+    note: change.full == 0
+        ? null
+        : change.full == 1
+            ? "one-note-full".tr()
+            : "n-notes-full".tr(args: [change.full.toString()]),
   );
 }
 
@@ -1233,6 +1271,10 @@ IconData editSelectedTransactionsIcon(EditSelectedTransactionsAction action) {
       return outlined
           ? Icons.sticky_note_2_outlined
           : Icons.sticky_note_2_rounded;
+    case EditSelectedTransactionsAction.tags:
+      return outlined ? tagSpec.outlinedIcon : tagSpec.icon;
+    case EditSelectedTransactionsAction.people:
+      return outlined ? personSpec.outlinedIcon : personSpec.icon;
     case EditSelectedTransactionsAction.category:
       return outlined ? Icons.category_outlined : Icons.category_rounded;
     case EditSelectedTransactionsAction.amount:
@@ -1258,6 +1300,10 @@ String editSelectedTransactionsLabel(EditSelectedTransactionsAction action) {
       return "title".tr();
     case EditSelectedTransactionsAction.note:
       return "note".tr();
+    case EditSelectedTransactionsAction.tags:
+      return tagSpec.titleKey.tr();
+    case EditSelectedTransactionsAction.people:
+      return personSpec.titleKey.tr();
     case EditSelectedTransactionsAction.category:
       return "category".tr().capitalizeFirst;
     case EditSelectedTransactionsAction.amount:

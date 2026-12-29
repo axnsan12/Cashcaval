@@ -637,3 +637,92 @@ Future<void> _writeRelinked(FinanceDatabase db, List<EntryNotes> entries) async 
   }
   await writeEntryNotes(db, entries, modifiedAt: DateTime.now());
 }
+
+// Returns how many receipts, and how many items of them, lose a tag or a person when it is taken off the transactions
+// `transactionPks`, by its key. Counts the receipts whose note has the word and of which only some items are among them.
+Future<Map<String, ({int receipts, int items})>> receiptsWithLabels(
+  FinanceDatabase db,
+  LabelKind kind,
+  Iterable<String> transactionPks,
+) async {
+  Set<String> selected = transactionPks.toSet();
+  LabelNames names = await LabelNames.load(db);
+  Map<String, ({int receipts, int items})> found = {};
+  for (EntryNotes entry in await loadEntryNotes(db, transactionPks: selected)) {
+    if (!entry.isReceipt || entry.rows.every((row) => selected.contains(row.transactionPk))) continue;
+    for (String pk in pksOfLinks(kind, names.linksOf(entry.sharedNote, entry.sharedOff))) {
+      var (receipts: int receipts, items: int items) = found[pk] ?? (receipts: 0, items: 0);
+      found[pk] = (receipts: receipts + 1, items: items + entry.rows.length);
+    }
+  }
+  return found;
+}
+
+// What a change of the labels of several transactions did.
+class LabelsChange {
+  const LabelsChange({required this.changed, required this.full});
+  // The transactions that changed. A receipt counts once.
+  final int changed;
+  // The ones without room for a word in their note. They stay as they are.
+  final int full;
+}
+
+// Adds tags and people to the transactions `transactionPks` and takes others off them, in their notes (§4.9). What every
+// item of a receipt gets goes into the note of the receipt.
+Future<LabelsChange> changeLabelsOf(
+  FinanceDatabase db,
+  Iterable<String> transactionPks, {
+  List<(LabelKind, Label)> add = const [],
+  List<(LabelKind, Label)> remove = const [],
+}) => db.transaction(() async {
+  Set<String> selected = transactionPks.toSet();
+  List<EntryNotes> entries = await loadEntryNotes(db, transactionPks: selected);
+  LabelNames before = await LabelNames.load(db);
+  remove = [for (var (LabelKind kind, Label label) in remove) (kind, storedLabel(before, label) ?? label)];
+  int full = 0;
+  for (EntryNotes entry in entries) {
+    List<RowNote> rows = [for (RowNote row in entry.rows) if (selected.contains(row.transactionPk)) row];
+    for (var (LabelKind kind, Label label) in remove) {
+      String sigil = labelSpecOf(kind).sigil;
+      String key = labelKey(label.name);
+      if (_counts(entry.sharedNote, entry.sharedOff, sigil + key)) {
+        entry.sharedNote = withoutNoteWord(entry.sharedNote, sigil, key);
+      }
+      for (RowNote row in rows) {
+        if (_counts(row.note, row.off, sigil + key)) row.note = withoutNoteWord(row.note, sigil, key);
+      }
+    }
+    bool hasRoom = true;
+    for (var (LabelKind kind, Label label) in add) {
+      String sigil = labelSpecOf(kind).sigil;
+      String id = sigil + labelKey(label.name);
+      if (_counts(entry.sharedNote, entry.sharedOff, id)) continue;
+      if (entry.isReceipt && rows.length == entry.rows.length) {
+        String? next = withNoteWord(entry.sharedNote, sigil, label.name, limit: NOTE_LIMIT);
+        if (next == null) {
+          hasRoom = false;
+        } else {
+          entry.sharedNote = next;
+          entry.sharedOff = {...entry.sharedOff}..remove(id);
+        }
+        continue;
+      }
+      for (RowNote row in rows) {
+        String? next = withNoteWord(row.note, sigil, label.name, limit: NOTE_LIMIT);
+        if (next == null) {
+          hasRoom = false;
+        } else {
+          row.note = next;
+          row.off = {...row.off}..remove(id);
+        }
+      }
+    }
+    if (!hasRoom) full++;
+  }
+  LabelNames names = await LabelNames.load(db);
+  for (EntryNotes entry in entries) {
+    entry.relink(names);
+  }
+  await writeEntryNotes(db, entries, modifiedAt: DateTime.now());
+  return LabelsChange(changed: entries.where((entry) => entry.changed).length, full: full);
+});

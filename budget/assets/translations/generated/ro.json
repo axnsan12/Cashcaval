@@ -4082,6 +4082,19 @@
   "labels-from-notes-merged": "Dubluri unite",
   "labels-from-notes-full": "Etichete scoase, notiță plină",
   "old-notes-unread": "Etichetele din notițele vechi nu au putut fi citite, așa că acest dispozitiv nu se poate sincroniza. Copiile de rezervă merg în continuare. Repornește aplicația ca să încerci din nou. Dacă tot nu merge, scrie la {}.",
+  "one-transaction-selected": "O tranzacție selectată",
+  "n-transactions-selected": "{} tranzacții selectate",
+  "apply-to-one-transaction": "Aplică la o tranzacție",
+  "apply-to-n-transactions": "Aplică la {} tranzacții",
+  "changed-tags": "Etichete modificate",
+  "changed-people": "Persoane modificate",
+  "one-note-full": "O notiță este plină",
+  "n-notes-full": "{} notițe sunt pline",
+  "label-off-whole-receipt": "{} se scoate de pe întregul bon: {} articole",
+  "label-off-whole-receipts": "{} se scoate de pe bonuri întregi: {} bonuri, {} articole",
+  "set-note-replaces": "Înlocuiește {} notițe diferite, cu etichetele și persoanele lor.",
   "changelog-labels-in-notes": "Etichete și persoane în notițe",
-  "changelog-labels-in-notes-description": "Etichetele și persoanele unei tranzacții sunt #etichetele și @persoanele din notiță. Când scrii una, ea este creată. Notițele vechi sunt citite o dată după actualizare, etichetele cu același nume devin una, iar redenumirea sau ștergerea unei etichete poate schimba notițele."
+  "changelog-labels-in-notes-description": "Etichetele și persoanele unei tranzacții sunt #etichetele și @persoanele din notiță. Când scrii una, ea este creată. Notițele vechi sunt citite o dată după actualizare, etichetele cu același nume devin una, iar redenumirea sau ștergerea unei etichete poate schimba notițele.",
+  "changelog-bulk-labels": "Etichetele mai multor tranzacții",
+  "changelog-bulk-labels-description": "Selectează tranzacții și apasă Editează ca să le adaugi sau să le scoți etichete și persoane. Și Setează nota are acum etichetele și persoanele."
 }

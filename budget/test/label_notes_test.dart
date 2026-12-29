@@ -194,6 +194,44 @@ void main() {
     });
   });
 
+  group('several transactions', () {
+    test('get a tag, lose another, and a turned-off word counts again', () async {
+      await transaction("t1", "Lunch #kfc");
+      await transaction("t2", "#work");
+      await transaction("t3", "Off #work");
+      await turnOffNotes(db, ["t3"]);
+      LabelsChange change = await changeLabelsOf(db, ["t1", "t2", "t3"],
+          add: [(LabelKind.tag, await label("#work"))], remove: [(LabelKind.tag, await label("#kfc"))]);
+      expect((change.changed, change.full), (2, 0));
+      expect(await noteOf("t1"), NoteState("Lunch #work", {"#work"}, <String>{}));
+      expect(await noteOf("t2"), NoteState("#work", {"#work"}, <String>{}));
+      expect(await noteOf("t3"), NoteState("Off #work", {"#work"}, <String>{}));
+    });
+
+    test('stay as they are when their note is full', () async {
+      await transaction("t1", "x" * NOTE_LIMIT);
+      await transaction("t2", "#work");
+      LabelsChange change =
+          await changeLabelsOf(db, ["t1", "t2"], add: [(LabelKind.tag, await label("#work"))]);
+      expect((change.changed, change.full), (0, 1));
+      expect((await noteOf("t1")).labels, isEmpty);
+    });
+
+    test('a receipt gets the tag of all its items in its own note, and one item in that of the item', () async {
+      await transaction("t1", "#work #home");
+      String pk = await receipt("Dinner");
+      List<String> items = await itemsOfReceipt(pk);
+      await changeLabelsOf(db, items, add: [(LabelKind.tag, await label("#work"))]);
+      await changeLabelsOf(db, [items[1]], add: [(LabelKind.tag, await label("#home"))]);
+      expect(await receiptNote(pk), NoteState("Dinner #work", <String>{}));
+      expect(await noteOf(items[0]), NoteState("", {"#work"}, <String>{}));
+      expect(await noteOf(items[1]), NoteState("#home", {"#work", "#home"}, <String>{}));
+      await changeLabelsOf(db, [items[0]], remove: [(LabelKind.tag, await label("#work"))]);
+      expect(await receiptNote(pk), NoteState("Dinner", <String>{}));
+      expect((await noteOf(items[1])).labels, {"#home"});
+    });
+  });
+
   group('receipts', () {
     test('a saved receipt names its tags in its own note and those of its items', () async {
       String pk = await receipt("Dinner #lisbon", b: "Cake for @ana");
