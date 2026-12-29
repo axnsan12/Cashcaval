@@ -4096,5 +4096,12 @@
   "changelog-labels-in-notes": "Etichete și persoane în notițe",
   "changelog-labels-in-notes-description": "Etichetele și persoanele unei tranzacții sunt #etichetele și @persoanele din notiță. Când scrii una, ea este creată. Notițele vechi sunt citite o dată după actualizare, etichetele cu același nume devin una, iar redenumirea sau ștergerea unei etichete poate schimba notițele.",
   "changelog-bulk-labels": "Etichetele mai multor tranzacții",
-  "changelog-bulk-labels-description": "Selectează tranzacții și apasă Editează ca să le adaugi sau să le scoți etichete și persoane. Și Setează nota are acum etichetele și persoanele."
+  "changelog-bulk-labels-description": "Selectează tranzacții și apasă Editează ca să le adaugi sau să le scoți etichete și persoane. Și Setează nota are acum etichetele și persoanele.",
+  "first-sync": "Prima sincronizare",
+  "downloading": "Se descarcă",
+  "saving-on-this-device": "Se salvează pe acest dispozitiv",
+  "uploading": "Se încarcă",
+  "continue-in-background": "Continuă în fundal",
+  "changelog-first-sync": "Prima sincronizare pe un dispozitiv nou",
+  "changelog-first-sync-description": "Aplicația așteaptă până când sosesc datele de pe celelalte dispozitive"
 }

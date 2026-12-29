@@ -63,6 +63,10 @@ class SyncResult {
   final bool settingsPending;
 }
 
+// What a sync is doing: it downloads a file of another device, writes its data into the database, or uploads a file of its
+// own.
+enum SyncStep { downloading, saving, uploading }
+
 class DeviceSync {
   DeviceSync(
     this.storage, {
@@ -74,6 +78,7 @@ class DeviceSync {
     this.tables,
     this.beforeApplying,
     this.takeSettings,
+    this.onStep,
     DateTime Function()? clock,
   }) : clock = clock ?? DateTime.now;
 
@@ -92,6 +97,8 @@ class DeviceSync {
   // of its own, whose settings another new device could take. With it, the sync reads the newest file of every device
   // again.
   final Future<void> Function(String settingsJSON)? takeSettings;
+  // Runs at the start of each step. With several devices, downloading and saving take turns.
+  final void Function(SyncStep step)? onStep;
   final DateTime Function() clock;
 
   // Runs one sync. `openShared` opens the database of another device. `snapshotLocal` returns a copy of this device's
@@ -144,6 +151,14 @@ class _Run {
 
   Future<void> _save() => sync.saveState(state);
 
+  SyncStep? _lastStep;
+
+  void _step(SyncStep step) {
+    if (step == _lastStep) return;
+    _lastStep = step;
+    sync.onStep?.call(step);
+  }
+
   void _checkCancelled() {
     if (shouldCancel?.call() == true) throw SyncCancelledException();
   }
@@ -183,6 +198,8 @@ class _Run {
       for (String device in others) {
         await _mergeDevice(device);
       }
+      // Nothing more comes from the server. This device still sends its own changes.
+      if (_readError != null) _step(SyncStep.uploading);
       if (removeDevice != null) {
         if (_readError != null) throw _readError!;
         SyncedDevice? device = state.devices[removeDevice];
@@ -263,6 +280,7 @@ class _Run {
   // of them are still to be compared.
   Future<bool> _merge(Uint8List database, {DateTime? writtenAt}) async {
     _checkCancelled();
+    _step(SyncStep.saving);
     FinanceDatabase other = await openShared(database);
     try {
       int skippedRows = 1;
@@ -295,6 +313,7 @@ class _Run {
   Future<List<RemoteFile>?> _mergeSharedDatabases(SharedDatabaseFolder shared) async {
     List<RemoteFile> databases = SharedDatabaseFolder.databasesIn(await shared.remote.listFiles());
     for (RemoteFile file in databases) {
+      _step(SyncStep.downloading);
       Uint8List database = await shared.remote.download(file.id);
       String? problem = databaseFileProblem(database);
       if (problem != null) {
@@ -326,6 +345,7 @@ class _Run {
 
       Uint8List bytes;
       try {
+        _step(SyncStep.downloading);
         bytes = await storage.read(name);
       } on MissingSyncFile {
         continue;
@@ -384,6 +404,7 @@ class _Run {
 
   // Writes a file with all the data of this device, and deletes the ones before the last two.
   Future<void> _publish() async {
+    _step(SyncStep.uploading);
     late List<SentVersion> sent;
     Uint8List database = await snapshotLocal((snapshot) {
       sent = takeUnsentVersions(snapshot, _clockError ?? 0);

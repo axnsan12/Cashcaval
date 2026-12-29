@@ -130,6 +130,34 @@ void main() {
     });
   });
 
+  test("a sync tells its steps, and only the ones that it takes", () async {
+    Device a = device("a"), b = device("b"), c = device("c");
+    Future<List<SyncStep>> steps(Device device) async {
+      List<SyncStep> steps = [];
+      await device.sync(bed.remote, onStep: steps.add);
+      return steps;
+    }
+
+    expect(await steps(a), [SyncStep.uploading]);
+    expect(await steps(b), [SyncStep.downloading, SyncStep.saving, SyncStep.uploading]);
+    expect(await steps(c), [
+      for (int i = 0; i < 2; i++) ...[SyncStep.downloading, SyncStep.saving],
+      SyncStep.uploading,
+    ]);
+    expect(await steps(c), isEmpty);
+
+    // The files of the others can't be read, so nothing is saved.
+    List<SyncStep> failed = [];
+    await expectLater(
+      // The first request lists the files, and the next three read one of each device.
+      device("d").sync(bed.remote, onStep: failed.add, wrap: (storage) => SteppedStorage(storage, (request) async {
+        if (request > 1 && request < 5) throw StateError("invented");
+      })),
+      throwsStateError,
+    );
+    expect(failed, [SyncStep.downloading, SyncStep.uploading]);
+  });
+
   test("a cancelled sync writes nothing", () async {
     Device a = device("a"), b = device("b");
     await a.addTransaction("t1", at(1));

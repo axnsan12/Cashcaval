@@ -23,6 +23,7 @@ import 'package:budget/struct/sync/syncStorage.dart';
 import 'package:budget/struct/sync/syncTriggers.dart' show scheduleBackgroundSync;
 import 'package:budget/struct/tidyLabels.dart'
     show OldNotesUnreadException, labelsFromNotesPending, tidyLabelsIfPending;
+import 'package:budget/pages/storage/firstSyncPopup.dart';
 import 'package:budget/pages/storage/storageFlow.dart' show allowLocalNetwork, reconnectStorage;
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/navigationFramework.dart';
@@ -346,6 +347,7 @@ Future<SyncResult> syncWithStorage(
   required bool Function() shouldCancel,
   String? removeDevice,
   bool removeUnreadable = false,
+  void Function(SyncStep step)? onStep,
 }) async {
   // The other devices take the data of this version for tidied, and drop a tag whose word isn't in the note. An error at
   // the start can have left the pass over the old notes undone.
@@ -367,6 +369,7 @@ Future<SyncResult> syncWithStorage(
     takeSettings: appStateSettings["shouldSyncSettings"] == true
         ? restoreSyncedSettings
         : null,
+    onStep: onStep,
   ).run(
     local: database,
     openShared: openSharedSyncDatabase,
@@ -422,6 +425,11 @@ Future<void> forgetRefusal() async {
   }
 }
 
+// Whether no sync with this storage has come to its end yet. Only a sync that ends stores its time, and another storage
+// forgets it. A restored backup makes a new device, which has written no file.
+bool _isFirstSync() =>
+    loadSyncState().written.isEmpty || sharedPreferences.getInt(storageSyncedAtPreference) == null;
+
 // Syncs with the storage, and shows the progress and the errors.
 Future<bool> _syncData(
     BuildContext context, String? removeDevice, bool removeUnreadable, bool quiet, bool byUser) async {
@@ -444,6 +452,7 @@ Future<bool> _syncData(
   canSyncData = false;
   Completer<void> running = _runningSync = Completer();
   FileStorage? files;
+  FirstSyncPopup? firstSync;
   try {
     SyncStorage storage;
     SyncRemote? sharedFolder;
@@ -475,12 +484,14 @@ Future<bool> _syncData(
     try {
       if (appDataClosed) return false;
       await _readBackgroundSync();
+      if (_isFirstSync()) firstSync = FirstSyncPopup(inBackground: !byUser);
       result = await syncWithStorage(
         storage,
         sharedFolder: sharedFolder,
         shouldCancel: () => requestSyncDataCancel,
         removeDevice: removeDevice,
         removeUnreadable: removeUnreadable,
+        onStep: firstSync?.onStep,
       );
     } finally {
       await syncLock.release();
@@ -525,6 +536,8 @@ Future<bool> _syncData(
     loadingProgressKey.currentState?.setProgressPercentage(0);
     return false;
   } catch (e) {
+    // The popup with the error takes its place.
+    firstSync?.close();
     print("Syncing error and failed: " + e.toString());
     // Expired credentials go to the caller, which signs in again.
     if ((e is drive.DetailedApiRequestError && e.status == 401) ||
@@ -566,6 +579,7 @@ Future<bool> _syncData(
     );
     return false;
   } finally {
+    firstSync?.close();
     files?.close();
     requestSyncDataCancel = false;
     loadingIndeterminateKey.currentState?.setVisibility(false);

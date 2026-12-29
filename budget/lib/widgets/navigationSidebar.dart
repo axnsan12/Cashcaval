@@ -2,6 +2,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/main.dart';
 import 'package:budget/pages/editCategoriesPage.dart';
 import 'package:budget/pages/exchangeRatesPage.dart';
+import 'package:budget/pages/storage/firstSyncPopup.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/struct/navBarIconsData.dart';
@@ -83,6 +84,18 @@ class NavigationSidebarState extends State<NavigationSidebar> {
   int selectedIndex = 0;
   bool isCalendarOpened = false;
 
+  @override
+  void initState() {
+    super.initState();
+    FirstSyncPopup.coversApp.addListener(refreshState);
+  }
+
+  @override
+  void dispose() {
+    FirstSyncPopup.coversApp.removeListener(refreshState);
+    super.dispose();
+  }
+
   void refreshState() {
     setState(() {});
   }
@@ -133,7 +146,8 @@ class NavigationSidebarState extends State<NavigationSidebar> {
                 start: MediaQuery.viewPaddingOf(context).left),
             child: IgnorePointer(
               ignoring: appStateSettings["hasOnboarded"] == false ||
-                  lockAppWaitForRestart == true,
+                  lockAppWaitForRestart == true ||
+                  FirstSyncPopup.coversApp.value,
               child: AnimatedOpacity(
                 duration: Duration(milliseconds: 500),
                 opacity: appStateSettings["hasOnboarded"] == false ||

@@ -303,6 +303,7 @@ class Device {
     Future<void> Function(int localDeletions)? beforeApplying,
     Future<void> Function()? beforeSave,
     Future<void> Function()? beforeSnapshot,
+    void Function(SyncStep step)? onStep,
   }) async {
     _runs++;
     remote?.devices.add(this);
@@ -323,6 +324,7 @@ class Device {
       tables: tables,
       beforeApplying: beforeApplying,
       takeSettings: takeSettings,
+      onStep: onStep,
     ).run(
       local: db,
       shouldCancel: shouldCancel,

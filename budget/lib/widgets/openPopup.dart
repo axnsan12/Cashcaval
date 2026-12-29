@@ -352,10 +352,13 @@ Future<T?> openPopupCustom<T extends Object?>(
   EdgeInsetsDirectional padding =
       const EdgeInsetsDirectional.symmetric(horizontal: 25, vertical: 20),
   BorderRadius? borderRadius,
+  // Whether pages from outside of the app wait until it is closed, see loadingPopupInFront.
+  bool isLoading = false,
   required Widget child,
 }) {
   return showGeneralDialog(
     context: context,
+    routeSettings: isLoading ? const RouteSettings(name: _loadingPopupRoute) : null,
     useRootNavigator: false,
     barrierDismissible: barrierDismissible,
     barrierColor: Colors.black.withOpacity(0.4),

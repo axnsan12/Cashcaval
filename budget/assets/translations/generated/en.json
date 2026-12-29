@@ -4096,5 +4096,12 @@
   "changelog-labels-in-notes": "Tags and People in Notes",
   "changelog-labels-in-notes-description": "The tags and people of a transaction are the #tags and @people in its note. Typing one creates it. Old notes are read once after the update, tags with the same name become one, and renaming or deleting a tag can change the notes.",
   "changelog-bulk-labels": "Tags of Several Transactions",
-  "changelog-bulk-labels-description": "Select transactions and tap Edit to add or remove their tags and people. Set Note has the tags and people of the note too."
+  "changelog-bulk-labels-description": "Select transactions and tap Edit to add or remove their tags and people. Set Note has the tags and people of the note too.",
+  "first-sync": "First Sync",
+  "downloading": "Downloading",
+  "saving-on-this-device": "Saving on this device",
+  "uploading": "Uploading",
+  "continue-in-background": "Continue in Background",
+  "changelog-first-sync": "First Sync on a New Device",
+  "changelog-first-sync-description": "The app waits until the data of your other devices is there"
 }

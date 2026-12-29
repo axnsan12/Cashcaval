@@ -14,6 +14,8 @@ class FakeFileStorage implements FileStorage {
   // The paths of the files that were written, in order.
   final List<String> writes = [];
   bool closed = false;
+  // Holds back every read until it completes.
+  Completer<void>? waitBeforeRead;
   // Holds back every write until it completes.
   Completer<void>? waitBeforeWrite;
   // Runs before a file is stored, such as a write of another device in the same moment.
@@ -43,6 +45,7 @@ class FakeFileStorage implements FileStorage {
   Future<Uint8List> read(String path, {void Function(int bytes)? onProgress}) async {
     _called();
     partsOfPath(path);
+    await waitBeforeRead?.future;
     Uint8List content = files[path] ?? (throw const StorageException(StorageProblem.missing, status: 404));
     onProgress?.call(content.length);
     return content;

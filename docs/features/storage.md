@@ -254,6 +254,18 @@ can't be read goes after a warning.
 **The first sync of a device** reads the newest file of every device and takes the settings of the newest one, before it
 writes a file of its own. When it stops before that, the next sync does it.
 
+A popup covers the app meanwhile (ST-19, `pages/storage/firstSyncPopup.dart`), because the data of a whole device can take
+seconds to write, and the user would look at a part of it:
+
+- It opens with the first download and closes when the sync ends. A device that finds no other device's file doesn't
+  show it. A sync that fails closes it and shows the reason.
+- It names the step: downloading, saving on this device, uploading.
+- "Continue in Background" closes it while the sync waits for the server, which can be slow or out of reach. While the
+  device writes the data, the button is off, and a popup that was closed comes back for that step. A change that the user
+  makes then waits until all of the data is written, and is lost when the app ends before that.
+- In a first sync that the app starts by itself, such as at its start, it covers only that step.
+- A sync counts as the first one again after a restored backup (§5.3) and with another storage (§7).
+
 ### 5.5 From the shared database
 
 Existing Drive users change over by updating:
@@ -658,6 +670,7 @@ change to a row.
 | ST-16 | The attachments of a transaction: uploaded, on their way and waiting |
 | ST-17 | An opened image, and a file that can't be opened |
 | ST-18 | The folders on the server, to pick one from |
+| ST-19 | The popup of the first sync (§5.4) |
 
 ST-07 and ST-08 differ from their mockups in one way: the link to the web app stays, below the devices. The sheet shows what the last sync saw, so it opens without a connection. The
 devices are hidden while sync is off.
@@ -665,7 +678,7 @@ devices are hidden while sync is off.
 ST-01 lists the storages that are built: Google Drive and WebDAV, then Local Folder with ST4 and S3 with ST5. For that
 reason ST-09 has a WebDAV button in the place of Other Storage until there is a second one. In ST-02, a user who is signed
 in to Google, or has files there, has a row for it below the buttons (ST-14). On the web, ST-01 leaves out Local Folder.
-ST-10 to ST-18 have no mockup.
+ST-10 to ST-19 have no mockup.
 
 ## 10. Risks
 
@@ -732,6 +745,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/test/`.
 | Google's tokens and the reasons of a failure (§7) | `struct/googleAuthClient.dart`, `struct/storage/storageErrorText.dart` | `google_auth_client_test.dart`, `storage_pages_test.dart` |
 | Syncs by themselves (§5.7) | `struct/sync/syncTriggers.dart`, `struct/sync/syncLock.dart`, `StorageSync.kt`, `SyncLock.kt`, `CashcavalBackgroundWorker.kt` | `sync_triggers_test.dart`, `sync_lock_test.dart` |
 | Storage screens (ST-01 to ST-04, ST-18) | `pages/accountsPage.dart`, `pages/storage/` | `storage_pages_test.dart` |
+| The popup of the first sync (§5.4, ST-19) | `pages/storage/firstSyncPopup.dart`, `struct/syncClient.dart` | `first_sync_popup_test.dart` |
 | Cloud backups (§8) | `struct/cloudBackups.dart`, `widgets/accountAndBackup.dart` | `cloud_backups_test.dart` |
 | Copying to another storage (§8, ST-10 to ST-12, ST-15) | `struct/storage/storageCopy.dart`, `struct/files/filesCopy.dart`, `struct/files/driveFilesLeft.dart`, `pages/storage/copyToStorage.dart` | `storage_copy_test.dart`, `files_copy_test.dart`, `storage_pages_test.dart` |
 | Keys, links and paths of files (§8) | `struct/files/namedFile.dart`, `struct/files/knownFiles.dart`, `database/namedFilesTable.dart` | `named_file_test.dart`, `named_files_sync_test.dart` |
