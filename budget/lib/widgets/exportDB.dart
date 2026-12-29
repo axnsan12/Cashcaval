@@ -19,16 +19,9 @@ Future saveDBFileToDevice({
     print("Error creating settings entry in the db: " + e.toString());
   }
 
-  DBFileInfo currentDBFileInfo = await getCurrentDBFileInfo();
-
-  List<int> dataStore = [];
-  await for (var data in currentDBFileInfo.mediaStream) {
-    dataStore.insertAll(dataStore.length, data);
-  }
-
   return await saveFile(
     boxContext: boxContext,
-    dataStore: dataStore,
+    dataStore: await readDatabaseSnapshot(),
     dataString: null,
     fileName: fileName,
     successMessage: "backup-saved-success".tr(),

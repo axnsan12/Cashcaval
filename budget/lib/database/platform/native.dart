@@ -83,9 +83,23 @@ Future<bool> canReadInBackground(FinanceDatabase db) async {
   return await db.connection.connectionData is DriftIsolate;
 }
 
-// Returns a consistent snapshot of the main database for backups, exports and sync uploads. `transform`
+// Returns a consistent snapshot of the main database for exports, uploaded backups and sync. `transform`
 // changes the snapshot before it is compacted, as Export to Cashew does.
-Future<DBFileInfo> getCurrentDBFileInfo(
+Future<Uint8List> readDatabaseSnapshot(
+        {void Function(CommonDatabase snapshot)? transform}) =>
+    _withSnapshot((snapshot) => snapshot.readAsBytes(), transform: transform);
+
+// Writes the snapshot to `target` without loading it, and returns once the disk has it.
+Future<void> writeDatabaseSnapshot(File target) => _withSnapshot((snapshot) async {
+      RandomAccessFile copy = await (await snapshot.copy(target.path)).open(mode: FileMode.append);
+      try {
+        await copy.flush();
+      } finally {
+        await copy.close();
+      }
+    });
+
+Future<T> _withSnapshot<T>(Future<T> Function(File snapshot) use,
     {void Function(CommonDatabase snapshot)? transform}) async {
   final Directory tempFolder = await getTemporaryDirectory();
   final File snapshot = File(p.join(tempFolder.path,
@@ -95,8 +109,7 @@ Future<DBFileInfo> getCurrentDBFileInfo(
     prepareExportSnapshot(sqlite.sqlite3.open(snapshot.path),
         database.localIndexes.map((index) => index.entityName),
         transform: transform);
-    Uint8List dbFileBytes = await snapshot.readAsBytes();
-    return DBFileInfo(dbFileBytes, Stream.value(List<int>.from(dbFileBytes)));
+    return await use(snapshot);
   } finally {
     await snapshot.delete();
   }

@@ -1,5 +1,6 @@
 // web.dart
 import 'dart:async';
+import 'dart:io' show File;
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
@@ -241,7 +242,7 @@ Future<FinanceDatabase> constructDb(String dbName,
 // Returns a snapshot of the main database for backups, exports and sync uploads. The copy is prepared
 // in memory, so the stored files stay untouched. `transform` changes the snapshot before it is
 // compacted, as Export to Cashew does.
-Future<DBFileInfo> getCurrentDBFileInfo(
+Future<Uint8List> readDatabaseSnapshot(
     {void Function(CommonDatabase snapshot)? transform}) async {
   _WebSqlite webSqlite = await _loadWebSqlite();
   const String snapshotPath = '/snapshot.sqlite';
@@ -252,12 +253,14 @@ Future<DBFileInfo> getCurrentDBFileInfo(
         webSqlite.sqlite3.open(snapshotPath, vfs: webSqlite.downloads.name),
         database.localIndexes.map((index) => index.entityName),
         transform: transform);
-    Uint8List dbFileBytes = _readFile(webSqlite.downloads, snapshotPath);
-    return DBFileInfo(dbFileBytes, Stream.value(dbFileBytes));
+    return _readFile(webSqlite.downloads, snapshotPath);
   } finally {
     webSqlite.downloads.xDelete(snapshotPath, 0);
   }
 }
+
+// The web build has no local backups.
+Future<void> writeDatabaseSnapshot(File target) => throw UnsupportedError("No files on the web");
 
 // Closes the connection to the main database, once its writes are in IndexedDB.
 Future<void> closeDefaultDB() async {

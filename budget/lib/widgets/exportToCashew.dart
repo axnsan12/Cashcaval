@@ -44,12 +44,9 @@ Future exportToCashew({required BuildContext boxContext}) async {
     } catch (e) {
       print("Error creating settings entry in the db: " + e.toString());
     }
-    DBFileInfo snapshot = await getCurrentDBFileInfo(
-      transform: prepareCashewExport,
-    );
     await saveFile(
       boxContext: boxContext,
-      dataStore: List<int>.from(snapshot.dbFileBytes),
+      dataStore: await readDatabaseSnapshot(transform: prepareCashewExport),
       dataString: null,
       fileName:
           "cashew-" + cleanFileNameString(DateTime.now().toString()) + ".sql",

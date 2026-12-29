@@ -22,12 +22,3 @@ void prepareExportSnapshot(CommonDatabase snapshot, Iterable<String> indexNames,
     snapshot.dispose();
   }
 }
-
-class DBFileInfo {
-  DBFileInfo(
-    this.dbFileBytes,
-    this.mediaStream,
-  );
-  var dbFileBytes;
-  Stream<List<int>> mediaStream;
-}

@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:budget/database/rowVersions.dart';
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/databaseGlobal.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -143,6 +144,21 @@ void main() {
     File file = File('${folder.path}/closed.sqlite');
     file.deleteSync();
     expect(file.existsSync(), isFalse);
+  });
+
+  test('a snapshot for a backup is written to its file, and leaves none behind', () async {
+    FinanceDatabase db = await constructDb("db");
+    database = db;
+    await db.into(db.wallets).insert(WalletsCompanion.insert(name: "Account", order: 0));
+    File target = File("${folder.path}/backups/copy.sqlite")..parent.createSync();
+    target.writeAsStringSync("an older file");
+    await writeDatabaseSnapshot(target);
+    expect(target.readAsBytesSync(), await readDatabaseSnapshot());
+    sqlite.Database copy = sqlite.sqlite3.open(target.path);
+    expect(copy.select("SELECT name FROM wallets").single["name"], "Account");
+    copy.close();
+    expect(folder.listSync().where((f) => f.path.contains("snapshot")), isEmpty);
+    await db.close();
   });
 
   test('both connections know the search functions', () async {

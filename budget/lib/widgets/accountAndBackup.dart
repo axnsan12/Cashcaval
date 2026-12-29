@@ -963,13 +963,13 @@ Future<void> createBackup(
   try {
     storage = await openStorage(interactive: silentBackup != true);
     CloudBackups backups = CloudBackups(storage);
-    DBFileInfo currentDBFileInfo = await getCurrentDBFileInfo();
+    Uint8List snapshot = await readDatabaseSnapshot();
 
     DateTime now = DateTime.now();
     String name = cloudBackupName(
         now, getCurrentDeviceName(), schemaVersionGlobal,
         manual: silentBackup != true);
-    await backups.upload(name, currentDBFileInfo.dbFileBytes);
+    await backups.upload(name, snapshot);
     if (deleteOldBackups) await backups.rotate(now);
 
     openSnackbar(

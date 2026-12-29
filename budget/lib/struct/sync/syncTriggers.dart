@@ -350,9 +350,9 @@ Future<void> _backUpWhenDue(JobStorage storage, bool Function() shouldStop) asyn
     return;
   }
   await backupSettings();
-  DBFileInfo copy = await getCurrentDBFileInfo();
+  Uint8List copy = await readDatabaseSnapshot();
   if (shouldStop()) return;
-  await backups.upload(cloudBackupName(now, getCurrentDeviceName(), schemaVersionGlobal), copy.dbFileBytes);
+  await backups.upload(cloudBackupName(now, getCurrentDeviceName(), schemaVersionGlobal), copy);
   await sharedPreferences.setInt(storageBackedUpAtPreference, now.millisecondsSinceEpoch);
   if (!shouldStop()) await backups.rotate(now);
 }

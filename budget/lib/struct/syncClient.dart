@@ -335,7 +335,7 @@ Future<FinanceDatabase> openSharedSyncDatabase(Uint8List bytes) async {
 // Returns a copy of the database for this device's sync file, with the settings stored in it.
 Future<Uint8List> snapshotForSync(void Function(CommonDatabase snapshot) prepare) async {
   await backupSettings();
-  return (await getCurrentDBFileInfo(transform: prepare)).dbFileBytes;
+  return readDatabaseSnapshot(transform: prepare);
 }
 
 // Merges the files of the other devices into the database, and writes one with this device's changes. See

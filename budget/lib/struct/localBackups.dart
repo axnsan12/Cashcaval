@@ -93,7 +93,6 @@ Future<void> storeSettingsForCopy() async {
 // beyond the limit.
 Future<LocalBackup> createLocalBackup({bool automatic = false}) async {
   await storeSettingsForCopy();
-  DBFileInfo snapshot = await getCurrentDBFileInfo();
   DateTime now = DateTime.now();
   File file = File(
     p.join(
@@ -106,7 +105,7 @@ Future<LocalBackup> createLocalBackup({bool automatic = false}) async {
           ".sqlite",
     ),
   );
-  await file.writeAsBytes(snapshot.dbFileBytes as Uint8List, flush: true);
+  await writeDatabaseSnapshot(file);
   await updateSettings(
     automatic ? "lastAutoLocalBackup" : "lastManualLocalBackup",
     now.toString(),
@@ -143,7 +142,6 @@ Future<LocalBackup?> createSafetySnapshot(SafetySnapshotReason reason) async {
   if (kIsWeb) return null;
   await storeSettingsForCopy();
   try {
-    DBFileInfo snapshot = await getCurrentDBFileInfo();
     File file = File(
       p.join(
         (await _localBackupsFolder()).path,
@@ -154,7 +152,7 @@ Future<LocalBackup?> createSafetySnapshot(SafetySnapshotReason reason) async {
             ".sqlite",
       ),
     );
-    await file.writeAsBytes(snapshot.dbFileBytes as Uint8List, flush: true);
+    await writeDatabaseSnapshot(file);
     await deleteOldLocalBackups();
     return LocalBackup(file: file, createdAt: DateTime.now(), reason: reason);
   } catch (e) {
