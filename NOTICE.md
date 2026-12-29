@@ -1,7 +1,7 @@
 # Third-party material
 
 Cashcaval's own code is licensed under the GPL-3.0 (see [LICENSE](LICENSE)). It is a fork of
-[Cashew](https://github.com/jameskokoska/Cashew) by James Kokoska, also GPL-3.0. The files below come
+[Cashew](https://github.com/jameskokoska/Cashew) by James, also GPL-3.0. The files below come
 from other authors and keep their own licences.
 
 ## Fonts (`budget/assets/fonts/`)

@@ -8,6 +8,7 @@ import 'package:budget/struct/languageMap.dart';
 import 'package:budget/struct/logging.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/cashcavalChangelog.dart';
+import 'package:budget/widgets/developerCredit.dart';
 import 'package:budget/widgets/moreIcons.dart';
 import 'package:budget/widgets/navigationSidebar.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -119,21 +120,13 @@ class AboutPageState extends State<AboutPage> {
                 horizontal: 13, vertical: 15),
             child: Column(
               children: [
-                TextFont(
-                  text: "lead-developer".tr(),
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  textAlign: TextAlign.center,
-                  maxLines: 5,
-                ),
-                TextFont(
-                  text: "Cristian Vîjdea",
-                  fontSize: 29,
-                  fontWeight: FontWeight.bold,
-                  textColor: Theme.of(context).colorScheme.onPrimaryContainer,
-                  textAlign: TextAlign.center,
-                  maxLines: 5,
-                ),
+                CreditRole("project-lead".tr()),
+                CreditName("Cristi"),
+                CreditContact("cashcaval@cvjd.me"),
+                CreditContact("github.com/axnsan12/Cashcaval"),
+                SizedBox(height: 15),
+                CreditRole("full-stack-developer".tr()),
+                CreditName("Claude", withMascot: true),
               ],
             ),
           ),
@@ -153,34 +146,9 @@ class AboutPageState extends State<AboutPage> {
                 horizontal: 13, vertical: 15),
             child: Column(
               children: [
-                TextFont(
-                  text: "based-on-cashew-by".tr(),
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  textAlign: TextAlign.center,
-                  maxLines: 5,
-                ),
-                TextFont(
-                  text: "James Kokoska",
-                  fontSize: 29,
-                  fontWeight: FontWeight.bold,
-                  textColor: Theme.of(context).colorScheme.onPrimaryContainer,
-                  textAlign: TextAlign.center,
-                  maxLines: 5,
-                ),
-                TextFont(
-                  text: "database-designer".tr() + ": YuYing",
-                  fontSize: 16,
-                  textAlign: TextAlign.center,
-                  maxLines: 5,
-                ),
-                TextFont(
-                  text: "github.com/jameskokoska/Cashew",
-                  fontSize: 16,
-                  textAlign: TextAlign.center,
-                  maxLines: 5,
-                  textColor: getColor(context, "textLight"),
-                ),
+                CreditRole("based-on-cashew-by".tr()),
+                CreditName("James"),
+                CreditContact("github.com/jameskokoska/Cashew"),
               ],
             ),
           ),

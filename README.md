@@ -1,7 +1,7 @@
 # Cashcaval
 
 Cashcaval is a budget and expense tracker for Android and the web. It is a fork of
-[Cashew](https://github.com/jameskokoska/Cashew) by James Kokoska, based on Cashew 5.4.3, the latest
+[Cashew](https://github.com/jameskokoska/Cashew) by James, based on Cashew 5.4.3, the latest
 version published as source. Cashcaval is an independent project, not affiliated with or endorsed
 by Cashew or its author.
 

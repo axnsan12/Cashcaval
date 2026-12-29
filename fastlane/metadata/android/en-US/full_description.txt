@@ -34,7 +34,7 @@ Good to know
 
 Backups and sync go to your own Google Drive or WebDAV server, never through a server of Cashcaval's. AI features are off until you turn them on, and use your own key. The app shows you what it will send before the first request of each kind. There are no analytics.
 
-Cashcaval is open source (GPL-3.0) and based on Cashew by James Kokoska. It's an independent project, not affiliated with or endorsed by Cashew or its author.
+Cashcaval is open source (GPL-3.0) and based on Cashew by James. It's an independent project, not affiliated with or endorsed by Cashew or its author.
 
 Guides and answers: https://cashcaval.cvjd.me
 Source code: https://github.com/axnsan12/Cashcaval
