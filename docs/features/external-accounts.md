@@ -4033,6 +4033,9 @@ work runs in place and lets the page draw before each query.
   which drains the queue, parses, writes rows, merges and matches. It then adds the transactions of
   accounts set to "Add directly" and posts a notification for each row it asks about (EA-17); the
   sheet of EA-47 opens with the app. A notification that arrives while a job runs makes another one follow it.
+- Dart acknowledges an entry last, once its row is in the database and the account's setting for new rows is applied.
+  When the app ends in between, the entry comes again: its source reference (§7.1.2) finds the row that is there, and the
+  setting is applied to a payment that has no link and no decision yet. So nothing is lost or doubled.
 - Some vendors stop background services to save battery. The notification setup links to Android's
   battery optimisation settings and explains why.
 

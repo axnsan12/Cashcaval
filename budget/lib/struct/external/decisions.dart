@@ -692,16 +692,19 @@ Future<String?> quickAddExternal(FinanceDatabase db, String externalTransactionP
   if (draft == null) return null;
   String? category = categoryPk ?? draft.categoryPk;
   if (category == null) return null;
-  String pk = await _insertTransaction(
-    db,
-    draft.toTransaction(
-      name: title,
-      categoryPk: category,
-      subCategoryPk: categoryPk != null ? subCategoryPk : draft.subCategoryPk,
-    ),
-  );
-  await recordCreated(db, externalTransactionPk, CashcavalEntryRef(transactionPk: pk), note: note);
-  return pk;
+  // In one step, because Android can end the background job that adds a payment, and it would add it again.
+  return db.transaction(() async {
+    String pk = await _insertTransaction(
+      db,
+      draft.toTransaction(
+        name: title,
+        categoryPk: category,
+        subCategoryPk: categoryPk != null ? subCategoryPk : draft.subCategoryPk,
+      ),
+    );
+    await recordCreated(db, externalTransactionPk, CashcavalEntryRef(transactionPk: pk), note: note);
+    return pk;
+  });
 }
 
 // Moves a transaction that Cashcaval has under another account into this one and links it ("Move to

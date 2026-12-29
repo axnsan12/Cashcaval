@@ -24,7 +24,10 @@ class NotificationFailuresFile {
   Future<void> write(String json) async {
     File file = await _file();
     await file.parent.create(recursive: true);
-    await file.writeAsString(json, flush: true);
+    // Takes the place of the old file in one step, because Android can end the app in the middle of a write.
+    File next = File("${file.path}.new");
+    await next.writeAsString(json, flush: true);
+    await next.rename(file.path);
   }
 
   Future<void> delete() async {

@@ -62,6 +62,19 @@ class MemoryDiagnostics implements NotificationDiagnostics {
       ];
 }
 
+// The app ends when the drain has recorded its first event of a kind.
+class _Ended implements Exception {}
+
+class _EndsAt implements NotificationDiagnostics {
+  _EndsAt(this.event);
+  final String event;
+
+  @override
+  Future<void> record(Map<String, Object?> recorded) async {
+    if (recorded["event"] == event) throw _Ended();
+  }
+}
+
 void main() {
   const String device = "phone-1";
   const String app = "com.northbank.app";
@@ -218,6 +231,47 @@ void main() {
           unorderedEquals(known ? [(-61.20, -12.0)] : [(-12.0, null), (null, -12.0)]));
     });
   }
+
+  // Android can end the app at any point of a drain. The listener then gives the notifications again.
+  for (ExternalNewRowAction action in [ExternalNewRowAction.addAtOnce, ExternalNewRowAction.ask]) {
+    for (String last in ["drain", "notification", "import", "newRows", "added", "asked"]) {
+      test('a payment is taken once, set to ${action.name}, when the app ends after "$last"', () async {
+        await setAction(action);
+        bridge.queue = [note(sample, DateTime(2026, 12, 3, 18, 41))];
+        bridge.dead = true;
+        try {
+          await drain(diagnostics: _EndsAt(last));
+        } on _Ended {
+          // Nothing runs after this in the real app, and what still runs here can't reach the listener.
+        }
+        expect(bridge.acked, isEmpty);
+        bridge.dead = false;
+        await drain();
+        await drain();
+        expect(bridge.acked, hasLength(1));
+        ExternalTransaction x = (await externalsOf(f.accountPk)).single;
+        List<Transaction> added = await (f.db.select(f.db.transactions)..where((t) => t.amount.equals(-23.40))).get();
+        if (action == ExternalNewRowAction.addAtOnce) {
+          expect(added, hasLength(1));
+          expect(await asks.waiting(), isEmpty);
+        } else {
+          expect(added, isEmpty);
+          expect(await asks.waiting(), [x.externalTransactionPk]);
+          expect(notifier.asked.toSet(), hasLength(1));
+        }
+      });
+    }
+  }
+
+  test('a payment that the user has put off isn\'t asked about again when its app repeats it', () async {
+    await setAction(ExternalNewRowAction.ask);
+    bridge.queue = [note(sample, DateTime(2026, 12, 3, 18, 41))];
+    await drain();
+    await asks.answered((await externalsOf(f.accountPk)).single.externalTransactionPk);
+    bridge.queue = [note(sample, DateTime(2026, 12, 3, 18, 45))];
+    await drain();
+    expect(await asks.waiting(), isEmpty);
+  });
 
   test('the same notification posted again within ten minutes makes one row', () async {
     bridge.queue = [

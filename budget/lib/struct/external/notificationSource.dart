@@ -363,7 +363,15 @@ Future<NotificationDrainResult> drainNotifications(
       );
     }
     ExternalSource source = listening.firstWhere((e) => e.$1.externalSourcePk == entry.key).$1;
-    DateTime started = DateTime.now().subtract(const Duration(seconds: 1));
+    // What came before. The listener gives a notification again only when the app ended before it acknowledged it, and
+    // the account's setting may not have been applied then. A notification that its app posts again has another id in its
+    // payload.
+    Map<String, ExternalSourceRow> before = await _rowsByRef(db, source.externalSourcePk, entry.value);
+    Set<String> unfinished = {
+      for (ParsedRow r in entry.value)
+        if (before[r.sourceId] case ExternalSourceRow row when row.rawPayload == jsonEncode(r.raw))
+          row.externalSourceRowPk,
+    };
     ExternalImportResult result = await importer.apply(
       ExternalImportRequest(
         accountPk: source.externalAccountFk,
@@ -372,13 +380,12 @@ Future<NotificationDrainResult> drainNotifications(
         parserId: "notification",
       ),
     );
-    await db.externalAccountsDao.recordSourceRun(
-      source.externalSourcePk,
-      status: ExternalSourceStatus.active,
-    );
-    await bridge.ack(idsBySource[entry.key]!);
-    if (diagnostics != null) {
-      await diagnostics.record({
+    try {
+      await db.externalAccountsDao.recordSourceRun(
+        source.externalSourcePk,
+        status: ExternalSourceStatus.active,
+      );
+      await diagnostics?.record({
         "event": "import",
         "source": source.externalSourcePk,
         "import": result.importPk,
@@ -386,26 +393,32 @@ Future<NotificationDrainResult> drainNotifications(
         "updated": result.updated,
         "deleted": result.deleted,
         "newTransactions": result.newTransactions,
+        if (unfinished.isNotEmpty) "again": unfinished.toList(),
         "rows": await _storedRows(db, source.externalSourcePk, entry.value),
       });
+      if (result.importPk == null && unfinished.isEmpty) continue;
+      await runMatchingForAccount(db, source.externalAccountFk);
+      newRows += await _actOnNewRows(
+        db,
+        source,
+        result.importPk,
+        {for (ExternalSourceRow r in before.values) r.externalSourceRowPk}.difference(unfinished),
+        unfinished,
+        asks,
+        templates,
+        diagnostics,
+      );
+    } finally {
+      // Comes last, because Android can end the app at any point. The notifications then come again, and the account's
+      // setting is still applied.
+      await bridge.ack(idsBySource[entry.key]!);
     }
-    if (result.importPk == null) continue;
-    await runMatchingForAccount(db, source.externalAccountFk);
-    newRows += await _actOnNewRows(
-      db,
-      source,
-      result.importPk!,
-      started,
-      asks,
-      templates,
-      diagnostics,
-    );
   }
   return NotificationDrainResult(read: read, newRows: newRows, failures: failed, ignored: ignored);
 }
 
-// Returns, for each row of an import, the stored row that now holds its reference.
-Future<List<Map<String, Object?>>> _storedRows(
+// Returns the stored rows with the references of the given ones, by reference.
+Future<Map<String, ExternalSourceRow>> _rowsByRef(
   FinanceDatabase db,
   String sourcePk,
   List<ParsedRow> rows,
@@ -414,9 +427,18 @@ Future<List<Map<String, Object?>>> _storedRows(
   List<ExternalSourceRow> stored = await (db.select(
     db.externalSourceRows,
   )..where((r) => r.externalSourceFk.equals(sourcePk) & r.sourceRef.isIn(refs))).get();
-  Map<String, ExternalSourceRow> byRef = {for (ExternalSourceRow r in stored) r.sourceRef: r};
+  return {for (ExternalSourceRow r in stored) r.sourceRef: r};
+}
+
+// Returns, for each row of an import, the stored row that now holds its reference.
+Future<List<Map<String, Object?>>> _storedRows(
+  FinanceDatabase db,
+  String sourcePk,
+  List<ParsedRow> rows,
+) async {
+  Map<String, ExternalSourceRow> byRef = await _rowsByRef(db, sourcePk, rows);
   return [
-    for (String ref in refs)
+    for (String ref in [for (ParsedRow r in rows) r.sourceId ?? ""])
       {
         "sourceRef": ref,
         "row": byRef[ref]?.externalSourceRowPk,
@@ -483,20 +505,24 @@ Future<Set<(String, String?)>> defaultCategoriesOf(
 // has a suggestion for, because Cashcaval may have it already. The setting applies once, to the first
 // notification of a payment, so a second app that reports it doesn't ask again. Leaves out a payment
 // that is linked, that the user decided on or that the clean slate holds, and one in a currency without a known
-// rate.
+// rate. `known` are the rows that this import only updated, and `unfinished` those of an earlier one after which the app
+// may have ended before it did this.
 // Returns how many external transactions the import started.
 Future<int> _actOnNewRows(
   FinanceDatabase db,
   ExternalSource source,
-  String importPk,
-  DateTime started,
+  String? importPk,
+  Set<String> known,
+  Set<String> unfinished,
   NewRowAsks? asks,
   Map<String, NotificationTemplate?> templates,
   NotificationDiagnostics? diagnostics,
 ) async {
   List<ExternalSourceRow> rows =
       await (db.select(db.externalSourceRows)..where(
-            (r) => r.externalImportFk.equals(importPk) & r.firstSeen.isBiggerOrEqualValue(started),
+            (r) =>
+                r.externalImportFk.equals(importPk ?? "") & r.externalSourceRowPk.isNotIn(known) |
+                r.externalSourceRowPk.isIn(unfinished),
           ))
           .get();
   Set<String> externals = {
@@ -519,7 +545,7 @@ Future<int> _actOnNewRows(
       for (ExternalSourceRow r in await (db.select(
         db.externalSourceRows,
       )..where((r) => r.externalTransactionFk.equals(pk))).get())
-        if (r.externalImportFk != importPk) r,
+        if (r.externalImportFk != importPk && !unfinished.contains(r.externalSourceRowPk)) r,
     ];
     if (earlier.isEmpty) fresh.add(pk);
     if (earlier.any((r) => notificationSources.contains(r.externalSourceFk))) notified.add(pk);

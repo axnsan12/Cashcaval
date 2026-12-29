@@ -11,6 +11,8 @@ class FakeBridge implements NotificationBridge {
   List<CapturedNotification> kept = [];
   bool access = true;
   bool capturing = false;
+  // Whether the app has ended, so that nothing reaches the listener.
+  bool dead = false;
 
   @override
   bool get available => true;
@@ -18,7 +20,9 @@ class FakeBridge implements NotificationBridge {
   Future<List<CapturedNotification>> pending() async =>
       [for (CapturedNotification n in queue) if (!acked.contains(n.id)) n];
   @override
-  Future<void> ack(List<String> ids) async => acked.addAll(ids);
+  Future<void> ack(List<String> ids) async {
+    if (!dead) acked.addAll(ids);
+  }
   @override
   Future<void> setAllowList(List<String> packages) async => allowList = packages;
   @override
