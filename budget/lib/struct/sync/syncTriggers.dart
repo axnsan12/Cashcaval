@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:budget/database/rowVersions.dart' show hasUnsentVersions;
 import 'package:budget/database/tables.dart';
+import 'package:budget/pages/activityPage.dart' show loadRecentlyDeletedTransactions;
 import 'package:budget/struct/backgroundJobs.dart';
 import 'package:budget/struct/backupRetention.dart';
 import 'package:budget/struct/cloudBackups.dart';
@@ -247,6 +248,8 @@ Future<bool> syncInBackground() async {
   loadStorageConnection();
   StorageConnection? connection = storageConnection;
   if (connection == null || !_mayOpenData()) return false;
+  // A deletion adds to the list and stores all of it.
+  await loadRecentlyDeletedTransactions();
   if (await backgroundUiActive() || !await syncLock.tryAcquire()) return true;
   JobStorage? storage;
   // The app syncs by itself once it has started, and waits for the lock. Ending the connection ends a request that runs.

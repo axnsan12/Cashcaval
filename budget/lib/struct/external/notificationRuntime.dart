@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:budget/database/tables.dart';
+import 'package:budget/pages/activityPage.dart' show loadRecentlyDeletedTransactions;
 import 'package:budget/pages/external/externalWidgets.dart' show bankRowAmountText;
 import 'package:budget/pages/external/newRowPrompt.dart';
 import 'package:budget/struct/backgroundJobs.dart';
@@ -306,6 +307,8 @@ Future<void> drainNotificationsInBackground() async {
   clientID = device;
   appStateSettings = await getUserSettings();
   loadStorageConnection();
+  // A deletion adds to the list and stores all of it.
+  await loadRecentlyDeletedTransactions();
   await _loadTranslations();
   await loadCurrencyJSON();
   await flutterLocalNotificationsPlugin.initialize(

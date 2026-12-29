@@ -3,9 +3,12 @@ import 'dart:io';
 
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
+import 'package:budget/pages/activityPage.dart';
 import 'package:budget/pages/storage/storageFlow.dart' show useWebDavStorage;
 import 'package:budget/struct/backgroundJobs.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/external/externalImporter.dart' show repairExternalAccounts;
+import 'package:budget/struct/external/slateKeys.dart';
 import 'package:budget/struct/files/fileUploads.dart';
 import 'package:budget/struct/files/localFiles.dart';
 import 'package:budget/struct/secureSecrets.dart';
@@ -272,6 +275,58 @@ void main() {
     await syncStorageInBackground(JobStorage.folder(storage), shouldStop: () => false);
     expect(syncFiles(), hasLength(2), reason: "there was nothing more to send");
     expect(storage.files.keys.where((path) => path.startsWith("Backups/")), hasLength(1));
+  });
+
+  test('the job deletes a balance correction that nothing needs, and keeps the list of deleted transactions', () async {
+    FinanceDatabase db = global.database;
+    DateTime day(int i) => DateTime(2026, 11, i, 12);
+    await db.into(db.wallets).insert(
+        WalletsCompanion.insert(walletPk: const Value("card"), name: "Card", order: 0, currency: const Value("ron")));
+    ExternalAccount account = await db.externalAccountsDao.createAccount(
+      walletPk: "card",
+      currency: "ron",
+      name: "Northbank card",
+      kind: ExternalAccountKind.card,
+      matchFrom: day(1),
+    );
+    Future<void> add(String pk, double amount) => db.into(db.transactions).insert(TransactionsCompanion.insert(
+          transactionPk: Value(pk),
+          name: pk,
+          amount: amount,
+          note: "",
+          categoryFk: "0",
+          walletFk: const Value("card"),
+          paid: const Value(true),
+          dateCreated: Value(day(3)),
+        ));
+    await add("opening", 500);
+    await add("fee", -2);
+    String slate = await db.externalAccountsDao.saveSlate(
+      accountPk: account.externalAccountPk,
+      type: ExternalBalanceType.reading,
+      amount: 500,
+      referenceDate: day(5),
+    );
+    await repairExternalAccounts(db);
+    expect((await db.getTransactionFromPk(correctionKey(slate))).amount, 2);
+    await db.deleteTransaction("fee");
+
+    // The job runs in an isolate of its own, whose list is empty at the start.
+    await saveWebDavConnection(nas, "x");
+    await global.sharedPreferences.setString("clientID", "test-device");
+    await global.sharedPreferences.setInt("startedSchemaVersion", schemaVersionGlobal);
+    await global.sharedPreferences.setString("userSettings",
+        json.encode({...appStateSettings, "backupSync": true, "shouldSyncSettings": false}));
+    await db.close();
+    recentlyDeletedTransactions = [];
+    await syncInBackground();
+    recentlyDeletedTransactions = [];
+    await loadRecentlyDeletedTransactions();
+    global.database = FinanceDatabase(throwawayDatabase(File("${folder.path}/db.sqlite")), isMainDatabase: true);
+
+    expect(syncFiles(), hasLength(1));
+    expect(await global.database.tryGetTransactionFromPk(correctionKey(slate)), isNull);
+    expect([for (var deleted in recentlyDeletedTransactions) deleted.key], ["fee", correctionKey(slate)]);
   });
 
   test('the job is there for files that wait, also while sync is off', () async {

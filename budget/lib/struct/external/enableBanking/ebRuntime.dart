@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:budget/database/tables.dart';
+import 'package:budget/pages/activityPage.dart' show loadRecentlyDeletedTransactions;
 import 'package:budget/struct/backgroundJobs.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/datedRates.dart';
@@ -114,6 +115,8 @@ Future<void> fetchBanksInBackground() async {
   clientID = device;
   appStateSettings = await getUserSettings();
   loadStorageConnection();
+  // A deletion adds to the list and stores all of it.
+  await loadRecentlyDeletedTransactions();
   if (await backgroundUiActive()) return;
   database = await constructDb('db');
   try {
