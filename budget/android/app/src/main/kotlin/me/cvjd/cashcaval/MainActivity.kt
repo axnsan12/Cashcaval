@@ -64,7 +64,8 @@ class MainActivity: FlutterFragmentActivity() {
         keystore = KeystoreSigner(this, flutterEngine.dartExecutor.binaryMessenger)
         backgroundSchedule = CashcavalBackgroundSchedule(this, flutterEngine.dartExecutor.binaryMessenger)
         scanBridge = CashcavalScanBridge(this, flutterEngine.dartExecutor.binaryMessenger)
-        accessibilityTree = AccessibilityTree(this, flutterEngine.accessibilityChannel)
+        accessibilityTree = AccessibilityTree(
+            this, flutterEngine.accessibilityChannel, flutterEngine.dartExecutor.binaryMessenger)
         appRestart = AppRestart(this, flutterEngine.dartExecutor.binaryMessenger)
         localNetworkAccess = LocalNetworkAccess(this, flutterEngine.dartExecutor.binaryMessenger)
         wifiWatch = WifiWatch(this, flutterEngine.dartExecutor.binaryMessenger)

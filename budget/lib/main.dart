@@ -52,6 +52,7 @@ import 'dart:ui' show DartPluginRegistrant;
 import 'package:budget/struct/backgroundJobs.dart';
 import 'package:budget/struct/external/enableBanking/ebRuntime.dart';
 import 'package:budget/struct/external/notificationRuntime.dart';
+import 'package:budget/struct/accessibilityTreePace.dart';
 import 'package:budget/struct/scrollCapture.dart';
 
 // Requires hot restart when changed
@@ -75,7 +76,9 @@ void main() async {
   // Cashcaval: before Flutter changes the address of the page.
   if (kIsWeb) webStartAddress = Uri.base;
   captureLogs(() async {
-    WidgetsFlutterBinding.ensureInitialized();
+    CashcavalBinding.ensureInitialized();
+    // Cashcaval: without a screen reader, the accessibility tree needn't follow every frame of a scroll.
+    watchScreenReader();
     registerFontLicenses();
     await EasyLocalization.ensureInitialized();
     sharedPreferences = await SharedPreferences.getInstance();

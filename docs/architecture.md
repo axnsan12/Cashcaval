@@ -319,6 +319,11 @@ While the scan service is the only accessibility service that is on, Flutter's a
 the scan service reads only other apps. With any other service on, the tree is there. A lookup of texts with `uiautomator`
 finds none while only the scan service is on.
 
+With another service on, Flutter would still update the tree after every frame, which takes the UI thread longer than the
+frame itself while a list scrolls. Unless a screen reader is on, the app leaves 100 ms between two updates
+(`struct/accessibilityTreePace.dart`). A list keeps the tree small as well: a row is one stop for a screen reader, and the
+button on it another (`test/row_semantics_test.dart`).
+
 An activity in a third process, `:restart`, restarts the app after its data was replaced
 ([features/backup-and-sync.md §4.8](features/backup-and-sync.md)).
 

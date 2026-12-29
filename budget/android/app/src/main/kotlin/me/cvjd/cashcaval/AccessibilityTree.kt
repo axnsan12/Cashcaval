@@ -7,6 +7,8 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import io.flutter.embedding.engine.systemchannels.AccessibilityChannel
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodChannel
 
 /**
  * Turns Flutter's accessibility tree off while Cashcaval's own scan service is the only accessibility service.
@@ -14,12 +16,18 @@ import io.flutter.embedding.engine.systemchannels.AccessibilityChannel
  * Flutter builds that tree and sends its changes to Android with every frame as soon as any accessibility service is
  * on, whatever the service reads. The scan service reads other apps only, so nobody would use the tree, and scrolling
  * would wait for it. With any other service on, such as a screen reader or a password manager, the tree stays.
+ *
+ * It also tells Dart whether a screen reader is on (`lib/struct/accessibilityTreePace.dart`). Android calls that touch
+ * exploration: a finger reads what it touches.
  */
-class AccessibilityTree(context: Context, private val channel: AccessibilityChannel) {
+class AccessibilityTree(context: Context, private val channel: AccessibilityChannel, messenger: BinaryMessenger) {
     private val app = context.applicationContext
     private val manager = app.getSystemService(AccessibilityManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
     private val update = Runnable { update() }
+    private val dart = MethodChannel(messenger, CHANNEL)
+    private val screenReaderListener =
+        AccessibilityManager.TouchExplorationStateChangeListener { on -> dart.invokeMethod("screenReader", on) }
 
     /** Flutter listens to the same change and turns the tree on, so this has the last word. */
     private val stateListener = AccessibilityManager.AccessibilityStateChangeListener { handler.post(update) }
@@ -30,6 +38,10 @@ class AccessibilityTree(context: Context, private val channel: AccessibilityChan
     }
 
     init {
+        dart.setMethodCallHandler { call, result ->
+            if (call.method == "screenReader") result.success(manager.isTouchExplorationEnabled) else result.notImplemented()
+        }
+        manager.addTouchExplorationStateChangeListener(screenReaderListener)
         manager.addAccessibilityStateChangeListener(stateListener)
         app.contentResolver.registerContentObserver(
             Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),
@@ -39,6 +51,8 @@ class AccessibilityTree(context: Context, private val channel: AccessibilityChan
     }
 
     fun detach() {
+        dart.setMethodCallHandler(null)
+        manager.removeTouchExplorationStateChangeListener(screenReaderListener)
         manager.removeAccessibilityStateChangeListener(stateListener)
         app.contentResolver.unregisterContentObserver(setting)
         handler.removeCallbacks(update)
@@ -57,6 +71,8 @@ class AccessibilityTree(context: Context, private val channel: AccessibilityChan
     }
 
     companion object {
+        private const val CHANNEL = "me.cvjd.cashcaval/accessibility_tree"
+
         /**
          * Returns whether every service in Android's setting [enabled] is one of [packageName]. Accessibility without a
          * service in the setting comes from a test tool, which reads the tree.
