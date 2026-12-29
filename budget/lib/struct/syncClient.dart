@@ -251,6 +251,17 @@ Future<void> stopRunningSync() async {
   await _runningSync?.future;
 }
 
+// Forgets the sync that runs now. A widget test that fails in the middle of one leaves it hanging, because its clock
+// stops, and every later sync and change of the storage would wait for it.
+@visibleForTesting
+void resetSync() {
+  canSyncData = true;
+  requestSyncDataCancel = false;
+  _runningSync = null;
+  // ignore: invalid_use_of_visible_for_testing_member
+  syncLock.reset();
+}
+
 // Removes the files of another device, once a sync has written all of its data into this device's file. Waits for a sync
 // that runs already. `evenUnreadable` also removes a device whose latest file this one can't read. Returns false when
 // the device is still there. The user has seen the reason then.

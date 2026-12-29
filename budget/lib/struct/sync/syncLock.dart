@@ -74,6 +74,13 @@ class SyncLock {
     };
   }
 
+  // Forgets who holds the lock and who waits, such as a sync that the end of a failed test cut off.
+  @visibleForTesting
+  void reset() {
+    _held = false;
+    _waiting.clear();
+  }
+
   void _next() {
     // The first one that waits holds it from here on, so that no other caller gets in between.
     _held = _waiting.isNotEmpty;

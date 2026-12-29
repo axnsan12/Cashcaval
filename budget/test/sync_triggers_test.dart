@@ -85,6 +85,7 @@ void main() {
     };
     localFiles = local = MemoryLocalFiles();
     fileUploads.reset();
+    resetSync();
     storageRefused = false;
     entireAppLoaded = true;
     runningCloudFunctions = false;

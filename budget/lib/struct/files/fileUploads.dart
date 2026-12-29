@@ -180,7 +180,10 @@ class FileUploads extends ChangeNotifier {
     current = null;
     share = 0;
     problem = _lastTry = null;
-    _jobIsOver = false;
+    _jobIsOver = _paused = false;
+    // A run that a failed test cut off never ends.
+    _stops++;
+    _running = _next = null;
   }
 
   void added(String filePk) {

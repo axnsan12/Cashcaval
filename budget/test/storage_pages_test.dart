@@ -115,6 +115,7 @@ void main() {
     };
     localFiles = MemoryLocalFiles();
     fileUploads.reset();
+    resetSync();
     knownFiles.show(const []);
     global.database = FinanceDatabase(NativeDatabase.memory());
     storageRefused = false;

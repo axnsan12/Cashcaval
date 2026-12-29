@@ -5,13 +5,19 @@ import 'package:flutter_test/flutter_test.dart';
 // Pumps [rounds] frames, [step] of fake time apart, and before each one lets the work that waits in the test's
 // own isolate finish, such as queries of an in-memory database. It never sleeps in real time. Work outside the
 // isolate, such as files, needs [settleIo] with a condition.
+//
+// The test engine answers the calls on a platform channel that has no mock, on a thread of its own. It answers in
+// order, so each round makes a call too: its answer comes after those of all calls before it.
 Future<void> settle(
   WidgetTester tester, {
   int rounds = 6,
   Duration step = const Duration(milliseconds: 200),
 }) async {
   for (int i = 0; i < rounds; i++) {
-    await tester.runAsync(pumpEventQueue);
+    await tester.runAsync(() async {
+      await tester.binding.defaultBinaryMessenger.send("cashcaval-test/settle", null);
+      await pumpEventQueue();
+    });
     await tester.pump(step);
   }
 }
