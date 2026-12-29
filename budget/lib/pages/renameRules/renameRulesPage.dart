@@ -341,7 +341,17 @@ class RenameRuleRow extends StatelessWidget {
                 ),
                 if (!rule.enabled && !rule.isDeclined)
                   RenameRuleChip(label: "rename-rules-off".tr(), color: grey),
-                if (!rule.isDeclined)
+                // The count is of the rows of shadow accounts.
+                if (!rule.appliesToTarget(renameRuleAppliesToExternalRows))
+                  RenameRuleChip(
+                    key: ValueKey("rename-rule-targets-" + rule.pk),
+                    label: [
+                      for (int target in const [renameRuleAppliesToCsvImport, renameRuleAppliesToReceipts])
+                        if (rule.appliesToTarget(target)) renameRuleTargetName(target),
+                    ].join(", "),
+                    color: grey,
+                  )
+                else if (!rule.isDeclined)
                   RenameRuleChip(
                     key: ValueKey("rename-rule-matches-" + rule.pk),
                     label: externalCount(

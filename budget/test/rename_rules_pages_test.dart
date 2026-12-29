@@ -256,6 +256,34 @@ void main() {
     expect(snackbarQueue(), isEmpty);
   });
 
+  for (double scale in [1.0, 1.5]) {
+    testWidgets('a rule for receipts alone says so in the list, at text scale $scale', (tester) async {
+      phoneScreen(tester, width: 360);
+      FinanceDatabase db = await openTestDatabase(tester);
+      await seedMerchants(tester, db);
+      await pumpExternalApp(tester, const RenameRulesPage(), textScale: scale);
+      await tapKey(tester, "rename-rules-add");
+      await type(tester, "rename-rule-pattern", "zipride*");
+      await type(tester, "rename-rule-name", "ZipRide");
+      await settle(tester);
+      Finder chip(String label) => find.descendant(
+          of: find.byKey(const ValueKey("rename-rule-applies-to")), matching: find.text(label)).first;
+      for (String label in ["Shadow accounts", "CSV imports", "Receipts"]) {
+        await tester.ensureVisible(chip(label));
+        await tester.tap(chip(label));
+        await settle(tester);
+      }
+      // The last one stays on.
+      await tapSave(tester);
+      MerchantRenameRule rule = (await storedRules(tester, db)).single;
+      expect(renameRuleTargets(rule.appliesTo), renameRuleAppliesToReceipts);
+      expect((await displayNames(tester, db)).values, isNot(contains("ZipRide")));
+      Finder row = find.byKey(ValueKey("rename-rule-row-" + rule.merchantRenameRulePk));
+      expect(find.descendant(of: row, matching: find.text("Receipts")), findsOneWidget);
+      expect(find.descendant(of: row, matching: find.textContaining("Matches")), findsNothing);
+    });
+  }
+
   testWidgets('a pattern that is too short is refused', (tester) async {
     phoneScreen(tester);
     FinanceDatabase db = await openTestDatabase(tester);

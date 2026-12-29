@@ -32,6 +32,13 @@ TextStyle renameTextStyle(
   fontFamilyFallback: const ["Inter"],
 );
 
+// Returns what a target of rename rules is called, such as "Receipts".
+String renameRuleTargetName(int target) => switch (target) {
+      renameRuleAppliesToExternalRows => "rename-rule-applies-external".tr(),
+      renameRuleAppliesToCsvImport => "rename-rule-applies-csv".tr(),
+      _ => "rename-rule-applies-receipts".tr(),
+    };
+
 final RegExp _placeholder = RegExp(r'\{(\w+)\}');
 
 // Returns the spans of a translated template with each {name} placeholder replaced by the span that

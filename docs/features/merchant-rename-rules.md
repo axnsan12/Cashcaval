@@ -71,7 +71,8 @@ from the "Manage rules" link of RR-02.
 - **Suggested from your history**: a card with a count, which opens RR-08.
 - **Rules**: one row per rule. The pattern in monospace, an arrow, the name. Below, small chips: the
   account it is limited to ("All accounts" or "Northbank card"), the category if any, the origin
-  ("Learned", "Manual", "From history"), and "Matches 14". A red chip "Conflict" when another rule
+  ("Learned", "Manual", "From history"), and "Matches 14". A rule that doesn't apply to shadow accounts shows where it
+  applies instead of the count, such as "Receipts". A red chip "Conflict" when another rule
   names some of the same merchants differently (§4.4).
 - **Off and declined**, collapsed: rules the user turned off, and merchants the user said never to
   ask about again.
@@ -141,8 +142,10 @@ editor without a rule asks for the name again, with the typed name in the field.
 - **Category** (optional) and subcategory. The rule's category wins over associated titles. Left
   empty, associated titles pick the category from the new name (§6.7).
 - **Account**: All accounts, or one external account.
-- **Applies to**: two chips, both on by default: External accounts (bank, statement, notification and
-  scan rows) and CSV imports.
+- **Applies to**: three chips, all on by default: Shadow accounts (bank, statement, notification and
+  scan rows), CSV imports and Receipts (the shop of a scanned receipt). At least one stays on, so a rule can be for
+  receipts alone. With an account chosen, a rule applies to receipts scanned into the Cashcaval account that this
+  account mirrors.
 - **On** switch.
 - **Learned from**: up to five merchant texts the rule came from. Creating a rule from a rename adds its text to
   those of the rule that it changes.
@@ -308,9 +311,10 @@ The table lives with the external account tables in `lib/database/externalTables
 ```dart
 enum RenameRuleOrigin { manual, learned, fromHistory, declined }
 
-// Bits of MerchantRenameRules.appliesTo.
+// MerchantRenameRules.appliesTo stores these as bits, the one for receipts the other way round.
 const int renameRuleAppliesToExternalRows = 1;
 const int renameRuleAppliesToCsvImport = 2;
+const int renameRuleAppliesToReceipts = 4;
 
 @DataClassName('MerchantRenameRule')
 class MerchantRenameRules extends Table {
@@ -343,6 +347,9 @@ class MerchantRenameRules extends Table {
 }
 ```
 
+- **Receipts** are the third bit of `appliesTo`, and it is set when the rule leaves them out. A rule that was stored
+  with the default, 3, applies to receipts too, and a rule for receipts alone is 0. An older version of Cashcaval ignores
+  the bit and applies such a rule to nothing.
 - **No hit counters.** Counting hits would make machine code write a row the user edits, and sync
   could then drop the user's edit (external plan §6.1, principle 2). "Matches N" is computed when the
   list or the editor opens.
@@ -449,8 +456,8 @@ pattern always opens with its tokens chosen.
 
 ### 6.3 Which rule wins
 
-For a key, Cashcaval takes the enabled rules that match it, apply to the target (external rows or CSV
-import) and apply to the account (global, or limited to this account). The winner is the first by:
+For a key, Cashcaval takes the enabled rules that match it, apply to the target (external rows, CSV
+import or receipts) and apply to the account (global, or limited to this account). The winner is the first by:
 
 1. higher `priority`;
 2. limited to this account before global;
@@ -536,6 +543,7 @@ rules in that conflict.
 | Notifications, statements, scans, PSD2, Splitwise | Through the external transactions above | — |
 | CSV import of Cashcaval transactions | Title column → rule name, when the switch is on. A category column wins over the rule's category | On import |
 | Past Cashcaval transactions | Raw-looking titles (§6.4, step 7) → rule name, and the rule's category when it has one | When the user confirms RR-12 |
+| Scanned receipts | The shop's name → rule name, which becomes the title of a new transaction ([composite-transactions.md](composite-transactions.md), "The shop's name") | When the scan is read |
 | Titles typed by the user | Never | — |
 
 Wherever a rule's category applies, it wins over associated titles; a rule without a category leaves

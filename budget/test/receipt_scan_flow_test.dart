@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:budget/colors.dart';
+import 'package:budget/database/searchFunctions.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart' show pushRoute;
 import 'package:budget/pages/openTransaction.dart';
@@ -178,7 +179,7 @@ void main() {
   });
 
   Future<void> seed(WidgetTester tester, {double charge = -84.20}) async {
-    db = FinanceDatabase(NativeDatabase.memory());
+    db = FinanceDatabase(NativeDatabase.memory(setup: registerSearchFunctions));
     global.database = db;
     await tester.runAsync(() async {
       for ((String, String, String) w in [
@@ -384,6 +385,27 @@ void main() {
     expect(sent, hasLength(2));
     expect(find.text("DISH SOAP LEMON"), findsOneWidget);
     expect(find.byKey(const ValueKey("receipt-mismatch")), findsOneWidget);
+  });
+
+  testWidgets("a shop takes the spelling of a title that the user has",
+      (tester) async {
+    await seed(tester);
+    await scanWith(tester, [
+      {...receiptAnswer(), "merchant": "SUPERMARKET"}
+    ]);
+    expect(find.text("Supermarket"), findsOneWidget);
+    expect(find.text("SUPERMARKET"), findsNothing);
+  });
+
+  testWidgets('a rename rule names the shop of a receipt', (tester) async {
+    await seed(tester);
+    await tester.runAsync(() => db.externalAccountsDao.saveRule(MerchantRenameRulesCompanion.insert(
+        pattern: "SUPERMARKET*", displayName: "FreshMart", origin: RenameRuleOrigin.manual)));
+    await scanWith(tester, [receiptAnswer()]);
+    expect(find.text("FreshMart"), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey("receipt-use-items")));
+    await settle(tester);
+    expect(find.text("FreshMart"), findsWidgets);
   });
 
   testWidgets('the tags and people of a transaction stay on its items after a scan',

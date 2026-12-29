@@ -15,6 +15,7 @@ import 'package:budget/struct/ai/aiSettings.dart' show AiFeature;
 import 'package:budget/struct/phoneBars.dart';
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/receiptScan.dart';
+import 'package:budget/struct/receiptShop.dart';
 import 'package:budget/struct/receiptSum.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/aiFeatureGate.dart';
@@ -147,6 +148,10 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
     if (answer == null) return null;
     AiRequest request = answer.request;
     ReceiptScanResult result = answer.value;
+    ReceiptShop? shop = result.merchant == null
+        ? null
+        : await receiptShopOf(database, result.merchant!, walletPk: draft.walletPk);
+    result = result.copyWith(merchant: shop?.name);
     bool shared = request.data.contains(receiptCategoriesDataPart(keys));
     if (!keys.isEmpty &&
         shared != (appStateSettings[receiptScanShareCategoriesSetting] != false)) {
@@ -157,7 +162,7 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
 
     ReceiptCategoryChoice? deposits = await _depositsChoice(result, categories);
     if (!context.mounted) return null;
-    ReceiptCategoryChoice? fallback = await _fallbackCategory(draft);
+    ReceiptCategoryChoice? fallback = await _fallbackCategory(draft, shop?.category, categories);
     List<ReceiptTitleRule> rules = await _titleRules(categories);
     if (!context.mounted) return null;
 
@@ -472,11 +477,16 @@ Future<ReceiptCategoryChoice?> _depositsChoice(
 }
 
 // The category for lines that nothing else places: the draft's Not itemized category, which follows
-// the draft's own one, or else the category of the newest expense.
-Future<ReceiptCategoryChoice?> _fallbackCategory(CompositeDraft draft) async {
+// the draft's own one, or else the category that a rename rule gives the `shop`, or else the category of the newest
+// expense.
+Future<ReceiptCategoryChoice?> _fallbackCategory(CompositeDraft draft,
+    ReceiptCategoryChoice? shop, List<TransactionCategory> categories) async {
   CategoryChoice? own = draft.restCategory;
   if (own != null) {
     return ReceiptCategoryChoice(own.categoryPk, own.subCategoryPk);
+  }
+  if (shop != null && categories.any((c) => c.categoryPk == shop.categoryPk && !c.archived)) {
+    return shop;
   }
   Transaction? newest = await (database.select(database.transactions)
         ..where((t) =>

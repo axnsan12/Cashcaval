@@ -185,6 +185,23 @@ void main() {
     });
   });
 
+  group('the targets of a rule', () {
+    test('a rule of the first two targets alone applies to receipts too', () {
+      RenameRule stored = rule('a', 'FRESHMART*', 'FreshMart', appliesTo: 3);
+      for (int target in [external, csv, renameRuleAppliesToReceipts]) {
+        expect(stored.appliesToTarget(target), isTrue);
+      }
+    });
+
+    test('a rule can be for receipts alone', () {
+      RenameRule receipts =
+          rule('a', 'FRESHMART*', 'FreshMart', appliesTo: renameRuleTargets(renameRuleAppliesToReceipts));
+      expect(winningRule('FRESHMART', null, renameRuleAppliesToReceipts, [receipts]), receipts);
+      expect(winningRule('FRESHMART', null, external, [receipts]), isNull);
+      expect(winningRule('FRESHMART', null, csv, [receipts]), isNull);
+    });
+  });
+
   group('winningRule', () {
     test('takes only rules for the target and the account', () {
       List<RenameRule> rules = [
@@ -780,10 +797,20 @@ void main() {
       );
       expect(
         conflicts([
-          rule('a', 'FRESHMART*', 'FreshMart', appliesTo: csv),
-          rule('b', '*EXPRESS*', 'Express Fuel', appliesTo: external),
+          rule('a', 'FRESHMART*', 'FreshMart', appliesTo: renameRuleTargets(csv)),
+          rule('b', '*EXPRESS*', 'Express Fuel', appliesTo: renameRuleTargets(external)),
         ], keys),
         isEmpty,
+      );
+    });
+
+    test('between two rules that meet only on receipts', () {
+      expect(
+        conflicts([
+          rule('a', 'FRESHMART*', 'FreshMart', appliesTo: renameRuleTargets(csv | renameRuleAppliesToReceipts)),
+          rule('b', '*EXPRESS*', 'Express Fuel', appliesTo: renameRuleTargets(renameRuleAppliesToReceipts)),
+        ], keys),
+        hasLength(1),
       );
     });
 

@@ -9,6 +9,7 @@ import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/renameRules/renameNameField.dart';
 import 'package:budget/pages/renameRules/renameRuleConflictPage.dart';
 import 'package:budget/pages/renameRules/renameRuleEditorParts.dart';
+import 'package:budget/pages/renameRules/renameRuleLabels.dart';
 import 'package:budget/pages/renameRules/renameRuleWidgets.dart';
 import 'package:budget/struct/ai/categoryQuestion.dart' show CategoryAsk;
 import 'package:budget/struct/ai/categorySuggester.dart';
@@ -699,21 +700,20 @@ class _EditRenameRulePageState extends State<EditRenameRulePage> {
     );
   }
 
-  // The two targets of a rule. At least one stays on.
+  // The targets of a rule. At least one stays on.
   Widget appliesToChips() {
     return SelectChips<int>(
       key: const ValueKey("rename-rule-applies-to"),
       items: const [
         renameRuleAppliesToExternalRows,
         renameRuleAppliesToCsvImport,
+        renameRuleAppliesToReceipts,
       ],
-      getLabel: (bit) => bit == renameRuleAppliesToExternalRows
-          ? "rename-rule-applies-external".tr()
-          : "rename-rule-applies-csv".tr(),
-      getSelected: (bit) => appliesTo & bit != 0,
+      getLabel: renameRuleTargetName,
+      getSelected: (bit) => renameRuleTargets(appliesTo) & bit != 0,
       onSelected: (bit) {
         int next = appliesTo ^ bit;
-        if (next != 0) setState(() => appliesTo = next);
+        if (renameRuleTargets(next) != 0) setState(() => appliesTo = next);
       },
       wrapped: true,
     );

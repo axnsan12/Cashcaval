@@ -67,6 +67,12 @@ enum ExternalTemplateOrigin { user, gemini, builtIn, cashewImport }
 
 enum RenameRuleOrigin { manual, learned, fromHistory, declined }
 
-// Bits of MerchantRenameRules.appliesTo.
+// What a rename rule can apply to. MerchantRenameRules.appliesTo stores them as bits, the one for receipts the other way
+// round: it is set when the rule leaves receipts out. A rule whose version of Cashcaval knows only the first two
+// therefore applies to receipts, and a rule for receipts alone is 0.
 const int renameRuleAppliesToExternalRows = 1;
 const int renameRuleAppliesToCsvImport = 2;
+const int renameRuleAppliesToReceipts = 4;
+
+// Turns the stored bits into a set of the three targets, and such a set into the stored bits.
+int renameRuleTargets(int bits) => bits ^ renameRuleAppliesToReceipts;

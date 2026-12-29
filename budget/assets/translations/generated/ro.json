@@ -2078,6 +2078,7 @@
   "rename-rule-applies-to": "Se aplică la",
   "rename-rule-applies-external": "Conturi oglindă",
   "rename-rule-applies-csv": "Importuri CSV",
+  "rename-rule-applies-receipts": "Bonuri",
   "rename-rule-on": "Activă",
   "rename-rule-learned-from": "Învățată din",
   "rename-rule-past": "Aplică tranzacțiilor trecute",
@@ -4118,5 +4119,7 @@
   "changelog-ai-unfinished-description": "Când modelul de text dă greș, Întreabă AI arată de ce și când să încerci din nou, în loc de sugestii neverificate.",
   "checking-receipt-total": "Liniile nu dau totalul. Se verifică din nou bonul…",
   "changelog-receipt-check": "Bonuri cu suma corectă",
-  "changelog-receipt-check-description": "Când liniile scanate nu dau totalul, Cashcaval mai verifică o dată bonul"
+  "changelog-receipt-check-description": "Când liniile scanate nu dau totalul, Cashcaval mai verifică o dată bonul",
+  "changelog-receipt-shops": "Numele tale pentru magazinele de pe bonuri",
+  "changelog-receipt-shops-description": "Regulile de redenumire dau numele magazinului de pe bon, iar o regulă se poate aplica doar bonurilor"
 }

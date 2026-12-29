@@ -33,7 +33,7 @@ class RenameRule {
   final String? subCategoryFk;
   // Null: every account. Otherwise the rule applies only to this external account's rows.
   final String? externalAccountFk;
-  // Bits of renameRuleAppliesToExternalRows and renameRuleAppliesToCsvImport.
+  // The targets as the database stores them (renameRuleTargets).
   final int appliesTo;
   final RenameRuleOrigin origin;
   final bool enabled;
@@ -47,7 +47,11 @@ class RenameRule {
   // Whether the rule renames anything: on, and not a declined merchant.
   bool get isActive => enabled && !isDeclined;
 
-  bool appliesToTarget(int target) => appliesTo & target != 0;
+  // The targets as a set of bits, among renameRuleAppliesToExternalRows, renameRuleAppliesToCsvImport and
+  // renameRuleAppliesToReceipts.
+  int get targets => renameRuleTargets(appliesTo);
+
+  bool appliesToTarget(int target) => targets & target != 0;
 
   // Whether the rule applies to the rows of an external account. A null account takes global rules
   // only.
@@ -158,9 +162,9 @@ int compareRules(RenameRule a, RenameRule b) {
   return step == null ? 0 : _compareAt(step, a, b);
 }
 
-// Returns the active rules that rename a key for a target (renameRuleAppliesToExternalRows or
-// renameRuleAppliesToCsvImport) on an external account, the winner first. With a null account, only
-// global rules apply.
+// Returns the active rules that rename a key for a target (renameRuleAppliesToExternalRows,
+// renameRuleAppliesToCsvImport or renameRuleAppliesToReceipts) on an external account, the winner first. With a null
+// account, only global rules apply.
 List<RenameRule> matchingRules(
   String key,
   String? accountPk,
@@ -631,7 +635,7 @@ bool _canMeet(RenameRule a, RenameRule b) =>
     (a.externalAccountFk == null ||
         b.externalAccountFk == null ||
         a.externalAccountFk == b.externalAccountFk) &&
-    a.appliesTo & b.appliesTo != 0;
+    a.targets & b.targets != 0;
 
 // Returns the conflicts among the active rules over the user's keys (§6.6). Two rules conflict
 // when both match at least one key, they give different names ignoring case, and neither narrows
