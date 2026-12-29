@@ -34,7 +34,10 @@ class IncomeExpenseWidgetProvider : HomeWidgetProvider() {
             R.id.expense_title,
             data?.optString("expenseTitle") ?: context.getString(R.string.widget_preview_expense),
         )
-        views.setTextViewText(R.id.expense_amount, data?.optString("expenseAmount") ?: "")
+        WidgetFog.setText(
+            context, views, R.id.expense_amount, R.id.expense_amount_fog, R.id.expense_amount_fog_image,
+            data?.optString("expenseAmount") ?: "", expenseColor, sizeSp = 24f, bold = true,
+        )
         views.setTextViewText(
             R.id.expense_count,
             data?.optString("expenseCount") ?: context.getString(R.string.widget_open_app_to_load),
@@ -44,14 +47,15 @@ class IncomeExpenseWidgetProvider : HomeWidgetProvider() {
             R.id.income_title,
             data?.optString("incomeTitle") ?: context.getString(R.string.widget_preview_income),
         )
-        views.setTextViewText(R.id.income_amount, data?.optString("incomeAmount") ?: "")
+        WidgetFog.setText(
+            context, views, R.id.income_amount, R.id.income_amount_fog, R.id.income_amount_fog_image,
+            data?.optString("incomeAmount") ?: "", incomeColor, sizeSp = 24f, bold = true,
+        )
         views.setTextViewText(R.id.income_count, data?.optString("incomeCount") ?: "")
         views.setTextViewText(R.id.income_period, data?.optString("period") ?: "")
 
         views.setTextColor(R.id.expense_title, text)
         views.setTextColor(R.id.income_title, text)
-        views.setTextColor(R.id.expense_amount, expenseColor)
-        views.setTextColor(R.id.income_amount, incomeColor)
         listOf(R.id.expense_count, R.id.expense_period, R.id.income_count, R.id.income_period)
             .forEach { views.setTextColor(it, subtext) }
         views.setInt(R.id.expense_icon, "setColorFilter", expenseColor)

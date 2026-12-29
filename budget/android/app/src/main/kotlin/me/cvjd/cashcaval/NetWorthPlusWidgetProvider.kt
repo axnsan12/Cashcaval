@@ -20,8 +20,10 @@ class NetWorthPlusWidgetProvider : HomeWidgetProvider() {
 
             val views = RemoteViews(context.packageName, R.layout.net_worth_plus_widget_layout).apply {
                 try {
-                  setTextViewText(R.id.net_worth_amount, widgetData.getString("netWorthAmount", null)
-                  ?: "0.00")
+                  WidgetFog.setText(
+                      context, this, R.id.net_worth_amount, R.id.net_worth_amount_fog, R.id.net_worth_amount_fog_image,
+                      widgetData.getString("netWorthAmount", null) ?: "0.00", CashcavalWidgets.color(widgetData, CashcavalWidgets.KEY_TEXT, android.graphics.Color.WHITE), sizeSp = 25f, bold = true,
+                  )
 
                   setTextViewText(R.id.net_worth_transactions_number, widgetData.getString("netWorthTransactionsNumber", null)
                   ?: "0 transactions")
@@ -38,8 +40,6 @@ class NetWorthPlusWidgetProvider : HomeWidgetProvider() {
                 }catch (e: Exception){}
 
                 try {
-                  setInt(R.id.net_worth_amount, "setTextColor",  android.graphics.Color.parseColor(widgetData.getString("widgetColorText", null)
-                  ?: "#FFFFFF"))
                   setInt(R.id.net_worth_transactions_number, "setTextColor",  android.graphics.Color.parseColor(widgetData.getString("widgetColorText", null)
                   ?: "#FFFFFF"))
                 }catch (e: Exception){}

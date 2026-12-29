@@ -31,7 +31,10 @@ class NetWorthWideWidgetProvider : HomeWidgetProvider() {
             R.id.net_worth_title,
             prefs.getString("netWorthTitle", null) ?: context.getString(R.string.widget_name_net_total),
         )
-        views.setTextViewText(R.id.net_worth_amount, amount ?: "")
+        WidgetFog.setText(
+            context, views, R.id.net_worth_amount, R.id.net_worth_amount_fog, R.id.net_worth_amount_fog_image,
+            amount ?: "", text, sizeSp = 26f, bold = true,
+        )
         views.setTextViewText(
             R.id.net_worth_transactions_number,
             if (amount == null) context.getString(R.string.widget_open_app_to_load)
@@ -40,7 +43,6 @@ class NetWorthWideWidgetProvider : HomeWidgetProvider() {
         views.setTextViewText(R.id.net_worth_time_period, prefs.getString("netWorthPeriod", null) ?: "")
 
         views.setTextColor(R.id.net_worth_title, text)
-        views.setTextColor(R.id.net_worth_amount, text)
         views.setTextColor(R.id.net_worth_transactions_number, subtext)
         views.setTextColor(R.id.net_worth_time_period, subtext)
         views.setInt(R.id.net_worth_icon_image, "setColorFilter", text)

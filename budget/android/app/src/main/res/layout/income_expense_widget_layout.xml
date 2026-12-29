@@ -75,6 +75,22 @@
                 android:textSize="22sp"
                 android:textStyle="bold" />
 
+            <FrameLayout
+                android:id="@+id/expense_amount_fog"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="2"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/expense_amount_fog_image"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="end|center_vertical"
+                    android:adjustViewBounds="true"
+                    android:contentDescription="@null" />
+            </FrameLayout>
+
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
@@ -171,6 +187,22 @@
                 android:textColor="@color/widget_preview_income"
                 android:textSize="22sp"
                 android:textStyle="bold" />
+
+            <FrameLayout
+                android:id="@+id/income_amount_fog"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="2"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/income_amount_fog_image"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="end|center_vertical"
+                    android:adjustViewBounds="true"
+                    android:contentDescription="@null" />
+            </FrameLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"

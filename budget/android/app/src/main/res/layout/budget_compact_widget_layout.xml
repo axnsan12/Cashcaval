@@ -58,6 +58,21 @@
                     android:textSize="20sp"
                     android:textStyle="bold" />
 
+                <FrameLayout
+                    android:id="@+id/budget_amount_fog"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:visibility="gone">
+
+                    <ImageView
+                        android:id="@+id/budget_amount_fog_image"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:adjustViewBounds="true"
+                        android:contentDescription="@null" />
+                </FrameLayout>
+
                 <TextView
                     android:id="@+id/budget_suffix"
                     android:layout_width="match_parent"
@@ -68,6 +83,21 @@
                     android:text="@string/widget_preview_budget_spent"
                     android:textColor="@color/widget_preview_text"
                     android:textSize="12sp" />
+
+                <FrameLayout
+                    android:id="@+id/budget_suffix_fog"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:visibility="gone">
+
+                    <ImageView
+                        android:id="@+id/budget_suffix_fog_image"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:adjustViewBounds="true"
+                        android:contentDescription="@null" />
+                </FrameLayout>
             </LinearLayout>
         </FrameLayout>
 
@@ -118,6 +148,22 @@
             android:text="@string/widget_preview_budget_per_day"
             android:textColor="@color/widget_preview_subtext"
             android:textSize="12sp" />
+
+        <FrameLayout
+            android:id="@+id/budget_per_day_fog"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1.4"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/budget_per_day_fog_image"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:adjustViewBounds="true"
+                android:contentDescription="@null" />
+        </FrameLayout>
 
         <TextView
             android:id="@+id/budget_name"

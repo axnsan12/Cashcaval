@@ -22,16 +22,21 @@ class AccountsListWidgetProvider : HomeWidgetProvider() {
         val dot: Int,
         val name: Int,
         val amount: Int,
+        val amountFog: Int,
+        val amountFogImage: Int,
         val connector: Int,
         val card: Int,
     )
 
     private val slots = listOf(
         Slot(R.id.account_1, R.id.account_1_dot, R.id.account_1_name, R.id.account_1_amount,
+            R.id.account_1_amount_fog, R.id.account_1_amount_fog_image,
             R.id.account_1_connector, R.id.account_1_background),
         Slot(R.id.account_2, R.id.account_2_dot, R.id.account_2_name, R.id.account_2_amount,
+            R.id.account_2_amount_fog, R.id.account_2_amount_fog_image,
             R.id.account_2_connector, R.id.account_2_background),
         Slot(R.id.account_3, R.id.account_3_dot, R.id.account_3_name, R.id.account_3_amount,
+            R.id.account_3_amount_fog, R.id.account_3_amount_fog_image,
             R.id.account_3_connector, R.id.account_3_background),
     )
 
@@ -98,9 +103,11 @@ class AccountsListWidgetProvider : HomeWidgetProvider() {
                 text
             }
             views.setTextViewText(slot.name, account.optString("name"))
-            views.setTextViewText(slot.amount, account.optString("amount"))
+            WidgetFog.setText(
+                context, views, slot.amount, slot.amountFog, slot.amountFogImage,
+                account.optString("amount"), text, sizeSp = if (tall) 18f else 14f, bold = true,
+            )
             views.setTextColor(slot.name, text)
-            views.setTextColor(slot.amount, text)
             views.setInt(slot.dot, "setColorFilter", color)
             if (tall) {
                 val card = try {

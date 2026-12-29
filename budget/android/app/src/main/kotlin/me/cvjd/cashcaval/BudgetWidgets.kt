@@ -101,17 +101,25 @@ object BudgetWidgets {
         views.setViewVisibility(R.id.budget_content, View.VISIBLE)
         views.setViewVisibility(R.id.budget_empty, View.GONE)
         views.setTextViewText(R.id.budget_name, budget.optString("name"))
-        views.setTextViewText(R.id.budget_amount, budget.optString("amount"))
-        views.setTextViewText(R.id.budget_suffix, budget.optString("suffix"))
         views.setTextViewText(R.id.budget_start_date, budget.optString("startLabel"))
         views.setTextViewText(R.id.budget_end_date, budget.optString("endLabel"))
-        views.setTextViewText(R.id.budget_per_day, budget.optString("perDay"))
+        // The sizes of the three layouts.
+        val tall = layout == R.layout.budget_widget_layout_tall
+        WidgetFog.setText(
+            context, views, R.id.budget_amount, R.id.budget_amount_fog, R.id.budget_amount_fog_image,
+            budget.optString("amount"), text, sizeSp = if (compact) 20f else if (tall) 21f else 16f, bold = true,
+        )
+        WidgetFog.setText(
+            context, views, R.id.budget_suffix, R.id.budget_suffix_fog, R.id.budget_suffix_fog_image,
+            budget.optString("suffix"), text, sizeSp = if (tall) 14f else 12f, bold = false,
+        )
+        WidgetFog.setText(
+            context, views, R.id.budget_per_day, R.id.budget_per_day_fog, R.id.budget_per_day_fog_image,
+            budget.optString("perDay"), subtext, sizeSp = if (compact) 13f else if (tall) 14f else 12f, bold = false,
+        )
         views.setTextColor(R.id.budget_name, text)
-        views.setTextColor(R.id.budget_amount, text)
-        views.setTextColor(R.id.budget_suffix, text)
         views.setTextColor(R.id.budget_start_date, subtext)
         views.setTextColor(R.id.budget_end_date, subtext)
-        views.setTextColor(R.id.budget_per_day, subtext)
 
         val primary = CashcavalWidgets.color(prefs, CashcavalWidgets.KEY_PRIMARY, Color.DKGRAY)
         val fill = try {

@@ -82,6 +82,21 @@
                 android:textColor="@color/widget_preview_text"
                 android:textSize="14sp"
                 android:textStyle="bold" />
+
+            <FrameLayout
+                android:id="@+id/account_1_amount_fog"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/account_1_amount_fog_image"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="start|center_vertical"
+                    android:adjustViewBounds="true"
+                    android:contentDescription="@null" />
+            </FrameLayout>
         </LinearLayout>
 
         <LinearLayout
@@ -141,6 +156,21 @@
                 android:textColor="@color/widget_preview_text"
                 android:textSize="14sp"
                 android:textStyle="bold" />
+
+            <FrameLayout
+                android:id="@+id/account_2_amount_fog"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/account_2_amount_fog_image"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="start|center_vertical"
+                    android:adjustViewBounds="true"
+                    android:contentDescription="@null" />
+            </FrameLayout>
         </LinearLayout>
 
         <LinearLayout
@@ -200,6 +230,21 @@
                 android:textColor="@color/widget_preview_text"
                 android:textSize="14sp"
                 android:textStyle="bold" />
+
+            <FrameLayout
+                android:id="@+id/account_3_amount_fog"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/account_3_amount_fog_image"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="start|center_vertical"
+                    android:adjustViewBounds="true"
+                    android:contentDescription="@null" />
+            </FrameLayout>
         </LinearLayout>
 
         <TextView

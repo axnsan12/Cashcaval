@@ -195,6 +195,26 @@ void main() {
     expect(netTotalWidgetData(wallets, total, periodLabel: "")["netWorthAmount"], "€$hiddenAmount");
   });
 
+  test("the widgets on Android read the same marks", () {
+    String kotlin = File("android/app/src/main/kotlin/me/cvjd/cashcaval/WidgetFog.kt").readAsStringSync();
+    expect(kotlin, contains(r'const val MARK = "\u2063"'));
+    expect(hiddenAmount, "\u2063•••\u2063");
+  });
+
+  test("every amount in the layouts of the widgets has a place for its fog", () {
+    RegExp amount = RegExp(r'@\+id/((?:net_worth|expense|income|account_\d|budget)_amount|budget_suffix|budget_per_day)"');
+    int found = 0;
+    for (File f in Directory("android/app/src/main/res/layout").listSync().whereType<File>()) {
+      String layout = f.readAsStringSync();
+      for (Match m in amount.allMatches(layout)) {
+        found++;
+        expect(layout, contains('@+id/${m[1]}_fog"'), reason: f.path);
+        expect(layout, contains('@+id/${m[1]}_fog_image"'), reason: f.path);
+      }
+    }
+    expect(found, 20);
+  });
+
   group("the screen lock of the device", () {
     const MethodChannel channel = MethodChannel("plugins.flutter.io/local_auth");
     List<String> calls = [];
