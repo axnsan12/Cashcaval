@@ -30,7 +30,6 @@ import 'package:budget/struct/compositeTransactions.dart'
     show
         CompositeDraft,
         CompositeError,
-        CompositeItemDraft,
         canSplit,
         entryRefOf,
         isScheduledType;
@@ -38,6 +37,7 @@ import 'package:budget/struct/transactionItems.dart';
 import 'package:budget/widgets/transactionItems/deleteItemized.dart';
 import 'package:budget/widgets/transactionItems/pageItems.dart';
 import 'package:budget/widgets/transactionItems/transactionMenu.dart';
+import 'package:budget/struct/linkedEdits.dart' show EditedMain, LinkedEditError, linkedKeyOf;
 import 'package:budget/struct/linkedFollow.dart' show watchOtherSide;
 // Cashcaval: Add on a bank row (EA-26) and the chip of linked bank rows (EA-30).
 import 'package:budget/pages/external/addFromExternal.dart';
@@ -76,6 +76,8 @@ import 'package:budget/widgets/categoryHeading.dart';
 import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
+import 'package:budget/widgets/linkedEdits/linkedPage.dart';
+import 'package:budget/widgets/linkedEdits/pageLinks.dart';
 import 'package:budget/widgets/linkPickerSheet.dart';
 import 'package:budget/widgets/transactionLinksSection.dart';
 import 'package:budget/struct/transactionLinks.dart';
@@ -179,6 +181,8 @@ class AddTransactionPage extends StatefulWidget {
     this.templateTransaction,
     this.linkTarget,
     this.linkType = TransactionLinkType.refund,
+    this.linkedPage,
+    this.openedFrom,
     this.fromExternalTransaction,
     this.sharedFiles = const [],
     this.startWithItems,
@@ -226,6 +230,10 @@ class AddTransactionPage extends StatefulWidget {
   // A new transaction's link: the transaction it gives money back for, as Add Refund opens it.
   final Transaction? linkTarget;
   final TransactionLinkType linkType;
+  // Cashcaval: set for a fee or money that comes back which was opened from its main transaction.
+  final LinkedPage? linkedPage;
+  // Cashcaval: the key of the transaction whose page opened this one and is under it.
+  final String? openedFrom;
   // Cashcaval: the bank row a new transaction is added from (EA-26). The page shows its banner, keeps the
   // linked account, and records the decision `created` on save.
   final ExternalAddSource? fromExternalTransaction;
@@ -244,7 +252,7 @@ class _AmountNotSaved implements Exception {
 }
 
 class _AddTransactionPageState extends State<AddTransactionPage>
-    with SingleTickerProviderStateMixin, SavesOnce, PageItems, SuggestsCategory {
+    with SingleTickerProviderStateMixin, SavesOnce, PageItems, SuggestsCategory, PageLinks {
   TransactionCategory? selectedCategory;
   TransactionCategory? selectedSubCategory;
   double? selectedAmount;
@@ -297,10 +305,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   String? selectedLinkTargetPk;
   Transaction? selectedLinkTarget;
   TransactionLinkType selectedLinkType = TransactionLinkType.refund;
-  // The rows linked to the transaction being edited.
-  List<Transaction> linkedRows = [];
-  StreamSubscription<List<Transaction>>? linkedRowsSubscription;
-  // The other side of a transfer, with its fees.
+  // The other side of a transfer, with what is linked to it.
   (Transaction, List<Transaction>)? otherSide;
   StreamSubscription<(Transaction, List<Transaction>)?>? otherSideSubscription;
   // The other side before and after "Update Both".
@@ -909,6 +914,10 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         await afterTargetSaved(transactionJustAdded);
         bool photosAttached =
             await attachReceipt(entryRefOf(transactionJustAdded));
+        // Cashcaval: what follows the save of the fees and refunds that this page held.
+        var linkedSaved = await afterLinkedSaved();
+        if (!linkedSaved.attached) photosAttached = false;
+        if (linkedSaved.scheduled) setUpcomingNotificationsSoon();
         if (widget.transaction == null) {
           offerLinkSuggestion(transactionJustAdded);
           // Cashcaval: names the day of a transaction that the lists of today don't show.
@@ -988,6 +997,10 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       // recentlyAddedTransactionID.value =
 
       return true;
+    } on LinkedEditError catch (e, stackTrace) {
+      logService.logError(e, stackTrace);
+      showLinkedError(e);
+      return false;
     } catch (e, stackTrace) {
       if (e.toString() == "category-no-longer-exists") {
         openSnackbar(SnackbarMessage(
@@ -1020,12 +1033,10 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       {Transaction? otherSide}) async {
     AllWallets allWallets = Provider.of<AllWallets>(context, listen: false);
     (Transaction, Transaction)? otherSideSaved;
-    Future<Transaction> write() => database.transaction(() async {
-      if (selectedTitle != null &&
-          selectedCategory != null &&
-          selectedCategory!.categoryPk != receiptCategoryPk &&
-          selectedTitle != "") {
-        await addAssociatedTitles(selectedTitle!, selectedCategory!);
+    EditedMain page = editedMain;
+    Future<Transaction> writeMain() async {
+      if (titleCategory != null) {
+        await addAssociatedTitles(selectedTitle!, titleCategory!);
       }
       if (hasItems) {
         pageToItems();
@@ -1056,9 +1067,17 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       Transaction saved = await database.getTransactionFromRowId(rowId);
       await noteLabels.save(saved.transactionPk);
       return saved;
-    });
+    }
+
+    Future<Transaction> write() => database.transaction(() async {
+          created = await withExistingMain(database, created);
+          Transaction saved = await writeMain();
+          await saveLinked(saved, page);
+          return saved;
+        });
     try {
       Transaction saved = await withLoadingBarWhenSlow(write);
+      items?.keepSaved();
       otherSideChange = otherSideSaved ?? otherSideChange;
       return saved;
     } on _AmountNotSaved {
@@ -1124,6 +1143,13 @@ class _AddTransactionPageState extends State<AddTransactionPage>
 
   // The category that a receipt gave the transaction. The title teaches only a category that the user chose.
   String? receiptCategoryPk;
+
+  // The category that the save teaches the title, or null for none.
+  TransactionCategory? get titleCategory => selectedTitle != null &&
+          selectedTitle != "" &&
+          selectedCategory?.categoryPk != receiptCategoryPk
+      ? selectedCategory
+      : null;
 
   @override
   void setCategory(TransactionCategory main, TransactionCategory? sub) {
@@ -1271,20 +1297,15 @@ class _AddTransactionPageState extends State<AddTransactionPage>
 
   // Runs after a transaction with linked ones is saved. The ones that the rules no longer allow lose their link, such
   // as the refunds of a purchase that joined a loan. The money that came back follows a new category or subcategory
-  // when the user agrees, and so do all that go along with a new day, schedule or account.
+  // when the user agrees, and so do all that go along with a new day, schedule or account. New ones have followed the
+  // page already.
   Future<void> afterTargetSaved(Transaction saved) async {
     Transaction? before = widget.transaction;
     if (before == null) return;
-    List<Transaction> left = [];
-    for (Transaction t in linkedRows) {
-      if (linkFits(saved, income: t.income, type: t.linkType ?? TransactionLinkType.refund)) {
-        left.add(t);
-      } else {
-        await unlinkTransaction(database, t);
-      }
-    }
+    List<Transaction> left = await dropUnfitLinks(database, saved.transactionPk);
     TransactionCategory? shown = selectedSubCategory ?? selectedCategory;
-    if (left.any((t) => !isFee(t)) &&
+    if (left.any((t) => !isFee(t) && !newLinkedKeys.contains(linkedKeyOf(t))) &&
+        !isTransferSide(saved) &&
         shown != null &&
         !hasItems &&
         mounted &&
@@ -1294,7 +1315,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
           targetPks: [saved.transactionPk], category: shown);
     }
     if (mounted) {
-      await offerToUpdateLinked(context, [(before, saved), ?otherSideChange]);
+      await offerToUpdateLinked(context, [(before, saved), ?otherSideChange],
+          except: newLinkedKeys);
     }
   }
 
@@ -1336,19 +1358,22 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     setSelectedCategory(deposits, setIncome: false);
   }
 
-  // Whether the sign stays as it is: money that comes back and its purchase have opposite signs, and a fee is an
-  // expense.
-  bool get signLocked =>
-      linkedRows.any((t) => !isFee(t)) ||
-      selectedLinkTargetPk != null ||
-      items?.draft.items.any((item) => item.isLinked) == true;
+  // Whether the sign stays as it is: with the other one, a link of the transaction wouldn't fit any more (linkFits), or
+  // money that came back for it would mean something else.
+  bool get signLocked {
+    if (selectedCategory?.categoryPk != "0" && hasMoneyBack) return true;
+    if (items?.draft.items.any((item) => item.isLinked) == true) return true;
+    if (selectedLinkTargetPk == null) return mustStayLinked;
+    return selectedLinkTarget == null ||
+        !linkFits(selectedLinkTarget!, income: !selectedIncome, type: selectedLinkType);
+  }
 
   // Changes the sign from the Expense and Income tabs, unless signLocked. A refused change names
   // what to undo first, and the tabs go back to the current sign.
   void onIncomeTabChanged(bool income) {
     if (signLocked && income != selectedIncome) {
       openSnackbar(SnackbarMessage(
-        title: linkedRows.isNotEmpty
+        title: hasLinked
             ? "unlink-refunds-first".tr()
             : "remove-link-first".tr(),
         icon: appStateSettings["outlinedIcons"]
@@ -1368,7 +1393,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       selectedObjectiveLoanPk == null &&
       isAddedToLoanObjective == false &&
       selectedCategory?.categoryPk != "0" &&
-      linkedRows.isEmpty;
+      !hasLinked;
 
   // Whether the chosen link can be saved with the transaction as edited.
   bool get linkAllowed =>
@@ -1400,6 +1425,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
           subCategoryFk: Value(first.subCategoryFk));
     }
     CompositeDraft draft = await refundItemsDraft(database, items,
+        linked: isHeld ? widget.linkedPage!.main.linked : null,
         refund: row,
         type: type,
         tagPks: noteLabels.selectedPks(LabelKind.tag),
@@ -1419,6 +1445,75 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     openPrepared(draft);
   }
 
+  @override
+  Transaction? get openedTransaction => widget.transaction;
+  @override
+  LinkedPage? get linkedPage => widget.linkedPage;
+  @override
+  String? get openedFrom => widget.openedFrom;
+  @override
+  TransactionLinkType get linkType => selectedLinkType;
+  @override
+  void linkTo(Transaction main) => setState(() {
+        selectedLinkTargetPk = main.transactionPk;
+        selectedLinkTarget = main;
+      });
+
+  // Cashcaval: opens the transaction that this one is linked to. When its page opened this one, that is the way back to it.
+  // A change there can reach this transaction, so its page opens again when it has nothing to lose.
+  Future<void> openLinkTarget() async {
+    Transaction? opened = widget.transaction;
+    await openMain(selectedLinkTarget!);
+    if (!mounted) return;
+    if (opened != null) {
+      Transaction? stored = await mainTransaction(database, opened.transactionPk);
+      if (!mounted) return;
+      if (stored == null) return popRoute(context);
+      if (comparedText(stored) != comparedText(opened) && !await hasUnsavedChanges()) {
+        if (!mounted) return;
+        popRoute(context);
+        await openStoredTransaction(null, stored, openedFrom: widget.openedFrom);
+        return;
+      }
+    }
+    await rereadLinkTarget();
+  }
+
+  // Reads the main transaction again, which the user can have changed or deleted on its page. The link goes with it.
+  Future<void> rereadLinkTarget() async {
+    String? key = selectedLinkTargetPk;
+    Transaction? target = await mainTransaction(database, key);
+    if (!mounted || key == null || key != selectedLinkTargetPk) return;
+    setState(() {
+      selectedLinkTarget = target;
+      if (target == null) {
+        selectedLinkTargetPk = null;
+        forgetMain();
+      }
+    });
+    if (target == null && hasItems) items!.linkAll(null, null);
+  }
+
+  // Opens the other side, or what is linked to it. That page saves by itself, and links to that side alone.
+  Future<void> openOfOtherSide(Transaction row) async {
+    Transaction side = otherSide!.$1;
+    if (row.transactionPk != side.transactionPk) {
+      await openSavedLinked(context, row);
+    } else if (side.transactionPk == widget.openedFrom) {
+      await leave();
+    } else {
+      await openStoredTransaction(context, side, openedFrom: widget.transaction!.transactionPk);
+    }
+  }
+
+  // Closes the page of a linked transaction that its main one holds (docs/features/repeating-receipts-and-fees.md §4.10).
+  Future<void> finishHeld() async {
+    if (!await confirmLinkDate() || !await askForMissingRate() || !mounted) return;
+    // The word under the caret counts, as it does for a save.
+    noteLabels.finishWord();
+    hold(main: selectedLinkTarget ?? widget.linkedPage!.main.whole, titleCategory: titleCategory);
+  }
+
   // Opens the link picker. Choosing a transaction links to it and copies its category, subcategory
   // and budget exclusions, with a snackbar that undoes the copy.
   Future<void> pickLinkTarget() async {
@@ -1428,12 +1523,16 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       current: selectedLinkTarget,
       currentType: selectedLinkTargetPk == null ? null : selectedLinkType,
       severalItems: !hasItems,
+      within: reachedFrom,
+      // A new one that isn't wanted is left without a save.
+      canRemove: !mustStayLinked,
     );
     if (pick == null || !mounted) return;
     if (pick.remove) {
       setState(() {
         selectedLinkTargetPk = null;
         selectedLinkTarget = null;
+        forgetMain();
       });
       if (hasItems) items!.linkAll(null, null);
       return;
@@ -1453,12 +1552,16 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       items!.linkAll(target, selectedLinkType);
       return;
     }
-    if (pick.type == TransactionLinkType.fee) {
+    TransactionLinkType type = pick.type ?? TransactionLinkType.refund;
+    bool income = linkFits(target, income: selectedIncome, type: type)
+        ? selectedIncome
+        : incomeOfLinked(target, type);
+    if (!copiesCategoryOf(target, income: income, type: type)) {
       setState(() {
         selectedLinkTargetPk = target.transactionPk;
         selectedLinkTarget = target;
-        selectedLinkType = TransactionLinkType.fee;
-        selectedIncome = false;
+        selectedLinkType = type;
+        selectedIncome = income;
       });
       return;
     }
@@ -1474,8 +1577,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     setState(() {
       selectedLinkTargetPk = target.transactionPk;
       selectedLinkTarget = target;
-      selectedLinkType = pick.type ?? TransactionLinkType.refund;
-      selectedIncome = !target.income;
+      selectedLinkType = type;
+      selectedIncome = income;
       if (category != null) {
         selectedCategory = category;
         selectedSubCategory = subCategory;
@@ -1612,6 +1715,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   // Whether leaving the page would lose a change. The words of the note that are turned off are not part of the
   // transaction, so they are compared on their own.
   Future<bool> hasUnsavedChanges() async {
+    if (linkedEdits.isNotEmpty) return true;
     if (openedItemsChanged case bool changed) return changed;
     if (noteLabels.offWordsChanged || hasItems) return true;
     Transaction? before = widget.transaction == null
@@ -1637,13 +1741,14 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   }
 
   // Closes the page, after asking when there are changes to discard.
-  Future<void> leave() async {
+  @override
+  Future<void> leave([Object? result]) async {
     bool changed = await hasUnsavedChanges();
     if (!mounted) return;
     if (changed) {
-      discardChangesPopup(context, forceShow: true);
+      discardChangesPopup(context, forceShow: true, result: result);
     } else {
-      popRoute(context);
+      popRoute(context, result);
     }
   }
 
@@ -1721,18 +1826,27 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         ? null
         : widget.transaction?.transactionPk ??
             widget.templateTransaction?.transactionPk;
+    // Cashcaval: a linked transaction that its main one's page holds has the labels that its page left.
+    NoteLabels? heldLabels = openedDraft == null ? widget.linkedPage?.edit?.labels : null;
+    if (heldLabels != null) labelSourcePk = null;
+    UnsavedLabels unsavedLabels = openedDraft?.unsavedLabels ??
+        // Leaving the page discards what it does to them.
+        (heldLabels == null ? UnsavedLabels() : UnsavedLabels.from(heldLabels.unsaved));
+    // Comes before the holder of the note. The words of a deleted label are turned off in the note, which changes the
+    // items too, and they first tell whether the user had changed them.
+    unsavedLabels.addHolder(itemLabels);
     noteLabels = NoteLabels(
       noteController: _noteInputController,
       loaded: labelSourcePk == null,
-      tagPks: items?.tagPks ?? const [],
-      personPks: items?.personPks ?? const [],
-      offWords: openedDraft?.offWords ?? const {},
-      unsaved: openedDraft?.unsavedLabels,
+      tagPks: items?.tagPks ?? heldLabels?.selectedPks(LabelKind.tag) ?? const [],
+      personPks: items?.personPks ?? heldLabels?.selectedPks(LabelKind.person) ?? const [],
+      offWords: openedDraft?.offWords ?? heldLabels?.offWords ?? const {},
+      unsaved: unsavedLabels,
+      closed: widget.linkedPage?.edit?.labels,
       onChanged: labelsChanged,
       onFull: showNoteFull,
-      entered: labelSourcePk == null && openedDraft == null,
+      entered: labelSourcePk == null && openedDraft == null && heldLabels == null,
     );
-    noteLabels.unsaved.addHolder(itemLabels);
     Future<void> labelsLoaded = labelSourcePk == null
         ? Future.value()
         : loadNoteLabels(noteLabels, labelSourcePk);
@@ -1803,17 +1917,14 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       selectedLinkType = widget.linkType;
     }
     if (openedDraft != null) fillFromDraft(openedDraft);
+    selectedLinkTarget ??= widget.linkedPage?.main.at(selectedLinkTargetPk);
     if (selectedLinkTargetPk != null && selectedLinkTarget == null) {
       mainTransaction(database, selectedLinkTargetPk).then((target) {
         if (mounted) setState(() => selectedLinkTarget = target);
       });
     }
     if (widget.transaction != null) {
-      linkedRowsSubscription =
-          watchLinkedRowsOf(database, widget.transaction!.transactionPk)
-              .listen((rows) {
-        if (mounted) setState(() => linkedRows = rows);
-      });
+      watchLinked(widget.transaction!.transactionPk);
       otherSideSubscription =
           watchOtherSide(database, widget.transaction!.transactionPk).listen((side) {
         if (mounted) setState(() => otherSide = side);
@@ -1832,7 +1943,6 @@ class _AddTransactionPageState extends State<AddTransactionPage>
 
   @override
   void dispose() {
-    linkedRowsSubscription?.cancel();
     otherSideSubscription?.cancel();
     noteLabels.dispose();
     notesInputFocused.dispose();
@@ -1885,8 +1995,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     selectedObjectivePk = template.objectiveFk;
     selectedObjectiveLoanPk = template.objectiveLoanFk;
     selectedExcludedBudgetPks = [...?template.budgetFksExclude];
-    // A fee is due and repeats with the transaction it belongs to.
-    if (isFee(template)) {
+    // A linked transaction has the day and the schedule that it starts with.
+    if (widget.linkTarget != null) {
       selectedDate = template.dateCreated;
       selectedType = template.type;
       selectedPaid = template.paid;
@@ -1923,8 +2033,9 @@ class _AddTransactionPageState extends State<AddTransactionPage>
 
   updateInitial() async {
     if (widget.transaction != null && widget.startWithItems?.draft == null) {
-      TransactionCategory? getSelectedCategory =
-          await database.getCategoryInstance(widget.transaction!.categoryFk);
+      // Cashcaval: the category can be gone while the main transaction's page holds this one.
+      TransactionCategory? getSelectedCategory = await database
+          .getCategoryInstanceOrNull(widget.transaction!.categoryFk);
 
       TransactionCategory? getSelectedSubCategory =
           widget.transaction!.subCategoryFk == null
@@ -2328,11 +2439,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
             );
           },
           selectedTransactionType: selectedType,
-          transactionTypesToShow:
-              getTransactionSpecialTypesToShowGivenInitialTypeWhenAddingTransaction(
-            widget.selectedType,
-            isAddedToLoanObjective,
-          ),
+          transactionTypesToShow: shownTypes,
         ),
       ),
     );
@@ -2341,6 +2448,29 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   @override
   Widget build(BuildContext context) =>
       withoutTapsWhileSaving(buildPage(context));
+
+  // Whether the transaction can be lent or borrowed. Items, and what is linked to it, would lose their place then, and a
+  // new fee or refund its link.
+  bool get canBeLent => items == null && !hasLinked && !mustStayLinked;
+
+  // Whether it can belong to a loan. A side of a transfer can, also with fees.
+  bool get canBeInLoan =>
+      canBeLent || items == null && selectedCategory?.categoryPk == "0" && !mustStayLinked;
+
+  // The category of transfers is none for items, and a side of a transfer is no fee or refund.
+  List<String>? get hiddenCategories =>
+      items == null && !mustStayLinked ? null : const ["0"];
+
+  // The types that the transaction can have.
+  List<dynamic> get shownTypes => [
+        for (dynamic type
+            in getTransactionSpecialTypesToShowGivenInitialTypeWhenAddingTransaction(
+                widget.selectedType, isAddedToLoanObjective))
+          if (canBeLent ||
+              type == null ||
+              type is TransactionSpecialType && isScheduledType(type))
+            type
+      ];
 
   // The add page has the button under More Options, and the edit page has a menu.
   bool get showSplitButton =>
@@ -2352,7 +2482,14 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     if (hasItems && !isItemized) {
       return TransactionMenu(onMerge: items!.canMerge ? mergeItems : null);
     }
-    Transaction saved = widget.transaction!;
+    // One that waits for the save of its main transaction can be split. Everything else saves at once.
+    if (isHeld) {
+      return TransactionMenu(
+        onSplit: items == null && canHaveItems ? splitIntoItems : null,
+        onUndoSplit: items == null || hasItems ? null : undoSplit,
+      );
+    }
+    bool canAdd = !hasLinked && canAddLinked;
     return TransactionMenu(
       onSplit: items == null && canHaveItems ? splitIntoItems : null,
       onUndoSplit: items == null || hasItems ? null : undoSplit,
@@ -2360,41 +2497,11 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       onRefundItems: isItemized && hasItems && items!.canRefundItems
           ? refundItems
           : null,
-      onAddRefund: linkedRows.every(isFee) &&
-              selectedLinkTargetPk == null &&
-              selectedType == null &&
-              canAddRefund(saved)
-          ? () => openAddRefund(context, saved)
-          : null,
-      onAddFee: !linkedRows.any(isFee) &&
-              selectedLinkTargetPk == null &&
-              canHaveFee(saved)
-          ? () => openAddFee(context, saved)
-          : null,
+      // With something linked, the card has both.
+      onAddRefund: canAdd ? () => addLinked(TransactionLinkType.refund) : null,
+      onAddFee: canAdd ? () => addLinked(TransactionLinkType.fee) : null,
       onDuplicate: () => duplicateAndEdit(useCurrentDate: false),
       onDuplicateNow: () => duplicateAndEdit(useCurrentDate: true),
-    );
-  }
-
-  // Asks which items came back and opens the refund for them: a transaction for one item, and one with a
-  // linked item each for more.
-  Future<void> refundItems() async {
-    List<Transaction>? chosen =
-        await openRefundItemsSheet(context, widget.transaction!.compositeFk!);
-    if (chosen == null || chosen.isEmpty || !mounted) return;
-    if (chosen.length == 1) {
-      await openAddRefund(context, chosen.first);
-      return;
-    }
-    CompositeDraft refund = await refundItemsDraft(database, chosen,
-        name: (selectedTitle ?? "").trim());
-    if (!mounted) return;
-    await pushRoute(
-      context,
-      AddTransactionPage(
-        startWithItems: StartWithItems(draft: refund),
-        routesToPopAfterDelete: RoutesToPopAfterDelete.None,
-      ),
     );
   }
 
@@ -2523,16 +2630,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                         onPressed: openSelectSpecialTransactionTypeInfo,
                       ),
                     ),
-                    items: [
-                      for (dynamic type
-                          in getTransactionSpecialTypesToShowGivenInitialTypeWhenAddingTransaction(
-                              widget.selectedType, isAddedToLoanObjective))
-                        // Lent, Borrowed and installments have no items.
-                        if (items == null ||
-                            type == null ||
-                            type is TransactionSpecialType && isScheduledType(type))
-                          type
-                    ],
+                    items: shownTypes,
                     getLabel: (item) {
                       if (item is TransactionSpecialType || item == null) {
                         return transactionTypeDisplayToEnum[item]
@@ -2646,7 +2744,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                   objectiveType: ObjectiveType.goal,
                 ),
               ),
-              if (items == null)
+              if (canBeInLoan)
                 SelectObjective(
                   setSelectedObjective: setSelectedLoanObjectivePk,
                   selectedObjectivePk: selectedObjectiveLoanPk,
@@ -2728,24 +2826,24 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                   target: selectedLinkTarget,
                   type: selectedLinkType,
                   rowDate: selectedDate,
-                  onTap: pickLinkTarget,
+                  onPick: pickLinkTarget,
+                  // Reached from its main transaction, it would only lead back there.
+                  onOpen: reachedFrom == null ? openLinkTarget : null,
                 ),
               ),
-              if (widget.transaction != null && linkedRows.isNotEmpty)
-                LinkedCard(
-                  target: widget.transaction!,
-                  linked: linkedRows,
-                  itemNames: {
-                    for (CompositeItemDraft item in items?.draft.items ?? const [])
-                      if (item.transactionPk != null) item.transactionPk!: item.name
-                  },
-                ),
+              ?linkedCard(),
               if (otherSide != null)
-                OtherSideCard(side: otherSide!.$1, fees: otherSide!.$2),
+                OtherSideCard(
+                  side: otherSide!.$1,
+                  linked: otherSide!.$2,
+                  onOpen: openOfOtherSide,
+                ),
               // Cashcaval: the bank rows that saw the transaction (EA-30). A composite's items leave it to
               // the composite's editor.
               // Cashcaval: nor does it show beside unsaved items, whose save makes another entry of the transaction.
+              // Cashcaval: a fee that waits for the save of its main transaction has none yet.
               if (widget.transaction != null &&
+                  !isHeld &&
                   (isItemized ||
                       widget.transaction!.compositeFk == null && !hasItems))
                 ExternalTransactionChip(
@@ -2778,7 +2876,13 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                             LinkedToRow(
                               target: null,
                               type: selectedLinkType,
-                              onTap: pickLinkTarget,
+                              onPick: pickLinkTarget,
+                            ),
+                          if (!hasLinked && canAddLinked)
+                            Padding(
+                              padding: const EdgeInsetsDirectional.only(
+                                  start: 22, end: 22, bottom: 8, top: 5),
+                              child: AddLinkedButtons(onAdd: addLinked),
                             ),
                           HorizontalBreakAbove(
                             enabled: enableDoubleColumn(context) &&
@@ -2881,7 +2985,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         widget.templateTransaction == null &&
         // Cashcaval: a transfer has no place for shared files.
         widget.sharedFiles.isEmpty &&
-        items == null &&
+        canBeLent &&
         Provider.of<AllWallets>(context).indexedByPk.keys.length > 1;
 
     Widget transactionAmountAndCategoryHeader = AnimatedContainer(
@@ -3007,8 +3111,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                     setSelectedSubCategory: setSelectedSubCategory,
                     skipIfSet: false,
                     selectedIncomeInitial: selectedIncome,
-                    // Items make no transfer.
-                    hideCategoryFks: items == null ? null : const ["0"],
+                    hideCategoryFks: hiddenCategories,
                   ));
                 },
                 color: Colors.transparent,
@@ -3244,7 +3347,12 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         title: widget.transaction == null
             ? isAddedToLoanObjective
                 ? "add-record".tr()
-                : "add-transaction".tr()
+                : widget.linkTarget != null
+                    ? (widget.linkType == TransactionLinkType.fee
+                            ? "add-fee"
+                            : "add-refund")
+                        .tr()
+                    : "add-transaction".tr()
             : isAddedToLoanObjective
                 ? "edit-record".tr()
                 : "edit-transaction".tr(),
@@ -3259,11 +3367,13 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                       padding: EdgeInsetsDirectional.all(15),
                       tooltip: "delete-transaction".tr(),
                       onPressed: () async {
+                        if (isHeld) return holdRemoved();
                         if (isItemized) {
                           await deleteItemizedPopup(
                             context,
                             widget.transaction!,
-                            linked: linkedRows,
+                            linked: await linkedRowsOf(
+                                database, widget.transaction!.transactionPk),
                             routesToPopAfterDelete: widget.routesToPopAfterDelete,
                           );
                           return;
@@ -3316,10 +3426,13 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                     key: const ValueKey("save-transaction"),
                     disabled: items!.blocker != null,
                     label: items!.blocker?.tr() ??
-                        (widget.transaction != null
-                            ? "save-changes".tr()
-                            : textAddTransaction ?? ""),
+                        (isHeld
+                            ? "done".tr()
+                            : widget.transaction != null
+                                ? "save-changes".tr()
+                                : textAddTransaction ?? ""),
                     onTap: () async {
+                      if (isHeld) return finishHeld();
                       bool result = await addTransaction();
                       if (result && context.mounted) popPage(context);
                     },
@@ -3340,6 +3453,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                         setSelectedSubCategory: setSelectedSubCategory,
                         skipIfSet: false,
                         selectedIncomeInitial: selectedIncome,
+                        hideCategoryFks: hiddenCategories,
                       ));
                     },
                   )
@@ -3355,16 +3469,20 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                       )
                     : BottomButton(
                         key: const ValueKey("save-transaction"),
-                        label: widget.transaction != null
-                            ? "save-changes".tr()
-                            : textAddTransaction ?? "",
+                        label: isHeld
+                            ? "done".tr()
+                            : widget.transaction != null
+                                ? "save-changes".tr()
+                                : textAddTransaction ?? "",
                         onTap: () async {
                           if (isJustSuggested) return;
+                          if (isHeld) return finishHeld();
                           bool result = await addTransaction();
                           if (result && context.mounted) popPage(context);
                         },
                       ),
             side: widget.transaction != null &&
+                    !isHeld &&
                     selectedType != null &&
                     (!hasItems || isItemized)
                 ? BottomButton(

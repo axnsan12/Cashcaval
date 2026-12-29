@@ -132,6 +132,21 @@ void main() {
     });
   });
 
+  twoDevices('money back for a transfer keeps its link on both devices', (a, b) async {
+    await on(a, (db) async {
+      await addTransfer(db);
+      await addRow(db, "points", 3, category: "fees", to: "out", type: TransactionLinkType.cashback);
+    });
+    await syncAll([a, b], rounds: 1);
+    await on(b, (db) async => markAsPaid(transaction: await db.getTransactionFromPk("out")));
+    await syncAll([a, b]);
+    for (Device d in [a, b]) {
+      Transaction points = await d.db.getTransactionFromPk("points");
+      expect((mainKeyOf(points), points.linkType, points.paid), ("out", TransactionLinkType.cashback, true));
+      expect(mainKeyOf(await d.db.getTransactionFromPk(updatePredictableKey("points"))), updatePredictableKey("out"));
+    }
+  });
+
   for (bool withRest in [true, false]) {
     twoDevices('a kept total adds up after an edit on one device and a payment on the other, '
         '${withRest ? "with" : "without"} a rest', (a, b) async {

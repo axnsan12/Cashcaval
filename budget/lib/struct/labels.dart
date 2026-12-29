@@ -462,6 +462,15 @@ class LabelHolder {
 // a composite shares its own with the sheets of its items and with the review of a receipt scan. Each
 // place that keeps item drafts of its own adds a holder.
 class UnsavedLabels extends ChangeNotifier {
+  UnsavedLabels();
+
+  // The same labels for another page, which can drop and rename them on its own.
+  UnsavedLabels.from(UnsavedLabels other) {
+    for (LabelKind kind in LabelKind.values) {
+      _labels[kind]!.addAll(other._labels[kind]!);
+    }
+  }
+
   final List<LabelHolder> _holders = [];
 
   void addHolder(LabelHolder holder) => _holders.add(holder);

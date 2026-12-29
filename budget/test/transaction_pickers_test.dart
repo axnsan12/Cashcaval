@@ -491,7 +491,7 @@ void main() {
           tester,
           Scaffold(
             body: ListView(children: [
-              LinkedToRow(target: target, type: TransactionLinkType.refund, onTap: () {}),
+              LinkedToRow(target: target, type: TransactionLinkType.refund, onPick: () {}),
               const ExternalTransactionChip(entry: CashcavalEntryRef(transactionPk: "back")),
             ]),
           ),

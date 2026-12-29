@@ -7,7 +7,7 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/navBarIconsData.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/settingsTables.dart';
-import 'package:budget/struct/transactionLinks.dart' show isFee, linkedRowsOf;
+import 'package:budget/struct/transactionLinks.dart' show linkedRowsOf;
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/openPopup.dart';
@@ -193,14 +193,15 @@ Future<void> addFromPin(
   );
 }
 
-// The fees that are linked to a leg of a transfer, for a new transfer like it.
+// The fees and the money that came back which are linked to a leg of a transfer, for a new transfer like it.
 Future<List<TransferFee>> _feesOf(Transaction leg) async => [
       for (Transaction t in await linkedRowsOf(database, leg.transactionPk))
-        if (isFee(t) && t.walletFk == leg.walletFk)
+        if (t.walletFk == leg.walletFk)
           TransferFee(
             amount: t.amount.abs(),
             categoryPk: t.categoryFk,
             subCategoryPk: t.subCategoryFk,
+            type: t.linkType ?? TransactionLinkType.fee,
           )
     ];
 

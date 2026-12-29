@@ -6,15 +6,18 @@ import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/labelNotes.dart' show machineWordsOf;
 import 'package:budget/struct/labels.dart';
+import 'package:budget/struct/linkedEdits.dart' show LinkedEdits;
 import 'package:budget/struct/noteLabels.dart';
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionItems.dart';
+import 'package:budget/struct/transactionLinks.dart' show MoneyBack;
 import 'package:budget/struct/uploadAttachment.dart';
 import 'package:budget/widgets/aiFeatureGate.dart';
 import 'package:budget/widgets/attachedReceiptSources.dart';
 import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/linkedEdits/itemLinks.dart';
 import 'package:budget/widgets/receiptScanFlow.dart';
 import 'package:budget/widgets/transactionItems/itemActions.dart';
 import 'package:budget/widgets/transactionItems/itemsSection.dart';
@@ -62,6 +65,8 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
   // The state of the items as the page opened with them, for telling whether there is anything to discard. Null when the
   // page opened without items.
   String? _openedItems;
+  // The tags and people of those items that aren't made yet, because the main transaction's page holds them.
+  Set<String> _openedUnsaved = const {};
   _Merged? _merged;
 
   // The transaction as the page would save it.
@@ -81,6 +86,11 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
   void setCategory(TransactionCategory main, TransactionCategory? sub);
   // Takes the category off the whole transaction, which then follows its items.
   void clearCategory();
+  // The fees and refunds of the transaction for the sheet of an item, and what takes them over with Done.
+  ItemLinks? get itemLinks;
+  void takeItemLinks(LinkedEdits edits);
+  // What came back for each item, by key, when the page knows better than the stored transactions.
+  Map<String, MoneyBack>? get backByItem;
   // The category that the page shows, and the text of its note.
   TransactionCategory? get shownCategory;
   TransactionCategory? get shownSubCategory;
@@ -95,8 +105,9 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
       if (!mounted) return;
       if (_merged?.items.draft case CompositeDraft merged) replaceLabel(merged, old, now);
       if (items == null) return;
-      // The saved notes changed with it already, so leaving doesn't ask about it.
-      bool unchanged = draftSignature(items!.draft) == _openedItems;
+      // The saved notes changed with it already, so leaving doesn't ask about it. One that waits to be made was taken off by
+      // the user.
+      bool unchanged = !(now == null && _openedUnsaved.contains(old.pk)) && draftSignature(items!.draft) == _openedItems;
       setState(() => replaceLabel(items!.draft, old, now));
       if (unchanged) _openedItems = draftSignature(items!.draft);
     },
@@ -162,8 +173,13 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
 
   // Puts the items of `draft` on the page while it starts. The page takes its fields from the draft afterwards, and calls
   // `itemsOpened`.
-  void openWithItems(CompositeDraft draft) =>
-      items = TransactionItems.opened(draft)..addListener(_itemsChanged);
+  void openWithItems(CompositeDraft draft) {
+    items = TransactionItems.opened(draft)..addListener(_itemsChanged);
+    _openedUnsaved = {
+      for (LabelKind kind in LabelKind.values)
+        for (Label label in draft.unsavedLabels.of(kind)) label.pk,
+    };
+  }
 
   void itemsOpened(String? openItemPk) {
     pageToItems();
@@ -326,15 +342,20 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
 
   // Attaches the photos of the scan to the saved transaction. Returns false when one is missing.
   Future<bool> attachReceipt(CashcavalEntryRef saved) async {
+    Future<bool> Function(BuildContext context, CashcavalEntryRef saved)? attach = takeReceipt();
+    return attach == null || !mounted || await attach(context, saved);
+  }
+
+  // Returns what attaches the photos of the scan to a saved transaction, or null without any. The page is done with them.
+  Future<bool> Function(BuildContext context, CashcavalEntryRef saved)? takeReceipt() {
     if (_scanned) keptReceiptPhotos = null;
     ReceiptScanOutcome? receipt = _receipt;
-    if (receipt == null || receipt.photos.isEmpty || !mounted) return true;
-    return attachFilesToSaved(
-      context,
-      saved,
-      prepare: () => receiptAttachments(receipt.photos, receipt.originals,
-          compress: receipt.compress),
-    );
+    if (receipt == null || receipt.photos.isEmpty) return null;
+    return (context, saved) => attachFilesToSaved(
+          context,
+          saved,
+          prepare: () => receiptAttachments(receipt.photos, receipt.originals, compress: receipt.compress),
+        );
   }
 
   // Asks for the category of the Not itemized amount. While that is the whole amount, it is the transaction's own.
@@ -354,7 +375,7 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
 
   Future<void> editItem(int? index) async {
     pageToItems();
-    await editTransactionItem(context, items!, index);
+    await editTransactionItem(context, items!, index, links: itemLinks, onLinksDone: takeItemLinks);
   }
 
   Widget itemsBox() => Padding(
@@ -367,6 +388,8 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
           onPickRestCategory: _pickRestCategory,
           onScan: canScanReceipts ? scanIntoItems : null,
           onCategoriesDeleted: _categoriesDeleted,
+          linkedTo: itemLinks?.linkedTo,
+          backByItem: backByItem,
           photosToAttach: _receipt?.photos.length ?? 0,
         ),
       );

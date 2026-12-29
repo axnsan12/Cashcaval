@@ -165,6 +165,55 @@ void main() {
     });
   });
 
+  // A transfer of 500 on March 28 with a fee of 2 on that day and 3 back in April.
+  for (bool on in [true, false]) {
+    for (bool itemized in [false, true]) {
+      test('${itemized ? "an itemized cashback" : "money back"} for a transfer is income in its own category on its own '
+          'day, setting ${on ? "on" : "off"}', () async {
+        appStateSettings["linkedCountWithOriginal"] = on;
+        await db.into(db.categories).insert(
+            CategoriesCompanion.insert(categoryPk: const Value("0"), name: "Transfers", order: 9));
+        await addRow("out", -500, DateTime(2026, 3, 28, 12), category: "0");
+        await addRow("fee", -2, DateTime(2026, 3, 28, 12),
+            category: "taxes", linkedTo: "out", type: TransactionLinkType.fee);
+        if (itemized) {
+          CompositeItemDraft item(double amount) => CompositeItemDraft(
+              name: "Points",
+              amount: amount,
+              kind: CompositeItemKind.income,
+              categoryPk: "taxes",
+              linkedTransactionFk: "out",
+              linkType: TransactionLinkType.cashback);
+          await saveComposite(db,
+              CompositeDraft(name: "Points", walletPk: "0", date: DateTime(2026, 4, 3, 12), items: [item(1), item(2)]));
+        } else {
+          await addRow("cashback", 3, DateTime(2026, 4, 3, 12),
+              category: "taxes", linkedTo: "out", type: TransactionLinkType.cashback);
+        }
+        expect(await summary("taxes", 3, income: false), closeTo(-2, 1e-9));
+        expect(await summary("taxes", 3, income: true), 0);
+        expect(await summary("taxes", 4, income: false), 0);
+        expect(await summary("taxes", 4, income: true), closeTo(3, 1e-9));
+        expect(await incomeTotal(3), 0);
+        expect(await incomeTotal(4), closeTo(3, 1e-9));
+        expect(await budget("taxes", 3), closeTo(-2, 1e-9));
+        expect(await budget("taxes", 4), 0);
+        expect(await balance("0"), closeTo(-499, 1e-9));
+      });
+    }
+  }
+
+  test('money back for a transfer converts at the rate of its own day', () async {
+    await storeSnapshot(db, "2026-03-28", {"eur": 0.92, "ron": 4.554}, {"eur", "ron"});
+    await storeSnapshot(db, "2026-04-03", {"eur": 0.9, "ron": 4.5}, {"eur", "ron"});
+    await db.into(db.categories).insert(
+        CategoriesCompanion.insert(categoryPk: const Value("0"), name: "Transfers", order: 9));
+    await addRow("out", -500, DateTime(2026, 3, 28, 12), category: "0", wallet: "1");
+    await addRow("cashback", 3, DateTime(2026, 4, 3, 12),
+        category: "taxes", wallet: "1", linkedTo: "out", type: TransactionLinkType.cashback);
+    expect(await summary("taxes", 4, income: true), closeTo(15, 1e-6));
+  });
+
   test('example 4: an employer\'s reimbursement takes the ticket out of travel', () async {
     await addRow("ticket", -240, DateTime(2026, 3, 5, 8), category: "travel");
     await addRow("expenses", 240, DateTime(2026, 3, 20, 8),

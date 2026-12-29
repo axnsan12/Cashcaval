@@ -159,9 +159,11 @@ class TransactionItems extends ChangeNotifier {
   // Whether there is an expense or an income to merge. Transfers alone have nothing to become.
   bool get canMerge => _flows.isNotEmpty || draft.notItemized != 0;
 
-  // Whether money can come back for a saved item: an expense that isn't linked itself.
-  bool get canRefundItems =>
-      _flows.any((item) => item.transactionPk != null && item.amount < 0 && !item.isLinked);
+  // Whether money can come back for an item: an expense that isn't linked itself.
+  bool get canRefundItems => _flows.any((item) => item.amount < 0 && !item.isLinked);
+
+  // The keys of the rows that the last save wrote for the items, by the keys that the items have here.
+  Map<String, String> savedKeys = const {};
 
   // Returns the item that "Add" starts with. It isn't in the list yet. It has the category of the whole transaction, the
   // goal and budgets that every item shares, and the amount that the total lacks. Its kind follows that amount, or else the transaction.
@@ -425,26 +427,36 @@ class TransactionItems extends ChangeNotifier {
     notifyListeners();
   }
 
+  // The draft as the last save left it.
+  CompositeDraft? _written;
+
   // Saves the transaction with its items. Returns it as one transaction (`wholeComposite`), or the plain transaction that
-  // a single item leaves. The save works on copies, because the page shows the items until it has closed.
+  // a single item leaves. The save works on a copy of the draft, because the page shows the items until it has closed, and
+  // because the database takes the save back when a later part of the same transaction fails. `keepSaved` runs once that
+  // can't happen any more.
   Future<Transaction> save(FinanceDatabase db) async {
-    List<CompositeItemDraft> shown = draft.items;
-    draft.items = [for (CompositeItemDraft item in shown) item.copy()];
-    late String? compositePk;
-    late List<CompositeItemDraft> saved;
-    try {
-      compositePk = await saveComposite(db, draft, keepTitle: true);
-      saved = draft.items;
-    } finally {
-      draft.items = shown;
-    }
+    CompositeDraft writing = draft.copy();
+    List<CompositeItemDraft> copies = [...writing.items];
+    String? compositePk = await saveComposite(db, writing, keepTitle: true);
+    savedKeys = {
+      for (int i = 0; i < copies.length; i++) draft.items[i].key: ?copies[i].transactionPk,
+    };
+    _written = writing;
     String key = compositePk != null
         ? wholeCompositeKey(compositePk)
-        : saved
-            .map((item) => item.transactionPk)
-            .nonNulls
-            .singleWhere((pk) => !draft.emptiedPks.contains(pk));
+        : writing.items.map((item) => item.transactionPk).nonNulls.single;
     return (await mainTransaction(db, key))!;
+  }
+
+  // Makes the draft one of the transaction that the last save wrote, so that another save changes the same one.
+  void keepSaved() {
+    CompositeDraft? written = _written;
+    if (written == null) return;
+    _written = null;
+    draft
+      ..compositePk = written.compositePk
+      ..adoptPk = written.adoptPk
+      ..emptiedPks = written.emptiedPks;
   }
 }
 

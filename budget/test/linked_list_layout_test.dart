@@ -153,11 +153,11 @@ void main() {
         // The line from the row above ends at the icon's middle.
         expect(linesOf(tester, r).last.bottom, closeTo(icon(tester, r).center.dy, 0.5));
       }
-      // Only the row for an item names it. The one of another day stands alone and names the bill.
+      // Only the row for an item names it. The one of another day stands alone and has the day of the bill.
       Finder chip(String pk) => find.descendant(of: entryOf(pk), matching: find.byKey(const ValueKey("link-chip")));
       expect(chip("card fee"), findsNothing);
-      expect(find.descendant(of: chip("tv back"), matching: find.textContaining("↩ TV")), findsOneWidget);
-      expect(find.descendant(of: chip("late back"), matching: find.textContaining("↩ Phone bill")), findsOneWidget);
+      expect(find.descendant(of: chip("tv back"), matching: find.text("↩ TV")), findsOneWidget);
+      expect(find.descendant(of: chip("late back"), matching: find.textContaining("↩ Jan 28")), findsOneWidget);
       expect(icon(tester, entryOf("late back")).width, greaterThan(item.width));
     });
 
@@ -186,7 +186,7 @@ void main() {
           .getRect(find.descendant(of: entryOf(pk), matching: find.byType(TransactionEntryTag)))
           .left;
       expect(line("sent fee"), line("in"));
-      expect(find.descendant(of: entryOf("late fee"), matching: find.textContaining("↪ out, Jan 28")), findsOneWidget);
+      expect(find.descendant(of: entryOf("late fee"), matching: find.textContaining("↪ Jan 28")), findsOneWidget);
     });
   }
 

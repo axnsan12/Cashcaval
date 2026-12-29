@@ -27,6 +27,7 @@ import 'package:budget/struct/labelNotes.dart'
 import 'package:budget/struct/tidyLabels.dart' show markLabelsFromNotesPending;
 import 'package:budget/struct/textSearch.dart' show foldForSearch;
 import 'package:budget/struct/transactionCurrency.dart';
+import 'package:budget/struct/transactionLinks.dart' show isWholeComposite;
 import 'package:budget/struct/transactionSort.dart';
 import 'package:budget/widgets/periodCyclePicker.dart';
 import 'package:budget/widgets/walletEntry.dart';
@@ -4555,6 +4556,10 @@ class FinanceDatabase extends _$FinanceDatabase {
     bool updateSharedEntry = true,
     Transaction? originalTransaction,
   }) async {
+    // Cashcaval: a whole composite as one transaction stands for its header and its items. It has no row of its own.
+    if (!insert && isWholeComposite(transaction)) {
+      throw ArgumentError.value(transaction.transactionPk, "transactionPk", "names a whole composite");
+    }
     if (updateSharedEntry == true && appStateSettings["sharedBudgets"] == false)
       updateSharedEntry = false;
     double maxAmount = 999999999999;
@@ -7872,24 +7877,39 @@ class FinanceDatabase extends _$FinanceDatabase {
     final $TransactionsTable target = alias(transactions, 'link_target');
     return (countsWithMain(transactions).not() &
             inRange(transactions.dateCreated)) |
-        (isNotFee(transactions) &
+        (givesMoneyBack(transactions) &
             (transactions.linkedTransactionFk.isInQuery(selectOnly(target)
                   ..addColumns([target.transactionPk])
-                  ..where(inRange(target.dateCreated))) |
+                  ..where(_isNoTransfer(target) &
+                      inRange(target.dateCreated))) |
                 transactions.linkedCompositeFk.isInQuery(selectOnly(target)
                   ..addColumns([target.compositeFk])
                   ..where(target.compositeFk.isNotNull() &
+                      _isNoTransfer(target) &
                       inRange(target.dateCreated)))));
   }
 
-  // Whether a row is no fee, for a linked row.
-  Expression<bool> isNotFee($TransactionsTable tbl) =>
+  // Whether a row gives money back for a main transaction. A fee doesn't.
+  Expression<bool> givesMoneyBack($TransactionsTable tbl) =>
+      tbl.linkType.isNotNull() &
       tbl.linkType.equalsValue(TransactionLinkType.fee).not();
 
-  // Whether a row gives money back for a main transaction, and so counts with it when "Count with the
-  // Purchase" is on. A fee is an expense of its own and counts like any other.
-  Expression<bool> countsWithMain($TransactionsTable tbl) =>
-      tbl.linkType.isNotNull() & isNotFee(tbl);
+  Expression<bool> _isNoTransfer($TransactionsTable tbl) =>
+      tbl.categoryFk.equals("0").not();
+
+  // Whether a row counts with its main transaction when "Count with the Purchase" is on: money that came back
+  // for an expense or an income. A fee is an expense of its own, and money that came back for a transfer is an
+  // income of its own, because a transfer counts nowhere. A whole composite is a transfer when all its items
+  // are.
+  Expression<bool> countsWithMain($TransactionsTable tbl) {
+    final $TransactionsTable main = alias(transactions, 'counted_main');
+    return givesMoneyBack(tbl) &
+        existsQuery(selectOnly(main)
+          ..addColumns([main.transactionPk])
+          ..where(_isNoTransfer(main) &
+              (main.transactionPk.equalsExp(tbl.linkedTransactionFk) |
+                  main.compositeFk.equalsExp(tbl.linkedCompositeFk))));
+  }
 
   Expression<bool> _isOnDay(Expression<DateTime> date, DateTime day) =>
       date.isBetweenValues(day.justDay(),
@@ -7915,7 +7935,7 @@ class FinanceDatabase extends _$FinanceDatabase {
   }
 
   // Returns whether a transaction counts as income in totals by side. With attributeLinked, money that comes
-  // back counts on the side of what it is linked to, the side opposite its own sign. With
+  // back counts on the side opposite its own sign: as less spending, or as less income when it was given back. With
   // itemsOnCategorySide, as in budgets and the Summary, an unlinked item of a composite counts on its
   // category's side, so a discount line in an expense category is less spending. So does any
   // unlinked row in the Deposits category: deposit money that comes back lowers deposit spending.
@@ -7938,7 +7958,7 @@ class FinanceDatabase extends _$FinanceDatabase {
           CaseWhen(
               (tbl.compositeFk.isNotNull() |
                       tbl.categoryFk.equals(depositsCategoryPk)) &
-                  countsWithMain(tbl).not() &
+                  givesMoneyBack(tbl).not() &
                   tbl.categoryFk.equals("0").not(),
               then: categorySide),
       ],

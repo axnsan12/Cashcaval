@@ -537,6 +537,8 @@ void discardChangesPopup(context,
     {previousObject,
     currentObject,
     Function? onDiscard,
+    // What the page returns when the changes are discarded.
+    Object? result,
     bool forceShow = false}) async {
   print(previousObject);
   print(currentObject);
@@ -575,7 +577,7 @@ void discardChangesPopup(context,
       onSubmit: () async {
         if (onDiscard != null) await onDiscard();
         popRoute(context);
-        popRoute(context);
+        popRoute(context, result);
       },
       onCancelLabel: "cancel".tr(),
       onCancel: () {

@@ -48,6 +48,7 @@ class TransactionEntryTag extends StatelessWidget {
     this.shrinkWrap = false,
     this.receiptChip,
     this.nestedUnderTarget = false,
+    this.namesItem = false,
     this.categoryChip,
     this.layoutTypeOverride,
     super.key,
@@ -56,6 +57,8 @@ class TransactionEntryTag extends StatelessWidget {
   final int? layoutTypeOverride;
   // Whether the row hangs under its purchase in the list, so the purchase's chip would repeat it.
   final bool nestedUnderTarget;
+  // Whether the purchase is an item of the composite above, whose chip then names it.
+  final bool namesItem;
   final Transaction transaction;
   // Sizes the tags to their content instead of the full width available.
   final bool shrinkWrap;
@@ -286,18 +289,16 @@ class TransactionEntryTag extends StatelessWidget {
   }
 }
 
-// The text of the chip on a row titled `rowName` that names `target`: "↩ Running shoes, Mar 28", or
-// "↩ Mar 28" when the row has the target's title. A fee names what it was paid for with "↪", because no money
-// came back.
-String linkChipName(Transaction target, String rowName, {bool fee = false}) {
-  String name = target.name.trim();
-  bool sameTitle = name.toLowerCase() == rowName.trim().toLowerCase();
-  return (fee ? "↪ " : "↩ ") +
-      (name == "" || sameTitle ? "" : name + ", ") +
-      getWordedDateShort(target.dateCreated,
-          includeYear: target.dateCreated.year != DateTime.now().year,
-          showTodayTomorrow: false);
-}
+// The text of the chip of a linked row: the day of `target`, its main transaction, as in "↩ Mar 28". It leaves out the
+// title, which can be of any length. A fee has "↪", because no money came back. A row that hangs under the items of
+// its main transaction has the same day as that one, so with `namesItem` the chip names the item: "↩ Jacket".
+String linkChipName(Transaction target, {bool fee = false, bool namesItem = false}) =>
+    (fee ? "↪ " : "↩ ") +
+    (namesItem && target.name.trim() != ""
+        ? target.name.trim()
+        : getWordedDateShort(target.dateCreated,
+            includeYear: target.dateCreated.year != DateTime.now().year,
+            showTodayTomorrow: false));
 
 // The text of the chip on a purchase in `account` that money came back for: "↩ 40.00 back".
 String backChipName(AllWallets wallets, MoneyBack back, TransactionWallet? account) =>
@@ -309,9 +310,8 @@ String backChipName(AllWallets wallets, MoneyBack back, TransactionWallet? accou
     ]);
 
 extension on TransactionEntryTag {
-  // The chips of a link, in tag slots 7 and 8: on a refund, the purchase it belongs to (its date
-  // alone when the refund has the purchase's title); on a purchase, what came back. A tap on the
-  // refund's chip opens the purchase.
+  // The chips of a link, in tag slots 7 and 8: on a refund, the day of the purchase it belongs to; on a purchase, what
+  // came back. A tap on the refund's chip opens the purchase.
   List<Widget> linkChips(BuildContext context, Transaction? target, MoneyBack? back) {
     AllWallets wallets = Provider.of<AllWallets>(context);
     TransactionWallet? account = wallets.indexedByPk[transaction.walletFk];
@@ -327,8 +327,7 @@ extension on TransactionEntryTag {
                 color: isFee(transaction)
                     ? Theme.of(context).colorScheme.secondary
                     : green,
-                name: linkChipName(target, transaction.name,
-                    fee: isFee(transaction)),
+                name: linkChipName(target, fee: isFee(transaction), namesItem: namesItem),
               ),
             ),
       // 8

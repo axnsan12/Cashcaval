@@ -31,10 +31,13 @@ import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/viewAllTransactionsButton.dart';
 import 'package:budget/widgets/transactionEntry/compositeRows.dart';
 import 'package:budget/struct/transactionLinks.dart'
-    show canAddRefund, canBeLinkSide, canHaveFee, mainTransaction, withLink;
+    show canBeLinkSide, canHaveLinked, mainTransaction, withLink;
+import 'package:budget/struct/linkedEdits.dart';
+import 'package:budget/widgets/linkedEdits/itemLinks.dart';
+import 'package:budget/widgets/linkedEdits/linkedPage.dart';
 import 'package:budget/widgets/linkPickerSheet.dart' show LinkPick, openLinkPicker;
 import 'package:budget/widgets/transactionLinksSection.dart'
-    show describeLink, openAddFee, openAddRefund;
+    show LinkedCard, describeLink;
 import 'package:budget/struct/ai/categoryQuestion.dart' show CategoryAsk;
 import 'package:budget/widgets/pickWithSuggestion.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -61,6 +64,7 @@ Future<CompositeItemSheetResult?> openCompositeItemSheet(
   required CompositeItemDraft item,
   required CompositeDraft draft,
   required bool isNew,
+  ItemLinks? links,
 }) async {
   // Loaded before the sheet opens, so its heading starts in the category's colour.
   TransactionCategory? category = await _categoryOrNull(item.categoryPk);
@@ -77,6 +81,7 @@ Future<CompositeItemSheetResult?> openCompositeItemSheet(
       item: item.copy(),
       draft: draft,
       isNew: isNew,
+      links: links,
       category: category,
       subCategory: subCategory,
     ),
@@ -96,6 +101,7 @@ class CompositeItemSheet extends StatefulWidget {
     required this.item,
     required this.draft,
     required this.isNew,
+    this.links,
     this.category,
     this.subCategory,
     super.key,
@@ -103,6 +109,8 @@ class CompositeItemSheet extends StatefulWidget {
   final CompositeItemDraft item;
   final CompositeDraft draft;
   final bool isNew;
+  // The fees and refunds of the page. Null where there are none, such as in the review of a scan.
+  final ItemLinks? links;
   // The item's category and subcategory as the sheet opens.
   final TransactionCategory? category;
   final TransactionCategory? subCategory;
@@ -154,6 +162,8 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
   late final String openedItem = signature();
   // Whether closing the sheet now would lose a change.
   bool hasChanges = false;
+  // The page's new fees and refunds as the sheet opened with them.
+  LinkedEdits? openedLinks;
   // Whether the item still has the amount that a new one starts with: what the total lacks.
   late bool amountIsSuggested = widget.isNew && item.amount != 0;
 
@@ -164,7 +174,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
 
   // Tells the sheet when it may or may not close anymore.
   void checkForChanges() {
-    bool changed = signature() != openedItem;
+    bool changed = openedLinks?.sameAs(widget.links!.edits) == false || signature() != openedItem;
     if (changed == hasChanges) return;
     hasChanges = changed;
     // The sheet can't rebuild while this widget builds.
@@ -190,6 +200,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
   void initState() {
     super.initState();
     openedItem;
+    if (widget.links case ItemLinks links) openedLinks = LinkedEdits.from(links.edits);
     nameController.addListener(nameChanged);
     noteController.addListener(checkForChanges);
     loadCategories();
@@ -213,7 +224,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
         await _categoryOrNull(balanceCorrectionCategoryPk);
     Transaction? target = item.mainKey == null
         ? null
-        : await mainTransaction(database, item.mainKey);
+        : widget.links?.linkedTo?.at(item.mainKey) ?? await mainTransaction(database, item.mainKey);
     Transaction? stored = widget.draft.compositePk == null || item.transactionPk == null
         ? null
         : await database.tryGetTransactionFromPk(item.transactionPk!);
@@ -326,12 +337,39 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
       current: linkTarget,
       currentType: linkTarget == null ? null : item.linkType,
       severalItems: false,
+      within: widget.links?.linkedTo,
     );
     if (pick == null || !mounted) return;
     setState(() {
       item.linkTo(pick.target, pick.type);
       linkTarget = pick.target;
     });
+  }
+
+  // The page's transaction with the item as it is now.
+  EditedMain mainNow() => widget.links!.mainWith(item..name = nameController.text);
+
+  // Adds a fee or money that came back for the item, which the page saves with it.
+  Future<void> addLinked(TransactionLinkType type) async {
+    EditedMain main = widget.links!.withLinked(mainNow());
+    takeLinked(await openNewLinked(context, main, main.at(item.key)!, type));
+  }
+
+  Future<void> openLinked(Transaction row) async {
+    EditedMain main = widget.links!.withLinked(mainNow());
+    LinkedEdit? edit = widget.links!.edits
+        .following(main, widget.links!.accounts)
+        .where((e) => e.key == widget.links!.edits.of(row)?.key)
+        .firstOrNull;
+    if (edit != null) return takeLinked(await openHeldLinked(context, main, edit));
+    await openSavedLinked(context, row);
+    await widget.links!.reread();
+    if (mounted) setState(() {});
+  }
+
+  void takeLinked(LinkedEdit? edit) {
+    if (edit == null || !mounted) return;
+    setState(() => widget.links!.edits.put(edit));
   }
 
   void setCategory(TransactionCategory selected) {
@@ -492,13 +530,18 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
     AllWallets wallets = Provider.of<AllWallets>(context);
     String? blocker = itemBlocker();
     Transaction? target = item.isTransfer ? null : saved;
-    // What can be linked to the saved item, and what the item can be linked to.
+    // The item as others can be linked to it, and what is linked to it.
+    EditedMain? main = item.isTransfer || widget.links == null ? null : widget.links!.withLinked(mainNow());
+    Transaction? self = main?.at(item.key);
+    List<Transaction> linked = self == null ? const [] : main!.linkedTo(self).toList();
+    bool canAdd = self != null && widget.links!.canAdd && canHaveLinked(self);
+    // What can be linked to the item, and what the item can be linked to once it is saved.
     List<(String, VoidCallback)> actions = [
-      if (target != null && canAddRefund(target))
-        ("add-refund", () => openAddRefund(context, target)),
-      if (target != null && canHaveFee(target))
-        ("add-fee", () => openAddFee(context, target)),
-      if (target != null && canBeLinkSide(target))
+      if (canAdd && linked.isEmpty) ...[
+        ("add-fee", () => addLinked(TransactionLinkType.fee)),
+        ("add-refund", () => addLinked(TransactionLinkType.refund)),
+      ],
+      if (target != null && linked.isEmpty && canBeLinkSide(target))
         ("link-to", () => pickLink(target)),
     ];
     return PopupFramework(
@@ -611,6 +654,18 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
               selectedExcludedBudgetPks: item.budgetFksExclude,
             ),
           ],
+          if (linked.isNotEmpty)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(top: 7),
+              child: LinkedCard(
+                target: self!,
+                linked: linked,
+                edits: widget.links!.edits,
+                onOpen: openLinked,
+                onAdd: canAdd ? addLinked : null,
+                margin: 18,
+              ),
+            ),
           if (actions.isNotEmpty)
             Padding(
               padding: const EdgeInsetsDirectional.only(top: 12, start: 18, end: 18),
@@ -796,7 +851,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
           key: const ValueKey("item-link-line"),
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 6),
           child: TextFont(
-            text: describeLink(item.linkType ?? TransactionLinkType.refund, linkTarget!,
+            text: describeLink(context, item.linkType ?? TransactionLinkType.refund, linkTarget!,
                 rowDate: widget.draft.date),
             fontSize: 14,
             maxLines: 4,

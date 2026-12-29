@@ -101,82 +101,138 @@ class MainChange {
       ? after.amount.abs() / before.amount.abs()
       : amountRatioFromToCurrency(from, to) ?? 1;
 
-  // Gives `t`, or the itemized transaction it is an item of, the new day, schedule and account. It keeps its time.
-  Future<void> applyTo(FinanceDatabase db, Transaction t) async {
-    DateTime date = day
-        ? after.dateCreated.copyWith(
-            hour: t.dateCreated.hour, minute: t.dateCreated.minute, second: t.dateCreated.second)
-        : t.dateCreated;
-    CompositeDraft? draft =
-        t.compositeFk == null ? null : await loadCompositeDraft(db, t.compositeFk!);
-    if (t.compositeFk != null && draft == null) return;
-    // A transfer item can't go to the account of its composite, so a composite with a transfer to the new account
-    // stays in its own.
-    bool moves = account &&
-        t.walletFk == before.walletFk &&
-        (draft == null || draft.items.every((item) => item.transferWalletPk != after.walletFk));
-    TransactionWallet? to = await db.getWalletInstanceOrNull(moves ? after.walletFk : t.walletFk);
-    TransactionWallet? from = moves ? await db.getWalletInstanceOrNull(before.walletFk) : null;
-    bool converts = moves && from != null && to != null && from.currency != to.currency;
+  DateTime _dateOf(DateTime date) => day
+      ? after.dateCreated.copyWith(hour: date.hour, minute: date.minute, second: date.second)
+      : date;
 
-    // Returns the row as it reads in the new account. One in another currency goes by its original amount. A fixed rate
-    // is per unit of the account's currency, so it goes.
-    Transaction inNewAccount(Transaction row) {
-      row = row.copyWith(dateCreated: date, walletFk: after.walletFk);
-      Transaction? payment = row.originalAmount == null
-          ? null
-          : movedToAccountCurrency(row,
-              accountCurrency: to!.currency ?? "", decimals: to.decimals);
-      if (payment != null) return payment;
-      double amount = roundToDecimals(
-          row.amount * _ratio(from!.currency ?? "", to!.currency ?? ""), to.decimals);
-      double? quantity = row.quantity;
-      return row.copyWith(
-        amount: amount,
-        unitPrice: Value(quantity == null || quantity <= 0 ? row.unitPrice : amount.abs() / quantity),
-        originalAmount: const Value(null),
-        originalCurrency: const Value(null),
-        amountSource: const Value(null),
-        exchangeRate: const Value(null),
-        exchangeRateCurrency: const Value(null),
-        exchangeRateOrigin: const Value(null),
-      );
-    }
-
-    if (draft != null) {
-      if (converts) {
-        DateTime now = DateTime.now();
-        await db.updateBatchTransactionsOnly([
-          for (Transaction item in await itemsOf(db, t.compositeFk!))
-            inNewAccount(item).copyWith(dateTimeModified: Value(now))
-        ]);
-        await totalsFollowItems(db, {t.compositeFk!}, modifiedAt: now);
-        draft = (await loadCompositeDraft(db, t.compositeFk!))!;
-      }
-      draft.date = date;
-      if (moves) draft.walletPk = after.walletFk;
-      toRateOfItsDay(draft, to, copied: false);
-      if (schedule) {
-        draft
-          ..schedule = CompositeSchedule.of(after)
-          ..paid = after.paid
-          ..skipPaid = after.skipPaid;
-      }
-      await saveComposite(db, draft, keepEmptyRest: true);
-      return;
-    }
-    Transaction row = converts
-        ? inNewAccount(t)
+  // Returns a plain transaction with the new day, schedule and account. It keeps its time. `accounts` are all accounts,
+  // by key.
+  Transaction rowAfter(Transaction t, Map<String, TransactionWallet> accounts) {
+    bool moves = account && t.walletFk == before.walletFk;
+    TransactionWallet? from = accounts[before.walletFk];
+    TransactionWallet? to = accounts[moves ? after.walletFk : t.walletFk];
+    DateTime date = _dateOf(t.dateCreated);
+    Transaction row = moves && from != null && to != null && from.currency != to.currency
+        ? _inNewAccount(t, date, from: from, to: to)
         : atRateOfItsDay(
             t.copyWith(dateCreated: date, walletFk: moves ? after.walletFk : t.walletFk),
             account: to,
             copied: false);
-    if (schedule) {
-      row = CompositeSchedule.of(after)
-          .on(row)
-          .copyWith(paid: after.paid, skipPaid: after.skipPaid);
+    return schedule
+        ? CompositeSchedule.of(after).on(row).copyWith(paid: after.paid, skipPaid: after.skipPaid)
+        : row;
+  }
+
+  // Gives the draft of a composite the new day, schedule and account, as `rowAfter` does for a plain transaction.
+  void changeDraft(CompositeDraft draft, Map<String, TransactionWallet> accounts) {
+    draft.date = _dateOf(draft.date);
+    bool moves = account &&
+        draft.walletPk == before.walletFk &&
+        draft.items.every((item) => item.transferWalletPk != after.walletFk);
+    TransactionWallet? from = accounts[before.walletFk];
+    TransactionWallet? to = accounts[moves ? after.walletFk : draft.walletPk];
+    if (moves) {
+      draft.walletPk = after.walletFk;
+      if (from != null && to != null && from.currency != to.currency) _convertDraft(draft, from: from, to: to);
     }
-    await db.createOrUpdateTransaction(row, originalTransaction: t);
+    toRateOfItsDay(draft, to, copied: false);
+    if (schedule) {
+      draft
+        ..schedule = CompositeSchedule.of(after)
+        ..paid = after.paid
+        ..skipPaid = after.skipPaid;
+    }
+  }
+
+  void _convertDraft(CompositeDraft draft, {required TransactionWallet from, required TransactionWallet to}) {
+    draft
+      ..exchangeRate = null
+      ..exchangeRateCurrency = null
+      ..exchangeRateOrigin = null;
+    if (draft.currency case TransactionCurrency currency) {
+      draft.currency = currency.originalCurrency == to.currency
+          ? null
+          : TransactionCurrency.atRate(
+              originalAmount: currency.originalAmount,
+              originalCurrency: currency.originalCurrency,
+              rate: accountRateOn(draft.date,
+                      currency: currency.originalCurrency, accountCurrency: to.currency ?? "") ??
+                  0,
+              decimals: to.decimals,
+            );
+      return;
+    }
+    double ratio = _ratio(from.currency ?? "", to.currency ?? "");
+    double converted(double amount) => roundToDecimals(amount * ratio, to.decimals);
+    double notItemized = draft.notItemized;
+    bool ownTotal = draft.total == draft.ownTotal;
+    for (CompositeItemDraft item in draft.items) {
+      item
+        ..payment = null
+        ..amount = converted(item.amount);
+      if (item.quantity case double quantity when quantity > 0) item.unitPrice = item.amount.abs() / quantity;
+    }
+    // A kept total follows the items, because each of them is rounded.
+    if (draft.total != null) draft.total = sumOf([draft.itemsSum, converted(notItemized)]);
+    if (draft.ownTotal case double total) draft.ownTotal = ownTotal ? draft.total : converted(total);
+  }
+
+  // Returns `t` as it reads in the new account, in another currency. One that was paid in another currency goes by its
+  // original amount. A fixed rate is per unit of the account's currency, so it goes.
+  Transaction _inNewAccount(Transaction t, DateTime date,
+      {required TransactionWallet from, required TransactionWallet to}) {
+    Transaction row = t.copyWith(dateCreated: date, walletFk: after.walletFk);
+    Transaction? payment = row.originalAmount == null
+        ? null
+        : movedToAccountCurrency(row, accountCurrency: to.currency ?? "", decimals: to.decimals);
+    if (payment != null) return payment;
+    double amount =
+        roundToDecimals(row.amount * _ratio(from.currency ?? "", to.currency ?? ""), to.decimals);
+    double? quantity = row.quantity;
+    return row.copyWith(
+      amount: amount,
+      unitPrice: Value(quantity == null || quantity <= 0 ? row.unitPrice : amount.abs() / quantity),
+      originalAmount: const Value(null),
+      originalCurrency: const Value(null),
+      amountSource: const Value(null),
+      exchangeRate: const Value(null),
+      exchangeRateCurrency: const Value(null),
+      exchangeRateOrigin: const Value(null),
+    );
+  }
+
+  // Gives `t`, or the itemized transaction it is an item of, the new day, schedule and account. It keeps its time.
+  Future<void> applyTo(FinanceDatabase db, Transaction t) async {
+    Map<String, TransactionWallet> accounts = {
+      for (TransactionWallet w in await db.getAllWallets()) w.walletPk: w,
+    };
+    if (t.compositeFk == null) {
+      await db.createOrUpdateTransaction(rowAfter(t, accounts), originalTransaction: t);
+      return;
+    }
+    DateTime date = _dateOf(t.dateCreated);
+    CompositeDraft? draft = await loadCompositeDraft(db, t.compositeFk!);
+    if (draft == null) return;
+    // A transfer item can't go to the account of its composite, so a composite with a transfer to the new account
+    // stays in its own.
+    bool moves = account &&
+        t.walletFk == before.walletFk &&
+        draft.items.every((item) => item.transferWalletPk != after.walletFk);
+    TransactionWallet? to = accounts[moves ? after.walletFk : t.walletFk];
+    TransactionWallet? from = moves ? accounts[before.walletFk] : null;
+    bool converts = moves && from != null && to != null && from.currency != to.currency;
+
+    if (converts) {
+      DateTime now = DateTime.now();
+      await db.updateBatchTransactionsOnly([
+        for (Transaction item in await itemsOf(db, t.compositeFk!))
+          _inNewAccount(item, date, from: from, to: to).copyWith(dateTimeModified: Value(now))
+      ]);
+      await totalsFollowItems(db, {t.compositeFk!}, modifiedAt: now);
+      draft = (await loadCompositeDraft(db, t.compositeFk!))!;
+    }
+    changeDraft(draft, accounts);
+    await saveComposite(db, draft, keepEmptyRest: true);
   }
 }
 

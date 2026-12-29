@@ -4,6 +4,7 @@ import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/labels.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionItems.dart';
+import 'package:budget/struct/transactionLinks.dart' show MoneyBack;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionItems/itemRows.dart';
@@ -12,6 +13,11 @@ import 'package:budget/widgets/watchAllWallets.dart' show allLinksOf;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
+// The background of the box with the items, and of the cards about linked transactions below it.
+Color itemsBoxColor(BuildContext context) => appStateSettings["materialYou"]
+    ? Theme.of(context).colorScheme.secondaryContainer.withValues(alpha: 0.5)
+    : getColor(context, "canvasContainer");
 
 // The box with the items of a transaction: how many there are, Keep Total, a row for each item, the Not itemized
 // amount, and the buttons that add items. The page rebuilds it when `items` changes, and opens the sheets.
@@ -23,6 +29,7 @@ class TransactionItemsBox extends StatelessWidget {
     required this.onPickRestCategory,
     required this.onScan,
     this.linkTargets = const {},
+    this.backByItem,
     this.budgets = const {},
     this.goals = const {},
     this.unsavedLabels = const [],
@@ -40,6 +47,8 @@ class TransactionItemsBox extends StatelessWidget {
   final VoidCallback? onScan;
   // The main transactions of the linked items, by key.
   final Map<String, Transaction> linkTargets;
+  // What came back for each item, by key. Null takes it from the stored transactions.
+  final Map<String, MoneyBack>? backByItem;
   // The budgets that transactions are added to and the goals, by key.
   final Map<String, Budget> budgets;
   final Map<String, Objective> goals;
@@ -67,9 +76,7 @@ class TransactionItemsBox extends StatelessWidget {
     return Container(
       margin: const EdgeInsetsDirectional.symmetric(horizontal: 13),
       decoration: BoxDecoration(
-        color: appStateSettings["materialYou"]
-            ? Theme.of(context).colorScheme.secondaryContainer.withValues(alpha: 0.5)
-            : getColor(context, "canvasContainer"),
+        color: itemsBoxColor(context),
         borderRadius: BorderRadius.circular(15),
       ),
       padding: const EdgeInsetsDirectional.only(top: 10, bottom: 10),
@@ -136,8 +143,7 @@ class TransactionItemsBox extends StatelessWidget {
                   linkTarget: draft.items[i].mainKey == sharedMainKey
                       ? null
                       : linkTargets[draft.items[i].mainKey],
-                  back: allLinksOf(context)
-                      .backByTarget[draft.items[i].transactionPk],
+                  back: (backByItem ?? allLinksOf(context).backByTarget)[draft.items[i].key],
                   onTap: () => onEdit(i),
                 ),
             ],

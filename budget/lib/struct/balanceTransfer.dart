@@ -7,7 +7,7 @@ import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionCurrency.dart';
-import 'package:budget/struct/transactionLinks.dart' show feeDraft;
+import 'package:budget/struct/transactionLinks.dart' show feeDraft, refundDraft;
 import 'package:drift/drift.dart' show Value;
 
 /// Returns whether Cashcaval knows an exchange rate for [currency]: a custom rate,
@@ -207,10 +207,36 @@ Transaction followingLeg({
   return moved.copyWith(amount: edited.amount.abs() * ratio());
 }
 
-/// A fee of one side of a transfer: an unsigned amount in the currency of that side's account, and its category.
+/// A fee of one side of a transfer, or money that came back for it: an unsigned amount in the currency of that side's
+/// account, and its category.
 class TransferFee {
-  const TransferFee({required this.amount, this.categoryPk, this.subCategoryPk});
+  const TransferFee({
+    required this.amount,
+    this.categoryPk,
+    this.subCategoryPk,
+    this.type = TransactionLinkType.fee,
+  });
   final double amount;
+  final TransactionLinkType type;
+
+  bool get isFee => type == TransactionLinkType.fee;
+
+  /// What it changes on the account: a fee is taken off, and money that came back is added.
+  double get signed => isFee ? -amount : amount;
+
+  TransferFee copyWith({double? amount}) => TransferFee(
+        amount: amount ?? this.amount,
+        categoryPk: categoryPk,
+        subCategoryPk: subCategoryPk,
+        type: type,
+      );
+
+  TransferFee withCategory(String? categoryPk, String? subCategoryPk) => TransferFee(
+        amount: amount,
+        categoryPk: categoryPk,
+        subCategoryPk: subCategoryPk,
+        type: type,
+      );
 
   /// Null until the user picks a category.
   final String? categoryPk;
@@ -222,7 +248,8 @@ class TransferFee {
 /// leg points to it through `pairedTransactionFk` and carries the loan. A side
 /// that follows the other across two currencies has its two amounts in
 /// [sourceCurrency] or [destinationCurrency]. Each fee becomes an expense linked
-/// to the leg of its account. All of them get [schedule], and wait for their
+/// to the leg of its account, and money that came back an income. All of them get
+/// [schedule], and wait for their
 /// payment when it has a type. One database transaction holds everything, so
 /// that closing the app in the middle never leaves one side without the other.
 Future<void> saveBalanceTransfer({
@@ -246,7 +273,9 @@ Future<void> saveBalanceTransfer({
             legPk == null || fees.isEmpty ? null : await database.tryGetTransactionFromPk(legPk);
         if (leg == null) return;
         for (TransferFee fee in fees) {
-          Transaction row = await feeDraft(database, leg, amount: fee.amount);
+          Transaction row = fee.isFee
+              ? await feeDraft(database, leg, amount: fee.amount)
+              : await refundDraft(database, leg, amount: fee.amount, type: fee.type);
           await database.createOrUpdateTransaction(
             row.copyWith(
               categoryFk: fee.categoryPk,

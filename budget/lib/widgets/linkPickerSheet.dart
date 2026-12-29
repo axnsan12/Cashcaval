@@ -1,9 +1,11 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/currencyFunctions.dart' show amountRatioToPrimaryCurrencyGivenPk;
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/linkedEdits.dart' show EditedMain;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/widgets/button.dart';
@@ -14,6 +16,8 @@ import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/transactionPicker.dart';
 import 'package:budget/widgets/util/longColumn.dart';
 import 'package:budget/widgets/watchAllWallets.dart';
+import 'package:collection/collection.dart' show mergeSort;
+import 'package:drift/drift.dart' show Value;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
@@ -61,12 +65,17 @@ class LinkPick {
 // Opens the link picker for `row`, the transaction being edited, unsaved. `current` is the
 // transaction it is linked to now. An expense starts with the fees, and an income with refunds.
 // With `severalItems`, money that comes back can be for several items of one receipt.
+//
+// With `within`, `row` was opened from the page of that main transaction, and the picker offers it and its items
+// alone. `canRemove` says whether the link can be taken off.
 Future<LinkPick?> openLinkPicker(
   BuildContext context, {
   required Transaction row,
   Transaction? current,
   TransactionLinkType? currentType,
   bool severalItems = true,
+  EditedMain? within,
+  bool canRemove = true,
 }) async {
   // Never disposed, because the sheet still builds rows with it while it slides out.
   LinkPickerController controller = LinkPickerController(
@@ -77,7 +86,7 @@ Future<LinkPick?> openLinkPicker(
   );
   dynamic result = await openBottomSheet(
     context,
-    LinkPickerSheet(row: row, current: current, controller: controller),
+    LinkPickerSheet(row: row, current: current, controller: controller, within: within),
     fullSnap: true,
     footer: (context) => PickerFooter(
       listenable: controller,
@@ -85,19 +94,19 @@ Future<LinkPick?> openLinkPicker(
         controller: controller,
         current: current,
         currentType: currentType,
+        canRemove: canRemove,
       ),
     ),
   );
   return result is LinkPick ? result : null;
 }
 
-// Opens "Refund Items" for the receipt `compositePk`: its items that can get a refund, to choose
-// from. Returns the chosen items, or null when the sheet closes.
+// Opens "Refund Items" for the items of a receipt that can get a refund, to choose from. Returns the
+// chosen items, or null when the sheet closes.
 Future<List<Transaction>?> openRefundItemsSheet(
   BuildContext context,
-  String compositePk,
+  List<LinkCandidate> items,
 ) async {
-  List<LinkCandidate> items = await refundableItemsOf(database, compositePk);
   Map<String, TransactionCategory> categories = {
     for (TransactionCategory c
         in await database.getAllCategories(includeSubCategories: true))
@@ -213,15 +222,21 @@ class LinkPickerSheet extends StatefulWidget {
     required this.row,
     required this.controller,
     this.current,
+    this.within,
     super.key,
   });
   final Transaction row;
   final Transaction? current;
   final LinkPickerController controller;
+  // The one main transaction that the sheet offers, with its items. Null offers any.
+  final EditedMain? within;
 
   @override
   State<LinkPickerSheet> createState() => _LinkPickerSheetState();
 }
+
+// A row of the list: a transaction, or the receipt with a key and what fits best in it.
+typedef _ListedCandidate = ({String? receiptPk, LinkCandidate candidate});
 
 class _LinkPickerSheetState extends State<LinkPickerSheet> {
   String search = "";
@@ -242,6 +257,7 @@ class _LinkPickerSheetState extends State<LinkPickerSheet> {
   @override
   void initState() {
     super.initState();
+    if (widget.within != null) expanded.open(_withinPk);
     widget.controller.addListener(onControllerChanged);
     database.getAllCategories(includeSubCategories: true).then((list) {
       if (!mounted) return;
@@ -278,8 +294,32 @@ class _LinkPickerSheetState extends State<LinkPickerSheet> {
     }
   }
 
+  // Stands for the composite of `within`, which has no key before it is saved.
+  String get _withinPk => widget.within!.whole.compositeFk ?? "unsaved";
+
+  // The main transaction that the page was opened from: as a composite with its items, or alone.
+  List<LinkCandidate> loadWithin(EditedMain main, TransactionLinkType type) {
+    Map<String, String?> currencies = Provider.of<AllWallets>(context, listen: false)
+        .indexedByPk
+        .map((pk, account) => MapEntry(pk, account.currency));
+    bool fits(Transaction t) => linkFits(t, income: widget.row.income, type: type);
+    LinkCandidate candidate(Transaction t, {String? compositePk}) => LinkCandidate(
+          transaction: compositePk == null ? t : t.copyWith(compositeFk: Value(compositePk)),
+          back: moneyBackOf(
+              t, main.linkedTo(t).where((row) => row.transactionPk != widget.row.transactionPk),
+              currencies: currencies),
+        );
+    if (main.items.isEmpty) return [if (fits(main.whole)) candidate(main.whole)];
+    wholes = {if (fits(main.whole)) _withinPk: candidate(main.whole)};
+    return [
+      for (Transaction t in main.items)
+        if (fits(t)) candidate(t, compositePk: _withinPk),
+    ];
+  }
+
   Future<List<LinkCandidate>> load() async {
     TransactionLinkType type = widget.controller.type;
+    if (widget.within != null) return loadWithin(widget.within!, type);
     // A search looks through all days.
     List<LinkCandidate> found = await linkCandidates(database, widget.row,
         search: search, days: search.trim().isEmpty ? days : null, type: type);
@@ -314,6 +354,7 @@ class _LinkPickerSheetState extends State<LinkPickerSheet> {
                 onSelected: widget.controller.setType,
               ),
               SizedBox(height: 8),
+              if (widget.within == null) ...[
               PickerSearchField(
                 key: const ValueKey("link-search"),
                 label: "link-search".tr(),
@@ -328,13 +369,14 @@ class _LinkPickerSheetState extends State<LinkPickerSheet> {
                 settingsKey: PickerSort.linksKey,
                 onChanged: (value) => setState(() => sort = value),
               ),
-              if (snapshot.hasData && list.isEmpty)
+              ],
+              if (snapshot.hasData && list.isEmpty && widget.within == null)
                 PickerEmpty(search.trim().isEmpty
                     ? "no-link-candidates".tr(args: [days.toString()])
                     : "external-transactions-no-match".tr()),
               LongColumn(
                 children: _sections(context, list),
-                end: !snapshot.hasData || search.trim().isNotEmpty
+                end: !snapshot.hasData || search.trim().isNotEmpty || widget.within != null
                     ? null
                     : PickerShowOlder(onTap: () {
                         days += 365;
@@ -380,12 +422,12 @@ class _LinkPickerSheetState extends State<LinkPickerSheet> {
       return [
         _ReceiptRow(
           key: ValueKey("link-composite-" + pk),
-          name: composites.byPk[pk]?.name ?? "",
+          name: widget.within?.whole.name ?? composites.byPk[pk]?.name ?? "",
           date: items.first.transaction.dateCreated,
           walletPk: items.first.transaction.walletFk,
-          total: composites.totalOf(pk),
+          total: widget.within?.whole.amount ?? composites.totalOf(pk),
           expanded: open,
-          amountBack: whole?.amountBack ?? 0,
+          candidate: whole,
           checked: chosen,
           partly: items.any((c) => controller.isChosen(c.transaction)),
           onSelect: whole == null || chosen
@@ -434,37 +476,45 @@ class _LinkPickerSheetState extends State<LinkPickerSheet> {
               )
             : candidate(LinkCandidate(transaction: t), item: t.compositeFk != null),
     ];
-    Widget rowOf(LinkCandidate c) => switch (c.transaction.compositeFk) {
-          String pk => receipt(pk),
-          null => candidate(c),
-        };
-    Set<String> shown = {};
-    // Each transaction and, by its best item, each receipt.
-    List<LinkCandidate> rows = [
-      for (bool best in [true, false])
-        for (LinkCandidate c in list)
-          if (c.bestMatch == best && (c.transaction.compositeFk == null || shown.add(c.transaction.compositeFk!))) c,
+    Widget rowOf(_ListedCandidate row) =>
+        row.receiptPk == null ? candidate(row.candidate) : receipt(row.receiptPk!);
+    // Each transaction, and each receipt in the place of what fits best in it: the whole or an item.
+    List<_ListedCandidate> rows = [
+      for (LinkCandidate c in list)
+        if (c.transaction.compositeFk == null) (receiptPk: null, candidate: c),
+      for (MapEntry<String, List<LinkCandidate>> receipt in receipts.entries)
+        (
+          receiptPk: receipt.key,
+          candidate: [?wholes[receipt.key], ...receipt.value].reduce((a, b) => b.rank < a.rank ? b : a),
+        ),
     ];
-    if (sort.field != PickerSortField.bestMatch) {
+    mergeSort(rows, compare: (_ListedCandidate a, _ListedCandidate b) {
+      int byRank = a.candidate.rank.compareTo(b.candidate.rank);
+      return byRank != 0
+          ? byRank
+          : b.candidate.transaction.dateCreated.compareTo(a.candidate.transaction.dateCreated);
+    });
+    if (sort.field != PickerSortField.bestMatch || widget.within != null) {
       AllWallets wallets = Provider.of<AllWallets>(context);
-      List<LinkCandidate> sorted = sort.sorted(
-        rows,
-        date: (c) => c.transaction.dateCreated,
-        // The candidates can be in accounts of different currencies.
-        amount: (c) =>
-            switch (c.transaction.compositeFk) {
-              String pk => composites.totalOf(pk),
-              null => c.transaction.amount,
-            } *
-            amountRatioToPrimaryCurrencyGivenPk(wallets, c.transaction.walletFk),
-      );
-      return [...out, for (LinkCandidate c in sorted) rowOf(c)];
+      List<_ListedCandidate> sorted = widget.within != null
+          ? rows
+          : sort.sorted(
+              rows,
+              date: (row) => row.candidate.transaction.dateCreated,
+              // The candidates can be in accounts of different currencies.
+              amount: (row) =>
+                  (row.receiptPk == null
+                      ? row.candidate.transaction.amount
+                      : composites.totalOf(row.receiptPk!)) *
+                  amountRatioToPrimaryCurrencyGivenPk(wallets, row.candidate.transaction.walletFk),
+            );
+      return [...out, for (_ListedCandidate row in sorted) rowOf(row)];
     }
-    bool anyBest = list.any((c) => c.bestMatch);
+    bool anyBest = rows.any((row) => row.candidate.bestMatch);
     for (bool best in [true, false]) {
       List<Widget> group = [
-        for (LinkCandidate c in rows)
-          if (c.bestMatch == best) rowOf(c),
+        for (_ListedCandidate row in rows)
+          if (row.candidate.bestMatch == best) rowOf(row),
       ];
       if (group.isEmpty) continue;
       if (anyBest) out.add(PickerSectionTitle((best ? "best-match" : "earlier-transactions").tr()));
@@ -501,24 +551,43 @@ class _CandidateRow extends StatelessWidget {
         _dayText(t.dateCreated),
         if (category != null && t.name.trim() != "") category!.name,
       ].join(" · "),
-      highlight: [
-        if (candidate.sameAmount) "same-amount".tr(),
-        if (candidate.amountBack > 0)
-          "amount-back".tr(args: [
-            convertToMoney(
-              wallets,
-              candidate.amountBack,
-              currencyKey: candidate.back?.currency ?? account?.currency,
-              decimals: candidate.back?.currency == null ? account?.decimals : 2,
-            ),
-          ]),
-      ].join(" · "),
+      highlight: _highlightOf(wallets, candidate, account),
+      net: _netText(context, wallets, candidate, account),
       amount: _signedText(wallets, t.amount, account),
       amountColor: getColor(context, t.income ? "incomeAmount" : "expenseAmount"),
       control: check,
       onTap: onTap,
     );
   }
+}
+
+String _sumText(AllWallets wallets, MoneyBack sum, TransactionWallet? account) => convertToMoney(
+      wallets,
+      sum.amount.abs(),
+      currencyKey: sum.currency ?? account?.currency,
+      decimals: sum.currency == null ? account?.decimals : 2,
+    );
+
+// What explains the place of a candidate: whether it comes to the amount of the row, and what came back for it.
+String _highlightOf(AllWallets wallets, LinkCandidate candidate, TransactionWallet? account) => [
+      if (candidate.sameAmount) "same-amount".tr(),
+      if (candidate.amountBack > 0) "amount-back".tr(args: [_sumText(wallets, candidate.back!, account)]),
+    ].join(" · ");
+
+// What a candidate comes to with everything that is linked to it, with the sign and the colour of its amount. 0 has
+// neither. Null when nothing is linked.
+(String, Color)? _netText(
+    BuildContext context, AllWallets wallets, LinkCandidate candidate, TransactionWallet? account) {
+  MoneyBack? net = candidate.net;
+  if (net == null) return null;
+  bool zero = net.amount.abs() < 0.005;
+  double amount = candidate.transaction.amount;
+  return (
+    "links-net".tr(args: [(zero ? "" : signOf(amount)) + _sumText(wallets, net, account)]),
+    zero
+        ? externalSecondaryText(context)
+        : getColor(context, amount < 0 ? "expenseAmount" : "incomeAmount"),
+  );
 }
 
 String _dayText(DateTime day) => getWordedDateShort(
@@ -547,7 +616,7 @@ class _ReceiptRow extends StatelessWidget {
     this.expanded = false,
     this.onFold,
     this.foldKey,
-    this.amountBack = 0,
+    this.candidate,
     super.key,
   });
   final String name;
@@ -564,7 +633,8 @@ class _ReceiptRow extends StatelessWidget {
   // Shows or hides the items. Null for a receipt whose items the list doesn't hold.
   final VoidCallback? onFold;
   final Key? foldKey;
-  final double amountBack;
+  // The receipt as a candidate, when it can be chosen.
+  final LinkCandidate? candidate;
 
   @override
   Widget build(BuildContext context) {
@@ -573,12 +643,8 @@ class _ReceiptRow extends StatelessWidget {
     return PickerRow(
       title: name,
       meta: _dayText(date),
-      highlight: amountBack <= 0
-          ? ""
-          : "amount-back".tr(args: [
-              convertToMoney(wallets, amountBack,
-                  currencyKey: account?.currency, decimals: account?.decimals),
-            ]),
+      highlight: candidate == null ? "" : _highlightOf(wallets, candidate!, account),
+      net: candidate == null ? null : _netText(context, wallets, candidate!, account),
       amount: _signedText(wallets, total, account),
       amountColor: getColor(context, total < 0 ? "expenseAmount" : "incomeAmount"),
       control: onFold == null
@@ -598,8 +664,14 @@ class _ReceiptRow extends StatelessWidget {
 
 // The picker's pinned buttons: Remove Link for a transaction that has a link, and Link.
 class _LinkPickerButtons extends StatelessWidget {
-  const _LinkPickerButtons({required this.controller, required this.current, required this.currentType});
+  const _LinkPickerButtons({
+    required this.controller,
+    required this.current,
+    required this.currentType,
+    required this.canRemove,
+  });
   final LinkPickerController controller;
+  final bool canRemove;
   final Transaction? current;
   final TransactionLinkType? currentType;
 
@@ -611,7 +683,7 @@ class _LinkPickerButtons extends StatelessWidget {
     bool unchanged = target?.transactionPk == current?.transactionPk && controller.type == currentType;
     return Row(
       children: [
-        if (current != null) ...[
+        if (current != null && canRemove) ...[
           Expanded(
             child: Button(
               key: const ValueKey("link-remove"),

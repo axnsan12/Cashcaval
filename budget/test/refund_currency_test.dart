@@ -152,7 +152,7 @@ void main() {
           ]))!;
       await pumpExternalApp(
         tester,
-        Scaffold(body: LinkedCard(target: rows.first, linked: [rows.last])),
+        Scaffold(body: LinkedCard(target: rows.first, linked: [rows.last], onOpen: (_) {})),
         textScale: textScale,
       );
       await settle(tester);
@@ -163,6 +163,8 @@ void main() {
       expect(shown, containsAll(["+60.31 RON", "+12 EUR"]));
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(Container());
+      // The database ends its streams with a timer.
+      await tester.pump(const Duration(seconds: 1));
     });
 
     testWidgets("a fee in lei makes the card count in lei (text scale $textScale)", (tester) async {
@@ -178,7 +180,7 @@ void main() {
       }))!;
       await pumpExternalApp(
         tester,
-        Scaffold(body: LinkedCard(target: rows.first, linked: rows.skip(1).toList())),
+        Scaffold(body: LinkedCard(target: rows.first, linked: rows.skip(1).toList(), onOpen: (_) {})),
         textScale: textScale,
       );
       await settle(tester);
@@ -192,6 +194,8 @@ void main() {
       expect(shown, isNot(contains("More came back than was paid")));
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(Container());
+      // The database ends its streams with a timer.
+      await tester.pump(const Duration(seconds: 1));
     });
   }
 

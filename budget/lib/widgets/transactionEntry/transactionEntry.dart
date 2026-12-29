@@ -194,7 +194,8 @@ class TransactionEntry extends StatelessWidget {
     this.onOpen,
     this.nestedUnderTarget = false,
     this.namesItem = false,
-    this.transferFeeRow = false,
+    this.transferLinkedRow = false,
+    this.showLinkChip = true,
     this.showMainCurrency = true,
   }) : super(key: key);
   // Whether the row hangs under the transaction it is linked to, which then needs no chip. The row has the
@@ -202,8 +203,11 @@ class TransactionEntry extends StatelessWidget {
   final bool nestedUnderTarget;
   // Whether a nested row shows the chip of its main transaction, because that is an item of the composite above.
   final bool namesItem;
-  // Draws the row as a fee of a grouped transfer: a leg's row with the chip of the fee's category.
-  final bool transferFeeRow;
+  // Draws the row as a fee of a grouped transfer, or as money that came back for it: a leg's row with the chip of its
+  // own category.
+  final bool transferLinkedRow;
+  // Whether a linked row has the chip of its main transaction.
+  final bool showLinkChip;
   // Whether an amount in another currency has a small line below it in the main currency.
   final bool showMainCurrency;
 
@@ -554,8 +558,9 @@ class TransactionEntry extends StatelessWidget {
         showExcludedBudgetTag: showExcludedBudgetTag,
         shrinkWrap: transferLegRow,
         receiptChip: receiptChip,
-        nestedUnderTarget: (nestedUnderTarget && !namesItem) || transferFeeRow,
-        categoryChip: transferFeeRow ? category : null,
+        nestedUnderTarget: (nestedUnderTarget && !namesItem) || transferLinkedRow || !showLinkChip,
+        namesItem: nestedUnderTarget && namesItem,
+        categoryChip: transferLinkedRow ? category : null,
         layoutTypeOverride: nestedUnderTarget ? 0 : layoutTypeOverride,
       );
       Widget noteIcon = TransactionEntryNote(

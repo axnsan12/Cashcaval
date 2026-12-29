@@ -3,8 +3,9 @@
 Status: built. Not built: the budget and Summary category lists show a linked row on its own date, and a
 refund nests under its purchase only when both fall on the same day.
 
-[repeating-receipts-and-fees.md](repeating-receipts-and-fees.md) adds the link kind Fee, links to a whole itemized
-transaction, and what happens to linked transactions when their main one changes (§3.6, §3.9 and §3.10 there).
+[repeating-receipts-and-fees.md](repeating-receipts-and-fees.md) adds the link kind Fee, links to a side of a transfer
+and to a whole itemized transaction, what happens to linked transactions when their main one changes, and how they are
+added on its page (§3.6, §3.9, §3.10 and §4.10 there).
 
 Mockups: [mockups/linked-transactions.html](mockups/linked-transactions.html), screens 1–8. The feature
 builds on [composite-transactions.md](composite-transactions.md) for discount, voucher and deposit lines
@@ -90,9 +91,9 @@ a Cashew column.
 Three nullable columns on `transactions`. `linked_transaction_fk` names the transaction this one
 gives money back for, and `linked_composite_fk` names an itemized transaction as a whole instead.
 `link_type` says how: refund, cashback, reimbursement, or fee, for an expense that was paid with its
-target. A row that gives money back has the opposite sign of its target. Links go one level deep: a
-target is never itself linked. Many rows
-can link to one target, and a row links to at most one: a refund for two orders is split into items,
+target. Money that comes back is an income, whatever its target is: a purchase, a side of a transfer, or an income, such
+as a receipt with groceries and a larger return on it. For an income, it can also be money that was given back, an
+expense. Links go one level deep: a target is never itself linked. Many rows can link to one target, and a row links to at most one: a refund for two orders is split into items,
 each linked to its order. One setting, `linkedCountWithOriginal` (default on), counts linked rows with
 the purchase in budgets and the Summary; off gives Cashew's counting. Receipt items need no link: an
 unlinked item counts on the side of its category, so a +3.00 discount in Groceries is 3.00 less grocery
@@ -131,46 +132,62 @@ such a refund for items of one receipt.
 
 ### Purchase edit page: refunds section (screen 1)
 
-On the add page in edit mode, for a transaction that has linked rows, a card under the note:
+On the add and edit page, for a transaction that has linked rows, a card under the note:
 
-- Title "Refunds and Returns", "Fees" when it has only fees, or "Fees and Refunds".
-- One row per linked transaction: kind icon, kind and date ("Refund · Apr 3"), account if it differs,
-  the amount in green. A tap opens that transaction.
-- A summary line: "Paid 120.00 · back 40.00 · net 80.00". A purchase in another currency counts in it while
-  everything that came back is in it too, and the line "Exchange difference −lei0.87" follows
+- Title "Fees and Refunds", and under it a summary line: "Paid 120.00 · back 40.00 · net 80.00". A purchase in another
+  currency counts in it while everything that came back is in it too, and the line "Exchange difference −lei0.87" follows
   ([transaction-currency.md](transaction-currency.md#56-other-features)). Otherwise it counts in the currency of the
   purchase's account.
-- When the linked amounts exceed the purchase: an amber line "More came back than was paid".
-- Button "Add Refund". It opens the add page for a new income transaction with:
+- One row per linked transaction: kind icon, its title, or its category without one, and below that the kind and date
+  ("Refund · Apr 3") and the account if it differs. The amount is in green. In an itemized purchase, the line also names
+  the item that it pays back, unless the title does ("Refund · Board game · Apr 3"). A refund of several items is one row
+  with all of them ("Refund · Scarf, Board game · Apr 3") and their sum. In the sheet of an item, it has the part of that
+  item.
+- A tap opens that transaction. A new one waits for the save of this page, and the page of a saved one saves by itself
+  ([repeating-receipts-and-fees.md](repeating-receipts-and-fees.md#410-new-fees-and-refunds-wait-for-the-save)).
+- On a receipt that comes to an income, what came back for an item of it is added: "Received 15.00 · back 45.00 · net
+  60.00".
+- When the linked amounts exceed the purchase: an amber line "More came back than was paid" under the summary.
+- Buttons "Add Fee" and "Add Refund", always both. "Add Refund" opens the add page for a new income transaction with:
   - the amount still open (purchase minus what came back, at least 0), editable;
   - the purchase's category, subcategory, account and budget exclusions;
-  - the purchase's title, today's date, and the link set (kind Refund, changeable).
+  - the purchase's title, today's date, and the link set (kind Refund, changeable). For a purchase that is due, the
+    refund has its day and its schedule.
 
-For a transaction with no linked rows, the card is replaced by "Add Refund" in the ⋮ menu of the edit page.
-It is hidden for transfers (category "0"), loans, credit/debt, and for linked rows themselves.
+For a transaction with no linked rows, the two buttons are under More Options, and in the ⋮ menu of the edit page.
+They are hidden for loans, credit/debt, and for linked rows themselves. For a transfer, "Add Refund" starts like "Add
+Fee" ([repeating-receipts-and-fees.md §3.6](repeating-receipts-and-fees.md#36-fees)).
 
 The transaction's long-press menu gains "Add Refund" too.
 
 ### Linking from the linked side: the picker (screen 2)
 
 On the add page, More Options gets a chip "Linked To" with "None" or the target's name and date. It has the shape of
-the bank row's chip (EA-30 of [external-accounts.md](external-accounts.md)), so the two line up. A tap opens the
-**link picker** sheet, which is built like "Link to Existing" of a bank row (`transactionPicker.dart`):
+the bank row's chip (EA-30 of [external-accounts.md](external-accounts.md)), so the two line up, and works like it: a tap
+opens the target, and a long press the picker. Without a target, a tap opens the picker. On a page that was reached from
+the target's page, both open a picker with the target and its items alone.
+
+The **link picker** sheet is built like "Link to Existing" of a bank row (`transactionPicker.dart`):
 
 - Title "Link To…", subtitle "Money that comes back for an earlier transaction".
 - Kind chips: Refund, Cashback, Reimbursement. The chosen kind is stored in `link_type`.
 - A search field (title, note, amount, merchant). A search looks through all earlier days. Below it are the same order
   chips as in Link to Existing: Best match, Date and Amount. The order stays for the next time.
 - Candidates, newest first, after a "Best match" group. By date or amount, they are one list without groups:
-  - opposite sign to the row being edited; not transfers, loans or credit/debt; not themselves linked;
+  - not loans or credit/debt; not themselves linked. An income can name anything else, and an expense that gives money
+    back only an income. An income is never a best match for an income;
   - within 120 days before the row's date, with "Show Older" as a small button at the end;
   - best match: the same category and an amount at least as large, within 60 days; an exact amount
-    match goes to the top with "same amount".
-  - Each candidate shows its category icon, title, account, date and category, the amount, and how much
-    already came back for it ("18.00 back").
+    match goes to the top with "same amount". The amount is what the candidate comes to with everything that is linked
+    to it: its amount less what came back, plus the fees. What the row being edited gives back doesn't count. So a
+    purchase of 120.00 with 40.00 back fits a refund of 80.00, and one that came back in full is no best match.
+  - for a fee, and for a side of a transfer, best match: the same account and day.
+  - Each candidate shows its category icon, title, account, date and category, the amount, how much
+    already came back for it, and what it comes to ("40.00 back · net −80.00"). The net has the sign and the colour of the
+    amount.
   - Each row ends with a radio button, and a tap chooses the row. The chosen one is tinted, and stays in the list
     when a search or the days leave it out. The amounts of all rows line up in one column.
-  - A composite shows once, in the place of its best item, and its radio button has an arrow in it. A tap chooses the
+  - A composite shows once, in the place of what fits best in it, the whole or an item, and its radio button has an arrow in it. A tap chooses the
     whole composite and folds its items open below it, and the next taps fold them and open them again. The button is
     filled while the whole composite is chosen, and outlined in the same colour while items of it are. A tap on it then
     folds the items without changing the choice. A composite that can't be chosen as a whole has the arrow alone.
@@ -184,7 +201,7 @@ the bank row's chip (EA-30 of [external-accounts.md](external-accounts.md)), so 
 
 Choosing a target copies its category, subcategory and budget exclusions to the row being edited,
 with a snackbar "Category set to Clothing, as the purchase" and Undo. The user can change them
-afterwards.
+afterwards. A side of a transfer has none to copy, and money that comes back for an income keeps its own.
 
 ### Money back for several items of one receipt (L8)
 
@@ -196,14 +213,13 @@ item per returned item, each linked to the item it pays back. Two ways lead ther
   item starts with what has not come back for its purchase item yet, and "Not itemized" takes any
   difference and keeps the row's own link, if it had one. A row without an amount yet takes the items'
   total. Nothing is saved until the user saves the page.
-- **From the purchase.** The ⋮ menu of a receipt has "Refund Items" while the receipt has an expense
+- **From the purchase.** The ⋮ menu of a saved receipt has "Refund Items" while the receipt has an expense
   item without a link. It opens a sheet "Refund Items", "Choose the items that came back. Each gets a
   linked refund item.", with the items that can get a refund, what came back for each, and check
   boxes. One item opens "Add Refund" for it; more open the add page with a new receipt named like the purchase, dated
   today, with one linked item each ("Refund 2 Items").
 
-In the box of the items a linked item shows a green chip "↩ Mar 3", or "↩ Jacket, Mar 3" when its name
-differs from its purchase item's; its sheet shows "Refund · Jacket, Mar 3" in place of "Counts against
+In the box of the items a linked item shows a green chip "↩ Mar 3", the day of its purchase; its sheet shows "Refund · Jacket, Mar 3" in place of "Counts against
 the receipt". Saving keeps every item's link, and drops one whose purchase item is gone or whose sign
 now matches it. "Merge Items" keeps the link that all items share, and none when they differ. Merging a purchase
 receipt into one row moves its items' refunds to that row.
@@ -219,12 +235,12 @@ Rows stay on their own dates in the Transactions list and on Home, because those
 moved. The Transactions page header and the day totals use real dates and own signs too. Chips in the
 meta line show the link:
 
-- **On the refund's day** (screen 3): the refund row shows a green chip "↩ Running shoes, Mar 28", or
-  "↩ Mar 28" when the refund has the purchase's title. A tap on the chip opens the purchase, or
+- **On the refund's day** (screen 3): the refund row shows a green chip "↩ Mar 28", the day of the purchase. The chip
+  leaves out the title, which can be of any length. A tap on the chip opens the purchase, or
   its receipt when it is an item. With "Count with the Purchase" on and the target in another month, the
   refund's "Linked To" row adds "counts in March"; a third chip in the row would not fit next to the account chip.
 - **On the purchase's day** (screen 4): the purchase row shows a chip "↩ 40.00 back". The net is on the
-  purchase's "Refunds and Returns" card.
+  purchase's "Fees and Refunds" card.
 - When both rows are in the same day group (a same-day refund), the linked row nests under its target
   as a child row with the layout of a receipt's item, hung from a connector, without the "↩" chip.
 - Lists that show a budget's or a Summary category's transactions take linked rows by the date they
@@ -293,6 +309,9 @@ With "Count with the Purchase" on:
 - A budget's progress shows "Spent 120.00 − 40.00 back" when the period holds linked money, and the
   budget's transaction list nests the refund under the purchase.
 - The Summary's income total leaves out refunds of purchases.
+
+Money that comes back for a transfer counts as income on its own date and in its own category, with the setting on or
+off: the transfer itself counts nowhere, so there is no purchase to count with.
 
 With it off, separate refunds count as in Cashew: as income on their own date. Receipt items count on
 their category's side either way.
@@ -395,17 +414,18 @@ ordinary category; the scan may still use it for deposit lines by its name.
 
 Kept by `struct/transactionLinks.dart`:
 
-1. A row that gives money back and its target have opposite `income` flags. A fee is an expense, and its
-   target can be an expense or an income.
+1. A row that gives money back is an income. For a target that is an income and no transfer, it can also be an expense,
+   which was given back. A fee is an expense, and its target can be an expense or an income.
 2. A target is not linked itself.
-3. Neither side of a link is a transfer (category "0"), a loan (`objective_loan_fk`), or credit/debt. A fee
-   can name a side of a transfer, also one that belongs to a loan.
+3. Neither side of a link is a transfer (category "0"), a loan (`objective_loan_fk`), or credit/debt. The target can be
+   a side of a transfer, also one that belongs to a loan.
 4. A row does not name itself, its own composite or an item of it.
 5. `link_type` is set exactly when the row names a transaction or a composite, and it names only one of them.
 
 `repairLinks(db)` runs after a sync merge and after an import. It clears the link columns (with a
 fresh `date_time_modified`) on rows that break 1–5 or whose target is missing. It returns whether it
-changed anything.
+changed anything. Versions before 1018 refuse money back for a transfer (rule 3) and clear its link, so that version keeps
+them from syncing with a device that has one ([storage-format.md §2.5](../storage-format.md#25-cashcavals-schema-versions)).
 
 ### Schema version and migration
 
@@ -465,17 +485,19 @@ repair clears the link on both devices.
 A linked row's category is its own, copied from the target when linked. With `linkedCountWithOriginal`
 off, linked rows use their own date and side everywhere, as in Cashew; receipt items keep counting on
 their category's side, and so do rows in the Deposits category. Every other row, transfers included,
-counts on its own date and side, and transfers stay out of budgets and the Summary.
+counts on its own date and side, and transfers stay out of budgets and the Summary. A row that is linked to a side of a
+transfer counts on its own date and side everywhere.
 
 ### Two expressions
 
 The budget and Summary queries use two helpers of `database/tables.dart` in place of `tbl.dateCreated` and
 `tbl.income`:
 
-- `countsOnDate(tbl)`: the date of the transaction a row is linked to, or the row's own date.
+- `countsOnDate(tbl)`: the date of the transaction a row is linked to, or the row's own date. A row that is linked to a
+  side of a transfer has its own (`countsWithMain`).
 - `countsAsIncome(tbl, {attributeLinked, itemsOnCategorySide})`: the side a row counts on. With
-  `attributeLinked`, a linked row counts on the side of what it is linked to, which is the side opposite
-  its own sign. With `itemsOnCategorySide`, an unlinked item of a composite counts on the side of its
+  `attributeLinked`, a linked row counts on the side opposite its own sign: as less spending, or as less income
+  when it was given back. With `itemsOnCategorySide`, an unlinked item of a composite counts on the side of its
   category, so a discount or a voucher line lowers spending in its category, and so does an unlinked row in
   the Deposits category. Every other row, transfers included, counts on its own side.
 
@@ -652,12 +674,15 @@ refund whose purchase is gone stays as plain income.
    such as an employer or an insurer.
 10. **One refund for several purchases.** **Decided:** a refund names one purchase. To cover two
     orders, the refund is split into items and each item is linked to its order.
+11. **Refunds of an income.** **Decided:** allowed. A receipt can come to an income because of a return on it, and what
+    was bought with it can still be refunded, by its item or as a whole. A refund therefore keeps its link when its
+    receipt becomes an income.
 
 ## Out of scope
 
 - One refund row linked to several purchases (needs a link table); such a refund is split into items.
 - Automatic linking without the user's confirmation; the matching engine only suggests.
-- Loans, credit/debt and transfers as linked rows or targets; balances between friends as links.
+- Loans and credit/debt as linked rows or targets, and transfers as linked rows; balances between friends as links.
 - Changing the meaning of `paired_transaction_fk`.
 - Tracking deposits one by one: which deposit a refund pays back, how much of each is still out, or
   how many containers are out. The Deposits category's totals are the only deposit figures.

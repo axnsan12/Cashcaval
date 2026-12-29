@@ -4,6 +4,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/labels.dart';
+import 'package:budget/struct/linkedEdits.dart' show EditedMain;
 import 'package:budget/struct/noteLabels.dart';
 import 'package:budget/struct/transactionItems.dart';
 import 'package:budget/struct/transactionLinks.dart';
@@ -20,9 +21,14 @@ class TransactionItemsSection extends StatefulWidget {
     required this.onScan,
     required this.onCategoriesDeleted,
     this.photosToAttach = 0,
+    this.linkedTo,
+    this.backByItem,
     super.key,
   });
   final TransactionItems items;
+  // The main transaction whose page opened this one. It may not be saved yet.
+  final EditedMain? linkedTo;
+  final Map<String, MoneyBack>? backByItem;
   final NoteLabels noteLabels;
   final void Function(int? index) onEdit;
   final void Function(TransactionCategory? current) onPickRestCategory;
@@ -78,7 +84,7 @@ class _TransactionItemsSectionState extends State<TransactionItemsSection> {
     ];
     if (missing.isEmpty) return;
     for (String key in missing) {
-      linkTargets[key] = null;
+      linkTargets[key] = widget.linkedTo?.at(key);
     }
     Map<String, Transaction> found = await mainTransactions(database, missing);
     if (mounted && found.isNotEmpty) setState(() => linkTargets.addAll(found));
@@ -99,6 +105,7 @@ class _TransactionItemsSectionState extends State<TransactionItemsSection> {
         for (MapEntry<String, Transaction?> e in linkTargets.entries)
           if (e.value != null) e.key: e.value!
       },
+      backByItem: widget.backByItem,
       unsavedLabels: unsavedLabelsOf(widget.noteLabels),
       photosToAttach: widget.photosToAttach,
     );

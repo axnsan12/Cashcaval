@@ -75,6 +75,11 @@ void main() {
             repeats: repeats);
         return (key: whole ? wholeCompositeKey(pk) : items.last, mains: items);
       }),
+    Case("a cashback of a transfer", (db, {bool repeats = true}) async {
+      await addTransfer(db, repeats: repeats);
+      await addLinked(db, "out", TransactionLinkType.cashback, repeats: repeats);
+      return (key: "out", mains: ["out", "in"]);
+    }),
   ];
 
   Future<Transaction> row(FinanceDatabase db, String pk) => db.getTransactionFromPk(pk);
@@ -344,6 +349,32 @@ void main() {
     offerToUpdateLinked(navigatorKey.currentContext!, [(before, before.copyWith(note: "new", amount: -90))]);
     await settle(tester);
     expect(find.text("Update Linked Transactions?"), findsNothing);
+  });
+
+  testWidgets('the question shows which transaction each linked one belongs to only for several at once', (tester) async {
+    FinanceDatabase db = await openScheduled(tester);
+    late AllLinks links;
+    late List<Transaction> rows;
+    await dbRun(tester, () async {
+      for (String pk in ["game", "console"]) {
+        await addRow(db, pk, -480, repeats: false);
+        await addRow(db, "fee of $pk", -2, category: "fees", to: pk, repeats: false);
+      }
+      links = await loadAllLinks(db);
+      rows = await db.getTransactionsFromPk(["game", "console"]);
+    });
+    await pumpExternalApp(tester, const Scaffold(), links: links);
+    for (int count in [1, 2]) {
+      List<Transaction> changed = rows.take(count).toList();
+      changeWithLinked(navigatorKey.currentContext!, changed,
+          () => db.updateDateTimeCreatedOfTransactions(changed, DateTime(2027, 2, 2 + count), keepTime: true));
+      await settle(tester);
+      expect(find.text("Update Linked Transactions?"), findsOneWidget);
+      expect(find.byKey(const ValueKey("link-chip")), count == 1 ? findsNothing : findsWidgets);
+      await tester.tap(find.text("Only Current"));
+      await settle(tester);
+    }
+    await dismissSnackbars(tester);
   });
 
   testWidgets('a series that ends leaves the linked one going on without a link', (tester) async {

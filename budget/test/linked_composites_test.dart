@@ -156,7 +156,7 @@ void main() {
       expect(await repairLinks(db), isFalse);
     });
 
-    test('keeps the fee and lets go of money back when only a transfer is left', () async {
+    test('keeps the fee and the money back when only a transfer is left', () async {
       await purchase();
       String pk = (await split("mart", [
         item("Food", -65, "groceries"),
@@ -167,8 +167,8 @@ void main() {
       await deleteItems(db, [food.transactionPk], lowerTotal: true);
       Transaction side = (await db.select(db.transactions).get())
           .singleWhere((t) => t.categoryFk == "0" && !t.income);
-      expect(await mains(), {"fee": side.transactionPk});
-      expect((await row("late")).amount, 30, reason: "the refund stays as plain income");
+      expect(await mains(), {for (String t in ["fee", "cash", "late"]) t: side.transactionPk});
+      expect((await row("late")).amount, 30);
       expect(await repairLinks(db), isFalse);
     });
   });

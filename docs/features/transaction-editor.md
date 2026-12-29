@@ -103,10 +103,12 @@ The ⋮ menu of the edit page also has the actions that make a new transaction, 
 | Items | Split into Items | Merge Items, Refund Items |
 | Both | Add Refund, Add Fee, Duplicate and Edit | The same |
 
-- Each entry shows when it applies: "Add Refund" for an expense that isn't linked itself, and "Refund Items"
-  while an item can get a refund. A long press on "Duplicate and Edit" gives the copy the current time.
+- Each entry shows when it applies: "Add Refund" and "Add Fee" for a transaction that isn't linked itself, and "Refund
+  Items" while an item can get a refund. A long press on "Duplicate and Edit" gives the copy the current time.
 - "Add Refund" and "Add Fee" are for the whole transaction. The sheet of an item has both for the item.
-- The cards of linked transactions keep their own "Add Refund" and "Add Fee".
+- They stand under More Options too, also while adding. Once something is linked, the card "Fees and Refunds" has both
+  in their place. What they add waits for the save of the page
+  ([repeating-receipts-and-fees.md §4.10](repeating-receipts-and-fees.md#410-new-fees-and-refunds-wait-for-the-save)).
 
 "Split into Items" is missing for what can't have items: a transfer, Lent and Borrowed, a transaction of a long-term
 loan, and one that `canSplit` refuses.
@@ -141,7 +143,8 @@ down. The page scrolls until the box is in view. Nothing is saved.
 - **Budget, goal, excluded budgets, tags and people** set all items. §5.1 has the rules.
 - **The loan row**, the chips Lent and Borrowed and the Transfer tab are hidden.
 - **Expense and Income** show the direction of the total. A tap on the other one turns every item around: §5.2.
-- **More Options** has "Linked To", "Include Amount" and the excluded budgets, as for a plain transaction. While adding,
+- **More Options** has "Linked To", "Add Fee" and "Add Refund", "Include Amount" and the excluded budgets, as for a plain
+  transaction. While adding,
   "Merge Items" takes the place of "Split into Items".
 - **The button at the bottom** gives the reason when the items can't be saved: "An item needs a category".
   With items, the page needs no category of its own.
@@ -286,6 +289,7 @@ The merged transaction is the page with one amount:
 - The page saves a transaction with items with `saveComposite`, and a plain one with `createOrUpdateTransaction`. Each
   save is one database transaction. A save after a merge runs `mergeComposite` and writes the page's fields
   in the same one.
+- The fees and refunds that the page holds are written in the same database transaction, after the transaction itself.
 - What follows a save is the same for both: the reminders, the rename rule, the questions about linked transactions, the
   snackbar, the attachments and the record of a bank row.
 - The title teaches its category when the user chose one on the page. A category that only follows the items teaches

@@ -157,6 +157,10 @@ class CompositeItemDraft {
 
   // The row this item is, or null for a new item.
   String? transactionPk;
+  // Tells this item from the others while a page edits it, and stays with its copies: the key of its row, or one of its
+  // own for a new item. A save gives a new item another key for its row.
+  String get key => transactionPk ?? (_newKey ??= uuid.v4());
+  String? _newKey;
   String name;
   // Signed, in the currency of the draft: an expense or a transfer out is negative.
   double amount;
@@ -251,7 +255,9 @@ class CompositeItemDraft {
     budgetFksExclude = from.budgetFksExclude == null ? null : [...from.budgetFksExclude!];
   }
 
-  CompositeItemDraft copy() => CompositeItemDraft(
+  CompositeItemDraft copy() => _copy().._newKey = transactionPk == null ? key : null;
+
+  CompositeItemDraft _copy() => CompositeItemDraft(
         transactionPk: transactionPk,
         name: name,
         amount: amount,
@@ -408,6 +414,44 @@ class CompositeDraft {
   // The rows of items that the app took off the draft because nothing was left in them. The user didn't
   // delete them, so the activity log doesn't offer them.
   Set<String> emptiedPks = {};
+
+  // A draft of its own with the same values, items included. The labels made while editing are the same ones.
+  CompositeDraft copy() => CompositeDraft(
+        compositePk: compositePk,
+        name: name,
+        note: note,
+        walletPk: walletPk,
+        date: date,
+        paid: paid,
+        skipPaid: skipPaid,
+        methodAdded: methodAdded,
+        total: total,
+        ownTotal: ownTotal,
+        source: source,
+        items: [for (CompositeItemDraft item in items) item.copy()],
+        categoryPk: categoryPk,
+        subCategoryPk: subCategoryPk,
+        restCategoryPk: restCategoryPk,
+        restSubCategoryPk: restSubCategoryPk,
+        restLinkedTransactionFk: restLinkedTransactionFk,
+        restLinkedCompositeFk: restLinkedCompositeFk,
+        restLinkType: restLinkType,
+        schedule: schedule,
+        adoptPk: adoptPk,
+        exchangeRate: exchangeRate,
+        exchangeRateCurrency: exchangeRateCurrency,
+        exchangeRateOrigin: exchangeRateOrigin,
+        tagPks: [...tagPks],
+        personPks: [...personPks],
+        offWords: {...offWords},
+        newItemTagPks: [...newItemTagPks],
+        newItemPersonPks: [...newItemPersonPks],
+        newItemGoalAndBudgets: newItemGoalAndBudgets,
+        currency: currency,
+        unsavedLabels: unsavedLabels,
+      )
+        ..openItem = openItem == null ? null : (openItem!.$1.copy(), openItem!.$2)
+        ..emptiedPks = {...emptiedPks};
 
   bool get keepTotal => total != null;
 
@@ -1757,6 +1801,40 @@ _ItemAmounts _amountsOf(List<CompositeItemDraft> items, TransactionCurrency? cur
   return (account: amounts, original: originals, whole: whole);
 }
 
+// Returns the items of a draft as rows, for showing them and for linking others to them before they are saved. The key
+// of a row is that of its item. What isn't itemized has no row.
+List<Transaction> rowsOfDraft(CompositeDraft draft, TransactionWallet? account) {
+  _ItemAmounts amounts = _amountsOf(draft.items, draft.currency, decimals: account?.decimals ?? 2);
+  return [
+    for (int i = 0; i < draft.items.length; i++)
+      draft.schedule.on(_withItemCurrency(
+        Transaction(
+          transactionPk: draft.items[i].key,
+          name: draft.items[i].name.trim(),
+          amount: amounts.account[i],
+          note: draft.items[i].note,
+          categoryFk: draft.items[i].isTransfer
+              ? balanceCorrectionCategoryPk
+              : draft.items[i].categoryPk ?? "",
+          subCategoryFk: draft.items[i].isTransfer ? null : draft.items[i].subCategoryPk,
+          walletFk: draft.walletPk,
+          dateCreated: draft.date,
+          income: draft.items[i].income,
+          paid: draft.paid,
+          skipPaid: draft.skipPaid,
+          budgetFksExclude: draft.items[i].budgetFksExclude,
+          compositeFk: draft.compositePk,
+          compositeOrder: i,
+          linkedTransactionFk: draft.items[i].linkedTransactionFk,
+          linkedCompositeFk: draft.items[i].linkedCompositeFk,
+          linkType: draft.items[i].isLinked ? draft.items[i].linkType : null,
+        ),
+        amounts.whole,
+        original: amounts.original[i],
+      )),
+  ];
+}
+
 // Returns an item's row with its original amount and the rate that the items share.
 Transaction _withItemCurrency(Transaction row, TransactionCurrency? whole, {double? original}) {
   if (whole == null) return row;
@@ -1898,7 +1976,7 @@ Future<void> _moveLinksToComposite(
             dateTimeModified: Value(now)));
 
 // Links what was linked to a whole composite to the row `transactionPk`, which takes its place. A link that
-// the rules don't allow there is cleared, such as a refund of what is now only a transfer.
+// the rules don't allow there is cleared.
 Future<void> _moveLinksToRow(
     FinanceDatabase db, String compositePk, String transactionPk, DateTime now) async {
   Transaction? main = await db.tryGetTransactionFromPk(transactionPk);
@@ -1915,8 +1993,8 @@ Future<void> _moveLinksToRow(
   }
 }
 
-// Clears the links to a whole composite that the rules don't allow, such as money back for an item that was the only
-// expense of an income.
+// Clears the links to a whole composite that the rules don't allow, such as money that was given back for an income item
+// which is gone.
 Future<void> _dropUnfitLinks(FinanceDatabase db, String compositePk, DateTime now) async {
   Transaction? whole = await mainTransaction(db, wholeCompositeKey(compositePk));
   for (Transaction t in await (db.select(db.transactions)

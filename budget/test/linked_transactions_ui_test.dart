@@ -417,7 +417,8 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(app(Scaffold(
-        body: SingleChildScrollView(child: LinkedCard(target: target, linked: linked)),
+        body: SingleChildScrollView(
+            child: LinkedCard(target: target, linked: linked, onOpen: (_) {}, onAdd: (_) {})),
       )));
       await settle(tester);
     }
@@ -427,7 +428,7 @@ void main() {
       await seed(tester);
       closeOnTearDown(tester);
       await pumpCard(tester, [("refund", 40, "card"), ("cashback", 5, "savings")]);
-      expect(find.text("Refunds and Returns"), findsOneWidget);
+      expect(find.text("Fees and Refunds"), findsOneWidget);
       expect(find.text("Refund · Apr 4"), findsOneWidget);
       // A row in another account names it.
       expect(find.text("Cashback · Apr 5 · Savings"), findsOneWidget);
@@ -435,7 +436,8 @@ void main() {
       expect(find.textContaining("back 45"), findsOneWidget);
       expect(find.textContaining("net 75"), findsOneWidget);
       expect(find.text("More came back than was paid"), findsNothing);
-      expect(find.byKey(const ValueKey("refunds-add-refund")), findsOneWidget);
+      expect(find.byKey(const ValueKey("linked-add-fee")), findsOneWidget);
+      expect(find.byKey(const ValueKey("linked-add-refund")), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -451,8 +453,7 @@ void main() {
   group('list chips', () {
     Future<void> pumpList(WidgetTester tester,
         {bool countWithPurchase = true,
-        bool sameDay = false,
-        String refundTitle = "Return"}) async {
+        bool sameDay = false}) async {
       await loadTestSettings({
         "selectedWalletPk": "card",
         "linkedCountWithOriginal": countWithPurchase,
@@ -460,7 +461,7 @@ void main() {
       await tester.runAsync(() async {
         await db.delete(db.transactions).go();
         await insert("shoes", "Running shoes", -120, DateTime(2026, 3, 28, 10));
-        await insert("back", refundTitle, 40,
+        await insert("back", "Return", 40,
             sameDay ? DateTime(2026, 3, 28, 18) : DateTime(2026, 4, 3),
             linkedTo: "shoes", type: TransactionLinkType.refund);
         await insert("socks", "Socks", -10, DateTime(2026, 3, 28, 12));
@@ -489,11 +490,11 @@ void main() {
       }
     }
 
-    testWidgets('a refund names its purchase; the purchase what came back', (tester) async {
+    testWidgets('a refund has the day of its purchase; the purchase what came back', (tester) async {
       await seed(tester);
       closeOnTearDown(tester);
       await pumpList(tester);
-      expect(find.text("↩ Running shoes, Mar 28"), findsOneWidget);
+      expect(find.text("↩ Mar 28"), findsOneWidget);
       expect(find.textContaining("counts in"), findsNothing);
       expect(find.text("↩ 40 USD back"), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -506,7 +507,7 @@ void main() {
       await pumpList(tester, sameDay: true);
       Finder child = find.byKey(const ValueKey("linked-child-back"));
       expect(child, findsOneWidget);
-      expect(find.text("↩ Running shoes, Mar 28"), findsNothing);
+      expect(find.text("↩ Mar 28"), findsNothing);
       double top(String text) => tester.getTopLeft(find.text(text)).dy;
       // Newest first would put the refund and the socks above the shoes; the refund follows them.
       expect(top("Socks"), lessThan(top("Running shoes")));
@@ -516,15 +517,6 @@ void main() {
           greaterThan(tester.getTopLeft(find.text("Running shoes")).dx));
       expect(tester.getTopRight(find.text("40 USD")).dx,
           closeTo(tester.getTopRight(find.text("10 USD")).dx, 0.5));
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('a refund titled like its purchase names only the purchase\'s date',
-        (tester) async {
-      await seed(tester);
-      closeOnTearDown(tester);
-      await pumpList(tester, refundTitle: "Running shoes");
-      expect(find.text("↩ Mar 28"), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -543,7 +535,7 @@ void main() {
             target: shoes,
             type: TransactionLinkType.refund,
             rowDate: DateTime(2026, 4, 3),
-            onTap: () {},
+            onPick: () {},
           ),
         )));
         await tester.pump();
@@ -651,7 +643,12 @@ void main() {
       await pumpAndOpen(
           tester,
           (context) => pushRoute(
-              context, Scaffold(body: LinkedCard(target: shoes, linked: linked))));
+              context,
+              Scaffold(
+                  body: LinkedCard(
+                      target: shoes,
+                      linked: linked,
+                      onOpen: (row) => openStoredTransaction(context, row)))));
       await tester.tap(find.byKey(ValueKey("refund-row-${linked.single.transactionPk}")));
       await settle(tester);
       expectReceipt("Running shoes");
@@ -849,7 +846,7 @@ void main() {
                 transaction: back,
                 routesToPopAfterDelete: RoutesToPopAfterDelete.One,
               )));
-      await tester.tap(find.byKey(const ValueKey("linked-to-row")));
+      await tester.longPress(find.byKey(const ValueKey("linked-to-row")));
       await settle(tester);
       Transaction jacket = await itemNamed(tester, "Jacket");
       Transaction snack = await itemNamed(tester, "Snack");
@@ -893,7 +890,7 @@ void main() {
               )));
       await tester.ensureVisible(find.byKey(const ValueKey("linked-to-row")));
       await settle(tester);
-      await tester.tap(find.byKey(const ValueKey("linked-to-row")));
+      await tester.longPress(find.byKey(const ValueKey("linked-to-row")));
       await settle(tester);
       await chooseBoth(
           tester, await itemNamed(tester, "Jacket"), await itemNamed(tester, "Snack"));
@@ -944,7 +941,13 @@ void main() {
       expect(find.byKey(const ValueKey("refund-items-confirm")), findsNothing);
       expect(find.byType(AddTransactionPage, skipOffstage: false), findsNWidgets(2));
       expect(find.byKey(const ValueKey("item-link-chip")), findsNWidgets(2));
-      await tester.tap(find.byKey(const ValueKey("save-transaction")).last);
+      await tester.tap(find.descendant(
+          of: find.byKey(const ValueKey("save-transaction")).last, matching: find.text("Done")));
+      await settle(tester);
+      expect(await tester.runAsync(() => linkedRowsOf(db, wholeCompositeKey(mallPk))), isEmpty,
+          reason: "the refund waits for the receipt's save");
+      expect(find.textContaining("Refund · Jacket, Snack · "), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey("save-transaction")));
       await settle(tester);
       List<Transaction> refunds = (await tester.runAsync(() =>
           (db.select(db.transactions)..where((t) => t.linkedTransactionFk.isNotNull())).get()))!;

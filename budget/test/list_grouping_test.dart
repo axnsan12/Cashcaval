@@ -159,9 +159,15 @@ void main() {
       expect(
           describe(groupListEntries(
               [inFee, row("a"), inn, outFee, out, row("b")], (t) => t, composites)),
-          ["a:single", "out:transferFirst", "out-fee:transferFee", "in:transferSecond", "in-fee:transferFee!", "b:single"]);
+          ["a:single", "out:transferFirst", "out-fee:transferLinked", "in:transferSecond", "in-fee:transferLinked!", "b:single"]);
       expect(describe(groupListEntries([outFee, inn, out], (t) => t, composites)),
-          ["out:transferFirst", "out-fee:transferFee", "in:transferSecond!"]);
+          ["out:transferFirst", "out-fee:transferLinked", "in:transferSecond!"]);
+    });
+
+    test('stand with the money that came back', () {
+      Transaction back = row("back", amount: 1, category: "fees", linkedTo: "out", type: TransactionLinkType.cashback);
+      expect(describe(groupListEntries([back, outFee, inn, out], (t) => t, composites)),
+          ["out:transferFirst", "back:transferLinked", "out-fee:transferLinked", "in:transferSecond!"]);
     });
 
     test('hang under their side when it stands alone', () {

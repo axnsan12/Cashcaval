@@ -302,12 +302,14 @@ void main() {
               ),
             )));
     await tapAndSettle(tester, find.text("More Options"));
-    for (String text in ["Split into Items", "Duplicate and Edit", "Add Refund", "Add Fee"]) {
+    for (String text in ["Split into Items", "Duplicate and Edit"]) {
       expect(find.text(text), findsNothing);
     }
     await tapAndSettle(tester, find.byIcon(Icons.more_vert_rounded));
-    for (String text in ["Duplicate and Edit", "Add Refund", "Add Fee"]) {
-      expect(find.text(text), findsOneWidget);
+    expect(find.text("Duplicate and Edit"), findsOneWidget);
+    // They are under More Options too.
+    for (String text in ["Add Refund", "Add Fee"]) {
+      expect(find.text(text), findsNWidgets(2));
     }
     expect(find.text("Delete"), findsNothing);
     expect(find.byType(ExternalTransactionChip), findsOneWidget);

@@ -865,9 +865,9 @@ Future<CashcavalEntryRef> combineAndLink(
 
 // Adds a credit row as money back for a purchase (refund suggestions and "Add as refund, cashback
 // or reimbursement…") and records the new row as created. `targetPk` is a plain transaction or one
-// item of a composite. Returns the new row's key.
+// item of a composite. Money back for a transfer goes in `category` (addAsRefund). Returns the new row's key.
 Future<String?> addRefundAndLink(FinanceDatabase db, String externalTransactionPk, String targetPk,
-    {TransactionLinkType type = TransactionLinkType.refund}) async {
+    {TransactionLinkType type = TransactionLinkType.refund, (String, String?)? category}) async {
   ExternalTransaction x = await _externalOf(db, externalTransactionPk);
   ExternalAccount? account = await db.externalAccountsDao.getAccount(x.externalAccountFk);
   TransactionCurrency? payment = account == null ? null : await paymentOf(db, x, account);
@@ -878,7 +878,9 @@ Future<String?> addRefundAndLink(FinanceDatabase db, String externalTransactionP
       payment: payment,
       date: x.eventDate,
       walletPk: account.walletFk,
-      type: type);
+      type: type,
+      income: amount > 0 ? true : null,
+      category: category);
   if (pk == null) return null;
   await recordCreated(db, externalTransactionPk, CashcavalEntryRef(transactionPk: pk));
   return pk;

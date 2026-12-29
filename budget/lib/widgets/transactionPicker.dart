@@ -209,6 +209,7 @@ class PickerRow extends StatelessWidget {
     this.categoryPk,
     this.category,
     this.highlight = "",
+    this.net,
     this.amountNote,
     this.status,
     this.statusColor,
@@ -227,6 +228,8 @@ class PickerRow extends StatelessWidget {
   final TransactionCategory? category;
   // A line that speaks for the row, such as "same amount".
   final String highlight;
+  // What the transaction comes to with everything that is linked to it, in the colour of its sign. Follows `highlight`.
+  final (String, Color)? net;
   // A smaller line below the amount.
   final String? amountNote;
   // A line below that, such as "✓ Linked", in the colour of the state.
@@ -287,13 +290,20 @@ class PickerRow extends StatelessWidget {
                   children: [
                     TextFont(text: title, fontSize: 15, maxLines: 2),
                     TextFont(text: meta, fontSize: 12, maxLines: 2, textColor: faint),
-                    if (highlight.isNotEmpty)
-                      TextFont(
-                        text: highlight,
-                        fontSize: 12,
-                        maxLines: 2,
-                        textColor: getColor(context, "incomeAmount"),
-                      ),
+                    Wrap(
+                      spacing: 4,
+                      children: [
+                        if (highlight.isNotEmpty)
+                          TextFont(
+                            text: net == null ? highlight : highlight + " ·",
+                            fontSize: 12,
+                            maxLines: 2,
+                            textColor: getColor(context, "incomeAmount"),
+                          ),
+                        if (net case (String text, Color color))
+                          TextFont(text: text, fontSize: 12, maxLines: 2, textColor: color),
+                      ],
+                    ),
                   ],
                 ),
                 trailing: Column(

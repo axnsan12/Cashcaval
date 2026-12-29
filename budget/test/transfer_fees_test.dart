@@ -152,6 +152,13 @@ void main() {
         if (scale != 1) {
           await addRow(db, "old", -5, category: "food", repeats: false, date: DateTime(2026));
           await addRow(db, "old fee", -1, category: "fees", to: "old", repeats: false, date: DateTime(2026));
+          await addRow(db, "old transfer", -9, category: "0", repeats: false, date: DateTime(2026));
+          await addRow(db, "old back", 1,
+              category: "fees",
+              to: "old transfer",
+              type: TransactionLinkType.cashback,
+              repeats: false,
+              date: DateTime(2026));
         }
       });
       await pumpAndOpen(
@@ -166,7 +173,9 @@ void main() {
       );
       expect(find.text("Transfer Amount"), findsOneWidget);
       Finder addFee = find.byKey(const ValueKey("transfer-add-fee"));
+      Finder addRefund = find.byKey(const ValueKey("transfer-add-refund"));
       expect(addFee, findsNWidgets(2));
+      expect(addRefund, findsNWidgets(2));
       expect(find.descendant(of: addFee, matching: find.byIcon(Icons.add_rounded)), findsNWidgets(2));
       await tester.tap(addFee.first);
       await settle(tester);
@@ -182,9 +191,26 @@ void main() {
         await settle(tester);
       }
       expect(addFee, findsOneWidget);
+      expect(addRefund, findsNWidgets(2));
       Finder fee = find.byKey(const ValueKey("transfer-fee-0"));
       expect(find.descendant(of: fee, matching: find.text("Bank fees")), findsOneWidget);
       expect(find.textContaining("1,000.51"), findsWidgets);
+      expect(tester.takeException(), isNull);
+      await tester.tap(addRefund.first);
+      await settle(tester);
+      expect(find.text("Enter Refund"), findsOneWidget);
+      await type(tester, "2");
+      if (scale == 1) {
+        // No money came back for a transfer yet.
+        await tester.tap(find
+            .descendant(
+                of: find.ancestor(of: find.text("Bank fees").last, matching: find.byType(CategoryIcon)),
+                matching: find.byType(Tappable))
+            .first);
+        await settle(tester);
+      }
+      expect(addRefund, findsOneWidget);
+      expect(find.textContaining("998.51"), findsWidgets);
       expect(tester.takeException(), isNull);
 
       await tester.tap(find.text("Repetitive"));
@@ -199,7 +225,14 @@ void main() {
           if (!t.name.startsWith("old")) t
       ];
       expect([for (Transaction t in rows) (t.amount, t.walletFk, t.categoryFk, t.paid)],
-          [(-1000, "card", "0", false), (-0.51, "card", "fees", false), (1000, "cash", "0", false)]);
+          unorderedEquals([
+            (-1000, "card", "0", false),
+            (-0.51, "card", "fees", false),
+            (2, "card", "fees", false),
+            (1000, "cash", "0", false),
+          ]));
+      expect({for (Transaction t in rows) if (isLinked(t)) (t.amount, t.linkType, t.income)},
+          {(-0.51, TransactionLinkType.fee, false), (2, TransactionLinkType.refund, true)});
       expect({for (Transaction t in rows) (t.type, t.periodLength, t.reoccurrence)},
           {(TransactionSpecialType.repetitive, 1, BudgetReoccurence.monthly)});
       expect(find.byType(TransferBalancePage), findsNothing);

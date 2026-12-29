@@ -400,7 +400,7 @@ void main() {
             signedAmount: -100,
             onTap: () {},
             onAmountTap: () {},
-            onFeeAmount: (_) {},
+            onAdd: (_) {},
           ),
         ),
       ),
@@ -408,7 +408,7 @@ void main() {
     await settle(tester);
     BuildContext card = tester.element(find.byType(TransferAccountCard));
     Color background = getColor(card, "lightDarkAccentHeavyLight");
-    for (String text in ["lei0 − lei100", "= -lei100", "Add Fee"]) {
+    for (String text in ["lei0 − lei100", "= -lei100", "Add Fee", "Add Refund"]) {
       TextFont font = tester.widget(
           find.byWidgetPredicate((w) => w is TextFont && w.text == text));
       expect(contrast(font.textColor!, background), greaterThan(4.5),

@@ -8,7 +8,7 @@ import 'package:budget/struct/external/cleanSlates.dart' show rowsBeforeSlate;
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/statementRates.dart' show linkOf;
-import 'package:budget/struct/transactionLinks.dart' show canAddRefund, mainTransactions;
+import 'package:budget/struct/transactionLinks.dart' show isPurchase, mainTransactions;
 import 'package:drift/drift.dart';
 
 // What confirming a Gemini suggestion writes (docs/features/external-accounts.md §5.6). Each
@@ -80,7 +80,7 @@ Future<List<AiSuggestion>> applicableSuggestions(
   Map<String, Transaction> purchases = await mainTransactions(db, {
     for (AiSuggestion s in suggestions) ...s.purchaseKeys,
   });
-  bool canComeBack(String key) => purchases[key] != null && canAddRefund(purchases[key]!);
+  bool canComeBack(String key) => purchases[key] != null && isPurchase(purchases[key]!);
   Set<String> pending = {
     for (Transaction t in await (db.select(db.transactions)..where((t) => t.paid.equals(false))).get())
       if (isPendingEntry(t)) entryKey(entryRefOf(t)),

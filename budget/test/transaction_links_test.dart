@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/cashewExport.dart';
+import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
@@ -100,21 +101,38 @@ void main() {
     });
 
     test('refuses a same-sign pair, itself, a linked target and a row that is a target', () {
-      expect(canLink(plain("back", 40), plain("bonus", 40)), isFalse);
+      expect(canLink(plain("more", -40), plain("shoes", -120)), isFalse);
       expect(canLink(plain("back", 40), plain("back", 40)), isFalse);
       expect(canLink(plain("back", 40), plain("refund", -10, linkedTo: "x")), isFalse);
       expect(canLink(plain("back", 40), plain("shoes", -120), rowIsTarget: true), isFalse);
     });
 
-    test('refuses transfers, loans and credit or debt on either side', () {
+    test('money comes back for an income too, or is given back for it', () {
+      expect(canLink(plain("back", 40), plain("receipt", 15)), isTrue);
+      expect(canLink(plain("given back", -40), plain("bonus", 15)), isTrue);
+      expect(canLink(plain("fee", 2), plain("bonus", 15), type: TransactionLinkType.fee), isFalse);
+    });
+
+    test('refuses loans and credit or debt on either side, and a linked transfer', () {
       Transaction shoes = plain("shoes", -120);
       Transaction back = plain("back", 40);
       expect(canLink(plain("t", 40, category: "0"), shoes), isFalse);
-      expect(canLink(back, plain("t", -40, category: "0")), isFalse);
       expect(canLink(plain("l", 40, loan: "loan"), shoes), isFalse);
       expect(canLink(back, plain("l", -40, loan: "loan")), isFalse);
       expect(canLink(back, plain("lent", -40, type: TransactionSpecialType.credit)), isFalse);
       expect(canLink(plain("owe", 40, type: TransactionSpecialType.debt), shoes), isFalse);
+    });
+
+    test('money comes back for either side of a transfer as income, and a fee is an expense', () {
+      for (double side in [-500, 500]) {
+        for (String? loan in [null, "loan"]) {
+          Transaction leg = plain("t", side, category: "0", loan: loan);
+          expect(canLink(plain("back", 3), leg), isTrue);
+          expect(canLink(plain("back", -3), leg), isFalse);
+          expect(canLink(plain("fee", -2), leg, type: TransactionLinkType.fee), isTrue);
+          expect(canLink(plain("fee", 2), leg, type: TransactionLinkType.fee), isFalse);
+        }
+      }
     });
 
     test('refuses an item of the row\'s own composite', () {
@@ -158,7 +176,11 @@ void main() {
     expect(await amountBack(db, "shoes"), 120);
     expect((await refundDraft(db, await row(db, "shoes"))).amount, 0);
     await insert(db, "move", "To savings", -50, DateTime(2026, 3, 1), category: "0");
-    expect(await addAsRefund(db, "move"), isNull);
+    expect(await addAsRefund(db, "move"), isNull, reason: "a transfer has no category to take over");
+    String? cashback = await addAsRefund(db, "move", amount: 3, category: ("travel", null));
+    expect((await row(db, cashback!)).categoryFk, "travel");
+    expect((await refundDraft(db, await row(db, "move"))).categoryFk, "travel",
+        reason: "the category of the newest one");
     expect(await addAsRefund(db, first), isNull, reason: "a refund is not a target");
     await db.close();
   });
@@ -178,15 +200,75 @@ void main() {
     await insert(db, "back", "Shoe shop", 40, DateTime(2026, 4, 3));
     List<LinkCandidate> found = await linkCandidates(db, await row(db, "back"));
     expect(found.map((c) => c.transaction.transactionPk).toList(),
-        ["socks", "shoes", "market", "jacket"]);
-    expect(found.map((c) => c.bestMatch).toList(), [true, true, false, false]);
+        ["socks", "shoes", "market", "salary", "move", "jacket"]);
+    expect(found.map((c) => c.bestMatch).toList(), [true, true, false, false, false, false]);
     expect(found.first.sameAmount, isTrue);
     expect(found[1].amountBack, 10);
+    expect(found[1].net?.amount, 110);
     List<LinkCandidate> searched =
         await linkCandidates(db, await row(db, "back"), search: "shoe");
     expect(searched.map((c) => c.transaction.transactionPk), ["shoes"]);
     expect((await linkCandidates(db, await row(db, "back"), days: 400))
         .map((c) => c.transaction.transactionPk), contains("old"));
+    await db.close();
+  });
+
+  test('the best match compares what a purchase comes to with its refunds and fees', () async {
+    FinanceDatabase db = await seeded('${folder.path}/net.sqlite');
+    await insert(db, "shoes", "Running shoes", -120, DateTime(2026, 3, 28));
+    await insert(db, "shoes-back", "", 40, DateTime(2026, 3, 29), linkedTo: "shoes", type: TransactionLinkType.refund);
+    await insert(db, "coat", "Coat", -80, DateTime(2026, 3, 30));
+    await insert(db, "coat-back", "", 80, DateTime(2026, 3, 30), linkedTo: "coat", type: TransactionLinkType.refund);
+    await insert(db, "bag", "Bag", -78, DateTime(2026, 3, 20));
+    await insert(db, "bag-fee", "", -2, DateTime(2026, 3, 20),
+        category: "food", linkedTo: "bag", type: TransactionLinkType.fee);
+    await insert(db, "back", "Shop", 80, DateTime(2026, 4, 3));
+    List<LinkCandidate> found = await linkCandidates(db, await row(db, "back"));
+    expect([for (LinkCandidate c in found) (c.transaction.transactionPk, c.rank, c.net?.amount)],
+        [("shoes", 0, 80), ("bag", 0, 80), ("coat", 2, 0)]);
+
+    // What the row itself gives back doesn't count against the purchase that it is linked to.
+    await linkTransaction(db, await row(db, "back"), await row(db, "shoes"), TransactionLinkType.refund);
+    LinkCandidate shoes = (await linkCandidates(db, await row(db, "back"))).first;
+    expect((shoes.transaction.transactionPk, shoes.sameAmount, shoes.back?.amount), ("shoes", true, 40));
+    await db.close();
+  });
+
+  test('a receipt that is refunded in part fits a refund of the rest', () async {
+    FinanceDatabase db = await seeded('${folder.path}/net-whole.sqlite');
+    CompositeItemDraft item(String name, double amount) => CompositeItemDraft(
+        name: name, amount: amount, kind: CompositeItemKind.expense, categoryPk: "clothing");
+    String mall = (await saveComposite(
+        db,
+        CompositeDraft(
+            name: "Mall",
+            walletPk: "card",
+            date: DateTime(2026, 3, 20),
+            items: [item("Jacket", -80), item("Hat", -25), item("Scarf", -15)])))!;
+    Transaction jacket = (await itemsOf(db, mall)).first;
+    await addAsRefund(db, jacket.transactionPk, amount: 80, date: DateTime(2026, 3, 22));
+    await insert(db, "back", "Shop", 40, DateTime(2026, 4, 3));
+    Transaction back = await row(db, "back");
+    List<LinkCandidate> items = await linkCandidates(db, back);
+    LinkCandidate whole = (await wholeCandidates(db, back, items, TransactionLinkType.refund))[mall]!;
+    expect((whole.rank, whole.amountBack, whole.net?.amount), (0, 80, 40));
+    expect([for (LinkCandidate c in items) c.rank], everyElement(2));
+    await db.close();
+  });
+
+  test('money back for a transfer stays linked, and has its best matches on its day', () async {
+    FinanceDatabase db = await seeded('${folder.path}/transfer.sqlite');
+    await insert(db, "out", "To savings", -500, DateTime(2026, 3, 28), category: "0");
+    await insert(db, "older", "To savings", -500, DateTime(2026, 3, 1), category: "0");
+    await insert(db, "back", "Points", 3, DateTime(2026, 3, 28), category: "food");
+    List<LinkCandidate> found = await linkCandidates(db, await row(db, "back"));
+    expect([for (LinkCandidate c in found) (c.transaction.transactionPk, c.bestMatch)],
+        [("out", true), ("older", false)]);
+    expect(await suggestedLinkTarget(db, await row(db, "back")), isNull, reason: "nothing suggests a transfer");
+    expect(await linkTransaction(db, await row(db, "back"), await row(db, "out"), TransactionLinkType.cashback), isTrue);
+    expect((await row(db, "back")).categoryFk, "food", reason: "a transfer has no category to take over");
+    expect(await repairLinks(db), isFalse);
+    expect((await row(db, "back")).linkedTransactionFk, "out");
     await db.close();
   });
 
@@ -293,6 +375,24 @@ void main() {
     expect((await row(db, "ticket-back")).categoryFk, "food");
     expect((await row(db, "back")).amount, 40);
     expect(await linkedRowsOutOfStep(db, ["shoes", "ticket"]), isEmpty);
+    await db.close();
+  });
+
+  test('a side of a transfer that becomes an income or an expense keeps its fee and its money back', () async {
+    FinanceDatabase db = await seeded('${folder.path}/leaves-transfer.sqlite');
+    DateTime day = DateTime(2026, 3, 28);
+    for ((String, double) side in [("out", -100), ("in", 100)]) {
+      await insert(db, side.$1, "Savings", side.$2, day, category: "0");
+      await insert(db, side.$1 + " fee", "Fee", -1, day, linkedTo: side.$1, type: TransactionLinkType.fee);
+      await insert(db, side.$1 + " back", "Points", 2, day, linkedTo: side.$1, type: TransactionLinkType.cashback);
+      await db.moveTransactionsToCategory([await row(db, side.$1)], "food", null, true);
+    }
+    expect({
+      for (Transaction t in await db.select(db.transactions).get())
+        if (t.categoryFk != "food") t.transactionPk: mainKeyOf(t)
+    }, {"out fee": "out", "out back": "out", "in fee": "in", "in back": "in"});
+    // The next sync has nothing to repair.
+    expect(await repairLinks(db), isFalse);
     await db.close();
   });
 

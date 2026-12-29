@@ -50,6 +50,8 @@ void main() {
     String bill = await addBill(db);
     await addRow(db, "fee", -0.51, category: "fees", to: wholeCompositeKey(bill));
     await addRow(db, "cashback", 1, to: (await itemsOf(db, bill)).last.transactionPk, type: TransactionLinkType.cashback);
+    await addRow(db, "savings", -500, category: "0");
+    await addRow(db, "points", 3, category: "fees", to: "savings", type: TransactionLinkType.cashback);
     return bill;
   }
 
@@ -86,6 +88,8 @@ void main() {
     expect((mainKeyOf(byName["fee"]!), byName["fee"]!.linkType), (wholeCompositeKey(bill), TransactionLinkType.fee));
     expect((mainKeyOf(byName["cashback"]!), byName["cashback"]!.linkType),
         (byName["TV"]!.transactionPk, TransactionLinkType.cashback));
+    expect((mainKeyOf(byName["points"]!), byName["points"]!.linkType),
+        (byName["savings"]!.transactionPk, TransactionLinkType.cashback));
     for (Transaction t in byName.values) {
       expect((t.type, t.paid), (TransactionSpecialType.repetitive, false), reason: t.name);
     }
@@ -112,9 +116,10 @@ void main() {
     Map<String, sqlite.Row> rows = {
       for (sqlite.Row row in snapshot.select("SELECT * FROM transactions")) row["name"] as String: row
     };
-    expect(rows.keys.toSet(), {"Phone bill: Plan", "Phone bill: TV", "fee", "cashback", "loose"});
+    expect(rows.keys.toSet(), {"Phone bill: Plan", "Phone bill: TV", "fee", "cashback", "loose", "savings", "points"});
     expect(rows["fee"]!["note"], "fee of Phone bill, 1/28");
     expect(rows["cashback"]!["note"], "cashback of TV, 1/28");
+    expect(rows["points"]!["note"], "cashback of savings, 1/28");
     expect(rows["loose"]!["note"], "");
     for (MapEntry<String, sqlite.Row> row in rows.entries) {
       expect(

@@ -1,7 +1,9 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/searchFunctions.dart';
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/compositeTransactions.dart' show AllComposites;
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/transactionLinks.dart' show AllLinks;
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
@@ -98,12 +100,14 @@ void phoneScreen(
 }
 
 // Shows `home` with Cashcaval's strings in `locale`, the accounts and a snackbar host, at `textScale`.
-// `allWallets` replaces the two RON accounts.
+// `allWallets` replaces the two RON accounts. `links` and `composites` are what the app reads of the database.
 Future<void> pumpExternalApp(
   WidgetTester tester,
   Widget home, {
   double textScale = 1,
   AllWallets? allWallets,
+  AllLinks links = const AllLinks.empty(),
+  AllComposites composites = const AllComposites.empty(),
   Locale locale = const Locale("en"),
 }) async {
   await tester.pumpWidget(
@@ -118,6 +122,8 @@ Future<void> pumpExternalApp(
         builder: (context) => MultiProvider(
           providers: [
             Provider<AllWallets>.value(value: allWallets ?? testAllWallets),
+            Provider<AllLinks>.value(value: links),
+            Provider<AllComposites>.value(value: composites),
             Provider<AllTags>.value(
               value: AllTags(list: [], byTransactionPk: {}),
             ),
@@ -156,6 +162,7 @@ Future<void> pumpAndOpen(
   Future<void> Function(BuildContext context) open, {
   double textScale = 1,
   AllWallets? allWallets,
+  AllComposites composites = const AllComposites.empty(),
 }) async {
   await pumpExternalApp(
     tester,
@@ -169,6 +176,7 @@ Future<void> pumpAndOpen(
     ),
     textScale: textScale,
     allWallets: allWallets,
+    composites: composites,
   );
   await tester.tap(find.text("open"));
   await settle(tester);

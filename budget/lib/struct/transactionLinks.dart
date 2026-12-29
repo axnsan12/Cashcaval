@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/labelNotes.dart';
 import 'package:budget/struct/cashewExport.dart';
@@ -13,6 +15,7 @@ import 'package:budget/struct/compositeTransactions.dart'
         CompositeItemKind,
         draftFromTransaction,
         isIncomeAsWhole,
+        isScheduledType,
         itemsOf,
         sumOf;
 import 'package:budget/struct/currencyFunctions.dart' show todaysRatio;
@@ -28,10 +31,11 @@ import 'package:sqlite3/common.dart' as sqlite show Row;
 // Linked transactions: a linked row names its main transaction. A refund, cashback or reimbursement gives
 // money back for it, and a fee was paid with it. The main transaction is a row, which can be an item of a
 // composite, or a whole composite (linkedCompositeFk). The rules, kept here and restored by repairLinks:
-// 1. Money back has the opposite income flag of its main transaction. A fee is an expense.
+// 1. Money back is an income, whatever its main transaction is. For an income that is no transfer it can also be an
+//    expense: money that was given back. A fee is an expense.
 // 2. A main transaction is not linked itself.
 // 3. A linked row is no transfer or balance correction, no loan's transaction, and no credit or debt. Its
-//    main transaction isn't one either, except that a side of a transfer can have fees.
+//    main transaction isn't one either, except that a side of a transfer can have linked rows, also one of a loan.
 // 4. A row does not name itself, its own composite or an item of it.
 // 5. link_type is set exactly when one of the two links is, and never both are.
 
@@ -186,18 +190,19 @@ bool canBeLinkSide(Transaction t) =>
     t.type != TransactionSpecialType.credit &&
     t.type != TransactionSpecialType.debt;
 
-// Whether money can come back for `t` (rules 2 and 3).
-bool canBeTarget(Transaction t) => canBeLinkSide(t) && !isLinked(t);
+// Whether `t` is a side of a transfer. A whole composite is one when it holds nothing but transfers.
+bool isTransferSide(Transaction t) => t.categoryFk == balanceCorrectionCategoryPk;
 
-// Whether "Add Refund" applies to `t`: a purchase, an expense that can be named by a link.
-bool canAddRefund(Transaction t) => canBeTarget(t) && !t.income;
-
-// Whether `t` can have fees: an expense, an income or a side of a transfer, also one of a long-term loan.
-bool canHaveFee(Transaction t) =>
+// Whether others can be linked to `t`, fees and money that comes back alike (rules 2 and 3): to an expense, an income or
+// a side of a transfer, also one of a long-term loan.
+bool canHaveLinked(Transaction t) =>
     !isLinked(t) &&
     t.type != TransactionSpecialType.credit &&
     t.type != TransactionSpecialType.debt &&
-    (t.objectiveLoanFk == null || t.categoryFk == balanceCorrectionCategoryPk);
+    (t.objectiveLoanFk == null || isTransferSide(t));
+
+// Whether `t` is something that was bought: an expense that can have linked rows and is no transfer.
+bool isPurchase(Transaction t) => canHaveLinked(t) && !t.income && !isTransferSide(t);
 
 // Whether `row` may name `target` as `type`. `rowIsTarget` says whether other rows name `row`: a main
 // transaction is never linked itself.
@@ -210,12 +215,20 @@ bool canLink(Transaction row, Transaction target,
   return linkFits(target, income: row.income, type: type);
 }
 
-// Whether a row with this income flag can be linked to `main` as `type`: a fee is an expense, and money back
-// has the opposite sign.
+// Whether a row with this income flag can be linked to `main` as `type` (rule 1).
 bool linkFits(Transaction main, {required bool income, required TransactionLinkType type}) =>
-    type == TransactionLinkType.fee
-        ? !income && canHaveFee(main)
-        : income != main.income && canBeTarget(main);
+    canHaveLinked(main) &&
+    (type == TransactionLinkType.fee ? !income : income || main.income && !isTransferSide(main));
+
+// Whether money back takes the category of its main transaction: that of a purchase, or of an income that it was given
+// back for. A receipt can come to an income although an item of it was bought, and that income's category isn't the one
+// of the money that comes back.
+bool copiesCategoryOf(Transaction main, {required bool income, required TransactionLinkType type}) =>
+    type != TransactionLinkType.fee && !isTransferSide(main) && main.income != income;
+
+// The income flag that a new row linked to `main` as `type` starts with.
+bool incomeOfLinked(Transaction main, TransactionLinkType type) =>
+    type != TransactionLinkType.fee && (isTransferSide(main) || !main.income);
 
 // The rows that `key` names as their main transaction. For a whole composite they are the ones of the
 // composite and, with `ofItems`, the ones of its items.
@@ -297,10 +310,16 @@ Future<double> amountBack(FinanceDatabase db, String key) async =>
 
 // Returns the money that came back for each main transaction. `keys` limits the sums to those main transactions;
 // null sums every one.
-Future<Map<String, MoneyBack>> _signedBack(FinanceDatabase db,
-    {Iterable<String>? keys}) async {
+Future<Map<String, MoneyBack>> _signedBack(FinanceDatabase db, {Iterable<String>? keys, Transaction? except}) =>
+    _signedSums(db, keys: keys, except: except);
+
+// Returns what the rows linked to each main transaction add up to, signed: the money that came back, and with `fees` the
+// fees too. `except` is a linked transaction that doesn't count, itemized or not.
+Future<Map<String, MoneyBack>> _signedSums(FinanceDatabase db,
+    {Iterable<String>? keys, bool fees = false, Transaction? except}) async {
   Set<String>? wanted = keys?.toSet();
   if (wanted != null && wanted.isEmpty) return {};
+  String kinds = fees ? "t.link_type IS NOT NULL" : "t.link_type <> ${TransactionLinkType.fee.index}";
   Map<String, double> sums = {};
   // The sums in the original currencies, null from the first row on that has none.
   Map<String, double?> originals = {};
@@ -320,7 +339,8 @@ Future<Map<String, MoneyBack>> _signedBack(FinanceDatabase db,
       "FROM transactions i WHERE i.composite_fk = $compositePk)";
 
   for (QueryRow row in await db.customSelect(
-    "SELECT t.linked_transaction_fk AS target, g.composite_fk AS composite, t.amount AS amount, "
+    "SELECT t.transaction_pk AS pk, t.composite_fk AS own_composite, "
+    "t.linked_transaction_fk AS target, g.composite_fk AS composite, t.amount AS amount, "
     "t.original_amount AS original, t.original_currency AS currency, g.original_currency AS main_currency, "
     "${currencyOfWhole("g.composite_fk")} AS whole_currency, "
     "rw.currency AS row_currency, tw.currency AS target_currency "
@@ -328,21 +348,21 @@ Future<Map<String, MoneyBack>> _signedBack(FinanceDatabase db,
     "JOIN transactions g ON g.transaction_pk = t.linked_transaction_fk "
     "LEFT JOIN wallets rw ON rw.wallet_pk = t.wallet_fk "
     "LEFT JOIN wallets tw ON tw.wallet_pk = g.wallet_fk "
-    "WHERE t.linked_transaction_fk IS NOT NULL AND t.link_type <> ? "
+    "WHERE t.linked_transaction_fk IS NOT NULL AND $kinds "
     "UNION ALL "
-    "SELECT NULL, t.linked_composite_fk, t.amount, t.original_amount, t.original_currency, NULL, "
+    "SELECT t.transaction_pk, t.composite_fk, NULL, t.linked_composite_fk, t.amount, t.original_amount, t.original_currency, NULL, "
     "${currencyOfWhole("t.linked_composite_fk")}, rw.currency, "
     "(SELECT w.currency FROM transactions i JOIN wallets w ON w.wallet_pk = i.wallet_fk "
     "WHERE i.composite_fk = t.linked_composite_fk LIMIT 1) "
     "FROM transactions t "
     "LEFT JOIN wallets rw ON rw.wallet_pk = t.wallet_fk "
-    "WHERE t.linked_composite_fk <> '$linkTakenOff' AND t.link_type <> ?",
-    variables: [
-      Variable.withInt(TransactionLinkType.fee.index),
-      Variable.withInt(TransactionLinkType.fee.index),
-    ],
+    "WHERE t.linked_composite_fk <> '$linkTakenOff' AND $kinds",
     readsFrom: {db.transactions, db.wallets},
   ).get()) {
+    if (except != null &&
+        (row.read<String>("pk") == except.transactionPk ||
+            except.compositeFk != null &&
+                row.readNullable<String>("own_composite") == except.compositeFk)) continue;
     String? from = row.readNullable<String>("row_currency");
     String? to = row.readNullable<String>("target_currency");
     double ratio = from == null || to == null ? 1 : todaysRatio(from, to);
@@ -378,9 +398,50 @@ Future<Map<String, MoneyBack>> _signedBack(FinanceDatabase db,
   return (amount: open < 0 ? 0 : roundAmount(open, 9), currency: original ? target.originalCurrency : null);
 }
 
-// Links `row` to `target` as `type`. For money that comes back, `copyCategory` copies the target's category,
-// subcategory and budget exclusions to it; a fee keeps its own. Returns false, and changes nothing, when the
-// rules refuse the pair.
+// Adds up what `linked` holds for `target`, as _signedSums does for stored rows: the money that came back, and with
+// `fees` the fees too. `currencies` are the currencies of the accounts, by key. Null without any.
+MoneyBack? moneyBackOf(Transaction target, Iterable<Transaction> linked,
+    {required Map<String, String?> currencies, bool fees = false}) {
+  List<Transaction> rows = [
+    for (Transaction t in linked)
+      if (fees || !isFee(t)) t
+  ];
+  if (rows.isEmpty) return null;
+  double account = 0;
+  double? original = 0;
+  String? to = currencies[target.walletFk];
+  for (Transaction t in rows) {
+    String? from = currencies[t.walletFk];
+    account += t.amount * (from == null || to == null ? 1 : todaysRatio(from, to));
+    original = original == null || t.originalAmount == null || t.originalCurrency != target.originalCurrency
+        ? null
+        : original + t.originalAmount!;
+  }
+  return MoneyBack(
+    account: roundAmount(account, 9),
+    original: original == null ? null : roundAmount(original, 9),
+    currency: original == null ? null : target.originalCurrency,
+  );
+}
+
+// Returns what `target` comes to with everything that is linked to it, unsigned: its amount less what came back, plus the
+// fees. `linked` is the signed sum of those (_signedSums, moneyBackOf). 0 when more came back than was paid.
+MoneyBack netOf(Transaction target, MoneyBack? linked) {
+  double rest(double amount, double linked) {
+    double net = roundAmount(amount + linked, 9);
+    return net == 0 || net.isNegative != amount.isNegative ? 0 : net.abs();
+  }
+
+  bool original = target.originalAmount != null && (linked == null || linked.original != null);
+  return MoneyBack(
+    account: rest(target.amount, linked?.account ?? 0),
+    original: original ? rest(target.originalAmount!, linked?.original ?? 0) : null,
+    currency: original ? target.originalCurrency : null,
+  );
+}
+
+// Links `row` to `target` as `type`. `copyCategory` copies the target's category, subcategory and budget exclusions to
+// money that takes them over (copiesCategoryOf). Returns false, and changes nothing, when the rules refuse the pair.
 Future<bool> linkTransaction(
   FinanceDatabase db,
   Transaction row,
@@ -391,7 +452,7 @@ Future<bool> linkTransaction(
   bool rowIsTarget = (await linkedRowsOf(db, row.transactionPk)).isNotEmpty;
   if (!canLink(row, target, rowIsTarget: rowIsTarget, type: type)) return false;
   Transaction linked = withLink(row, target, type);
-  if (copyCategory && type != TransactionLinkType.fee) {
+  if (copyCategory && copiesCategoryOf(target, income: row.income, type: type)) {
     linked = linked.copyWith(
       categoryFk: target.categoryFk,
       subCategoryFk: Value(target.subCategoryFk),
@@ -402,16 +463,42 @@ Future<bool> linkTransaction(
   return true;
 }
 
+// Takes off the links to the main transaction with the key `key`, or to an item of it, that the rules don't allow after
+// it changed. Returns the linked rows that stay.
+Future<List<Transaction>> dropUnfitLinks(FinanceDatabase db, String key) async {
+  List<Transaction> linked = await linkedRowsOf(db, key);
+  Map<String, Transaction> mains = await mainTransactions(db, {for (Transaction t in linked) ?mainKeyOf(t)});
+  List<Transaction> left = [];
+  for (Transaction t in linked) {
+    Transaction? main = mains[mainKeyOf(t)];
+    if (main != null && linkFits(main, income: t.income, type: t.linkType ?? TransactionLinkType.refund)) {
+      left.add(t);
+    } else {
+      await unlinkTransaction(db, t);
+    }
+  }
+  return left;
+}
+
+// Returns `row` without its link when its main transaction is gone, such as one that was deleted while a page had it.
+Future<Transaction> withExistingMain(FinanceDatabase db, Transaction row) async =>
+    isLinked(row) && await mainTransaction(db, mainKeyOf(row)) == null ? withLink(row, null, null) : row;
+
 Future<void> unlinkTransaction(FinanceDatabase db, Transaction row) async {
   if (!isLinked(row) && row.linkType == null) return;
   await db.createOrUpdateTransaction(withLink(row, null, null));
 }
 
-// Returns a new transaction that gives money back for `target`, unsaved: the opposite sign, the
-// target's title, category, subcategory and budget exclusions, and the link. `amount`, in the currency of its
-// account, defaults to what is still open (the target's amount less what came back, at least 0). For a purchase in
-// another currency that is open in its currency, at the rate of the refund's day. `payment` holds both amounts of a
-// bank row.
+// Returns a new transaction that gives money back for `target`, unsaved, with the link. For a purchase it has the
+// opposite sign and the purchase's title, category, subcategory and budget exclusions, and goes along with a purchase that
+// is due. A receipt that comes to an income gets money back too, for what was bought with it (_boughtWith). For a side of a transfer it is an income like a fee is an expense (_draftWith), in the category of the newest
+// one, or in none when there is none yet.
+//
+// `amount`, in the currency of its account, defaults to what is still open (the target's amount less what came back, at
+// least 0), and to 0 for a transfer. For a purchase in another currency that is open in its currency, at the rate of the
+// refund's day. `payment` holds both amounts of a bank row. `income` is the direction when it is known, such as that of
+// a bank row. Money for an income that isn't given back has no category to take over. `linked` and `items` hold what is linked to the target and
+// the items it has on the page that edits it, in place of the stored rows.
 Future<Transaction> refundDraft(
   FinanceDatabase db,
   Transaction target, {
@@ -420,91 +507,159 @@ Future<Transaction> refundDraft(
   DateTime? date,
   String? walletPk,
   TransactionLinkType type = TransactionLinkType.refund,
+  bool? income,
+  Iterable<Transaction>? linked,
+  List<Transaction>? items,
 }) async {
+  if (isTransferSide(target)) {
+    Transaction draft = _draftWith(target, type,
+            amount: amount ?? payment?.accountAmount ?? 0, category: await lastBackOfTransferCategory(db))
+        .copyWith(dateCreated: date, walletFk: walletPk);
+    return payment == null ? draft : withTransactionCurrency(draft, payment.unsigned);
+  }
   TransactionWallet? account = await db.getWalletInstanceOrNull(walletPk ?? target.walletFk);
+  bool due = _isDue(target);
+  DateTime day = date ?? (due ? target.dateCreated : DateTime.now());
   double value = amount?.abs() ?? 0;
-  if (amount == null && payment == null) {
-    var open = _stillOpen(target, (await _signedBack(db, keys: [target.transactionPk]))[target.transactionPk]);
+  Transaction? bought = !target.income || income == false
+      ? null
+      : _boughtWith(target, items ?? (isWholeComposite(target) ? await itemsOf(db, target.compositeFk!) : const []));
+  if (bought != null && amount == null && payment == null) {
+    double back = linked == null
+        ? (await _signedBack(db, keys: [target.transactionPk]))[target.transactionPk]?.account ?? 0
+        : moneyBackOf(target, linked, currencies: await _currenciesOf(db))?.account ?? 0;
+    value = max(0, roundAmount(bought.amount.abs() - back, account?.decimals ?? 2));
+  } else if (amount == null && payment == null) {
+    MoneyBack? back = linked == null
+        ? (await _signedBack(db, keys: [target.transactionPk]))[target.transactionPk]
+        : moneyBackOf(target, linked, currencies: await _currenciesOf(db));
+    var open = _stillOpen(target, back);
     value = open.amount;
     if (open.currency != null && open.currency != account?.currency) {
       payment = TransactionCurrency.atRate(
         originalAmount: open.amount,
         originalCurrency: open.currency!,
-        rate: accountRateOn(date ?? DateTime.now(),
+        rate: accountRateOn(day,
                 currency: open.currency!, accountCurrency: account?.currency ?? "") ??
             currencyOfTransaction(target)!.rate,
         decimals: account?.decimals ?? 2,
       );
     }
   }
+  income ??= !target.income || bought != null;
+  bool ownCategory = income && target.income && bought == null && !isWholeComposite(target);
   Transaction draft = Transaction(
     transactionPk: uuid.v4(),
     name: target.name,
-    amount: target.income ? -value : value,
+    amount: income ? value : -value,
     note: "",
-    categoryFk: target.categoryFk,
-    subCategoryFk: target.subCategoryFk,
+    categoryFk: ownCategory ? "" : (bought ?? target).categoryFk,
+    subCategoryFk: ownCategory ? null : (bought ?? target).subCategoryFk,
     walletFk: walletPk ?? target.walletFk,
-    dateCreated: date ?? DateTime.now(),
-    income: !target.income,
+    dateCreated: day,
+    income: income,
     paid: true,
     skipPaid: false,
     budgetFksExclude: target.budgetFksExclude,
   );
+  if (due) draft = _withScheduleOf(target, draft);
   draft = withLink(draft, target, type);
   if (payment == null) return draft;
-  return withTransactionCurrency(draft, target.income ? payment.unsigned.negated : payment.unsigned);
+  return withTransactionCurrency(draft, income ? payment.unsigned : payment.unsigned.negated);
+}
+
+// Returns what was bought with a receipt that comes to an income, such as the groceries of one with a returned jacket:
+// the largest expense among its items, with the sum of all of them. Null without any.
+Transaction? _boughtWith(Transaction whole, List<Transaction> items) {
+  List<Transaction> bought = items.where(isPurchase).toList();
+  if (bought.isEmpty) return null;
+  return bought
+      .reduce((a, b) => b.amount < a.amount ? b : a)
+      .copyWith(amount: sumOf(bought.map((t) => t.amount)));
+}
+
+Future<Map<String, String?>> _currenciesOf(FinanceDatabase db) async => {
+      for (TransactionWallet w in await db.getAllWallets()) w.walletPk: w.currency,
+    };
+
+bool _isDue(Transaction t) => isScheduledType(t.type) && !t.paid && !t.skipPaid;
+
+Transaction _withScheduleOf(Transaction main, Transaction row) => row.copyWith(
+      paid: main.paid,
+      skipPaid: main.skipPaid,
+      type: Value(main.type),
+      reoccurrence: Value(main.reoccurrence),
+      periodLength: Value(main.periodLength),
+      repeatDay: Value(main.repeatDay),
+      endDate: Value(main.endDate),
+      createdAnotherFutureTransaction:
+          Value(main.type != null ? main.createdAnotherFutureTransaction : null),
+    );
+
+// Returns a new transaction that goes with `main`, unsaved: in its account, on its day and with its schedule, in
+// `category`, which is empty without one.
+Transaction _draftWith(Transaction main, TransactionLinkType type,
+    {required double amount, (String, String?)? category}) {
+  bool income = incomeOfLinked(main, type);
+  return withLink(
+    _withScheduleOf(
+      main,
+      Transaction(
+        transactionPk: uuid.v4(),
+        name: "",
+        amount: income ? amount.abs() : -amount.abs(),
+        note: "",
+        categoryFk: category?.$1 ?? "",
+        subCategoryFk: category?.$2,
+        walletFk: main.walletFk,
+        dateCreated: main.dateCreated,
+        income: income,
+        paid: true,
+        skipPaid: false,
+      ),
+    ),
+    main,
+    type,
+  );
 }
 
 // Returns a new fee of `target`, unsaved: an expense of `amount` in the target's account, on its day and with
 // its schedule, in the category of the newest fee. Its category is empty when there is no fee yet.
-Future<Transaction> feeDraft(FinanceDatabase db, Transaction target,
-    {double amount = 0}) async {
-  (String, String?)? category = await lastFeeCategory(db);
-  bool scheduled = target.type != null;
-  return withLink(
-    Transaction(
-      transactionPk: uuid.v4(),
-      name: "",
-      amount: -amount.abs(),
-      note: "",
-      categoryFk: category?.$1 ?? "",
-      subCategoryFk: category?.$2,
-      walletFk: target.walletFk,
-      dateCreated: target.dateCreated,
-      income: false,
-      paid: target.paid,
-      skipPaid: target.skipPaid,
-      type: target.type,
-      reoccurrence: target.reoccurrence,
-      periodLength: target.periodLength,
-      repeatDay: target.repeatDay,
-      endDate: target.endDate,
-      createdAnotherFutureTransaction:
-          scheduled ? target.createdAnotherFutureTransaction : null,
-    ),
-    target,
-    TransactionLinkType.fee,
-  );
-}
+Future<Transaction> feeDraft(FinanceDatabase db, Transaction target, {double amount = 0}) async =>
+    _draftWith(target, TransactionLinkType.fee, amount: amount, category: await lastFeeCategory(db));
 
 // The category and subcategory of the newest fee, or null without one.
-Future<(String, String?)?> lastFeeCategory(FinanceDatabase db) async {
-  Transaction? fee = await (db.select(db.transactions)
-        ..where((t) =>
-            t.linkType.equalsValue(TransactionLinkType.fee) &
-            t.categoryFk.equals(balanceCorrectionCategoryPk).not())
+Future<(String, String?)?> lastFeeCategory(FinanceDatabase db) =>
+    _lastCategory(db, (t) => t.linkType.equalsValue(TransactionLinkType.fee));
+
+// The category and subcategory of the newest money that came back for a transfer, or null without any.
+Future<(String, String?)?> lastBackOfTransferCategory(FinanceDatabase db) {
+  final $TransactionsTable side = db.alias(db.transactions, 'transfer_side');
+  return _lastCategory(
+      db,
+      (t) =>
+          t.linkType.equalsValue(TransactionLinkType.fee).not() &
+          t.linkedTransactionFk.isInQuery(db.selectOnly(side)
+            ..addColumns([side.transactionPk])
+            ..where(side.categoryFk.equals(balanceCorrectionCategoryPk))));
+}
+
+Future<(String, String?)?> _lastCategory(
+    FinanceDatabase db, Expression<bool> Function($TransactionsTable t) of) async {
+  Transaction? last = await (db.select(db.transactions)
+        ..where((t) => of(t) & t.categoryFk.equals(balanceCorrectionCategoryPk).not())
         ..orderBy([
           (t) => OrderingTerm.desc(t.dateTimeModified),
           (t) => OrderingTerm.desc(t.dateCreated),
         ])
         ..limit(1))
       .getSingleOrNull();
-  return fee == null ? null : (fee.categoryFk, fee.subCategoryFk);
+  return last == null ? null : (last.categoryFk, last.subCategoryFk);
 }
 
 // Creates and saves a transaction that gives money back for the transaction `targetPk` names, for
-// "Add Refund" and for statement rows. Returns its key, or null when the target can't be named.
+// "Add Refund" and for statement rows. Without a category to take over (refundDraft), it goes in `category`, and for a
+// transfer in the one of the newest. Returns its key, or null when the target can't be named or the category is open.
 Future<String?> addAsRefund(
   FinanceDatabase db,
   String targetPk, {
@@ -513,11 +668,17 @@ Future<String?> addAsRefund(
   DateTime? date,
   String? walletPk,
   TransactionLinkType type = TransactionLinkType.refund,
+  bool? income,
+  (String, String?)? category,
 }) async {
   Transaction? target = await mainTransaction(db, targetPk);
-  if (target == null || !canBeTarget(target)) return null;
+  if (target == null || !canHaveLinked(target)) return null;
   Transaction draft = await refundDraft(db, target,
-      amount: amount, payment: payment, date: date, walletPk: walletPk, type: type);
+      amount: amount, payment: payment, date: date, walletPk: walletPk, type: type, income: income);
+  if (category != null && (isTransferSide(target) || draft.categoryFk == "")) {
+    draft = draft.copyWith(categoryFk: category.$1, subCategoryFk: Value(category.$2));
+  }
+  if (draft.categoryFk == "") return null;
   await db.createOrUpdateTransaction(draft);
   return draft.transactionPk;
 }
@@ -527,6 +688,7 @@ Future<String?> addAsRefund(
 // amount as the total, the items keep its goal and budgets, and the part no item covers keeps its link; a refund of
 // 0 takes the items' total. Without it the receipt is new, named `name`, dated now in the first target's account,
 // and its total follows the items. It is in the original currency of the purchase when all of `targets` have one.
+// `linked` holds what is linked to the purchase on the page that edits it, in place of the stored rows.
 Future<CompositeDraft> refundItemsDraft(
   FinanceDatabase db,
   List<Transaction> targets, {
@@ -535,9 +697,14 @@ Future<CompositeDraft> refundItemsDraft(
   TransactionLinkType type = TransactionLinkType.refund,
   List<String>? tagPks,
   List<String>? personPks,
+  Iterable<Transaction>? linked,
 }) async {
-  Map<String, MoneyBack> back =
-      await _signedBack(db, keys: targets.map((t) => t.transactionPk));
+  Map<String, MoneyBack> back = linked == null
+      ? await _signedBack(db, keys: targets.map((t) => t.transactionPk))
+      : {
+          for (LinkCandidate c in refundableItems(targets, linked, currencies: await _currenciesOf(db)))
+            if (c.back != null) c.transaction.transactionPk: c.back!,
+        };
   ({double amount, String? currency}) openOf(Transaction target) =>
       _stillOpen(target, back[target.transactionPk]);
   TransactionWallet? account = await db.getWalletInstanceOrNull((refund ?? targets.first).walletFk);
@@ -598,7 +765,7 @@ Future<CompositeDraft> refundItemsDraft(
 Future<List<LinkCandidate>> refundableItemsOf(
     FinanceDatabase db, String compositePk) async {
   List<Transaction> items =
-      (await itemsOf(db, compositePk)).where(canAddRefund).toList();
+      (await itemsOf(db, compositePk)).where(isPurchase).toList();
   Map<String, MoneyBack> back =
       await _signedBack(db, keys: items.map((t) => t.transactionPk));
   return [
@@ -607,27 +774,76 @@ Future<List<LinkCandidate>> refundableItemsOf(
   ];
 }
 
+// The ones of `items` that can get a refund, with what came back for each among `linked`, for the page that edits the
+// receipt.
+List<LinkCandidate> refundableItems(Iterable<Transaction> items, Iterable<Transaction> linked,
+        {required Map<String, String?> currencies}) =>
+    [
+      for (Transaction t in items)
+        if (isPurchase(t))
+          LinkCandidate(
+            transaction: t,
+            back: moneyBackOf(t, linked.where((row) => row.linkedTransactionFk == t.transactionPk),
+                currencies: currencies),
+          ),
+    ];
+
 // A transaction the link picker offers, with how much already came back for it.
 class LinkCandidate {
   const LinkCandidate({
     required this.transaction,
     this.back,
+    this.net,
     this.bestMatch = false,
     this.sameAmount = false,
   });
   final Transaction transaction;
   final MoneyBack? back;
+  // What it comes to with everything that is linked to it (netOf). Null when nothing is.
+  final MoneyBack? net;
   // Unsigned, in the currency of `back`.
   double get amountBack => back?.amount.abs() ?? 0;
-  // In the row's category, as large as the row at least, within linkBestMatchDays.
+  // Likely what the row belongs to (_rated).
   final bool bestMatch;
+  // Whether it comes to as much as the row.
   final bool sameAmount;
+
+  // The best matches come first, and those with the same amount before the others.
+  int get rank => !bestMatch ? 2 : (sameAmount ? 0 : 1);
+}
+
+// Rates `t` as the main transaction of `row`. It compares the amount of the row with what `t` comes to with everything
+// else that is linked to it, so a purchase that is refunded in part fits a refund of the rest. What `row` itself gives
+// back doesn't count. The best matches are:
+// - for a fee, and for money that comes back for a transfer, the ones of the row's account and day;
+// - for other money that comes back, the ones of its category, as large as the row at least, within linkBestMatchDays.
+LinkCandidate _rated(Transaction row, Transaction t, TransactionLinkType type,
+    {MoneyBack? back, MoneyBack? linked}) {
+  DateTime day = DateTime(row.dateCreated.year, row.dateCreated.month, row.dateCreated.day);
+  MoneyBack net = netOf(t, linked);
+  // Two payments in one original currency compare in it.
+  bool original = row.originalAmount != null && net.original != null && t.originalCurrency == row.originalCurrency;
+  double paid = original ? net.original! : net.account;
+  double returned = (original ? row.originalAmount! : row.amount).abs();
+  // An income is hardly what an income gives money back for, so it is never a best match for one.
+  bool likely = t.income != row.income;
+  return LinkCandidate(
+    transaction: t,
+    back: back,
+    net: linked == null ? null : net,
+    bestMatch: type == TransactionLinkType.fee || isTransferSide(t)
+        ? t.walletFk == row.walletFk && !t.dateCreated.isBefore(day)
+        : likely &&
+            t.categoryFk == row.categoryFk &&
+            paid >= returned - 0.005 &&
+            !t.dateCreated.isBefore(day.subtract(const Duration(days: linkBestMatchDays))),
+    sameAmount: (likely || isTransferSide(t)) && (paid - returned).abs() < 0.005,
+  );
 }
 
 // Returns the transactions `row` can name as `type`, for the link picker and the suggestions. Candidates follow the
-// rules and are dated up to `days` before the row's day (or on it), or any time before without `days`. A paid row gets paid ones only. Money that
-// comes back needs the opposite sign. A fee can name any sign and a side of a transfer, and the candidates of its
-// own account and day are its best matches. The best matches come first, an exact amount at the top; then the rest,
+// rules and are dated up to `days` before the row's day (or on it), or any time before without `days`. A paid row gets
+// paid ones only. The best matches come first (_rated), an exact amount at the top, and then the rest. Each group is
 // newest first. `search` keeps the rows whose title or note contains it, or whose amount starts with it.
 Future<List<LinkCandidate>> linkCandidates(
   FinanceDatabase db,
@@ -636,17 +852,11 @@ Future<List<LinkCandidate>> linkCandidates(
   int? days = linkCandidateDays,
   TransactionLinkType type = TransactionLinkType.refund,
 }) async {
-  bool fee = type == TransactionLinkType.fee;
-  DateTime day = DateTime(row.dateCreated.year, row.dateCreated.month,
-      row.dateCreated.day);
+  DateTime day = DateTime(row.dateCreated.year, row.dateCreated.month, row.dateCreated.day);
   DateTime end = day.add(const Duration(days: 1));
   List<Transaction> rows = await (db.select(db.transactions)
         ..where((t) =>
-            (fee
-                ? const Constant(true)
-                : t.income.equals(!row.income) &
-                    t.categoryFk.equals(balanceCorrectionCategoryPk).not() &
-                    t.objectiveLoanFk.isNull()) &
+            (type == TransactionLinkType.fee || row.income ? const Constant(true) : t.income.equals(true)) &
             t.transactionPk.equals(row.transactionPk).not() &
             t.linkedTransactionFk.isNull() &
             coalesce([t.linkedCompositeFk, const Constant(linkTakenOff)]).equals(linkTakenOff) &
@@ -673,41 +883,25 @@ Future<List<LinkCandidate>> linkCandidates(
   }
   rows = [
     for (Transaction t in rows)
-      if ((fee ? canHaveFee(t) : canBeLinkSide(t)) &&
+      if (linkFits(t, income: row.income, type: type) &&
           !(row.compositeFk != null && row.compositeFk == t.compositeFk) &&
           (query.matchesAny([t.name, t.note, receiptNames[t.compositeFk]]) ||
               t.amount.abs().toStringAsFixed(2).startsWith(query.folded) ||
               (t.originalAmount?.abs().toStringAsFixed(2).startsWith(query.folded) ?? false)))
         t,
   ];
-  Map<String, MoneyBack> back =
-      await _signedBack(db, keys: rows.map((t) => t.transactionPk));
-  DateTime bestFrom = day.subtract(const Duration(days: linkBestMatchDays));
-  List<LinkCandidate> best = [];
-  List<LinkCandidate> rest = [];
-  for (Transaction t in rows) {
-    // Two payments in one original currency compare in it.
-    bool original = row.originalAmount != null && t.originalCurrency == row.originalCurrency;
-    double paid = (original ? t.originalAmount! : t.amount).abs();
-    double returned = (original ? row.originalAmount! : row.amount).abs();
-    bool sameAmount = (paid - returned).abs() < 0.005;
-    bool isBest = fee
-        ? t.walletFk == row.walletFk && !t.dateCreated.isBefore(day)
-        : t.categoryFk == row.categoryFk &&
-            paid >= returned - 0.005 &&
-            !t.dateCreated.isBefore(bestFrom);
-    LinkCandidate candidate = LinkCandidate(
-      transaction: t,
-      back: back[t.transactionPk],
-      bestMatch: isBest,
-      sameAmount: sameAmount,
-    );
-    (isBest ? best : rest).add(candidate);
-  }
-  best.sort((a, b) => a.sameAmount == b.sameAmount
-      ? b.transaction.dateCreated.compareTo(a.transaction.dateCreated)
-      : (a.sameAmount ? -1 : 1));
-  return [...best, ...rest];
+  Iterable<String> keys = rows.map((t) => t.transactionPk);
+  Map<String, MoneyBack> back = await _signedBack(db, keys: keys, except: row);
+  Map<String, MoneyBack> linked = await _signedSums(db, keys: keys, fees: true, except: row);
+  List<LinkCandidate> found = [
+    for (Transaction t in rows)
+      _rated(row, t, type, back: back[t.transactionPk], linked: linked[t.transactionPk])
+  ];
+  return [
+    for (int rank = 0; rank < 3; rank++)
+      for (LinkCandidate c in found)
+        if (c.rank == rank) c
+  ];
 }
 
 // The whole composites of the items among `candidates` that `row` can be linked to as `type`, by their key.
@@ -721,19 +915,20 @@ Future<Map<String, LinkCandidate>> wholeCandidates(
     for (LinkCandidate c in candidates)
       if (c.transaction.compositeFk != null) wholeCompositeKey(c.transaction.compositeFk!)
   });
-  Map<String, MoneyBack> back = await _signedBack(db, keys: mains.keys);
+  Map<String, MoneyBack> back = await _signedBack(db, keys: mains.keys, except: row);
+  Map<String, MoneyBack> linked = await _signedSums(db, keys: mains.keys, fees: true, except: row);
   return {
     for (MapEntry<String, Transaction> main in mains.entries)
       if (canLink(row, main.value, type: type))
         main.value.compositeFk!:
-            LinkCandidate(transaction: main.value, back: back[main.key])
+            _rated(row, main.value, type, back: back[main.key], linked: linked[main.key])
   };
 }
 
 // Returns the purchase that `row`, an income just saved without a link, most likely gives money back
 // for: the first best match, or null. Stays quiet for an income in an income category, an item of a
 // composite, a row that cannot be linked, and the Deposits category, where income is deposit money
-// coming back.
+// coming back. Never names a transfer.
 Future<Transaction?> suggestedLinkTarget(FinanceDatabase db, Transaction row) async {
   if (!row.income ||
       isLinked(row) ||
@@ -745,7 +940,7 @@ Future<Transaction?> suggestedLinkTarget(FinanceDatabase db, Transaction row) as
   if (category == null || category.income || isDepositsCategory(category)) return null;
   if ((await db.linkTargetsAmong([row.transactionPk])).isNotEmpty) return null;
   for (LinkCandidate candidate in await linkCandidates(db, row)) {
-    if (candidate.bestMatch) return candidate.transaction;
+    if (candidate.bestMatch && !isTransferSide(candidate.transaction)) return candidate.transaction;
   }
   return null;
 }
@@ -754,15 +949,16 @@ Future<Transaction?> suggestedLinkTarget(FinanceDatabase db, Transaction row) as
 // agreed to move it along. Fees keep their category.
 Future<void> moveLinkedRows(FinanceDatabase db, String targetPk,
     {required String categoryPk, String? subCategoryPk}) async {
+  Transaction? target = await mainTransaction(db, targetPk);
   for (Transaction t in await linkedRowsOf(db, targetPk)) {
-    if (isFee(t)) continue;
+    if (target == null || !copiesCategoryOf(target, income: t.income, type: t.linkType!)) continue;
     await db.createOrUpdateTransaction(t.copyWith(
         categoryFk: categoryPk, subCategoryFk: Value(subCategoryPk)));
   }
 }
 
 // Returns the rows linked to `targetPks` whose category or subcategory differs from their target's,
-// leaving out the rows in `except` and the fees, whose category is their own.
+// leaving out the rows in `except` and the ones whose category is their own (copiesCategoryOf).
 Future<List<Transaction>> linkedRowsOutOfStep(
     FinanceDatabase db, Iterable<String> targetPks,
     {Set<String> except = const {}}) async {
@@ -780,8 +976,8 @@ Future<List<Transaction>> linkedRowsOutOfStep(
           ..orderBy([(t) => OrderingTerm.asc(t.dateCreated)]))
         .get())
       if (!except.contains(t.transactionPk) &&
-          !isFee(t) &&
           targets[t.linkedTransactionFk] != null &&
+          copiesCategoryOf(targets[t.linkedTransactionFk]!, income: t.income, type: t.linkType!) &&
           (t.categoryFk != targets[t.linkedTransactionFk]!.categoryFk ||
               t.subCategoryFk != targets[t.linkedTransactionFk]!.subCategoryFk))
         t

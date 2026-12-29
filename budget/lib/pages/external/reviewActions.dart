@@ -10,6 +10,7 @@ import 'package:budget/pages/addTransactionPage.dart'
         deleteTransactionPopup,
         selectCategorySequence;
 import 'package:budget/pages/addTransactionPage.dart' show AddTransactionPage;
+import 'package:budget/widgets/transactionItems/itemActions.dart' show pickRestCategory;
 import 'package:budget/widgets/transactionItems/pageItems.dart' show StartWithItems;
 import 'package:budget/pages/editWalletsPage.dart' show selectWalletPopup;
 import 'package:budget/pages/external/deleteExternalSheet.dart';
@@ -50,7 +51,8 @@ import 'package:budget/struct/ai/categorySuggester.dart' show CategorySuggester;
 import 'package:budget/struct/merchantNames.dart' show textSimilarity;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionCurrency.dart';
-import 'package:budget/struct/transactionLinks.dart' show refundItemsDraft;
+import 'package:budget/struct/transactionLinks.dart'
+    show LinkCandidate, isTransferSide, isWholeComposite, lastBackOfTransferCategory, refundItemsDraft, refundableItemsOf;
 import 'package:budget/struct/upcomingTransactionsFunctions.dart'
     show OccurrencePayment, markAsPaid, undoPayment;
 import 'package:budget/widgets/button.dart';
@@ -1271,8 +1273,21 @@ Future<bool> reviewRefund(
   LinkPick? pick = await openLinkPicker(context, row: row);
   if (pick == null || pick.remove || !context.mounted) return false;
   TransactionLinkType type = pick.type ?? TransactionLinkType.refund;
-  if (pick.target != null) {
-    return _addRefund(x, pick.target!.transactionPk, type);
+  if (pick.target case Transaction target) {
+    (String, String?)? category;
+    if (isTransferSide(target) || target.income && !isWholeComposite(target)) {
+      // A transfer and an income have no category to take over: the row's own counts, then that of the last one, then the
+      // user's.
+      category = draft.categoryPk != null
+          ? (draft.categoryPk!, draft.subCategoryPk)
+          : await lastBackOfTransferCategory(database);
+      if (category == null && context.mounted) {
+        MainAndSubcategory? picked = await pickRestCategory(context, income: true);
+        if (picked == null) return false;
+        category = (picked.main!.categoryPk, picked.sub?.categoryPk);
+      }
+    }
+    return _addRefund(x, target.transactionPk, type, category: category);
   }
   if (pick.items.isNotEmpty) {
     return refundSeveralItems(context, x, account, pick.items, type);
@@ -1292,10 +1307,9 @@ Future<bool> reviewRefundOf(
   if (purchase.transactionPk != null) {
     return _addRefund(x, purchase.transactionPk!, type);
   }
-  List<Transaction>? items = await openRefundItemsSheet(
-    context,
-    purchase.compositePk!,
-  );
+  List<LinkCandidate> refundable = await refundableItemsOf(database, purchase.compositePk!);
+  if (!context.mounted) return false;
+  List<Transaction>? items = await openRefundItemsSheet(context, refundable);
   if (items == null || items.isEmpty || !context.mounted) return false;
   if (items.length == 1) return _addRefund(x, items.single.transactionPk, type);
   return refundSeveralItems(context, x, account, items, type);
@@ -1304,13 +1318,15 @@ Future<bool> reviewRefundOf(
 Future<bool> _addRefund(
   ExternalTransaction x,
   String targetPk,
-  TransactionLinkType type,
-) async {
+  TransactionLinkType type, {
+  (String, String?)? category,
+}) async {
   String? pk = await addRefundAndLink(
     database,
     x.externalTransactionPk,
     targetPk,
     type: type,
+    category: category,
   );
   if (pk == null) return false;
   reviewSnackbar(

@@ -121,7 +121,7 @@ void main() {
       expect(find.widgetWithText(ChoiceChip, "Subscription"), findsOneWidget);
       expect(find.text("Repeat every"), findsOneWidget);
       expect(find.text("on day 28"), findsOneWidget);
-      expect(find.text("Fees"), findsOneWidget);
+      expect(find.text("Fees and Refunds"), findsOneWidget);
       expect(find.text("Include Amount").hitTestable(), findsNothing);
       expect(tester.takeException(), isNull);
 
@@ -396,13 +396,15 @@ void main() {
         },
         (context, db) => openRow(context, db, "out"),
       );
-      expect(find.text("Fees"), findsOneWidget);
+      expect(find.text("Fees and Refunds"), findsOneWidget);
       expect(find.textContaining("Sent 1,000 RON"), findsOneWidget);
-      expect(find.textContaining("total 1,000.51"), findsOneWidget);
+      expect(find.textContaining("net 1,000.51"), findsOneWidget);
       expect(find.byKey(const ValueKey("linked-add-fee")), findsOneWidget);
-      expect(find.byKey(const ValueKey("refunds-add-refund")), findsNothing);
+      expect(find.byKey(const ValueKey("linked-add-refund")), findsOneWidget);
       expect(find.text("Other Side"), findsOneWidget);
-      expect(find.textContaining("1 fee · "), findsOneWidget);
+      Finder arrival = find.byKey(const ValueKey("refund-row-arrival"));
+      expect(find.descendant(of: find.byKey(const ValueKey("other-side-card")), matching: arrival), findsOneWidget);
+      expect(find.descendant(of: arrival, matching: find.text("Fee · Jan 28, 2027")), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       // The card opens the page of the other side.
@@ -570,7 +572,7 @@ void main() {
     expect(find.text("Fees and Refunds"), findsOneWidget);
     expect(find.text("Paid 480 RON · fees 2.40 RON · back 64.80 RON · net 417.60 RON"), findsOneWidget);
     expect(find.byKey(const ValueKey("linked-add-fee")), findsOneWidget);
-    expect(find.byKey(const ValueKey("refunds-add-refund")), findsOneWidget);
+    expect(find.byKey(const ValueKey("linked-add-refund")), findsOneWidget);
     deleteTransactionPopup(tester.element(find.byType(AddTransactionPage)),
         transaction: await dbRun(tester, () => db.getTransactionFromPk("game")),
         category: null,
@@ -766,7 +768,7 @@ void main() {
       expect(sheet, findsOneWidget);
       // The buttons are 8 apart, beside or under each other, and start where the fields do.
       List<Rect> buttons = [
-        for (String action in ["add-refund", "add-fee", "link-to"])
+        for (String action in ["add-fee", "add-refund", "link-to"])
           tester.getRect(find.byKey(ValueKey("item-$action")))
       ];
       expect(buttons.first.left, 18);

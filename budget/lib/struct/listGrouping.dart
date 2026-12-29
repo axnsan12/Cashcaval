@@ -1,6 +1,6 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart';
-import 'package:budget/struct/transactionLinks.dart' show isFee, isLinked, mainKeyOf, wholeCompositeKey;
+import 'package:budget/struct/transactionLinks.dart' show isLinked, mainKeyOf, wholeCompositeKey;
 import 'package:budget/struct/transferPairs.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 
@@ -12,11 +12,11 @@ enum ListEntryRole {
   /// The first leg of a transfer: the pair's header, then this leg's row.
   transferFirst,
 
-  /// The second leg of a transfer, under the first and its fees.
+  /// The second leg of a transfer, under the first and what is linked to it.
   transferSecond,
 
-  /// A fee of a grouped transfer, under the leg that it is linked to.
-  transferFee,
+  /// A fee of a grouped transfer, or money that came back for it, under the leg that it is linked to.
+  transferLinked,
 
   /// The first listed item of a composite: the composite's header, then this item's row.
   compositeHeader,
@@ -84,7 +84,7 @@ class ListGroupedEntry<T> {
   bool get isTransferRow =>
       role == ListEntryRole.transferFirst ||
       role == ListEntryRole.transferSecond ||
-      role == ListEntryRole.transferFee;
+      role == ListEntryRole.transferLinked;
 
   ListGroupedEntry<T> _with({ListEntryRole? role, bool? lastItem, bool? linkedBelow, bool? namesItem}) =>
       ListGroupedEntry(
@@ -117,7 +117,7 @@ class ListGroupedEntry<T> {
 ///   Transfer items and their legs never pair as transfers;
 /// - a linked row moves under its main transaction when that is in the same list: under a single row or the
 ///   items of a grouped composite as a [ListEntryRole.linkedChild], and under a leg of a grouped transfer as a
-///   [ListEntryRole.transferFee].
+///   [ListEntryRole.transferLinked].
 List<ListGroupedEntry<T>> groupListEntries<T>(
   List<T> entries,
   Transaction Function(T item) transactionOf,
@@ -239,10 +239,10 @@ List<ListGroupedEntry<T>> _nestLinkedRows<T>(
   for (ListGroupedEntry<T> e in entries) {
     Transaction t = transactionOf(e.item);
     String? place = e.role == ListEntryRole.single ? places[mainKeyOf(t)] : null;
-    if (place == null || (legs.contains(place) && !isFee(t))) continue;
+    if (place == null) continue;
     moved.add(t.transactionPk);
     children.putIfAbsent(place, () => []).add(e._with(
-          role: legs.contains(place) ? ListEntryRole.transferFee : ListEntryRole.linkedChild,
+          role: legs.contains(place) ? ListEntryRole.transferLinked : ListEntryRole.linkedChild,
           namesItem: place != t.linkedTransactionFk && t.linkedTransactionFk != null,
         ));
   }

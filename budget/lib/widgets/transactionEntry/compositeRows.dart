@@ -536,7 +536,7 @@ class CompositeHeaderRow extends StatelessWidget {
             key: const ValueKey("composite-link-chip"),
             child: TransactionTag(
               color: getColor(context, "incomeAmount"),
-              name: linkChipName(linkTarget, name, fee: isFee(first)),
+              name: linkChipName(linkTarget, fee: isFee(first)),
             ),
           ),
         if (back != null && back.amount != 0)
@@ -815,7 +815,7 @@ class CompositeItemRow extends StatelessWidget {
           key: const ValueKey("item-link-chip"),
           child: TransactionTag(
             color: getColor(context, "incomeAmount"),
-            name: linkChipName(linkTarget, item.name, fee: isFee(item)),
+            name: linkChipName(linkTarget, fee: isFee(item)),
           ),
         ),
       if (back != null && back.amount != 0)

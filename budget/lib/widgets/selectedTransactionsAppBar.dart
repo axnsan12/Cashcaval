@@ -42,7 +42,7 @@ import 'package:budget/pages/openTransaction.dart';
 import 'package:budget/struct/compositeSelection.dart';
 import 'package:budget/struct/compositeTransactions.dart'
     show canSplit, repairComposites;
-import 'package:budget/struct/transactionLinks.dart' show canAddRefund, canHaveFee, isLinked, linkCopies;
+import 'package:budget/struct/transactionLinks.dart' show canHaveLinked, isLinked, linkCopies;
 import 'package:budget/widgets/linkPickerSheet.dart' show linkTypeIcon;
 import 'package:budget/widgets/transactionLinksSection.dart'
     show changeWithLinked, openAddFee, openAddRefund, offerToMoveLinkedRows;
@@ -421,7 +421,7 @@ class SelectedTransactionsAppBarMenu extends StatelessWidget {
               Transaction? transaction = await database
                   .tryGetTransactionFromPk(selectedTransactionPks.first);
               if (transaction == null) return;
-              if (!canAddRefund(transaction)) {
+              if (!canHaveLinked(transaction)) {
                 openSnackbar(SnackbarMessage(
                   title: "cannot-add-refund".tr(),
                   icon: appStateSettings["outlinedIcons"]
@@ -443,7 +443,7 @@ class SelectedTransactionsAppBarMenu extends StatelessWidget {
               Transaction? transaction = await database
                   .tryGetTransactionFromPk(selectedTransactionPks.first);
               if (transaction == null) return;
-              if (!canHaveFee(transaction)) {
+              if (!canHaveLinked(transaction)) {
                 openSnackbar(SnackbarMessage(
                   title: "cannot-add-fee".tr(),
                   icon: linkTypeIcon(TransactionLinkType.fee),

@@ -72,6 +72,9 @@ class NoteLabels extends ChangeNotifier {
     this.onChanged,
     this.onFull,
     UnsavedLabels? unsaved,
+    // The labels of a page that had this note before and closed. What happened to them since changes the note as if it
+    // had been open all the time.
+    NoteLabels? closed,
     this.fixedTagPks = const [],
     this.fixedPersonPks = const [],
     this.isOpen,
@@ -81,6 +84,12 @@ class NoteLabels extends ChangeNotifier {
   }) : unsaved = unsaved ?? UnsavedLabels(),
        _touched = entered {
     _setSaved(tagPks, personPks, offWords);
+    if (closed != null) {
+      for (_KindState kind in _kinds.values) {
+        kind.stored = closed._kinds[kind.spec.kind]!.stored;
+        kind.setLabels(closed.labelsOf(kind.spec.kind));
+      }
+    }
     _lastText = noteController.text;
     _untyped = findNoteWords(_lastText);
     noteController.addListener(_onNoteChanged);
@@ -163,6 +172,8 @@ class NoteLabels extends ChangeNotifier {
 
   List<Label> labelsOf(LabelKind kind) => _kinds[kind]!.labels;
   Label? labelOf(LabelKind kind, String pk) => _kinds[kind]!.byPk[pk];
+  // The tags and people of the database, as they were last read.
+  Iterable<Label> get storedLabels => _kinds.values.expand((kind) => kind.stored);
   List<String> suggestedOf(LabelKind kind) => _kinds[kind]!.suggested;
   Map<String, int> usageOf(LabelKind kind) => _kinds[kind]!.usage;
   List<String> selectedPks(LabelKind kind) => List.unmodifiable(_kinds[kind]!.selected);
@@ -657,15 +668,20 @@ class NoteLabels extends ChangeNotifier {
     });
   }
 
+  // Keeps the labels as they are now, for a page that closes and whose note is saved later.
+  void stopWatching() {
+    for (_KindState kind in _kinds.values) {
+      kind.subscription?.cancel();
+    }
+  }
+
   @override
   void dispose() {
     _disposed = true;
     noteController.removeListener(_onNoteChanged);
     unsaved.removeListener(_onUnsavedChanged);
     unsaved.removeHolder(_holder);
-    for (_KindState kind in _kinds.values) {
-      kind.subscription?.cancel();
-    }
+    stopWatching();
     super.dispose();
   }
 }

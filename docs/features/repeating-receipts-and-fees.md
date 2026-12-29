@@ -164,6 +164,10 @@ A transfer paid with another amount changes both sides, as today. Its fees keep 
 - "Add Fee" fills in the account, the date and the schedule of the main transaction, and the category of the last
   fee. The first time, the user picks the category. The button asks for the amount, which can be 0 for
   a fee that varies.
+- **Money that comes back for a transfer works like a fee** (cashback on a card payment to another account, a bonus for
+  an incoming transfer). It is an income on either side, as a fee is an expense on either side, and it has a category of
+  its own. "Add Refund" fills in the same as "Add Fee", with the category of the last money that came back for a
+  transfer.
 - A fee has its own title, note, tags, category and budgets, like any expense. Without a title it shows its category.
 - An expense that exists already becomes a fee through "Linked To" on its edit page, for example one that came from a
   bank row.
@@ -211,8 +215,9 @@ day as its main transaction.
   the main transaction. A linked transaction that was paid in another currency goes by its original amount instead: at
   the rate of its day, or as it is in an account in that currency. A linked receipt that has a transfer to the new
   account stays in its own account.
-- **The question about a change** (RT-14) lists the linked ones that go along, of all kinds, with their amounts.
-  Those of another day aren't listed. One answer holds for all of them.
+- **The question about a change** (RT-14) lists the linked ones that go along, of all kinds, with their amounts. Those of
+  another day aren't listed. One answer holds for all of them. The chip of the main transaction shows only when several
+  transactions change at once, from a selection.
 - **The question on deletion** (RT-12) has one text for all kinds: "3 linked transactions (net +62.40)", or "1 linked
   transaction (−0.51)" for a single one. The net is in the currency of the main transaction. The buttons are "Delete
   Only This", "Delete All" and "Cancel". The first two both delete the main transaction, so both have the colour of
@@ -227,6 +232,7 @@ day as its main transaction.
 - **Next occurrences.** A linked transaction that repeats has a series of its own. Its next one is linked to the next
   one of the main transaction. When the main transaction has no next one, the linked one goes on without a link.
 - The question about a new category of a purchase stays as it is, and doesn't include fees.
+- Linked transactions that the page of the main one holds and that are new follow it without a question (§4.10).
 - The same rules apply to changes through a selection.
 
 ### 3.10 Itemized transactions and links
@@ -257,13 +263,15 @@ items,** and nothing makes the user pick an item.
   chips (RT-02), and then the category picker when there is no earlier fee to take the category from.
 - A fee is a row in the card with its category and amount. A tap on the amount opens the number pad again, with
   "Remove Fee", and a tap on the category opens the category picker.
-- The balance line counts the fee: "5,420.00 − 1,000.51 = 4,419.49".
+- "Add Refund" stands beside "Add Fee" and does the same for money that comes back, in green. Each button shows while the
+  account has none of its kind.
+- The balance line counts both: "5,420.00 − 1,000.51 = 4,419.49".
 - Under the date come the type chips Default, Upcoming and Repetitive, with the repeat block of the add page: "Repeat
   every 1 month on day 28" and "Until Forever". Lent, Borrowed and Subscription don't fit a transfer. A transfer that
   already has the type Subscription keeps it.
 - The button reads "Transfer Amount" for Default and "Add Transaction" for a scheduled one. Saving writes the two
-  sides and one linked expense for each fee, with the same date and schedule.
-- A pinned transfer opens the page with its fees filled in.
+  sides and one linked transaction for each fee and refund, with the same date and schedule.
+- A pinned transfer opens the page with its fees and refunds filled in.
 
 The example of story 1, on the open page: type 1000, pick Savings, tap Add Fee, type 0.51, pick Bank fees (the first
 time only), pick the date, tap Repetitive, save. A single transfer with a fee is the same without the last two
@@ -281,12 +289,13 @@ and +1,000.00.
 - The order is the outgoing amount and the fees of its side, then the incoming amount and the fees of its side.
 - The row of a fee has the chip of its category, because its amount alone doesn't say what it is. With account labels
   turned on, each row names its account first, the fees too.
+- Money that came back for a side stands with the fees of that side, in the same kind of row.
 - A list of one account shows its side with the fees under it.
-- A fee on another day than its side stands on its own day, with the chip "↪ Monthly savings, Dec 28". A tap on the
+- A fee on another day than its side stands on its own day, with the chip "↪ Dec 28", the day of the side. A tap on the
   chip opens the side. In the list of a category, a fee has the same chip.
 
 **Scheduled and Subscriptions list each transaction as an entry of its own** (RT-03): both sides of a transfer, as
-today, and the fee with its own icon and title and the chip that names its transfer.
+today, and the fee with its own icon and title and the chip with the day of its transfer.
 
 **A purchase or an income** shows its linked transactions of the same day under it, as today, a fee like a refund or
 a cashback (RT-17). Those of other days stand on their own day with their chip, and the purchase has the chip "↩
@@ -303,7 +312,7 @@ purchase too, where a refund has a large icon today.
 transactions of the same day hang under it, after its items, whether they are for the whole one or for an item
 (RT-18). They stay visible when the items are collapsed, and one for an item has the chip "↩ Board game". The header
 has the chip "↩ 21.65 back", which adds up both. When all items are linked to the same transaction, as in an
-itemized refund, the header has the chip that names it, and the items don't repeat it.
+itemized refund, the header has the chip with its day, and the items don't repeat it.
 
 When it is due:
 
@@ -348,7 +357,7 @@ When it is due:
 - "Split into Items" shows for upcoming, subscription and repetitive transactions too, wherever it is. Lent
   and borrowed ones still have none, and neither has a transfer.
 - The card of the linked transactions stands where it is for every transaction (§4.8). It is one card for the whole
-  transaction and its items together. A row for an item names it: "Refund · Board game · Dec 26".
+  transaction and its items together. The small line of a row for an item names it: "Refund · Board game · Dec 26".
 - "Add Refund", "Add Fee" and "Link To…" are in the menu of the page, for the whole transaction. The sheet of an
   item has them as buttons, for the item.
 
@@ -384,17 +393,14 @@ are pending entries as today, each with its own amount.
 ### 4.8 The page of a side (RT-08, RT-10 to RT-14)
 
 **Each side of a transfer opens on its own, on the edit page of today,** with its own amount. The page gets two
-cards, above More Options, in the style of the card "Refunds and Returns":
+cards, above More Options:
 
-- **"Fees"** shows when the side has one. It has a row for each fee, with its date and amount. A
-  line of text adds them up: "Sent 1,000.00 · fees 0.51 · total 1,000.51", or "Received 994.00 · fees 5.00 · net
-  989.00". A tap on a fee opens its page. "Add Fee" opens the add page for a new expense with the fields of §3.6
-  filled in, as "Add Refund" does.
-- **"Other Side"** shows for every transfer. It has the account, the date and the amount of the other side. When that
-  side has fees, a line of text adds their number and sum. A tap opens the page of that side, and nothing on the card
-  can be edited.
-
-A side without fees has "Add Fee" in the ⋮ menu of its page, where a purchase has "Add Refund" (RT-08).
+- **"Fees and Refunds"** shows when the side has one. It has a row for each, with its title, or its category without
+  one, its kind and date, and its amount. A line under the title adds them up:
+  "Sent 1,000.00 · fees 0.51 · back 3.00 · net 997.51", or "Received 994.00 · fees 5.00 · net 989.00". What comes back to the side that receives is added to it.
+- **"Other Side"** shows for every transfer. It has the account, the date and the amount of the other side, then the same
+  line and rows for what is linked to that side. A tap opens the page of that side or of the linked transaction. Each
+  side is changed on its own page.
 
 **Saving** asks "Update Both Balance Transfers?" as today (RT-13), and then about linked transactions, when the
 change concerns them (RT-14). The exchange rate of one transfer changes as today: a new amount with "Only Current".
@@ -402,21 +408,65 @@ change concerns them (RT-14). The exchange rate of one transfer changes as today
 **Deleting** asks whether to keep the fees, as it does for the refunds of a purchase, and then "Delete Both Balance
 Transfers?" (RT-12). Cancel in either question keeps both sides.
 
-**A purchase or an income with linked transactions** has one card for all of them (RT-16), the one of today:
+**A purchase or an income with linked transactions** has the same card for all of them (RT-16):
 
-- It has a row for each one, by date, as today: "Fee · Dec 26", the account when it differs, and the amount. Its
-  title is "Refunds and Returns" as today, "Fees" when it has only fees, and "Fees and Refunds" when it has both.
-- The line of text adds up what there is: "Paid 480.00 · fees 2.40 · back 64.80 · net 417.60".
-- It has the button of each group that it shows, "Add Fee" and "Add Refund". The other one is in the ⋮ menu, and
-  both are there when nothing is linked yet. The long-press menu of a transaction gets "Add Fee" too.
+- It has a row for each one, by date: its title, or its category without one, the amount, and in a small line "Fee ·
+  Dec 26" with the account when it differs. The card's title is always "Fees and Refunds".
+- The line under the title adds up what there is: "Paid 480.00 · fees 2.40 · back 64.80 · net 417.60".
+- It always has both buttons, "Add Fee" and "Add Refund". While nothing is linked, they are under More Options and, on
+  the page of a saved transaction, in the ⋮ menu. For an income, "Add Refund" is money that was given back, an expense.
+  For a receipt that comes to an income, it starts with what was bought with it: the sum of its expenses that hasn't come
+  back.
+- The long-press menu of a transaction has both too. From there, the page that opens saves at once.
 
 ### 4.9 The page of a fee (RT-15)
 
-The edit page of an ordinary expense, with the row "Linked To" of today: "Fee · Monthly savings, Dec 28". New is that
-a scheduled transaction has the row too. For an expense, the link picker gets the kind Fee. With it, the picker
+The edit page of an ordinary expense, with the row "Linked To": "Fee · Monthly savings, Dec 28". A tap opens that
+transaction, and a long press opens the link picker, as on the chip of a linked bank row. Without a link, a tap opens
+the picker. On that transaction's page, the row of this one leads back here instead of opening the page a second time. A
+scheduled transaction has the row too. For an expense, the link picker gets the kind Fee. With it, the picker
 offers sides of transfers, expenses and incomes: those of the same account and day first, then the ones of the last
 120 days. An itemized transaction can be picked as a whole, for every kind of link, or expanded to pick an item, as
 today.
+
+### 4.10 New fees and refunds wait for the save
+
+What a user adds from the page of a main transaction belongs to the unsaved changes of that page. It shows in the card
+at once and counts in its line. Save writes it in the same database transaction as the main one, and Discard drops it.
+This holds for a new transaction, a saved one, an itemized one and its items, and a side of a transfer.
+
+- **Add Fee and Add Refund** open the add page with "Done" in place of the button that saves. The fee can have
+  everything that a transaction has, items and tags included. Leaving the page adds nothing.
+- **A tap on a new one** in the card opens that page again, also with "Done". Its bin takes it out of the card without a
+  question, because nothing is saved yet.
+- **A tap on a saved one** opens its ordinary page, which saves and deletes at once and asks what it always asks. The
+  card follows, and the unsaved changes of the main transaction stay as they are.
+- **Linked To** opens a picker on both pages, with a tap too, so the pages don't open each other in a circle. It offers
+  the main transaction and its items alone, and the kinds of link. For a saved one, they are the items that are saved. It
+  is the same on every page of a linked transaction that was reached from its main one: from the card "Other Side", and
+  when the page opened the main transaction itself and its card led back. A new one has no "Remove Link" there: a user who
+  doesn't want it leaves the page. Without the link, a saved one leaves the card and is a transaction of its own.
+- **The sheet of an item** has the card of the item, or the two buttons while nothing is linked to it. Its "Done" hands
+  the new ones to the page, together with the item. An item that isn't saved yet can have them too. When the user takes
+  the item out, they are linked to the whole transaction.
+- **A new one follows the main transaction** until the save, without a question: when it is on the main transaction's
+  day, it goes to the new day, schedule and account (§3.9). Money that comes back also takes the new title and category
+  of its purchase, unless the user gave it others. The questions of the save (RT-14) are only about the ones that are
+  saved already.
+- **A tag or a person in the notes of a new one** can be renamed or deleted while it waits. Its notes, also those of its
+  items, get the new name, whatever the user chose for the saved notes ([tags-and-people.md](tags-and-people.md) §4.5).
+  The word of a deleted one stays as plain text.
+- "Add Refund" starts with what is open, and what waits in the card counts as come back.
+- **A new one is saved with its link or not at all.** When one of them can't be saved, nothing is, such as a fee whose
+  category was deleted. A message names it, and a tap on the message opens it.
+- While something is linked to a transaction, and on the page of a new fee or refund, the chips Lent and Borrowed, the
+  loan row and the Transfer tab are hidden, as they are for a transaction with items. A side of a transfer keeps the loan
+  row. The page of a new one keeps its direction too, except for a refund of an income, and offers no category
+  of transfers.
+
+The page of the main transaction holds each new one as a `LinkedEdit` (`struct/linkedEdits.dart`): the transaction as its
+own page would save it, with its items and labels. `LinkedEdits` puts them beside the stored rows for the card, and
+writes them after the main transaction got its key. `widgets/linkedEdits/` has what the pages do with them.
 
 ## 5. Data model
 
@@ -432,10 +482,10 @@ kind:
 
 | | Refund, cashback, reimbursement | Fee |
 |---|---|---|
-| The linked transaction | The other direction than its main one | An expense |
-| The main transaction | Not a transfer, a loan, credit or debt | Not a loan, credit or debt. A side of a transfer can have one |
-| Counts in budgets and Summary | With the purchase, when that setting is on | On its own day, in its own category, always |
-| Copies the category of the main one | Yes | No |
+| The linked transaction | An income. For an income that is no transfer, also an expense, which was given back | An expense |
+| The main transaction | Not a loan, credit or debt. A side of a transfer can have it | The same |
+| Counts in budgets and Summary | With the purchase, when that setting is on. For a transfer, on its own day, in its own category, always | On its own day, in its own category, always |
+| Copies the category of the main one | Yes, but for a transfer, and when both are incomes | No |
 
 The other rules stay for all kinds: a main transaction isn't linked itself, and a row links to at most one.
 
@@ -458,11 +508,14 @@ link then comes from a version without the column, and the merge keeps the link 
 
 A header has no date of its own, so everything that reads the date of a main transaction takes the one of its items.
 
-**The schema version rises** with the new column. It would have to rise without it too, to keep older versions from
+**The schema version rises** with the new column, to 1016. It would have to rise without it too, to keep older versions from
 syncing: 7.2.0 clears the type and the period of every item after a sync or an import, and takes off every link to a
 transfer. One device that isn't updated would end every repeating receipt and unlink every fee on all devices. With a
 higher version it doesn't take the files of updated devices until it is updated itself. The migration
 step to version 1016 adds the column and its index, and leaves all rows as they are.
+
+Versions before 1018 don't know money that comes back for a transfer. They would take its link off after a sync, on all
+devices, and the version keeps them from taking the files.
 
 Example, story 1 on December 28, before the payment:
 
@@ -536,6 +589,15 @@ Story 1, monthly from December 28, with 5,420.00 in Current and 12,000.00 in Sav
 
 After the payment and after the skip, one transfer is due on January 28, with −1,000.00 in Current and +1,000.00 in
 Savings, and a fee of −0.51 linked to the side of Current. After Undo, the ones of December 28 are due.
+
+**Money that comes back for a transfer is an ordinary income,** in its own category and on its own day. "Count with the
+Purchase" doesn't change that either, because there is no purchase: a transfer counts nowhere. A transfer of 500.00 on
+March 28 with a fee of 2.00, and 3.00 cashback on April 3, both in Bank fees:
+
+| | March | April |
+|---|---|---|
+| Bank fees, spent | 2.00 | 0.00 |
+| Income | 0.00 | 3.00 in Bank fees |
 
 A purchase of 480.00 in Entertainment with a fee of 2.40 in Bank fees, a cashback of 4.80 and a refund of 60.00: with
 "Count with the Purchase" on, Entertainment counts 415.20 on the day of the purchase, and Bank fees counts 2.40. The
@@ -633,7 +695,14 @@ one (§5.2).
   an edit on one of them.
 - `test/migration_test.dart` and `test/round_trip_test.dart`: the new version, a due receipt and a due fee in a
   backup, CSV and Export to Cashew.
-- `test/transfer_fee_page_test.dart`: the steps of §4.1 and the cards of §4.8 at text scale 1.0 and 1.5, 360 dp wide.
+- `test/transfer_fees_test.dart` and `test/repeating_bills_ui_test.dart`: the steps of §4.1 and the cards of §4.8 at text
+  scale 1.0 and 1.5, 360 dp wide.
+- `test/linked_edits_test.dart`: §4.10 and the row "Linked To" on the pages, saved and discarded.
+  `test/linked_edits_save_test.dart`: what the save writes of them, also after one that failed.
+  `test/linked_saved_from_card_test.dart`: saved ones, whose pages save over the unsaved changes of the main one.
+  `test/linked_orphans_test.dart`: no new one is saved without its link, from the add page and from the Transfer page.
+  `test/linked_edits_follow_test.dart`: how what waits follows the main transaction.
+  `test/linked_edits_labels_test.dart`: a tag or a person that is renamed or deleted while one waits.
 - `test/list_grouping_test.dart` and `test/transfer_pair_layout_test.dart`: the order of the rows, a list of one
   account, a fee on another day, and rows of a fee and of a side that start and end at the same places, at both text
   scales.
@@ -662,6 +731,10 @@ one (§5.2).
 12. **An itemized transaction behaves like a plain one** (§3.10). Every kind of link can name the whole one or an
     item, at the price of one column. Linking to the first item in place of the whole transaction couldn't be told
     from a link to that item, and would break when it is deleted.
+
+13. **Only new fees and refunds wait for the save of their main transaction** (§4.10). They have nothing to be linked to
+    before it. A saved one has a page of its own, which works the same from everywhere.
+14. **Money that comes back for a transfer always counts as income** (§6), whatever "Count with the Purchase" says.
 
 ## 12. Out of scope
 

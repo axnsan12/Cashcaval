@@ -11,7 +11,7 @@ import 'package:budget/struct/compositeTransactions.dart' show balanceCorrection
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/exchangeRateHistory.dart' show loadMissingRatesOn;
 import 'package:budget/struct/repeatDay.dart' show repeatDayOn;
-import 'package:budget/struct/transactionLinks.dart' show lastFeeCategory;
+import 'package:budget/struct/transactionLinks.dart' show lastBackOfTransferCategory, lastFeeCategory;
 import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/repeatBlock.dart';
 import 'package:budget/struct/settings.dart';
@@ -268,17 +268,20 @@ class _TransferBalancePageState extends State<TransferBalancePage>
 
   List<TransferFee> feesOf(bool ofSource) => ofSource ? sourceFees : destinationFees;
 
-  // Opens the number pad for a new fee of an account, or for the one at `index`, which it can also remove. A new
-  // fee takes the category of the last one, and the user picks it when there is none.
-  Future<void> selectFeeAmount(bool ofSource, {int? index}) async {
+  // Opens the number pad for a new fee of an account, or for money that came back when `type` says so, or for the one at
+  // `index`, which it can also remove. A new one takes the category of the last one, and the user picks it when there is
+  // none.
+  Future<void> selectFeeAmount(bool ofSource,
+      {int? index, TransactionLinkType type = TransactionLinkType.fee}) async {
     TransactionWallet? wallet = ofSource ? source : destination;
     if (wallet == null) return;
     TransferFee? fee = index == null ? null : feesOf(ofSource)[index];
+    bool isFee = (fee?.type ?? type) == TransactionLinkType.fee;
     dynamic result = await openBottomSheet(
       context,
       fullSnap: true,
       PopupFramework(
-        title: "enter-fee".tr(),
+        title: (isFee ? "enter-fee" : "enter-refund").tr(),
         subtitle: wallet.name,
         hasPadding: false,
         underTitleSpace: false,
@@ -298,7 +301,7 @@ class _TransferBalancePageState extends State<TransferBalancePage>
                 padding: const EdgeInsetsDirectional.only(top: 10),
                 child: LowKeyButton(
                   key: const ValueKey("remove-fee"),
-                  text: "remove-fee".tr(),
+                  text: (isFee ? "remove-fee" : "remove-refund").tr(),
                   onTap: () => popRoute(context, "remove"),
                 ),
               ),
@@ -313,19 +316,17 @@ class _TransferBalancePageState extends State<TransferBalancePage>
     }
     if (result is! num || result == 0) return;
     if (fee != null) {
-      setState(() => feesOf(ofSource)[index!] = TransferFee(
-            amount: result.abs().toDouble(),
-            categoryPk: fee.categoryPk,
-            subCategoryPk: fee.subCategoryPk,
-          ));
+      setState(() => feesOf(ofSource)[index!] = fee.copyWith(amount: result.abs().toDouble()));
       return;
     }
-    (String, String?)? last = await lastFeeCategory(database);
+    (String, String?)? last =
+        isFee ? await lastFeeCategory(database) : await lastBackOfTransferCategory(database);
     if (!mounted) return;
     setState(() => feesOf(ofSource).add(TransferFee(
           amount: result.abs().toDouble(),
           categoryPk: last?.$1,
           subCategoryPk: last?.$2,
+          type: type,
         )));
     if (last == null) await selectFeeCategory(ofSource, feesOf(ofSource).length - 1);
   }
@@ -341,11 +342,7 @@ class _TransferBalancePageState extends State<TransferBalancePage>
     if (!mounted) return;
     void change({String? categoryPk, String? subCategoryPk}) {
       if (!mounted || index >= feesOf(ofSource).length) return;
-      setState(() => feesOf(ofSource)[index] = TransferFee(
-            amount: fee.amount,
-            categoryPk: categoryPk,
-            subCategoryPk: subCategoryPk,
-          ));
+      setState(() => feesOf(ofSource)[index] = fee.withCategory(categoryPk, subCategoryPk));
     }
 
     String? picked = fee.categoryPk;
@@ -360,7 +357,7 @@ class _TransferBalancePageState extends State<TransferBalancePage>
       setSelectedSubCategory: (selected) =>
           change(categoryPk: picked, subCategoryPk: selected?.categoryPk),
       skipIfSet: false,
-      selectedIncomeInitial: false,
+      selectedIncomeInitial: !fee.isFee,
       hideCategoryFks: const [balanceCorrectionCategoryPk],
     );
   }
@@ -558,6 +555,7 @@ class _TransferBalancePageState extends State<TransferBalancePage>
                         },
                   fees: sourceFees,
                   onFeeAmount: (index) => selectFeeAmount(true, index: index),
+                  onAdd: (type) => selectFeeAmount(true, type: type),
                   onFeeCategory: (index) => selectFeeCategory(true, index),
                 ),
         ),
@@ -653,6 +651,7 @@ class _TransferBalancePageState extends State<TransferBalancePage>
                     onAmountTap: selectDestinationAmount,
                     fees: destinationFees,
                     onFeeAmount: (index) => selectFeeAmount(false, index: index),
+                    onAdd: (type) => selectFeeAmount(false, type: type),
                     onFeeCategory: (index) => selectFeeCategory(false, index),
                   ),
           ),
@@ -760,6 +759,7 @@ class TransferAccountCard extends StatelessWidget {
     this.onClear,
     this.fees = const [],
     this.onFeeAmount,
+    this.onAdd,
     this.onFeeCategory,
     super.key,
   });
@@ -771,9 +771,11 @@ class TransferAccountCard extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onAmountTap;
   final VoidCallback? onClear;
+  // The fees of this side and the money that came back for it.
   final List<TransferFee> fees;
-  // Changes the amount of the fee at an index, or adds one without an index.
-  final void Function(int? index)? onFeeAmount;
+  final void Function(int index)? onFeeAmount;
+  // Adds a fee, or money that came back.
+  final void Function(TransactionLinkType type)? onAdd;
   final void Function(int index)? onFeeCategory;
 
   @override
@@ -790,8 +792,12 @@ class TransferAccountCard extends StatelessWidget {
     bool sends = signedAmount < 0;
     bool isZero = signedAmount == 0;
     // What the transfer and its fees change on the account.
-    double change = signedAmount -
-        fees.fold<double>(0, (sum, fee) => sum + fee.amount);
+    double change = signedAmount +
+        fees.fold<double>(0, (sum, fee) => sum + fee.signed);
+    List<TransactionLinkType> addable = [
+      if (!fees.any((fee) => fee.isFee)) TransactionLinkType.fee,
+      if (fees.every((fee) => fee.isFee)) TransactionLinkType.refund,
+    ];
     Color amountColor = isZero
         ? getColor(context, "black")
         : sends
@@ -917,39 +923,20 @@ class TransferAccountCard extends StatelessWidget {
                 onAmountTap: () => onFeeAmount?.call(i),
                 onCategoryTap: () => onFeeCategory?.call(i),
               ),
-            if (fees.isEmpty && onFeeAmount != null)
+            // The button of each kind that this side has none of.
+            if (onAdd != null && addable.isNotEmpty)
               Align(
                 alignment: AlignmentDirectional.centerEnd,
                 child: Padding(
                   padding: const EdgeInsetsDirectional.only(top: 7),
-                  child: Tappable(
-                    key: const ValueKey("transfer-add-fee"),
-                    color: getColor(context, "lightDarkAccent"),
-                    borderRadius: 8,
-                    onTap: () => onFeeAmount!(null),
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.only(
-                          start: 7, end: 10, top: 5, bottom: 5),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            appStateSettings["outlinedIcons"]
-                                ? Icons.add_outlined
-                                : Icons.add_rounded,
-                            size: 16,
-                            applyTextScaling: true,
-                            color: _secondaryText(context),
-                          ),
-                          SizedBox(width: 4),
-                          TextFont(
-                            text: "add-fee".tr(),
-                            fontSize: 13,
-                            textColor: _secondaryText(context),
-                          ),
-                        ],
-                      ),
-                    ),
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 7,
+                    runSpacing: 7,
+                    children: [
+                      for (TransactionLinkType type in addable)
+                        _AddToTransferButton(type: type, onTap: () => onAdd!(type)),
+                    ],
                   ),
                 ),
               ),
@@ -960,7 +947,45 @@ class TransferAccountCard extends StatelessWidget {
   }
 }
 
-// A fee in the card of its account: its category and its amount.
+// The small button that adds a fee or money that came back to one side of a transfer.
+class _AddToTransferButton extends StatelessWidget {
+  const _AddToTransferButton({required this.type, required this.onTap});
+  final TransactionLinkType type;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    bool isFee = type == TransactionLinkType.fee;
+    return Tappable(
+      key: ValueKey(isFee ? "transfer-add-fee" : "transfer-add-refund"),
+      color: getColor(context, "lightDarkAccent"),
+      borderRadius: 8,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(start: 7, end: 10, top: 5, bottom: 5),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              appStateSettings["outlinedIcons"] ? Icons.add_outlined : Icons.add_rounded,
+              size: 16,
+              applyTextScaling: true,
+              color: _secondaryText(context),
+            ),
+            SizedBox(width: 4),
+            TextFont(
+              text: (isFee ? "add-fee" : "add-refund").tr(),
+              fontSize: 13,
+              textColor: _secondaryText(context),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// A fee, or money that came back, in the card of its account: its category and its amount.
 class _TransferFeeRow extends StatelessWidget {
   const _TransferFeeRow({
     required this.fee,
@@ -977,6 +1002,7 @@ class _TransferFeeRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     String? categoryPk = fee.subCategoryPk ?? fee.categoryPk;
+    Color amountColor = getColor(context, fee.isFee ? "expenseAmount" : "incomeAmount");
     return Padding(
       padding: const EdgeInsetsDirectional.only(top: 7),
       child: Row(
@@ -1039,16 +1065,16 @@ class _TransferFeeRow extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
-                    Icons.arrow_drop_down_rounded,
+                    fee.isFee ? Icons.arrow_drop_down_rounded : Icons.arrow_drop_up_rounded,
                     size: 18,
-                    color: getColor(context, "expenseAmount"),
+                    color: amountColor,
                     applyTextScaling: true,
                   ),
                   TextFont(
                     text: amount,
                     fontSize: 17,
                     fontWeight: FontWeight.bold,
-                    textColor: getColor(context, "expenseAmount"),
+                    textColor: amountColor,
                   ),
                 ],
               ),

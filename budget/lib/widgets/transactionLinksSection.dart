@@ -1,77 +1,70 @@
+import 'dart:math';
+
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
-import 'package:budget/pages/addTransactionPage.dart';
-import 'package:budget/pages/openTransaction.dart' show openStoredTransaction;
+import 'package:budget/pages/addTransactionPage.dart' show HorizontalBreak;
+import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
 import 'package:budget/struct/balanceTransfer.dart' show roundToDecimals;
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/compositeTransactions.dart'
-    show CashcavalEntryRef, balanceCorrectionCategoryPk, entryRefOf, itemsOf;
+    show AllComposites, CashcavalEntryRef, entryRefOf, itemsOf, sumOf;
 import 'package:budget/struct/compositeSelection.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/linkedEdits.dart' show EditedMain, LinkedEdits, linkedKeyOf;
 import 'package:budget/struct/linkedFollow.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/linkedEdits/linkedPage.dart' show openNewLinked;
 import 'package:budget/widgets/linkPickerSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/linkChip.dart';
+import 'package:budget/widgets/nameAmountRow.dart' show textFontWidth;
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
+import 'package:budget/widgets/transactionItems/itemsBox.dart' show itemsBoxColor;
+import 'package:budget/widgets/watchAllWallets.dart' show CategoryBuilder, allCompositesOf, knownCategory;
+import 'package:collection/collection.dart' show IterableExtension, groupBy;
+import 'package:drift/drift.dart' show Value;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-// Opens the add page for a new transaction that gives money back for `target`: the amount still
-// open, the target's title, category and account, today's date, and the link as a refund.
-Future<void> openAddRefund(BuildContext context, Transaction target) async {
-  Transaction draft = await refundDraft(database, target, date: DateTime.now());
-  await pushRoute(
-    context,
-    AddTransactionPage(
-      templateTransaction: draft,
-      linkTarget: target,
-      routesToPopAfterDelete: RoutesToPopAfterDelete.None,
-    ),
-  );
-}
+// Opens the add page for a new transaction that gives money back for `target`, from the menu of a list. The page saves
+// it at once. See refundDraft for what it starts with.
+Future<void> openAddRefund(BuildContext context, Transaction target) =>
+    openNewLinked(context, EditedMain(target), target, TransactionLinkType.refund, held: false);
 
-// Opens the add page for a new fee of `target`: an expense in its account, on its day and with its schedule, with
-// the link. The category is the one of the newest fee, or left to pick.
-Future<void> openAddFee(BuildContext context, Transaction target) async {
-  Transaction draft = await feeDraft(database, target);
-  if (!context.mounted) return;
-  await pushRoute(
-    context,
-    AddTransactionPage(
-      templateTransaction: draft,
-      linkTarget: target,
-      linkType: TransactionLinkType.fee,
-      routesToPopAfterDelete: RoutesToPopAfterDelete.None,
-    ),
-  );
-}
+// The same for a new fee of `target` (feeDraft).
+Future<void> openAddFee(BuildContext context, Transaction target) =>
+    openNewLinked(context, EditedMain(target), target, TransactionLinkType.fee, held: false);
 
 // Describes a link for a row: "Refund · Running shoes, Mar 28". A row dated `rowDate` in another
 // month than its target adds the month it counts in, while "Count with the Purchase" is on. A fee always counts
-// in its own month.
+// in its own month, and so does money that comes back for a transfer. A target without a title shows its category.
 String describeLink(
+  BuildContext context,
   TransactionLinkType type,
   Transaction target, {
   DateTime? rowDate,
 }) {
   DateTime day = target.dateCreated;
+  String name = target.name.trim() != ""
+      ? target.name.trim()
+      : knownCategory(context, target.subCategoryFk ?? target.categoryFk)?.name ?? "";
   bool elsewhere =
       rowDate != null &&
       type != TransactionLinkType.fee &&
+      !isTransferSide(target) &&
       linkedCountsWithOriginal() &&
       (rowDate.year != day.year || rowDate.month != day.month);
   return linkTypeName(type) +
       " · " +
-      (target.name.trim() == "" ? "" : target.name.trim() + ", ") +
+      (name == "" ? "" : name + ", ") +
       getWordedDateShort(
         day,
         includeYear: day.year != DateTime.now().year,
@@ -85,18 +78,21 @@ String describeLink(
           : "");
 }
 
-// The add page's "Linked To" row: the transaction this one gives money back for, or None.
+// The add page's "Linked To" row: the transaction this one gives money back for, or None. A tap opens that transaction,
+// and a long press the picker, as on the chip of a linked bank row. Without one to open, a tap opens the picker.
 class LinkedToRow extends StatelessWidget {
   const LinkedToRow({
     required this.target,
     required this.type,
-    required this.onTap,
+    required this.onPick,
+    this.onOpen,
     this.rowDate,
     super.key,
   });
   final Transaction? target;
   final TransactionLinkType type;
-  final VoidCallback onTap;
+  final VoidCallback onPick;
+  final VoidCallback? onOpen;
   // The date of the row being edited, for the month it counts in.
   final DateTime? rowDate;
 
@@ -110,21 +106,114 @@ class LinkedToRow extends StatelessWidget {
       title: "linked-to".tr(),
       description: target == null
           ? "none".tr()
-          : describeLink(type, target!, rowDate: rowDate),
-      onTap: onTap,
+          : describeLink(context, type, target!, rowDate: rowDate),
+      onTap: target == null ? onPick : onOpen ?? onPick,
+      onLongPress: onPick,
     );
   }
 }
 
-// The card of what is linked to a transaction or to a whole composite: one row for each linked transaction, a line
-// that adds them up, and the buttons that add another one. It is "Refunds and Returns" for money that came back,
-// "Fees" for fees, and "Fees and Refunds" for both.
+// The card "Fees and Refunds" of what is linked to a transaction or to a whole composite: one row for each linked
+// transaction, a line under the title that adds them up, and the buttons that add another one.
 class LinkedCard extends StatelessWidget {
-  const LinkedCard({required this.target, required this.linked, this.itemNames = const {}, super.key});
+  const LinkedCard({
+    required this.target,
+    required this.linked,
+    required this.onOpen,
+    this.onAdd,
+    this.edits,
+    this.itemNames = const {},
+    this.margin = 13,
+    super.key,
+  });
+  final double margin;
   final Transaction target;
   final List<Transaction> linked;
-  // For a whole composite: the names of its items by key, for the rows that belong to one of them.
+  // The edits that the page holds of them.
+  final LinkedEdits? edits;
+  // For a composite: the names of its items by key, for the rows that belong to one of them.
   final Map<String, String> itemNames;
+  final void Function(Transaction row) onOpen;
+  // Null leaves the buttons out.
+  final void Function(TransactionLinkType type)? onAdd;
+
+  @override
+  Widget build(BuildContext context) => CardOfLinks(
+        key: const ValueKey("refunds-card"),
+        title: "fees-and-refunds".tr(),
+        subtitle: LinkedSums(target: target, linked: linked),
+        margin: margin,
+        rows: [
+          for (_CardLinked t in _inCardOrder(context, linked, edits: edits))
+            _LinkedRow(
+              row: t.row,
+              target: target,
+              itemNames: {
+                for (MapEntry<String, String> item in itemNames.entries)
+                  if (t.parts.any((part) => part.linkedTransactionFk == item.key)) item.value,
+              },
+              onTap: () => onOpen(t.row),
+            ),
+        ],
+        below: onAdd == null ? null : AddLinkedButtons(onAdd: onAdd!),
+      );
+}
+
+// The buttons "Add Fee" and "Add Refund", side by side. When a label doesn't fit on one line there, they stand below each
+// other. The icon and the label stand in the middle of a button together.
+class AddLinkedButtons extends StatelessWidget {
+  const AddLinkedButtons({required this.onAdd, super.key});
+  final void Function(TransactionLinkType type) onAdd;
+
+  static const double _gap = 8;
+  static const double _padding = 10;
+  // What a Button takes for its icon.
+  static const double _icon = 29;
+
+  @override
+  Widget build(BuildContext context) {
+    ColorScheme colors = Theme.of(context).colorScheme;
+    Widget button(String label, TransactionLinkType type) => Button(
+          key: ValueKey("linked-" + label),
+          label: label.tr(),
+          icon: linkTypeIcon(type),
+          iconColor: colors.onSecondaryContainer,
+          flexibleLayout: true,
+          padding: const EdgeInsetsDirectional.symmetric(horizontal: _padding, vertical: 15),
+          color: colors.secondaryContainer,
+          textColor: colors.onSecondaryContainer,
+          onTap: () => onAdd(type),
+        );
+    List<Widget> buttons = [
+      button("add-fee", TransactionLinkType.fee),
+      button("add-refund", TransactionLinkType.refund),
+    ];
+    double longest = [
+      for (String label in ["add-fee", "add-refund"]) textFontWidth(context, label.tr(), 15),
+    ].reduce(max);
+    return LayoutBuilder(
+      builder: (context, constraints) => longest > (constraints.maxWidth - _gap) / 2 - 2 * _padding - _icon
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [buttons.first, SizedBox(height: _gap), buttons.last],
+            )
+          : Row(
+              children: [
+                Expanded(child: buttons.first),
+                SizedBox(width: _gap),
+                Expanded(child: buttons.last),
+              ],
+            ),
+    );
+  }
+}
+
+// The line that adds up a transaction and what is linked to it: "Paid 120.00 · fees 2.00 · back 40.00 · net 82.00". Below
+// it stand the exchange difference of a purchase in another currency, and a warning when more came back than was paid.
+class LinkedSums extends StatelessWidget {
+  const LinkedSums({required this.target, required this.linked, super.key});
+  final Transaction target;
+  final List<Transaction> linked;
 
   @override
   Widget build(BuildContext context) {
@@ -142,6 +231,9 @@ class LinkedCard extends StatelessWidget {
       currencyKey: inOriginal ? target.originalCurrency : currency,
       decimals: inOriginal ? 2 : account?.decimals,
     );
+    // Money comes on top of an amount that came in too: on the side that receives a transfer, and on a receipt that comes
+    // to an income although an item of it was bought and refunded.
+    double takenOff(Transaction t, double amount) => t.income == target.income ? -amount.abs() : amount.abs();
     double back = 0;
     double fees = 0;
     for (Transaction t in linked) {
@@ -152,16 +244,20 @@ class LinkedCard extends StatelessWidget {
       if (isFee(t)) {
         fees += t.amount.abs() * ratio;
       } else {
-        back += t.amount.abs() * ratio;
+        back += takenOff(t, t.amount) * ratio;
       }
     }
-    bool transfer = target.categoryFk == balanceCorrectionCategoryPk;
+    bool transfer = isTransferSide(target);
     bool hasFees = linked.any(isFee);
     bool hasBack = linked.any((t) => !isFee(t));
     double paid = target.amount.abs();
     double? difference;
     bool moreBack = back > paid + 0.0049;
-    if (target.originalAmount != null && hasBack && linked.every((t) => isFee(t) || inCurrency(t))) {
+    if (!transfer &&
+        back > 0 &&
+        target.originalAmount != null &&
+        hasBack &&
+        linked.every((t) => isFee(t) || inCurrency(t))) {
       double original(Iterable<Transaction> rows) =>
           rows.fold(0.0, (sum, t) => sum + t.originalAmount!.abs());
       double paidOriginal = target.originalAmount!.abs();
@@ -171,125 +267,107 @@ class LinkedCard extends StatelessWidget {
           ? null
           : (back - paid * backOriginal / paidOriginal) * (target.income ? -1 : 1);
       moreBack = backOriginal > paidOriginal + 0.0049;
-      if (inOriginal) {
-        paid = paidOriginal;
-        back = backOriginal;
-        fees = original(linked.where(isFee));
+    }
+    if (inOriginal) {
+      paid = target.originalAmount!.abs();
+      back = fees = 0;
+      for (Transaction t in linked) {
+        if (isFee(t)) {
+          fees += t.originalAmount!.abs();
+        } else {
+          back += takenOff(t, t.originalAmount!);
+        }
       }
     }
     bool estimated = [target, ...linked.where((t) => !isFee(t))].any(hasEstimatedAmount);
     // Fees make a payment more and a receipt less.
-    double net = target.income ? paid - fees - back : paid + fees - back;
+    double net = paid + (target.income ? -fees : fees) - back;
     List<String> sums = [
-      (transfer && !target.income
-              ? "links-sent"
-              : target.income && (transfer || hasFees)
-              ? "links-received"
-              : "links-paid")
-          .tr(args: [money(paid)]),
+      (target.income ? "links-received" : transfer ? "links-sent" : "links-paid").tr(args: [money(paid)]),
       if (hasFees) "links-fees".tr(args: [money(fees)]),
-      if (hasBack) "links-back".tr(args: [money(back)]),
-      (transfer && !target.income ? "links-total" : "links-net").tr(args: [money(net)]),
+      if (hasBack) "links-back".tr(args: [money(back.abs())]),
+      "links-net".tr(args: [money(net)]),
     ];
-    bool outlined = appStateSettings["outlinedIcons"] == true;
-    return CardOfLinks(
-      key: const ValueKey("refunds-card"),
-      title: (hasFees && hasBack
-              ? "fees-and-refunds"
-              : hasFees
-              ? "fees"
-              : "refunds-and-returns")
-          .tr(),
-      children: [
-        for (Transaction t in linked)
-          _LinkedRow(row: t, target: target, itemName: itemNames[t.linkedTransactionFk]),
-        SizedBox(height: 6),
-        TextFont(
-          text: sums.join(" · "),
-          fontSize: 14,
+    Widget line(String text, {Key? key, Color? color}) => TextFont(
+          key: key,
+          text: text,
+          fontSize: 13,
           maxLines: 3,
-          textColor: getColor(context, "textLight"),
-        ),
+          textColor: color ?? externalSecondaryText(context),
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        line(sums.join(" · ")),
         if (difference != null && difference.abs() >= 0.005)
-          TextFont(
-            key: const ValueKey("refunds-exchange-difference"),
-            text: "exchange-difference".tr(
+          line(
+            "exchange-difference".tr(
               args: [
                 (estimated ? "≈ " : "") +
                     signedMoneyText(wallets, difference,
                         currency: currency, decimals: account?.decimals ?? 2),
               ],
             ),
-            fontSize: 14,
-            maxLines: 3,
-            textColor: getColor(context, "textLight"),
+            key: const ValueKey("refunds-exchange-difference"),
           ),
         if (moreBack)
           Padding(
             padding: const EdgeInsetsDirectional.only(top: 4),
-            child: TextFont(
-              text: "more-back-than-paid".tr(),
-              fontSize: 14,
-              maxLines: 3,
-              textColor: getColor(context, "warningOrange"),
-            ),
-          ),
-        if (hasFees && canHaveFee(target))
-          Padding(
-            padding: const EdgeInsetsDirectional.only(top: 10),
-            child: Button(
-              key: const ValueKey("linked-add-fee"),
-              label: "add-fee".tr(),
-              icon: outlined ? Icons.add_outlined : Icons.add_rounded,
-              flexibleLayout: true,
-              color: Theme.of(context).colorScheme.secondaryContainer,
-              textColor: Theme.of(context).colorScheme.onSecondaryContainer,
-              onTap: () => openAddFee(context, target),
-            ),
-          ),
-        if (hasBack && canAddRefund(target))
-          Padding(
-            padding: const EdgeInsetsDirectional.only(top: 10),
-            child: Button(
-              key: const ValueKey("refunds-add-refund"),
-              label: "add-refund".tr(),
-              icon: outlined ? Icons.undo_outlined : Icons.undo_rounded,
-              flexibleLayout: true,
-              color: Theme.of(context).colorScheme.secondaryContainer,
-              textColor: Theme.of(context).colorScheme.onSecondaryContainer,
-              onTap: () => openAddRefund(context, target),
-            ),
+            child: line("more-back-than-paid".tr(), color: getColor(context, "warningOrange")),
           ),
       ],
     );
   }
 }
 
-// The frame of the cards about related transactions: a title over their rows.
+// The frame of the cards about related transactions: a title and a subtitle over their rows. It has the width, the
+// padding and the colour of the box of the items (TransactionItemsBox).
 class CardOfLinks extends StatelessWidget {
-  const CardOfLinks({required this.title, required this.children, super.key});
+  const CardOfLinks({
+    required this.title,
+    this.subtitle,
+    this.rows = const [],
+    this.below,
+    this.margin = 13,
+    super.key,
+  });
   final String title;
-  final List<Widget> children;
+  final Widget? subtitle;
+  final List<Widget> rows;
+  final Widget? below;
+  // The space at the sides of the card.
+  final double margin;
+
+  // The space beside the content. The rows have it inside, so that the highlight of a row is as wide as the card.
+  static const double _padding = 15;
 
   @override
   Widget build(BuildContext context) {
+    Widget inset(Widget child) =>
+        Padding(padding: const EdgeInsetsDirectional.symmetric(horizontal: _padding), child: child);
     return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: 22,
+      padding: EdgeInsetsDirectional.symmetric(
+        horizontal: margin,
         vertical: 5,
       ),
       child: Container(
-        padding: const EdgeInsetsDirectional.all(14),
+        padding: const EdgeInsetsDirectional.symmetric(vertical: 10),
         decoration: BoxDecoration(
-          color: getColor(context, "lightDarkAccentHeavyLight"),
+          color: itemsBoxColor(context),
           borderRadius: BorderRadius.circular(15),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TextFont(text: title, fontSize: 16, fontWeight: FontWeight.bold),
-            SizedBox(height: 6),
-            ...children,
+            inset(TextFont(text: title, fontSize: 17, fontWeight: FontWeight.bold)),
+            if (subtitle != null) inset(subtitle!),
+            SizedBox(height: 4),
+            ...rows,
+            if (below != null)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 10, end: 10, top: 6),
+                child: below,
+              ),
           ],
         ),
       ),
@@ -297,92 +375,145 @@ class CardOfLinks extends StatelessWidget {
   }
 }
 
-// The card that shows the other side of a transfer, with the number and the sum of its fees. A tap opens the page of
-// that side. Each side is changed on its own page.
+// The card that shows the other side of a transfer, with its fees and the money that came back, one row each, and the
+// line under the title that adds them up. A tap opens the page of that side or of the linked transaction. Each side is
+// changed on its own page.
 class OtherSideCard extends StatelessWidget {
-  const OtherSideCard({required this.side, required this.fees, super.key});
+  const OtherSideCard({required this.side, required this.linked, required this.onOpen, super.key});
   final Transaction side;
-  final List<Transaction> fees;
+  final List<Transaction> linked;
+  final void Function(Transaction row) onOpen;
 
   @override
   Widget build(BuildContext context) {
-    AllWallets wallets = Provider.of<AllWallets>(context);
-    TransactionWallet? account = wallets.indexedByPk[side.walletFk];
-    double sum = 0;
-    for (Transaction t in fees) {
-      String? currency = wallets.indexedByPk[t.walletFk]?.currency;
-      sum += t.amount.abs() *
-          (currency == null || account?.currency == null
-              ? 1
-              : todaysRatio(currency, account!.currency!));
-    }
+    TransactionWallet? account = Provider.of<AllWallets>(context).indexedByPk[side.walletFk];
     return CardOfLinks(
       key: const ValueKey("other-side-card"),
       title: "other-side".tr(),
-      children: [
+      subtitle: linked.isEmpty ? null : LinkedSums(target: side, linked: linked),
+      rows: [
         _CardRow(
           key: const ValueKey("other-side-row"),
           icon: Icons.swap_horiz_rounded,
-          label: (account?.name ?? "") +
-              " · " +
-              getWordedDateShort(
-                side.dateCreated,
-                includeYear: side.dateCreated.year != DateTime.now().year,
-                showTodayTomorrow: false,
-              ),
+          title: account?.name ?? "",
+          details: _dayOf(side),
           row: side,
+          onTap: () => onOpen(side),
         ),
-        if (fees.isNotEmpty)
-          TextFont(
-            text: (fees.length == 1 ? "fee-count-one" : "fee-count").tr(args: [
-              if (fees.length > 1) fees.length.toString(),
-              convertToMoney(wallets, sum,
-                  currencyKey: account?.currency, decimals: account?.decimals),
-            ]),
-            fontSize: 14,
-            maxLines: 2,
-            textColor: getColor(context, "textLight"),
-          ),
+        for (_CardLinked t in _inCardOrder(context, linked))
+          _LinkedRow(row: t.row, target: side, onTap: () => onOpen(t.row)),
       ],
     );
   }
 }
 
+// A row of a card: a linked transaction, or several items of one as one, with its title and what they add up to.
+typedef _CardLinked = ({Transaction row, List<Transaction> parts});
+
+// The rows of a card: oldest first, and at the same time the fees before the money that came back, as in the line that
+// adds them up.
+List<_CardLinked> _inCardOrder(BuildContext context, List<Transaction> linked, {LinkedEdits? edits}) {
+  AllComposites composites = allCompositesOf(context);
+  Map<(String, bool), List<Transaction>> byTransaction = groupBy(
+    linked,
+    (t) => (edits?.of(t)?.key ?? linkedKeyOf(t), isFee(t)),
+  );
+  return [
+    for (MapEntry<(String, bool), List<Transaction>> entry in byTransaction.entries)
+      if (entry.value.length == 1)
+        (row: entry.value.single, parts: entry.value)
+      else
+        (
+          row: _asOne(
+            entry.key.$1,
+            entry.value,
+            name: edits?.of(entry.value.first)?.row.name ??
+                composites.byPk[entry.value.first.compositeFk]?.name ??
+                "",
+          ),
+          parts: entry.value,
+        ),
+  ].sorted((a, b) {
+    int byDate = a.row.dateCreated.compareTo(b.row.dateCreated);
+    return byDate != 0 ? byDate : (isFee(a.row) ? 0 : 1).compareTo(isFee(b.row) ? 0 : 1);
+  });
+}
+
+// Returns several items of the transaction with the key `key` as one row, which opens that transaction.
+Transaction _asOne(String key, List<Transaction> items, {required String name}) {
+  double amount = roundAmount(sumOf(items.map((t) => t.amount)), 9);
+  String? currency = items.first.originalCurrency;
+  bool original = items.every((t) => t.originalAmount != null && t.originalCurrency == currency);
+  return items.first.copyWith(
+    transactionPk: key,
+    name: name,
+    amount: amount,
+    income: amount > 0,
+    originalAmount: Value(original ? roundAmount(sumOf(items.map((t) => t.originalAmount!)), 9) : null),
+    originalCurrency: Value(original ? currency : null),
+  );
+}
+
+String _dayOf(Transaction t) => getWordedDateShort(
+      t.dateCreated,
+      includeYear: t.dateCreated.year != DateTime.now().year,
+      showTodayTomorrow: false,
+    );
+
+// A linked transaction in a card: its title, or its category without one, and below it the kind, the items that it is for
+// unless the title says it, the day, and the account when that is another one than the main transaction's.
 class _LinkedRow extends StatelessWidget {
-  const _LinkedRow({required this.row, required this.target, this.itemName});
+  const _LinkedRow({required this.row, required this.target, required this.onTap, this.itemNames = const {}});
   final Transaction row;
   final Transaction target;
-  final String? itemName;
+  final Set<String> itemNames;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     TransactionWallet? account =
         Provider.of<AllWallets>(context).indexedByPk[row.walletFk];
     TransactionLinkType type = row.linkType ?? TransactionLinkType.refund;
-    return _CardRow(
-      key: ValueKey("refund-row-" + row.transactionPk),
-      icon: linkTypeIcon(type),
-      label: [
-        linkTypeName(type),
-        if (itemName != null && itemName!.trim() != "") itemName!.trim(),
-        getWordedDateShort(
-          row.dateCreated,
-          includeYear: row.dateCreated.year != DateTime.now().year,
-          showTodayTomorrow: false,
-        ),
-        if (row.walletFk != target.walletFk && account != null) account.name,
-      ].join(" · "),
-      row: row,
+    String items = [
+      for (String name in itemNames)
+        if (name.trim() != "") name.trim(),
+    ].join(", ");
+    Widget named(String title) => _CardRow(
+          key: ValueKey("refund-row-" + row.transactionPk),
+          icon: linkTypeIcon(type),
+          title: title,
+          details: [
+            linkTypeName(type),
+            if (items != "" && items != title) items,
+            _dayOf(row),
+            if (row.walletFk != target.walletFk && account != null) account.name,
+          ].join(" · "),
+          row: row,
+          onTap: onTap,
+        );
+    if (row.name.trim() != "") return named(row.name.trim());
+    return CategoryBuilder(
+      categoryPk: row.subCategoryFk ?? row.categoryFk,
+      builder: (context, category) => named(category?.name ?? ""),
     );
   }
 }
 
-// A row of a card: an icon and a label, with the signed amount of `row`, which a tap opens.
+// A row of a card: an icon, a title with details below it, and the signed amount of `row`.
 class _CardRow extends StatelessWidget {
-  const _CardRow({required this.icon, required this.label, required this.row, super.key});
+  const _CardRow({
+    required this.icon,
+    required this.title,
+    required this.details,
+    required this.row,
+    required this.onTap,
+    super.key,
+  });
   final IconData icon;
-  final String label;
+  final String title;
+  final String details;
   final Transaction row;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -392,15 +523,27 @@ class _CardRow extends StatelessWidget {
         getColor(context, row.income ? "incomeAmount" : "expenseAmount");
     return Tappable(
       color: Colors.transparent,
-      borderRadius: 10,
-      onTap: () => openStoredTransaction(context, row),
+      onTap: onTap,
       child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(vertical: 6),
+        padding: const EdgeInsetsDirectional.symmetric(horizontal: CardOfLinks._padding, vertical: 6),
         child: Row(
           children: [
             Icon(icon, size: 20, color: color),
             SizedBox(width: 10),
-            Expanded(child: TextFont(text: label, fontSize: 15, maxLines: 2)),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextFont(text: title, fontSize: 15, maxLines: 2),
+                  TextFont(
+                    text: details,
+                    fontSize: 12,
+                    maxLines: 2,
+                    textColor: externalSecondaryText(context),
+                  ),
+                ],
+              ),
+            ),
             SizedBox(width: 8),
             Column(
               crossAxisAlignment: CrossAxisAlignment.end,
@@ -429,7 +572,7 @@ class _CardRow extends StatelessWidget {
                           decimals: 2,
                         ),
                     fontSize: 12,
-                    textColor: getColor(context, "textLight"),
+                    textColor: externalSecondaryText(context),
                   ),
               ],
             ),
@@ -516,11 +659,13 @@ Future<void> offerToMoveLinkedRows(
 
 // Asks after a change of main transactions whether the linked ones on their old day change too, and changes them on
 // "Update All". Each pair is a main transaction before and after the change; a whole composite is the one that
-// wholeComposite makes. `except` are the keys of rows that changed already.
+// wholeComposite makes. `except` are the keys of rows and of whole composites that changed already. `nameMains` shows which one each belongs to,
+// for a change of several transactions at once.
 Future<void> offerToUpdateLinked(
   BuildContext context,
   List<(Transaction, Transaction)> changes, {
   Set<String> except = const {},
+  bool nameMains = false,
 }) async {
   List<(Transaction, MainChange)> rows = [];
   Set<CashcavalEntryRef> seen = {};
@@ -530,7 +675,7 @@ Future<void> offerToUpdateLinked(
     // Splitting and merging give the main transaction another key, and its links go with it.
     for (Transaction t in await linkedOnDay(database,
         {pair.$1.transactionPk, pair.$2.transactionPk}, pair.$1.dateCreated)) {
-      if (except.contains(t.transactionPk) || !change.concerns(t)) continue;
+      if (except.contains(t.transactionPk) || except.contains(linkedKeyOf(t)) || !change.concerns(t)) continue;
       if (seen.add(entryRefOf(t))) rows.add((t, change));
     }
   }
@@ -558,6 +703,7 @@ Future<void> offerToUpdateLinked(
               useHorizontalPaddingConstrained: false,
               openPage: Container(),
               transaction: t,
+              showLinkChip: nameMains,
               containerColor: Colors.transparent,
               customPadding: EdgeInsetsDirectional.zero,
             ),
@@ -603,6 +749,7 @@ Future<void> changeWithLinked(
         if (before[key] != null && after[key] != null) (before[key]!, after[key]!)
     ],
     except: changed,
+    nameMains: keys.length > 1,
   );
 }
 

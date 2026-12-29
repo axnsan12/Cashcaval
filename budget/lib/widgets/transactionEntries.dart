@@ -236,7 +236,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
     Widget row = TransactionEntry(
       nestedUnderTarget: linkedChild,
       namesItem: grouped?.namesItem ?? false,
-      transferFeeRow: grouped?.role == ListEntryRole.transferFee,
+      transferLinkedRow: grouped?.role == ListEntryRole.transferLinked,
       showMainCurrency: widget.account == null,
       customPadding: linkedChild
           ? const EdgeInsetsDirectional.only(

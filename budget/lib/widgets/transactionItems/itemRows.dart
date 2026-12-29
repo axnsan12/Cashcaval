@@ -104,7 +104,7 @@ class TransactionItemRow extends StatelessWidget {
           key: const ValueKey("item-link-chip"),
           child: TransactionTag(
             color: getColor(context, "incomeAmount"),
-            name: linkChipName(linkTarget!, item.name),
+            name: linkChipName(linkTarget!, fee: item.linkType == TransactionLinkType.fee),
           ),
         ),
       if (back != null && back!.amount != 0)

@@ -2,9 +2,11 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/struct/compositeTransactions.dart';
+import 'package:budget/struct/linkedEdits.dart' show LinkedEdits;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionItems.dart';
 import 'package:budget/widgets/compositeItemSheet.dart';
+import 'package:budget/widgets/linkedEdits/itemLinks.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -13,9 +15,10 @@ import 'package:flutter/material.dart';
 // then be lost.
 
 // Opens the sheet of the item at `index`, or of a new item when that is null, and takes over what the user changed.
-// Returns whether an item changed.
+// Returns whether an item changed. `links` are the fees and refunds of the page, which `onLinksDone` takes over with it.
 Future<bool> editTransactionItem(
-    BuildContext context, TransactionItems items, int? index) async {
+    BuildContext context, TransactionItems items, int? index,
+    {ItemLinks? links, void Function(LinkedEdits edits)? onLinksDone}) async {
   CompositeDraft draft = items.draft;
   CompositeItemDraft item =
       index == null ? items.newItem() : draft.items[index];
@@ -25,6 +28,7 @@ Future<bool> editTransactionItem(
     item: item,
     draft: draft,
     isNew: index == null,
+    links: links,
   );
   if (!context.mounted) return false;
   if (result == null) {
@@ -32,6 +36,7 @@ Future<bool> editTransactionItem(
     draft.unsavedLabels.dropUnheld();
     return false;
   }
+  if (links != null && !result.deleted) onLinksDone?.call(links.edits);
   if (result.deleted) {
     items.removeAt(index!);
     return true;
