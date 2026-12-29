@@ -287,8 +287,7 @@ class CategoryEntry extends StatelessWidget {
                                                 ? overSpentColor ??
                                                     getColor(context,
                                                         "expenseAmount")
-                                                : getColor(context, "black")
-                                                    .withOpacity(0.3),
+                                                : getColor(context, "textLight"),
                                           ),
                                         ),
                                 ],

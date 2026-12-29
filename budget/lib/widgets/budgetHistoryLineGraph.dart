@@ -689,9 +689,7 @@ class _BudgetHistoryLineGraphState extends State<_BudgetHistoryLineGraph> {
                                           : DateFormat('MMM',
                                                   context.locale.toString())
                                               .format(startDate),
-                          textColor: dynamicPastel(context, widget.color,
-                                  amount: 0.8, inverse: true)
-                              .withOpacity(0.5),
+                          textColor: getColor(context, "textLight"),
                         ),
                       ),
                     );
@@ -728,9 +726,7 @@ class _BudgetHistoryLineGraphState extends State<_BudgetHistoryLineGraph> {
                         text: getWordedNumber(
                             context, Provider.of<AllWallets>(context), value,
                             currencyKey: widget.currencyKey),
-                        textColor: dynamicPastel(context, widget.color,
-                                amount: 0.5, inverse: true)
-                            .withOpacity(0.3),
+                        textColor: getColor(context, "textLight"),
                         fontSize: 13,
                       ),
                     ),

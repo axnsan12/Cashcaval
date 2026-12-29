@@ -200,9 +200,7 @@ class _LineChartState extends State<_LineChart> with WidgetsBindingObserver {
                     textAlign: TextAlign.center,
                     fontSize: 13,
                     text: text,
-                    textColor: dynamicPastel(context, widget.color,
-                            amount: 0.8, inverse: true)
-                        .withOpacity(0.5),
+                    textColor: getColor(context, "textLight"),
                   ),
                 ),
               );
@@ -249,9 +247,7 @@ class _LineChartState extends State<_LineChart> with WidgetsBindingObserver {
                         Provider.of<AllWallets>(context, listen: false), value,
                         currencyKey: widget.currencyKey,
                         decimals: widget.decimals),
-                    textColor: dynamicPastel(context, widget.color,
-                            amount: 0.5, inverse: true)
-                        .withOpacity(0.3),
+                    textColor: getColor(context, "textLight"),
                     fontSize: 13,
                   ),
                 ),

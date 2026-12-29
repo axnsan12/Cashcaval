@@ -986,9 +986,7 @@ class IncreaseTextContrastSetting extends StatelessWidget {
       icon: appStateSettings["outlinedIcons"]
           ? Icons.exposure_outlined
           : Icons.exposure_rounded,
-      descriptionColor: appStateSettings["increaseTextContrast"]
-          ? getColor(context, "black").withOpacity(0.84)
-          : Theme.of(context).colorScheme.secondary.withOpacity(0.45),
+      descriptionColor: getColor(context, "textLight"),
     );
   }
 }

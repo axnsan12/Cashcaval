@@ -128,7 +128,6 @@ class StackedBarGraph extends StatelessWidget {
     double height = barsHeight + axisGap + axisHeight;
     bool rtl = Directionality.of(context) == TextDirection.rtl;
     Offset centerOnStart = Offset(rtl ? 0.5 : -0.5, 0);
-    Color faintColor = getColor(context, "black").withValues(alpha: 0.35);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -220,7 +219,7 @@ class StackedBarGraph extends StatelessWidget {
                   text: axisLabel(value),
                   fontSize: 13,
                   maxLines: 1,
-                  textColor: faintColor,
+                  textColor: getColor(context, "textLight"),
                 ),
               ),
             ),

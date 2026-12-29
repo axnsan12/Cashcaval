@@ -909,8 +909,7 @@ class _BudgetPageContentState extends State<_BudgetPageContent> {
                                                   : Icons
                                                       .arrow_drop_down_rounded,
                                           size: 15,
-                                          color: getColor(context, "black")
-                                              .withOpacity(0.5),
+                                          color: getColor(context, "textLight"),
                                         ),
                                       ),
                                     ),

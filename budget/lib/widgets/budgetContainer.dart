@@ -457,7 +457,7 @@ class DaySpending extends StatelessWidget {
                   budgetRange.end.difference(DateTime.now().justDay()).inDays +
                       1;
               return TextFont(
-                textColor: getColor(context, "black").withAlpha(80),
+                textColor: getColor(context, "textLight"),
                 text: isOutOfRange
                     ? ""
                     : getAmountPerDayString(

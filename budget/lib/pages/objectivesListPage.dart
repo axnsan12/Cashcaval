@@ -251,7 +251,7 @@ class ObjectiveList extends StatelessWidget {
                       padding: const EdgeInsetsDirectional.only(bottom: 8.0),
                       child: TextFont(
                         text: "example-goals".tr(),
-                        textColor: getColor(context, "black").withOpacity(0.25),
+                        textColor: getColor(context, "textLight"),
                         fontSize: 16,
                         textAlign: TextAlign.center,
                       ),
@@ -531,9 +531,7 @@ class ObjectiveContainer extends StatelessWidget {
                                                 return TextFont(
                                                   text: content,
                                                   fontSize: 15,
-                                                  textColor:
-                                                      getColor(context, "black")
-                                                          .withOpacity(0.65),
+                                                  textColor: getColor(context, "textLight"),
                                                   maxLines: 1,
                                                 );
                                               }),
@@ -611,9 +609,7 @@ class ObjectiveContainer extends StatelessWidget {
                                                             .tr()
                                                             .toLowerCase()))),
                                             fontSize: 15,
-                                            textColor:
-                                                getColor(context, "black")
-                                                    .withOpacity(0.65),
+                                            textColor: getColor(context, "textLight"),
                                           ),
                                         );
                                       },
@@ -662,8 +658,7 @@ class ObjectiveContainer extends StatelessWidget {
                                           context: context,
                                         ),
                                         fontSize: 15,
-                                        textColor: getColor(context, "black")
-                                            .withOpacity(0.3),
+                                        textColor: getColor(context, "textLight"),
                                       ),
                                     ),
                                   ],
@@ -694,8 +689,7 @@ class ObjectiveContainer extends StatelessWidget {
                                         DateTime.now().year,
                                   ),
                                   fontSize: 12,
-                                  textColor: getColor(context, "black")
-                                      .withOpacity(0.3),
+                                  textColor: getColor(context, "textLight"),
                                 ),
                               ),
                             Expanded(
@@ -735,8 +729,7 @@ class ObjectiveContainer extends StatelessWidget {
                                         DateTime.now().year,
                                   ),
                                   fontSize: 12,
-                                  textColor: getColor(context, "black")
-                                      .withOpacity(0.3),
+                                  textColor: getColor(context, "textLight"),
                                 ),
                               ),
                           ],
@@ -902,8 +895,7 @@ class ObjectiveContainerDifferenceLoan extends StatelessWidget {
                                                     .tr()
                                                     .toLowerCase()),
                                         fontSize: 14,
-                                        textColor: getColor(context, "black")
-                                            .withOpacity(0.65),
+                                        textColor: getColor(context, "textLight"),
                                       );
                                     },
                                   ),
@@ -953,8 +945,7 @@ class ObjectiveContainerDifferenceLoan extends StatelessWidget {
                                           : "to-collect".tr())
                                       .capitalizeFirst,
                               fontSize: 14,
-                              textColor:
-                                  getColor(context, "black").withOpacity(0.65),
+                              textColor: getColor(context, "textLight"),
                             ),
                           ),
                         ],

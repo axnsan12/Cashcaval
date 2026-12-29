@@ -138,9 +138,7 @@ class BarGraphState extends State<BarGraph> {
                                           'MMM\nd', context.locale.toString())
                                       .format(widget
                                           .dateRanges[value.toInt()].start),
-                          textColor: dynamicPastel(context, widget.color,
-                                  amount: 0.8, inverse: true)
-                              .withOpacity(0.5),
+                          textColor: getColor(context, "textLight"),
                         ),
                       );
                     }),
@@ -168,9 +166,7 @@ class BarGraphState extends State<BarGraph> {
                         textAlign: TextAlign.end,
                         text: getWordedNumber(
                             context, Provider.of<AllWallets>(context), value),
-                        textColor: dynamicPastel(context, widget.color,
-                                amount: 0.5, inverse: true)
-                            .withOpacity(0.3),
+                        textColor: getColor(context, "textLight"),
                         fontSize: 13,
                       ),
                     );

@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math';
 
 import 'package:budget/colors.dart';
@@ -29,6 +30,9 @@ Map<String, Color> surfacesOf(BuildContext context) {
     "external card in a popup": Color.alphaBlend(externalCardFill(context), popup),
     "selected category":
         Color.alphaBlend(dynamicPastel(context, scheme.primary, amount: 0.3).withAlpha(80), page),
+    "budget card": dynamicPastel(context, scheme.primary, amountDark: 0.85, amountLight: 0.96),
+    "colored budget card":
+        dynamicPastel(context, scheme.secondaryContainer, amountDark: 0.6, amountLight: 0.75),
     "About card": dynamicPastel(context, scheme.secondaryContainer, amountLight: 0.2, amountDark: 0.6),
     for (String name in [
       "lightDarkAccent",
@@ -152,5 +156,24 @@ void main() {
         );
       }
     }
+  });
+
+  test('no text sets a faint color of its own', () {
+    // Matches the main color, a tint or a scheme color below 60 % opacity, given directly to a text.
+    RegExp faintText = RegExp(
+      r'textColor:\s*(?:textColor\s*\?\?\s*)?'
+      r'(?:getColor\(context, "(?:black|textLight)"\)|dynamicPastel\([^;]*?\)|Theme\.of\(context\)\s*\.colorScheme\s*\.\w+)'
+      r'\s*\.with(?:Opacity|Values)\(\s*(?:alpha:\s*)?0?\.[0-5]\d*\s*,?\s*\)',
+    );
+    List<String> found = [];
+    for (FileSystemEntity file in Directory("lib").listSync(recursive: true)) {
+      if (file is! File || !file.path.endsWith(".dart")) continue;
+      String code = file.readAsStringSync();
+      for (RegExpMatch match in faintText.allMatches(code)) {
+        int line = "\n".allMatches(code.substring(0, match.start)).length + 1;
+        found.add("${file.path}:$line");
+      }
+    }
+    expect(found, isEmpty, reason: 'use getColor(context, "textLight")');
   });
 }

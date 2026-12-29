@@ -398,7 +398,7 @@ class OnBoardingPageBodyState extends State<OnBoardingPageBody> {
               textAlign: TextAlign.center,
               fontSize: 15,
               maxLines: 5,
-              textColor: getColor(context, "black").withOpacity(0.35),
+              textColor: getColor(context, "textLight"),
             ),
           ),
         ],

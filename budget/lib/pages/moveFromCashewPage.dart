@@ -170,7 +170,7 @@ class MoveFromCashewPage extends StatelessWidget {
                         textAlign: TextAlign.center,
                         fontSize: 14,
                         maxLines: 5,
-                        textColor: getColor(context, "black").withOpacity(0.5),
+                        textColor: getColor(context, "textLight"),
                       ),
                       SizedBox(height: 25),
                       LowKeyButton(

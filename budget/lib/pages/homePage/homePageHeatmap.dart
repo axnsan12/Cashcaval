@@ -442,9 +442,7 @@ class HeatMapMonthLabel extends StatelessWidget {
         textAlign: TextAlign.center,
         fontSize: 13,
         text: label,
-        textColor: dynamicPastel(context, Theme.of(context).colorScheme.primary,
-                amount: 0.8, inverse: true)
-            .withOpacity(0.5),
+        textColor: getColor(context, "textLight"),
       ),
     );
   }

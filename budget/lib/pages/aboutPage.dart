@@ -891,7 +891,7 @@ class TranslationInfoBox extends StatelessWidget {
     return AboutInfoBox(
       title: title,
       list: list,
-      listTextColor: getColor(context, "black").withOpacity(0.5),
+      listTextColor: getColor(context, "textLight"),
       padding: EdgeInsetsDirectional.symmetric(horizontal: 7.5, vertical: 5),
     );
   }
