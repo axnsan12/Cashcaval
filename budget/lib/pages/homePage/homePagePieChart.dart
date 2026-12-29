@@ -16,6 +16,7 @@ import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/transactionEntry/incomeAmountArrow.dart';
 import 'package:budget/widgets/util/keepAliveClientMixin.dart';
+import 'package:budget/widgets/util/keptRows.dart';
 import 'package:budget/widgets/pieChart.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/viewAllTransactionsButton.dart';
@@ -215,6 +216,7 @@ class _PieChartHomeAndCategorySummaryState
   late TransactionCategory? selectedCategory = widget.selectedCategory;
   bool expandCategorySelection = false;
   bool showAllSubcategories = appStateSettings["showAllSubcategories"];
+  final KeptRows _keptIcons = KeptRows();
 
   @override
   void didUpdateWidget(covariant oldWidget) {
@@ -258,6 +260,7 @@ class _PieChartHomeAndCategorySummaryState
 
   @override
   Widget build(BuildContext context) {
+    _keptIcons.clear();
     return TabStreamBuilder<List<TransactionWallet>>(
       stream: database.getAllPinnedWallets(HomePageWidgetDisplay.PieChart).$1,
       builder: (context, snapshot) {
@@ -438,6 +441,7 @@ class _PieChartHomeAndCategorySummaryState
                                                   : 0),
                                           child: PieChartWrapper(
                                             disableLarge: true,
+                                            keptIcons: _keptIcons,
                                             pieChartDisplayStateKey:
                                                 pieChartDisplayStateKey,
                                             data: s

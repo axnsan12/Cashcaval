@@ -6,6 +6,7 @@ import 'package:budget/widgets/fadeIn.dart';
 import 'package:budget/widgets/navigationSidebar.dart';
 import 'package:budget/widgets/pinWheelReveal.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/util/keptRows.dart';
 import 'package:budget/functions.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
@@ -83,6 +84,7 @@ class PieChartWrapper extends StatelessWidget {
     required this.pieChartDisplayStateKey,
     this.middleColor,
     this.disableLarge = false,
+    this.keptIcons,
   }) : super(key: key);
   final List<CategoryWithTotal> data;
   final double totalSpent;
@@ -91,6 +93,9 @@ class PieChartWrapper extends StatelessWidget {
   final GlobalKey<PieChartDisplayState>? pieChartDisplayStateKey;
   final Color? middleColor;
   final bool disableLarge;
+
+  /// Holds the icons of the slices, so a change builds again only those that look different after it.
+  final KeptRows? keptIcons;
 
   @override
   Widget build(BuildContext context) {
@@ -132,6 +137,7 @@ class PieChartWrapper extends StatelessWidget {
                     setSelectedCategory: setSelectedCategory,
                     key: pieChartDisplayStateKey,
                     disableLarge: disableLarge,
+                    keptIcons: keptIcons,
                   ),
           ),
           IgnorePointer(
@@ -182,12 +188,14 @@ class PieChartDisplay extends StatefulWidget {
     required this.totalSpent,
     required this.setSelectedCategory,
     this.disableLarge = false,
+    this.keptIcons,
   }) : super(key: key);
   final List<CategoryWithTotal> data;
   final double totalSpent;
   final Function(String categoryPk, TransactionCategory? category)
       setSelectedCategory;
   final bool disableLarge;
+  final KeptRows? keptIcons;
   @override
   State<StatefulWidget> createState() => PieChartDisplayState();
 }
@@ -317,6 +325,43 @@ class PieChartDisplayState extends State<PieChartDisplay> {
           ? 0
           : (widget.data[i].total / widget.totalSpent * 100).abs();
       totalPercentAccumulated = totalPercentAccumulated + percent;
+      final TransactionCategory category = widget.data[i].category;
+      final Color categoryColor = HexColor(category.colour,
+          defaultColor: Theme.of(context).colorScheme.primary);
+      final bool showLabel = allLabelsShown || i < showLabels;
+      final bool isSmall = percent < 5;
+      final String percentLabel = convertToPercent(percent);
+      // The label is in the middle of the slice.
+      final bool isInFirstHalf = totalPercentAccumulated - percent / 2 < 50;
+      Widget buildIcon() => _Badge(
+            isInFirstHalf: isInFirstHalf,
+            showLabels: showLabel,
+            scale: widgetScale,
+            color: color,
+            iconName: category.iconName,
+            categoryColor: categoryColor,
+            emojiIconName: category.emojiIconName,
+            percentLabel: percentLabel,
+            isSmall: isSmall,
+            isTouched: isTouched,
+          );
+      final Widget icon = widget.keptIcons?.row(
+            category.categoryPk,
+            (
+              isInFirstHalf,
+              showLabel,
+              widgetScale,
+              color,
+              category.iconName,
+              categoryColor,
+              category.emojiIconName,
+              percentLabel,
+              isSmall,
+              isTouched,
+            ),
+            buildIcon,
+          ) ??
+          buildIcon();
       return PieChartSectionData(
         color: color,
         value: widget.totalSpent == 0
@@ -325,18 +370,7 @@ class PieChartDisplayState extends State<PieChartDisplay> {
         // The chart lays out a title in each frame, also an empty one.
         showTitle: false,
         radius: radius,
-        badgeWidget: _Badge(
-          totalPercentAccumulated: totalPercentAccumulated,
-          showLabels: allLabelsShown || i < showLabels,
-          scale: widgetScale,
-          color: color,
-          iconName: widget.data[i].category.iconName ?? "",
-          categoryColor: HexColor(widget.data[i].category.colour,
-              defaultColor: Theme.of(context).colorScheme.primary),
-          emojiIconName: widget.data[i].category.emojiIconName,
-          percent: percent,
-          isTouched: isTouched,
-        ),
+        badgeWidget: icon,
         badgePositionPercentageOffset: .98,
       );
     });
@@ -346,13 +380,15 @@ class PieChartDisplayState extends State<PieChartDisplay> {
 class _Badge extends StatelessWidget {
   final double scale;
   final Color color;
-  final String iconName;
+  final String? iconName;
   final String? emojiIconName;
-  final double percent;
+  final String percentLabel;
+  // The icon of a small slice shows only while the slice is selected.
+  final bool isSmall;
   final bool isTouched;
   final bool showLabels;
   final Color categoryColor;
-  final double totalPercentAccumulated;
+  final bool isInFirstHalf;
 
   const _Badge({
     Key? key,
@@ -360,23 +396,23 @@ class _Badge extends StatelessWidget {
     required this.color,
     required this.iconName,
     required this.emojiIconName,
-    required this.percent,
+    required this.percentLabel,
+    required this.isSmall,
     required this.isTouched,
     required this.showLabels,
     required this.categoryColor,
-    required this.totalPercentAccumulated,
+    required this.isInFirstHalf,
   }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
-    bool showIcon = percent.abs() < 5;
     return AnimatedScale(
-      curve: showIcon ? Curves.easeInOutCubicEmphasized : ElasticOutCurve(0.6),
+      curve: isSmall ? Curves.easeInOutCubicEmphasized : ElasticOutCurve(0.6),
       duration:
-          showIcon ? Duration(milliseconds: 700) : Duration(milliseconds: 1300),
-      scale: showIcon && isTouched == false
+          isSmall ? Duration(milliseconds: 700) : Duration(milliseconds: 1300),
+      scale: isSmall && isTouched == false
           ? 0
-          : (showLabels || isTouched ? (showIcon ? 1 : scale) : 0),
+          : (showLabels || isTouched ? (isSmall ? 1 : scale) : 0),
       child: AnimatedSwitcher(
         duration: Duration(milliseconds: 500),
         child: Container(
@@ -400,9 +436,7 @@ class _Badge extends StatelessWidget {
                     offset: Offset(
                       0,
                       // Prevent overlapping labels when displayed on top
-                      // Divider percent by 2, because the label is in the middle
-                      // This means any label location that is past 50% will change orientation
-                      totalPercentAccumulated - percent / 2 < 50 ? -34 : 34,
+                      isInFirstHalf ? -34 : 34,
                     ),
                     child: IntrinsicWidth(
                       child: Container(
@@ -419,7 +453,7 @@ class _Badge extends StatelessWidget {
                         child: Center(
                           child: MediaQuery.withNoTextScaling(
                             child: TextFont(
-                              text: convertToPercent(percent),
+                              text: percentLabel,
                               fontSize: 10,
                               fontWeight: FontWeight.bold,
                               textAlign: TextAlign.center,
@@ -456,10 +490,10 @@ class _Badge extends StatelessWidget {
                       shape: BoxShape.circle,
                     ),
                     padding: EdgeInsetsDirectional.all(8),
-                    child: emojiIconName != null
+                    child: emojiIconName != null || iconName == null
                         ? Container()
                         : CacheCategoryIcon(
-                            iconName: iconName,
+                            iconName: iconName!,
                             size: 34,
                           ),
                   ),

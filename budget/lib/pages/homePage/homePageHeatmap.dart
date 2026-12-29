@@ -15,6 +15,7 @@ import 'package:budget/widgets/linearGradientFadedEdges.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/transactionEntry/incomeAmountArrow.dart';
 import 'package:budget/widgets/util/keepAliveClientMixin.dart';
+import 'package:budget/widgets/util/keptRows.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntries.dart';
@@ -32,6 +33,8 @@ class HomePageHeatMap extends StatefulWidget {
 
 class _HomePageHeatMapState extends State<HomePageHeatMap> {
   int monthsToLoad = 5;
+  final KeptRows _keptDays = KeptRows();
+
   @override
   void initState() {
     Future.delayed(Duration.zero, () {
@@ -52,6 +55,7 @@ class _HomePageHeatMapState extends State<HomePageHeatMap> {
 
   @override
   Widget build(BuildContext context) {
+    _keptDays.clear();
     return KeepAliveClientMixin(
       child: TabStreamBuilder<List<Transaction>>(
         stream: database.getTransactionsInTimeRangeFromCategories(
@@ -87,6 +91,7 @@ class _HomePageHeatMapState extends State<HomePageHeatMap> {
             List<Pair> points = calculatePoints(p);
             return HeatMap(
               points: points,
+              keptDays: _keptDays,
               loadMoreMonths: loadMoreMonths,
             );
           }
@@ -100,6 +105,7 @@ class _HomePageHeatMapState extends State<HomePageHeatMap> {
 class HeatMap extends StatelessWidget {
   const HeatMap({
     required this.points,
+    required this.keptDays,
     this.dayWidth = 18,
     this.dayPadding = 1.5,
     this.bottomTitleSpacing = 24,
@@ -107,6 +113,9 @@ class HeatMap extends StatelessWidget {
     super.key,
   });
   final List<Pair> points;
+
+  /// Holds the days that show, so a change builds again only those that look different after it.
+  final KeptRows keptDays;
   final double dayWidth;
   final double dayPadding;
   final double bottomTitleSpacing;
@@ -167,6 +176,31 @@ class HeatMap extends StatelessWidget {
     final Color backgroundColor =
         getColor(context, "lightDarkAccentHeavyLight");
 
+    Widget dayAt(int index) {
+      Pair? point = nullIfIndexOutOfRange<Pair?>(pointsOffsetFixed, index);
+      DateTime? day = point?.dateTime;
+      bool hasAmount = point != null;
+      Color color = getHeatMapColor(
+        context: context,
+        amount: point?.y,
+        maxExpense: maxExpense,
+        minExpense: minExpense,
+        minIncome: minIncome,
+        maxIncome: maxIncome,
+      );
+      return keptDays.row(
+        index,
+        (day, hasAmount, color),
+        () => _HeatMapDay(
+          day: day,
+          hasAmount: hasAmount,
+          color: color,
+          width: dayWidth,
+          padding: dayPadding,
+        ),
+      );
+    }
+
     return Padding(
       padding: const EdgeInsetsDirectional.only(bottom: 13),
       child: Container(
@@ -225,74 +259,7 @@ class HeatMap extends StatelessWidget {
                       Column(
                         children: [
                           for (int j = 7; j >= 1; j--)
-                            Padding(
-                              padding: EdgeInsetsDirectional.all(dayPadding),
-                              child: Builder(
-                                builder: (context) {
-                                  int index = totalDays - (itemIndex * 7 + j);
-                                  double? amount = nullIfIndexOutOfRange(
-                                              pointsOffsetFixed, index) ==
-                                          null
-                                      ? null
-                                      : nullIfIndexOutOfRange(
-                                              pointsOffsetFixed, index)
-                                          ?.y;
-                                  DateTime? day = nullIfIndexOutOfRange(
-                                              pointsOffsetFixed, index) ==
-                                          null
-                                      ? null
-                                      : nullIfIndexOutOfRange(
-                                              pointsOffsetFixed, index)
-                                          ?.dateTime;
-                                  Color color = getHeatMapColor(
-                                    context: context,
-                                    amount: amount,
-                                    maxExpense: maxExpense,
-                                    minExpense: minExpense,
-                                    minIncome: minIncome,
-                                    maxIncome: maxIncome,
-                                  );
-                                  return Tooltip(
-                                    waitDuration: Duration(milliseconds: 200),
-                                    message: day == null
-                                        ? ""
-                                        : getWordedDate(
-                                            day,
-                                            includeMonthDate: true,
-                                            includeYearIfNotCurrentYear: true,
-                                          ),
-                                    child: Tappable(
-                                      onTap: () {
-                                        if (amount != null)
-                                          openTransactionsOnDayBottomSheet(
-                                              context, day);
-                                      },
-                                      child: Container(
-                                        height: dayWidth,
-                                        width: dayWidth,
-                                        decoration: BoxDecoration(
-                                          border: Border.all(
-                                            color: amount == null
-                                                ? Theme.of(context)
-                                                            .brightness ==
-                                                        Brightness.light
-                                                    ? color.withOpacity(0.05)
-                                                    : color.withOpacity(0.2)
-                                                : color.withOpacity(0.3),
-                                            width: 1,
-                                          ),
-                                          borderRadius:
-                                              BorderRadiusDirectional.circular(
-                                                  5),
-                                        ),
-                                      ),
-                                      borderRadius: 5,
-                                      color: color,
-                                    ),
-                                  );
-                                },
-                              ),
-                            )
+                            dayAt(totalDays - (itemIndex * 7 + j)),
                         ],
                       ),
                       itemIndex % 4 == 4 - 1
@@ -323,6 +290,60 @@ class HeatMap extends StatelessWidget {
               },
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HeatMapDay extends StatelessWidget {
+  const _HeatMapDay({
+    required this.day,
+    required this.hasAmount,
+    required this.color,
+    required this.width,
+    required this.padding,
+  });
+  final DateTime? day;
+  final bool hasAmount;
+  final Color color;
+  final double width;
+  final double padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsetsDirectional.all(padding),
+      child: Tooltip(
+        waitDuration: Duration(milliseconds: 200),
+        message: day == null
+            ? ""
+            : getWordedDate(
+                day!,
+                includeMonthDate: true,
+                includeYearIfNotCurrentYear: true,
+              ),
+        child: Tappable(
+          onTap: () {
+            if (hasAmount) openTransactionsOnDayBottomSheet(context, day);
+          },
+          child: Container(
+            height: width,
+            width: width,
+            decoration: BoxDecoration(
+              border: Border.all(
+                color: hasAmount
+                    ? color.withOpacity(0.3)
+                    : Theme.of(context).brightness == Brightness.light
+                        ? color.withOpacity(0.05)
+                        : color.withOpacity(0.2),
+                width: 1,
+              ),
+              borderRadius: BorderRadiusDirectional.circular(5),
+            ),
+          ),
+          borderRadius: 5,
+          color: color,
         ),
       ),
     );

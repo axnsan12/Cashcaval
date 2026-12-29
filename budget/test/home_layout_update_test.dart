@@ -102,6 +102,34 @@ void main() {
     expect(defaults["homePageOrderFullScreen"], currentOrderFullScreen);
   });
 
+  test('a new install shows the pie chart and the heatmap in both layouts', () async {
+    expectShows(await getDefaultPreferences(), {
+      "showPieChart": true,
+      "showPieChartFullScreen": true,
+      "showHeatMap": true,
+      "showHeatMapFullScreen": true,
+    });
+  });
+
+  test('an update from 7.3.0 keeps the pie chart and the heatmap off', () async {
+    Map<String, dynamic> stored = {
+      ...homeLayout711(),
+      "showExternalAccounts": true,
+      "showExternalAccountsFullScreen": true,
+      "homePageOrder": currentOrder,
+      "homePageOrderFullScreen": currentOrderFullScreen,
+    };
+    Map<String, dynamic> settings = await start(stored);
+    expectSameSwitches(settings, stored);
+    expectShows(settings, {
+      "showPieChart": false,
+      "showPieChartFullScreen": false,
+      "showHeatMap": false,
+    });
+    expect(settings["homePageOrder"], currentOrder);
+    expect(settings["homePageOrderFullScreen"], currentOrderFullScreen);
+  });
+
   group('an update from 7.1.0 or 7.1.1', () {
     test('adds the section to the default layout', () async {
       Map<String, dynamic> settings = await start(homeLayout711());
