@@ -451,6 +451,63 @@ void main() {
       }
     });
 
+    // An app that lists shared costs: the rows of payments between people have no amount of their own.
+    const List<List<String>> shared = [
+      ["Dec", "14", "Corner Shop", "you owe", "Ana paid 40,00 RON", "20,00 RON"],
+      ["Dec", "12", "Ana paid Dan 209,07 RON"],
+      ["Dec", "10", "Book Nook", "you get", "You paid 30,00 RON", "15,00 RON"],
+    ];
+    Map<String, Object?> sharedAnswer({String second = "noise", List<String> ignore = const []}) => {
+          "template": {
+            ...templateJson(amount: r"(?<sign>you (?:owe|get)) \| [^|]+ \| (?<amount>\d[\d.,]*) (?<currency>[A-Z]{3})$"),
+            "date_pattern": null,
+            "merchant_pattern": null,
+            "status_pattern": null,
+            "heading_pattern": null,
+            "ignore_patterns": ignore,
+            "decimal_separator": ",",
+            "debit_words": ["you owe"],
+            "credit_words": ["you get"],
+          },
+          "rows": [
+            {"row": 1, "kind": "transaction", "date_text": "Dec | 14", "amount": -20.0, "currency": "RON"},
+            {"row": 2, "kind": second},
+            {"row": 3, "kind": "transaction", "date_text": "Dec | 10", "amount": 15.0, "currency": "RON"},
+          ],
+        };
+    ScanTemplateSession sharedSession() => ScanTemplateSession(
+          samples: shared,
+          context: testScanContext(),
+          accountCurrency: "ron",
+          maskSeed: 42,
+          mask: false,
+        );
+
+    test("accepts a template that leaves out as unread what Gemini calls noise", () {
+      ScanTemplateAttempt attempt = sharedSession().evaluate(sharedAnswer());
+      expect(attempt.rejection?.toJson(), isNull);
+      expect(attempt.template!.readRow(shared[1], testScanContext()).kind, ScanRowKind.rejected);
+      // The amounts print no sign, so the words of the template give the direction.
+      expect([for (int i in [0, 2]) attempt.template!.readRow(shared[i], testScanContext()).fields!.amount], [-20.0, 15.0]);
+    });
+
+    test("rejects a template that leaves out what Gemini calls a payment, and says that it was left out", () {
+      ScanTemplateSession session = sharedSession();
+      ScanDisagreement missed = session.evaluate(sharedAnswer(second: "transaction")).rejection!.disagreements.single;
+      expect((missed.index, missed.field), (1, "kind"));
+      AiRequest repair = session.buildRequest(model: "gemini-test");
+      expect(repair.data.last, contains("Row 2: kind should be transaction, but the row could not be read"));
+    });
+
+    test("rejects a template that reads a payment from what Gemini calls noise, and names the pattern to add", () {
+      ScanTemplateSession session = sharedSession();
+      Map<String, Object?> answer = sharedAnswer();
+      ((answer["rows"] as List).first as Map)["kind"] = "noise";
+      ScanDisagreement read = session.evaluate(answer).rejection!.disagreements.single;
+      expect((read.index, read.actual), (0, "transaction"));
+      expect(session.buildRequest(model: "gemini-test").data.last, contains("to ignore_patterns"));
+    });
+
     test("rejects a template whose result differs from Gemini's parse", () {
       ScanTemplateSession session = newSession();
       ScanTemplateAttempt attempt = session.evaluate(answerFor(session.samples, wrongAmountRow: 2));

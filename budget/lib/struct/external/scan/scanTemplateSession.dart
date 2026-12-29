@@ -593,7 +593,7 @@ Part 1, the template. All patterns are regular expressions in Dart (ECMAScript) 
 - merchant_pattern: named group (?<merchant>...) holds the merchant or description. The rules take the first text that is nothing else, which can be a category or a payment type. A pattern can name such a text to find the one after it, as in Category[^|]* \\| (?<merchant>[^|]+).
 - note_pattern, status_pattern, mcc_pattern, balance_after_pattern: optional, with the groups (?<note>...), (?<status>...), (?<mcc>...) and (?<amount>...). Null when absent.
 - list_view_id, list_class: only when a "Screen structure" is given and its list is not the node with the most rows: the view id (the part after "#") and the class of the scrollable node whose children are the rows. Null otherwise.
-- ignore_patterns: patterns of rows that are labels and not payments and that the rules take for a payment.
+- ignore_patterns: patterns of rows that are not payments, such as labels, buttons and totals, when the rules read them as a payment or as "not read". Rows that the rules read as noise need none. A pattern must never match a payment.
 - decimal_separator: "," when amounts print as 1.234,56, "." when they print as 1,234.56, "auto" when the samples don't show.
 - debit_words, credit_words: words in a row that mean money out and money in, such as "Plata" or "Refund". A sign group of "-" or "+" needs no word.
 - pending_words, void_words: words in the status text that mean a payment is not final and a payment that did not happen.

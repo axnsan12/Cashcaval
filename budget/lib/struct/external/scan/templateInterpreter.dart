@@ -644,15 +644,26 @@ class ScanDisagreement {
 
   Map<String, Object?> toJson() => {"row": index, "field": field, "expected": expected, "actual": actual};
 
+  // Says what is wrong in the words of the prompt, and which pattern corrects a wrong kind.
   @override
-  String toString() => "Row ${index + 1}: $field should be $expected, the template gave $actual.";
+  String toString() {
+    String row = "Row ${index + 1}: ";
+    if (field != "kind") return "$row$field should be $expected, the template gave $actual.";
+    if (actual == "rejected") {
+      return "${row}kind should be $expected, but the row could not be read and was left out. "
+          "Check that amount_pattern, when set, matches this row.";
+    }
+    return "${row}kind should be $expected, the template gave $actual."
+        "${expected == "noise" ? " Add a pattern for such rows to ignore_patterns." : ""}";
+  }
 }
 
 // Runs `template` on the sample rows and compares each with what Gemini said it is. Returns every
 // field that disagrees: the row's kind, then its date, amount, currency, merchant and status. A
 // date is compared by its text, an amount to half a minor unit, and a merchant without its category code.
 // Two slips in Gemini's own parse don't count: a currency given by its symbol or word, and an amount
-// without its decimal separator.
+// without its decimal separator. A row that Gemini calls noise and that the template leaves out as unread agrees
+// too, because neither is imported.
 List<ScanDisagreement> checkScanTemplate(
   ScanTemplate template,
   List<List<String>> samples,
@@ -674,6 +685,7 @@ List<ScanDisagreement> checkScanTemplate(
       ScanRowKind.noise => "noise",
       ScanRowKind.rejected => "rejected",
     };
+    if (want.kind == "noise" && got.kind == ScanRowKind.rejected) continue;
     if (gotKind != want.kind) {
       out.add(ScanDisagreement(index: i, field: "kind", expected: want.kind, actual: gotKind));
       continue;

@@ -3268,7 +3268,8 @@ class AiRequest {
   adds the group that a pattern lacks, makes the dot after a month name optional and lets the day in
   front of the name have one digit. The decimal separator comes from the amounts when they show it. A
   currency that Gemini's parse gives by its symbol or word ("lei"), and an amount without its decimal
-  separator, count as agreeing. Disagreeing rows go back once with both results ("repair"). A template
+  separator, count as agreeing. So does a row that Gemini calls noise and the template leaves out as unread,
+  because neither is imported. Disagreeing rows go back once with both results ("repair"). A template
   that still disagrees is rejected. A template that passes is shown on the scan preview for the user to confirm, then
   stored per app package and app version with its samples.
 - Later scans use it on-device. When the share of unparsed rows on transaction screens rises above
