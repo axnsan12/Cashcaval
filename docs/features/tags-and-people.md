@@ -1,104 +1,91 @@
 # Tags and People
 
-How Cashcaval's tags and people work: picking them from long lists, and reading them from the notes. Status:
-built. Not built: a setting that hides People (§12, question 8), and subcategories nested under their
-category in the category sheet (TP-36, §4.8).
+How Cashcaval's tags and people work: they stand in the notes of the transactions as `#tag` and `@person`, and they
+are picked from long lists or typed. Status: the browsable lists (§4.8), the pages, the filters and the chips in lists
+(§4.6) are built. **Designed, not built yet:** everything that follows from "the note is the truth" (§1), which are §4.1 to
+§4.5, §4.7, §4.9, §5, §6.1 to §6.4 and §7. Version 7.3.0 still works as §3 describes. Not planned for now: a setting that
+hides People (§12, question 8), and subcategories nested under their category in the category sheet (TP-36, §4.8).
 
 - Mockups: [mockups/tags-and-people.html](mockups/tags-and-people.html). Screens are cited as
   **TP-nn**.
 - Related documents: [composite-transactions.md](composite-transactions.md) (items carry tags),
   [backup-and-sync.md](backup-and-sync.md) (safety snapshots), [external-accounts.md](external-accounts.md)
-  (bank rows never parse hashtags), [merchant-rename-rules.md](merchant-rename-rules.md) (the CSV switch
-  of RR-10 is the model for TP-31).
-- Storage background: [../storage-format.md](../storage-format.md) (§2 tables, §2.3 schema history, §2.4
+  (bank rows never make tags), [storage.md](storage.md) (§5, how a sync settles two versions of a row).
+- Storage background: [../storage-format.md](../storage-format.md) (§2 tables, §2.5 schema versions, §2.4
   log types, §5.3 sync).
 - The decisions are in §12.
 
-Sample data is invented: "Pebble Burger", "Harbor Grocer", "Ana", "Dan" and "Maria" do not exist.
+Sample data is invented: "Pebble Burger", "Harbor Museum", "Ana", "Dan" and "Maria" do not exist. "Tag" stands for tags
+and people alike, unless a sentence names one of the two.
 
 ---
 
 ## 1. Goal
 
-A single horizontal row of chips works for a handful of tags. With a hundred, the user scrolls sideways to
-find one, and tapping is the only way to link a tag.
+**The note is the truth.** A transaction has a tag exactly when its note has the tag's word: `#lisbon` in the note means
+the tag "lisbon", and the tag "lisbon" means `#lisbon` in the note. There is no tag that the note doesn't show, and no
+second place to look.
 
-The feature:
+From that follow:
 
-1. Makes the tag picker of a transaction work with tens to hundreds of tags: a searchable, browsable
-   list, recent and frequent tags, a clear selection and creation from the search text.
-2. Reads `#tags` from the notes: typing `#kfc` in a transaction's notes links the KFC tag, and the
-   user can still unselect it while the text stays.
-3. Offers once to read the `#tags` of every existing note, and offers it again from the tags page. The
-   `@people` of existing notes are read by the update itself, without an offer.
-4. Adds People: the same idea with `@`, a separate chip row, its own table, page, filters and links,
-   written so that tags and people share code but can diverge.
-5. Adds one mechanism for browsing: every horizontal list of potentially many choices gets a chevron box
-   at its left that opens the whole set as a searchable list. This mechanism is also the picker of tags
-   and people, and the "Select account" list gains a search box.
+1. A tap on a tag's chip writes the word into the note, or takes it out. A `#word` that a user types becomes a tag as
+   soon as it is finished, and the tag is created when there is none.
+2. Names are unique, whatever their case, and are written so that they can be typed: no spaces and no `# @ [ ] { }`.
+3. Old notes are read once, by themselves, at the first start after an update or an import. A card on Home says what
+   that did. There is no flow to go through and nothing to review.
+4. Renaming or deleting a tag asks what happens to the notes that have its word.
+5. The tag picker works with tens to hundreds of tags: a searchable, browsable list, recent tags and creation from the
+   search text. Every horizontal list of potentially many choices gets a chevron box at its left that opens the whole
+   set as such a list.
+6. Tags and people share code but can diverge (§8).
 
 ## 2. User stories
 
-1. A user with 130 tags opens a new transaction and taps the box at the left of the tags row. A list
-   opens with a search box. They type "road", see "road trip" and "roadworks", tap one, and tap Done.
-2. A user types "Lunch with the team #pebble burger" in the notes. The tag "pebble burger" is selected
-   as the space after `#pebble burger` is typed, and a chip under the notes shows it.
-3. The user did not want that tag on this transaction. They unselect it in the tags row. The note keeps
-   its `#pebble burger`, the tag stays off, and saving the transaction remembers that.
-4. The user types `#kfc`, and no such tag exists. A chip under the notes offers "Create #kfc". Nothing
-   is created until they tap it.
-5. The user renames a tag from "kfc" to "KFC" in its editor. Typing `#kfc` still finds it, and Cashcaval
-   never rewrites the note's text.
-6. After an update, a popup offers to read the `#tags` of all past notes. It shows how many
-   transactions and tags would change, lets the user review them and undo the run.
-7. A user types "Split with @dan and @maria". Two people are selected, in a row of their own under the
-   tags row. Filters, the transaction list and the summaries know people the way they know tags.
-8. A user opens the filters on a database with 34 accounts. The accounts row has a box at its left.
-   It opens all accounts as a list with a search box, where several can be ticked.
-9. "Select account" of a new transaction has a search box.
-10. A user who exports to Cashew finds the `#` and `@` words still in the notes. Cashew has no people, and the
-    export does not turn them into tags.
-11. After the update, a user who wrote "@dan" in old notes finds Dan on the People page, linked to those
-    transactions, without doing anything.
+1. A user with 130 tags opens a new transaction and taps the box at the left of the tags row. A list opens with a search
+   box. They type "road", see "road_trip" and "roadworks", tap one, and tap Done. The note says `#road_trip`.
+2. A user types "Lunch with the team #pebble_burger " in the notes. The chip "#pebble_burger" is selected as the space is
+   typed, and the word is highlighted in the note.
+3. The user types `#kfc ` and no such tag exists. The chip "#kfc" appears, selected. The tag is created when the
+   transaction is saved.
+4. The user meant "#1 fan of #hashtags" and wants no tag. They tap the chip "#hashtags" off. The text stays, and it stays
+   plain text when the transaction is opened and edited later.
+5. The user taps the chip "#lisbon" off that a tap had put there. The word leaves the note.
+6. A user updates the app. Home shows a card: 14 tags and 6 people created, 231 transactions tagged. They tap OK.
+7. A user reinstalls the app, connects their storage and imports the same old backup again. Every tag is there once.
+8. A user renames the tag "lisbon" to "portugal". The app says that 31 transactions have `#lisbon` in their notes. With
+   Edit Notes, the notes say `#portugal`. With Unlink, they keep `#lisbon` as plain text and lose the tag. With Cancel,
+   the tag keeps its name.
+9. A user selects 12 transactions, opens Edit › Tags, ticks "work" and applies. `#work` stands in the 12 notes.
+10. A user types "Split with @dan and @maria". Two people are selected, in a row of their own under the tags row. Filters,
+    the transaction list and the summaries know people the way they know tags.
+11. A user opens the filters on a database with 34 accounts. The accounts row has a box at its left. It opens all accounts
+    as a list with a search box, where several can be ticked. "Select account" of a new transaction has the search box too.
+12. A user who exports to Cashew finds the `#` and `@` words in the notes.
 
-## 3. How tags worked before
+## 3. Version 7.3.0 and older
 
-The starting point of the design in §4. File and widget names are those of that time.
+- A link between a transaction and a tag stood on its own. The note could name the tag or not, and a setting, "Tags and
+  people in the note", decided whether a tap wrote the name.
+- Words in the note selected existing tags only. New ones came from a dashed "Create" chip under the note.
+- Names could have spaces and any other character, and a `_` in a note stood for a space.
+- An upgrade read the `@people` of old notes by itself, and offered the `#tags` in a popup and in "Add tags from notes…"
+  on the Tags page, with a preview and a review list.
+- The code had a limit of 500 characters for a note, but only attaching a file kept to it. The note box and the database
+  took longer ones.
+- Only the editors refused a name that was taken. Nothing compared names after a sync, a restored backup or an import.
 
-- **Tables** (`database/tables.dart`): `Tags` (`tagPk`, `name`, `colour`, `iconName`, `emojiIconName`,
-  `order`, `archived`, `dateCreated`, `dateTimeModified`) and `TransactionToTagLinks` (`transactionPk`,
-  `tagPk`, composite key, no modification time). Cashew 6.x shows no tags in its screens; both tables exist only in its data files (schema v47–48,
-  [storage-format.md](../storage-format.md) §2.2). `AllTags` is a provider of the list and of the tags of
-  each transaction (`WatchAllTags`).
-- **Page** (`pages/editTagsPage.dart`): a list of rows (`EditRowEntry`) with the name as `#name`, an
-  archive toggle, tap to rename in a popup (`EditTagPopup`: name only), swipe or button to delete. No
-  search, no count, no menu. Reached only from the More page's last tile, Tags (`morePageTags`). The Edit Data
-  sheet has six tiles and none for tags.
-- **Picker** (`TagPicker` in the same file): a `SelectChips` row of every non-archived tag, plus the
-  selected archived ones, with an add button at its end that opens `EditTagPopup` and selects the new tag.
-  It sits under the notes box in `addTransactionPage.dart`, where the tags of a composite are the ones that
-  every item has, and in the item sheet.
-- **Notes** (`TransactionNotesTextInput`): a three-line text field, an Add attachment row, and chips
-  for links found in the text (`extractLinks`). The text is a plain string in `transactions.note`
-  (`NOTE_LIMIT` 500). Nothing reads `#`.
-- **Entries**: `UserTagChip` in `transactionEntryTag.dart` draws a tag in its colour, with its icon or emoji
-  when it has one and "tag icons" is on, else as `#name`. §4.6 says which list layout shows them.
-- **Filters** (`transactionFilters.dart`, `TransactionFiltersSelection`, used by Transactions search,
-  Calendar and account details): the tags row is a `SelectChips` of all tags, multi-select. The same
-  file has rows for accounts, budgets (included and excluded), goals, loans and categories, plus the
-  low-cardinality rows (income or expense, transaction type, paid status, method added).
-- **Account list** (`selectWalletPopup` in `editWalletsPage.dart`): the "Select account" sheet, a
-  `RadioItems` list of every account with its total. No search. The add-transaction page's account row is
-  a `SelectChips` that shows a chevron box (`SelectChipsAddButtonExtraWidget`, `expand_more`) at its left
-  when there are more than 3 accounts and the layout is single-column; the box opens that sheet. This is
-  the pattern §4.8 generalises.
-- **Sync**: tags are a synced table (`syncedTables`, update log type `Tag`, delete log type `Tag` = 8).
-  A transaction's tag links have no table of their own in the sync: they travel with the transaction row
-  (`SyncLog.tagPks`, replaced when the transaction is newer; the transaction must be saved, which updates
-  its `date_time_modified`).
-- **Export to Cashew**: tags and links are tables of Cashew's file format, so they export as they are.
-- **Composites**: an item is a transaction row with its own tags and note. The page shows
-  the tags every item has (`sharedTags`) and applies a change to all items (`setSharedTagsOf`).
+**Why tags came back twice.** A user installs the app, connects a storage, imports an old backup and adds the tags from
+the notes. After a reinstall, they do the same again, and each tag is there twice:
+
+1. The people pass gave a person a key that follows from the name, so both runs made the same row. The tag flow gave each
+   tag a random key (`TagStore.draft`, `uuid.v4()`), so the second run made other rows.
+2. An imported backup asks before it syncs, so the second run comes before the sync and finds no tags.
+3. The sync then brings the tags of the first run. It compares rows by their key alone, and nothing compares the names
+   afterwards. The transactions of the second run are newer and keep its links, which leaves the first tags without any
+   transaction.
+
+When the sync comes first, the second run finds the tags of the first, and nothing is doubled. The same gap doubles a tag
+that two devices create while they are offline.
 
 ### Where the horizontal chip lists are
 
@@ -126,215 +113,210 @@ two groups):
 
 ## 4. UX
 
-### 4.1 The transaction page: notes, tags, people (TP-04 … TP-12)
+### 4.1 The transaction page: note, tags, people (TP-04 … TP-08, TP-12, TP-43 … TP-45)
 
 Under the notes box, in this order:
 
-1. **The suggestion bar and the chips under the notes** (§4.3), only when there is something to show. They sit
-   below the attachments, so the notes box, its attachment row and its attachments stay one block.
-2. **The tags row.** A box with the label icon and a chevron at its left, then the selected tags
-   (selection order), then the suggested tags (§6.5), then a "New tag" chip at the end. The box opens the
-   tag list (§4.2). Tapping a chip toggles it. A long press opens the tag editor (TP-26).
+1. **The suggestion bar** (§4.3), only while a `#` or `@` word is being typed. It sits below the attachments, so the notes
+   box, its attachment row and its attachments stay one block. While it shows, the page scrolls so that the bar and the
+   line that is being typed stay above the keyboard; when both don't fit, the line does.
+2. **The tags row.** A box with the label icon and a chevron at its left, then the tags of the note in the order of the
+   note, then the words that are turned off (§4.3), then the suggested tags (§6.5), then a "New tag" chip at the end. The
+   box opens the tag list (§4.2). A tap on a chip toggles it. A long press opens the tag editor (§4.5).
 3. **The people row**, the same, with the person icon in the box and "New person" at its end.
 
-Both rows are the same widget, `BrowsableChips` (§4.8), with a different `LabelKind` (§8). Nothing else
-labels the rows: the icon in the box says which is which, and the chips of a person show an `@`.
+Both rows are the same widget, `BrowsableChips` (§4.8), with a different `LabelKind` (§8). Nothing else labels the rows:
+the icon in the box says which is which, and every chip starts with `#` or `@`. There are no chips between the notes box
+and the rows.
 
-- **Empty** (TP-06): with no tags, the tags row is one outlined line, "Add a tag", that opens the list
-  with an empty state. People is the same.
-- **A few** (TP-04, TP-05): selected chips first, then up to 8 suggestions, then the add chip. The box is
-  always shown for tags and people, so that the search and creation are one tap away.
-- **Text scale 1.3** (TP-12): chips keep one line with an ellipsis past 60 % of the row's width, so a long
-  tag never pushes the box or the add chip out of the row.
-- **Leaving the page**, with Back or with Escape on a keyboard, while the selection differs from the saved one
-  asks "Discard Changes?", as for any other field. Selecting a tag or a person and unselecting it again is no change.
-- **A new tag** is on this page only until the transaction is saved, however it was made: from a create chip
-  (§4.3), with "New tag" or in the list (§4.2). Saving creates it, together with the transaction and its
-  link. Leaving without saving creates nothing. A new tag that is unselected again is gone, and when the
-  note names it, the create chip is back. The editor says "It is created when you save the transaction."
-  and changes the tag on the page.
-- **Deleting a tag** from its editor is possible here only while no saved transaction uses it. The editor then
-  has a delete button. For a tag in use, it says how many transactions use it, and that the Tags page
-  deletes it. A new tag goes without a question, because nothing was created.
-- **A tag deleted while the page is open**, here or elsewhere, leaves the row and the selection, and every item of
-  a composite. Saving does not link it again. The note keeps its text, and the words that named the tag
-  count as dismissed (§6.3). The deletion is no change to discard.
+- **Empty** (TP-06): with no tags, the tags row is one outlined line, "Add a tag", that opens the list with an empty
+  state. People is the same.
+- **A tap on an unselected chip** writes the tag's word at the end of the note, after a space unless the note is empty or
+  ends in white space, and with nothing after it. When the note has the word already, as a word that is turned off, the
+  tap turns it on and writes nothing.
+- **A tap on a selected chip** takes every word of that tag out of the note (§6.3), except for words that the user typed
+  since the page was opened. Those stay as plain text (§4.3).
+- **The words** of the selected tags are highlighted in the notes box, each one of them when the note has several.
+- **The note is full.** A tap whose word doesn't fit into the 2,000 characters of a note changes nothing, and a snackbar
+  says "Note is full" (§4.10).
+- **Leaving the page**, with Back or with Escape on a keyboard, asks "Discard Changes?" when the note or the words that
+  are turned off differ from the saved ones.
+- **A new tag** is on this page only until the transaction is saved, however it was made: typed, with "New tag" or in the
+  list (§4.2). Saving creates it, together with the transaction. Leaving without saving creates nothing. A new tag
+  whose word leaves the note is gone. One that is turned off keeps its chip in the row, unselected, and saving creates no
+  tag. The editor says "It is created when you save the transaction." and changes the tag
+  on the page.
+- **Deleting a tag** from its editor is possible here only while no saved transaction uses it. The editor then has a delete
+  button. For a tag in use, it says how many transactions use it, and that the Tags page deletes it. A new tag goes
+  without a question.
+- **A tag deleted while the page is open**, here or elsewhere, leaves the row. Its words in this note are turned off.
+- **Opening and saving** a transaction without touching the note changes nothing.
+- **Text scale 1.3** (TP-12): chips keep one line with an ellipsis past 60 % of the row's width, so a long tag never pushes
+  the box or the add chip out of the row.
 
-In the build, the suggestion bar of §4.3 sits below the attachments of the note instead of above the keyboard. While
-it shows, the page scrolls so that the bar and the line that is being typed stay above the keyboard; when both
-don't fit, the line does. The people row has no switch yet (§12, question 8). For a composite, the page shows the same two rows for the
-tags and people that every item shares, with the composite's note parsed like a transaction's note. The
-item sheet has a note of its own and its own rows: the words select for that item only. A tag or person
-that one item drops stops being shared, and the composite's note that names it counts as dismissed, so the
-text does not put it back on every item. The editor, the sheets of its items and the review of a receipt scan
-share the new tags and people. One that an item or a line still has stays when another item drops it. A new
-one that nothing has any more is gone, such as one made in a sheet that was closed without Done. A deleted tag
-leaves all of them, the edited lines of an open review too. The dismissals of a composite and of its items last while the editor is open and are not stored.
+**Chips.** The chips of both rows are compact: 28 dp tall with a 13 pt label. The text of an unselected chip sits 10 dp
+from the left and right border and 5.5 dp from the top and bottom border. A selected chip has the same distance to the
+right, a check mark that starts 10 dp from the left border, and 8 dp between the check mark and the text. The highlight of
+a hovered or held chip has the chip's rounded shape and casts no shadow. This holds for every row of chips in the app.
+
+**Itemized transactions** (TP-49). The page's note is the note of the whole receipt, and its tags are the tags of every
+item. An item's sheet has a note and two rows of its own: words there count for that item only. The tags of the whole
+receipt stand first in the item's rows, selected and with a receipt icon. They can't be turned off there, because their
+word is not in the item's note; a tap says "In the receipt's note". To give a tag to some items only, a user sets it on
+those items. An item has the tags of both notes, so a word in both counts once.
 
 ### 4.2 The tag and people list (TP-13 … TP-19)
 
 A bottom sheet, `ItemPickerSheet` (§4.8), titled "Tags" or "People". From top to bottom:
 
-- **A search field** and, at its right, **Done**. It takes focus on opening, so a user types at once. A leading
-  `#` or `@` in the field is ignored (typing `#road` searches "road").
+- **A search field** and, at its right, **Done**. It takes focus on opening, so a user types at once. A leading `#` or `@`
+  in the field is ignored, and a space finds a `_`: "road trip" and "#road_trip" find the same tag.
 - **Selected (3)**: the selected tags as chips with an ×, wrapped. Hidden when none.
 - **Recent**: up to 8 chips (§6.5). Hidden while searching.
-- **All tags (132)**: one row per tag, A–Z, sticky letter headers (names that start with a digit go under
-  "0–9", and an old name that starts with a symbol under "#"). Each row has a checkbox, the tag in its colour
-  with its icon or emoji, and on the right the number of transactions that use it. Archived tags are
-  collapsed in a section "Archived (3)" at the end, and appear in search results with a faint "archived"
+- **All tags (132)**: one row per tag, A–Z, sticky letter headers (names that start with a digit go under "0–9"). Each row
+  has a checkbox, the tag in its colour with its icon or emoji, and on the right the number of transactions that use it.
+  Archived tags are collapsed in a section "Archived (3)" at the end, and appear in search results with a faint "archived"
   label. Selected ones are ticked wherever they are.
-- **Search** (§6.6): matches ignore case and diacritics, words that start with the text come first,
-  then other substrings, with the match highlighted. The count in the header becomes "5 of 132" (TP-14).
-- **No result** (TP-15): "No tag matches 'roadtrip'" and one row, "Create #roadtrip", at the top. A tap
-  makes a new tag (§4.1) with the text as typed (trimmed, inner spaces collapsed), selects it and keeps the
-  list open (TP-16). If a tag already has that name, ignoring case, that tag is the first result and no create
-  row shows. A name must start with a letter or a number (§6.1): when the text starts with anything else,
-  no create row shows and the list says why (TP-40).
-- Taps apply at once to the transaction's draft, like chips do, so the row behind the sheet already shows
-  the result. **Done**, a tap outside the sheet or back all close it the same way: there is no Cancel,
-  and the row and the list share one state (§4.8).
-- A long press on a row opens the tag editor (TP-26), like one on its chip (§4.1). The list shows what changed.
+- **Search** (§6.6): matches ignore case and diacritics, words that start with the text come first, then other substrings,
+  with the match highlighted. The count in the header becomes "5 of 132" (TP-14).
+- **No result** (TP-15): "No tag matches 'roadtrip'" and one row, "Create #roadtrip", at the top. A space in the text
+  becomes a `_`, so "summer camp" offers "Create #summer_camp". A tap makes a new tag (§4.1), writes its word and keeps
+  the list open (TP-16). When a tag already has that name (§6.2), that tag is the first result and no create row shows.
+  When the text can't be a name (§6.1), no create row shows and the list says why (TP-40).
+- Taps apply at once to the page's note, like chips do, so the row behind the sheet already shows the result. **Done**, a
+  tap outside the sheet or back all close it the same way.
+- A long press on a row opens the tag editor, like one on its chip (§4.1). The list shows what changed.
 
 On a wide layout the list opens as a popup with the same content.
 
-### 4.3 Tags from the notes (TP-07 … TP-11)
+### 4.3 Words in the note (TP-07, TP-08, TP-44, TP-45)
 
-**What counts** (the rules of §6.1 in short): a `#` that starts a word, followed by letters, digits,
-`_` or an inner `-`. `#kfc`, `#Pebble_Burger`, `#2026trip` count. `#123`, `Order #4821`, the `#` in
-`https://example.com/page#top`, `abc#def`, a lone `#` and `C#` do not.
+**What counts** (the rules of §6.1 in short): a `#` that starts a word, followed by letters, digits, `_`, or an inner `-`
+or `'`. `#kfc`, `#Pebble_Burger`, `#2026trip` count. `#123`, `Order #4821`, the `#` in `https://example.com/page#top`,
+`abc#def`, a lone `#` and `C#` do not. A name is written by the same rule, so every tag can be typed.
 
-**While typing** (TP-07): after the user types `#`, a bar above the keyboard shows up to 5 matching tags as
-chips, and keeps updating with each letter. Tapping one replaces the typed `#ro` with the name as the tag
-is spelled, `#road trip`, and adds a space. That is the only place where text is inserted, and it comes
-from a tap, not from the parser. A tag whose name has spaces is inserted with its spaces. The user can
-also keep typing and press space: the parser matches what is there (§6.2). `@` does the same for
-people (TP-08). The bar is hidden when nothing matches and the user keeps typing.
+**While typing** (TP-07): after the user types `#`, the bar shows up to 5 matching tags as chips, and keeps updating with
+each letter. Tapping one replaces the typed `#ro` with the word as the tag is spelled, `#road_trip`, and adds a space. `@`
+does the same for people (TP-08). The bar is hidden when nothing matches.
 
-**Committed tokens**: the word under the caret is never applied while it is being typed, so `#k`, `#kf`,
-`#kfc` do not select a tag named "k" along the way. A token is applied when the caret leaves it (a space,
-a newline or punctuation typed after it, a tap elsewhere, the field losing focus), when the keyboard closes,
-or when a suggestion is tapped.
+**A word counts once it is finished** (TP-44). The word under the caret is never applied while it is being typed, so
+`#k`, `#kf`, `#kfc` neither select a tag "k" nor create one along the way. A word is finished when the caret leaves it (a
+space, a newline or punctuation typed after it, a tap elsewhere), when the notes box loses the focus, when the keyboard
+closes, when a suggestion is tapped and when the transaction is saved. It then selects its tag, or makes a new one (§4.1).
 
-**Closing the keyboard** with its hide button or Android's back gesture leaves the focus and the caret in the
-note. It applies the word under the caret as a space would, and writes nothing. When the keyboard opens again,
-the user can go on typing in the same word: the word is open again, so a tag that only its first letters
-named is unselected. A floating or hardware keyboard takes no room on the screen, so nothing closes
-while the user types on it.
+**Going on after the keyboard closed.** Closing the keyboard with its hide button or Android's back gesture leaves the
+focus and the caret in the note, and finishes the word. When the keyboard opens again and the user types on, the word is
+open again: the tag `#kf` that closing the keyboard made is gone with its word, and `#kfc` comes once that word is
+finished. Because new tags are stored with the transaction, no half-typed tag is left behind. A floating or hardware
+keyboard takes no room on the screen, so nothing closes while the user types on it.
 
-A committed token that matches a tag or person is drawn in the accent colour inside the notes box (TP-09), so
-the user sees what was read. A dismissed token and a token that matches nothing stay plain text.
-
-**Chips under the notes** (TP-09, TP-10), one wrapped row, only the ones that exist:
-
-- **Create** chips, dashed: "+ #kfc" for a `#word` that matches no tag, "+ @dan" for a person. A tap makes a new
-  tag (§4.1), selects it and removes the chip. The tag goes when its word goes, and the chip is back when the
-  tag is unselected. An × on the chip dismisses it for this transaction (§6.3). Nothing is ever created
-  without the tap and before the transaction is saved.
-- **Not tagged** chips, outlined, for a token that matches a tag the user unselected on this transaction:
-  "#pebble burger · off". A tap selects the tag again.
-- **Archived** matches show as "#old (archived)" and need a tap, like a create chip.
-
-**Selecting and unselecting** (TP-10): a tag that came from the text is selected like any other and shows
-in the tags row. When the user unselects it there, Cashcaval records the token as dismissed for this
-transaction. The note still contains `#pebble burger`, and the tag stays off. Selecting it again from the row
-or the chip removes the dismissal. §6.3 has the rules for editing the note afterwards:
+**Turning a word off** (TP-45). A user who types `#hashtag` and wants no tag taps its chip off. The text stays, the
+highlight goes, and the chip stays in the row, unselected. This is the one way to have a `#` word in a note that is no
+tag:
 
 | The user… | Result |
 |---|---|
-| types `#kfc` (tag exists) | the tag is selected once the token is committed |
-| deletes the `#kfc` text, and the tag came from the text and was not touched | the tag is unselected again |
-| deletes the text of a tag they selected or reselected by hand | the tag stays selected |
-| unselects a text tag | the token is dismissed; the note is unchanged |
-| deletes a dismissed token from the note | the dismissal goes; typing it again selects the tag again |
-| edits the case of a dismissed token (`#KFC` for `#kfc`) | still dismissed: the key ignores case |
-| renames the tag so that the token no longer matches | the token stops being a tag, and a selected tag stays selected; the dismissal stays until the text goes |
+| taps a chip off whose word a tap had written | the word leaves the note |
+| taps a chip off whose word was in the note when the page was opened | the word leaves the note |
+| types `#hashtag`, and taps its chip off before leaving the page | the text stays and is turned off |
+| has an old `#kfc` and types `#kfc` once more, then taps the chip off | the old word leaves, the typed one stays, turned off |
+| changes a letter of an old word, then taps its chip off | the word counts as typed: it stays, turned off |
+| taps the chip of a word that is turned off | the word counts again, and nothing is written |
+| edits the note around a word that is turned off | it stays off |
+| edits the case of a word that is turned off (`#KFC` for `#kfc`) | it stays off: it is the same name |
+| deletes a word that is turned off, and types it again | it counts again, like any new word |
+| deletes the word of a selected tag from the note | the tag is off |
 
-**Tapping a chip writes the name** (TP5). A tap on an unselected tag or person, in the row or in the sheet,
-appends its name to the end of the note: `#road trip` or `@dan`, after a space unless the note is empty
-or ends in white space. The next tap on the same chip takes the text out again when no edit of the note
-came between, so a tap that was a slip leaves no trace. Several taps are taken out from the latest one
-back, and a label whose text is not at the end keeps its text. A label that the note names already adds
-nothing. Settings › More › Adding transactions has the switch "Tags and people in the note", on by
-default; off, a tap changes the selection only.
+What is turned off belongs to the transaction and is stored with it (§5.1). It survives saving, later edits of the note,
+copies of the transaction, a sync, a backup and the reading of old notes (§4.7). "Typed" is not stored: it holds only
+while the page is open.
 
-**Chips.** The chips of both rows are compact: 28 dp tall with a 13 pt label, the same size as the dashed
-chips under the notes. The text of an unselected chip sits 10 dp from the left and right border and 5.5 dp from the top
-and bottom border. A selected chip has the same distance to the right, a check mark that starts 10 dp from the
-left border, and 8 dp between the check mark and the text. The dashed, outlined and archived chips align at the left of the notes box.
-The highlight of a hovered or held chip has the chip's rounded shape and casts no shadow. This holds for
-every row of chips in the app.
-
-**Case.** Matching ignores case. The tag editor can change the case of a name, and nothing else in the app
-inserts, rewrites or normalises the case of the text the user typed. The suggestion bar inserts the tag
-as spelled, from a tap. The UI has no text about case.
-
-**Edge cases** (TP-11):
+**Edge cases:**
 
 | Text | What Cashcaval does |
 |---|---|
-| `#road trip` with a tag "road trip" | the tag is selected: names with spaces match as a whole, the longest tag name first |
-| `#road trip` with only a tag "road" | "road" is selected, and " trip" is plain text |
-| `#road_trip` with a tag "road trip" | the tag is selected: `_` stands for a space in a hashtag |
-| `#café`, `#日本旅行`, `#Ștefan` | letters of any script count; matching ignores case |
-| `#cafe` with a tag "café" and none named "cafe" | the tag "café" is selected (the diacritics-free pass of §6.2); with two candidates, none |
-| `#123`, `#1`, `Order #4821` | never a tag, and never a create chip; a tag named exactly "2026" matches `#2026` |
-| `#_x`, `#-x`, `#!`, `#😀` | not a token: the first character after the sigil must be a letter or a number |
+| `#road trip` | the tag "road", and " trip" is plain text: a name has no spaces |
+| `#café`, `#日本旅行`, `#Ștefan` | letters of any script count |
+| `#cafe` with a tag "café" | that tag: accents don't make another name (§6.2). The text stays as typed |
+| `#123`, `#1`, `Order #4821` | never makes a tag; a tag that a user named "2026" in the editor matches `#2026` |
+| `#_x`, `#-x`, `#!`, `#😀` | not a word: the first character must be a letter or a number |
 | `https://example.com/page#top` | ignored: the `#` is inside a link |
 | `abc#def`, `C#`, `a@b.com` | ignored: the sigil must start a word |
-| `#kfc #kfc` | one tag; the second token is the same key |
-| `#kfc, #kfc.` and `(#kfc)` | the punctuation ends the token |
-| a note of 500 characters with many `#` | the parser scans the text once; at most 20 distinct tags are applied and the rest show nothing |
-| `#word` that is longer than 50 characters | no create chip; the text is left alone |
-| two tags that differ only by case (already in the data) | the lower `order` wins; the tag editor refuses to create more |
+| `#kfc #kfc` | one tag, both words highlighted |
+| `#kfc, #kfc.` and `(#kfc)` | the punctuation ends the word |
+| `@dan's birthday` | the person "dan" |
+| `#kfc-ul` | a tag of its own, "kfc-ul": a `-` can be part of a name |
+| `#kfc#work` | two tags |
+| `#word` that is longer than 50 characters | the text is left alone |
+| `#old` with an archived tag "old" | the tag is selected, and stays archived (§4.5) |
 
-**Where the parser runs and does not.**
+**Where words count.** Text that a person wrote makes tags. Text from a machine never does: its words are turned off when
+the entry is made, so a later edit doesn't make a tag of them either.
 
-| Source of a note | Parses? |
+| Source of a note | Its words |
 |---|---|
-| The add and edit page, typed | yes, live |
-| The note of a composite, on the same page | yes: tags found become shared tags of every item (TP-24) |
-| An item's own note in its sheet | yes, for that item only |
-| CSV import | a switch on the column screen (TP-31), linking existing tags and people only |
-| Bank rows, statements, notifications, app scan, PSD2 (external accounts) | never; the text is machine text |
-| Receipt scan and other Gemini output | never |
-| The bulk action (§4.7) | yes, when the user runs it |
+| The add and edit page, an item's sheet, Set Note (§4.9) | make tags, live |
+| A link that adds a transaction ([automation-links.md](../automation-links.md)) | make tags when it is saved |
+| CSV import | a switch on the column screen (TP-31), on by default. Off turns the words off |
+| Old notes, at the first start after an update or an import (§4.7) | make tags |
+| Bank rows, statements, notifications, app scan, Enable Banking | turned off |
+| Receipt scan and other AI output | turned off |
 
 ### 4.4 People (TP-19 … TP-22)
 
 People behave as tags do, with `@`:
 
 - **Row** under the tags row (§4.1) with `BrowsableChips<Person>`; its list is TP-19.
-- **Notes**: `@dan` is matched against people the same way, with the same dismissals, create chips and
-  suggestion bar. A person's name may contain spaces ("ana maria").
-- **People page** (a `morePagePeople` tile next to Tags on the More page, TP-20): the tags page of §4.5 for people. TP-21 is its empty state.
-  Its editor (TP-22) has the name, colour and icon or emoji, like a tag's. People have no extra fields
+- **Notes**: `@dan` names a person the same way. A person's first character must be a letter when it is typed in a note,
+  so `@5pm` makes nobody.
+- **People page** (a `morePagePeople` tile next to Tags on the More page, TP-20): the tags page of §4.5 for people. TP-21
+  is its empty state. Its editor (TP-22) has the name, colour and icon or emoji, like a tag's. People have no extra fields
   yet (§8 explains where they would go).
-- **In the app**: entries show people as chips after the tags, with their icon or an `@` (TP-23, in the list
-  layout that §4.6 names); the filter sheet gets a People row (TP-32); the transaction list and the other places that
-  group by tag gain the same for people (§4.6).
-- **Number of people**: a household has tens of them. The same widgets cope with hundreds.
-- **Old notes**: the update reads the `@words` of existing notes by itself (§4.7). `@` and `#` stay apart: a
-  `@dan` in the notes is matched only against people, a `#dan` only against tags, and a tag that happens to
-  be named "@dan" is an ordinary tag that the parser never matches.
+- **In the app**: entries show people as chips after the tags, with their icon or an `@` (TP-23, in the list layout that
+  §4.6 names); the filter sheet gets a People row (TP-32); the transaction list and the other places that group by tag gain
+  the same for people (§4.6).
+- **`@` and `#` stay apart**: `@dan` names only a person, `#dan` only a tag. Both can exist.
 
-### 4.5 The tags and people pages (TP-25, TP-26)
+### 4.5 The tags and people pages (TP-46 … TP-48, TP-50)
 
 - **Search field** at the top, and a count: "132 tags · 3 archived".
-- Rows as today: `#name`, archive toggle, delete. New: the number of transactions on each row, in the
-  right column (`usage count`, §6.5).
-- **More actions** (⋮ in the app bar, `CustomPopupMenuButton` as in the accounts page): *Add tag*,
-  **Add tags from notes…** (§4.7), **Undo last run** (only after a run this session), *Hide
-  archived* and *Sort: order, name A–Z, most used*. The People page has the same menu without the two
-  note entries: its people were read by the update (§4.7).
-- **Tag editor** (TP-26): name, colour, icon or emoji (as the account editor has), "Used by 31
-  transactions", and a delete button. From a transaction, the button is limited (§4.1). The name field accepts any case edit. A name equal to another tag's ignoring case, after
-  trimming, is refused with "A tag with this name already exists". Existing duplicates keep working.
-  A name that does not start with a letter or a number is refused with "A name starts with a letter or a
-  number" (TP-41 shows it for a person), so "@dan" and "#kfc" cannot be typed into the field. The check
-  runs when the name changes, so a tag that already starts with a symbol (old data) can still change its
-  colour or icon.
-- **Delete** asks first and says how many transactions lose the tag.
+- **Rows** with `#name`, the number of transactions, an archive button and a delete button. The archive button shows the
+  archive box, and on an archived row the box with the arrow out of it. An eye stands only for showing and hiding: the
+  menu entry *Hide archived* has it. Accounts, categories, titles, budgets and goals, whose rows have the same button, get
+  the same icons.
+- **More actions** (⋮ in the app bar): *Add tag*, *Hide archived* and *Sort: order, name A–Z, most used*. Both pages have
+  the same menu.
+- **Archived** means retired: the tag is not suggested, neither in the row nor in the bar, and it stands in a section of
+  its own at the end of the lists. Its transactions keep it, their notes keep the word, and typing the word still selects
+  it. Archiving changes no note.
+
+**The editor** (TP-48): name, colour, icon or emoji, "Used by 31 transactions", and a delete button.
+
+- The name field writes a `_` for a space. Any other character that a name can't have is refused with "Letters, numbers, _
+  and - only", and a first character that isn't a letter or a number with "A name starts with a letter or a number".
+- A name that another tag has (§6.2) is refused with "A tag with this name already exists".
+
+**Renaming** (TP-46). When notes have the word, saving a new name asks "Rename #lisbon to #portugal?" and says how many
+transactions have it:
+
+- **Edit Notes** writes the new word in place of every word of the tag, in all of these notes.
+- **Unlink** leaves the notes alone. The old words are turned off there (§4.3), and the renamed tag starts without these
+  transactions.
+- **Cancel** closes the question. Nothing is saved, and the editor stays open.
+
+A change of only the case or the accents of a name asks nothing and leaves the notes alone, because their words still name
+the tag. Neither does the first name of a tag that no note has. From a transaction page, the answer counts for the note
+that is open there too.
+
+**Deleting** (TP-47) asks "Delete #lisbon?" in the same way:
+
+- **Edit Notes** takes the word out of the notes, as turning its chip off does.
+- **Unlink** leaves the notes alone and turns the words off there.
+- **Cancel** keeps the tag.
+
+Either way, no later edit of these notes brings the tag back. A tag that no note has gets the plain question of any
+deletion. Renaming and deleting change all notes in one database transaction. When 20 notes or more change, Cashcaval
+takes a safety snapshot first ([backup-and-sync.md](backup-and-sync.md) §4.5).
 
 ### 4.6 Where tags and people show
 
@@ -368,69 +350,41 @@ alone on its line, or alone beside "+N", shrinks and ends in an ellipsis.
 Layout 2 is Cashcaval's own. Version 7.1.1 and older draw it as layout 0, with tags and people among the
 other chips, and select no card in the List Layout sheet. Export to Cashew writes 0 in its place.
 
-### 4.7 Reading the notes of past transactions (TP-27 … TP-31, TP-39)
+### 4.7 Reading old notes, once (TP-42)
 
-**People are read by the update, without an offer.** The first start after the migration of §5.4 reads
-every note that contains `@`, creates a person for each name found and links it to its transactions
-(§6.4). Nothing is ticked or reviewed: a `@` word is a name by the user's own convention, and a wrong
-person is one tap to delete on the People page. A note is never changed. When the pass added people, the
-first home screen shows a snackbar once, "Added 8 people from your notes" (TP-39), which opens the People
-page. A database with no `@` in its notes shows nothing.
+The first start after an update reads all notes by itself, before the first screen. Nothing is asked and nothing has to be
+reviewed. §6.4 has the steps. In short:
 
-**Tags are offered.** A `#word` may be a heading or a number sign as often as a tag, so the user decides
-(§12, question 2). The offer appears in two places and runs the same code:
+- Every `#word` and `@word` that counts (§6.1) becomes a tag or a person, also one that is used once, and its transactions
+  get it. Words that a user had declined stay off.
+- Tags that a transaction has without the word get the word, at the end of the note.
+- Names with spaces or other characters that a name can't have get a spelling that can be typed: "road trip" becomes
+  "road_trip", in the notes too.
+- Tags that have the same name become one.
 
-1. **A popup after the migration that adds the People and dismissed-hashtag tables** (§5.4), once
-   per device (TP-27): "Add tags from your notes?" It runs only when the scan finds at least one
-   candidate, and says how many. Buttons: *Review*, *Not now*. *Not now* does not ask again;
-   the action stays in the menu. When a start shows other dialogs first, such as the ones after a
-   Cashew import, the popup opens a second after they are closed. Until a button is tapped, it comes back
-   on each start.
-2. **More actions › Add tags from notes…** of the tags page (TP-25).
+**The card** (TP-42) then stands on top of Home, in the look of "Rates by Date", until OK is tapped. It has one line for
+each thing that happened, a label and a number: tags created, people created, transactions tagged, notes that got a missing
+word, duplicates merged. A line without a number is left out, and so is the card when nothing happened. "Tags" and "People"
+in its text open the two pages.
 
-**Preview** (TP-28), computed before anything is written:
+**When it runs:**
 
-- "Found in 141 of 2,379 transactions" (those with a `#` in the note).
-- **Link to existing**: "81 transactions, 12 tags".
-- **Create new**: tags that exist in no table yet and are used in at least 2 transactions, as
-  rows with a tick, the name and the count. Ticked by default. "Create 5 tags."
-- **Left out**: "238 marks ignored: numbers, links, words used once". A "Show"
-  link lists them.
-- **The effect**: "Links added: 97. Transactions changed: 90." Transactions that already have the tag do not
-  count.
-- Buttons: **Apply to 90 transactions** (the count follows the ticks), **Review the list**, Cancel.
+| Start | Reads all notes |
+|---|---|
+| The first one after the update that brings this | yes |
+| After importing a Cashew file | yes |
+| After restoring a backup of an older Cashcaval | yes, also months later |
+| After restoring a backup of this version or a newer one | no: its notes and tags agree already |
+| A fresh install without data | no |
+| A sync that brings data from an older version | only the transactions it brought (§7), without a card |
 
-**Review list** (TP-29): grouped by tag: a header with a tick, `#name`, "new" or "existing" and the
-count, expandable into the transactions (title, date, account, amount, and the note with the matched
-word highlighted), each with a tick. A header tick ticks the group. Unticking a transaction skips only
-that one. A search field filters by tag or title.
+"Add tags from notes…", its preview, its review list, Undo and the popup after an update are gone, and so is the setting
+"Tags and people in the note".
 
-**Apply** (TP-30a): runs in chunks with a progress bar and a Cancel (what was done stays, and Undo covers it),
-then (TP-30b) a snackbar: "Added 97 links to 90 transactions. UNDO". Undo removes the links the run added and the tags
-the run created, unless the user has changed those since (a renamed or otherwise used
-created tag stays and is only unlinked). Tapping the snackbar undoes the run, and so does the menu item
-*Undo last run* for the rest of the session.
-
-**What the action never does:**
-
-- change a note;
-- remove a link;
-- create a tag from a `#word` used once, unless the user ticks it in the review list;
-- touch the transactions the user unticked;
-- run in the background or without the user's tap.
-
-**Large databases** (§6.4): both passes read only rows whose note contains `#` or `@` (a SQL filter), in chunks
-of 500, so a 100,000-transaction database holds a few thousand rows in memory. The preview shows in a few
-seconds; applying writes each chunk in its own database transaction and yields between chunks, so the UI
-stays responsive. Before the first write of a run that changes 20 transactions or more, Cashcaval takes a
-safety snapshot named `pre-tags-…` ([backup-and-sync.md](backup-and-sync.md) §4.5). Without
-local backups (the web build) there is none, and the preview and the session Undo are the protection.
-
-**Sync.** Each changed transaction gets a new `date_time_modified`, so the next sync uploads the changed
-rows and their tag links. Other devices receive tags and links the usual way (§7). A second device that
-migrates later finds the links already there; its popup appears only if candidates are left.
-
-**Export to Cashew**: tag links are ordinary links (§7). People are not exported (§7.1).
+**Large databases.** Only notes with a `#` or `@` and transactions with a tag are read, in pages of 500, and each page is
+written in one database transaction. A run that takes longer than a second shows its progress on the start screen. The
+`pre-upgrade-…` safety snapshot that every upgrade, import and restore takes ([backup-and-sync.md](backup-and-sync.md)
+§4.5) is the way back. The web app has no local backups, so there a user has only the file or the cloud backup.
 
 ### 4.8 Browsable lists: the chevron box (TP-32 … TP-37)
 
@@ -512,14 +466,56 @@ at once, so the row and the sheet read one state.
 `AccountChips` is a `BrowsableChips` whose chevron opens the account picker, and the account picker is an
 `ItemPickerSheet` of accounts.
 
+### 4.9 Several transactions at once (TP-51 … TP-53)
+
+The Edit Transactions sheet of a selection gets two tiles, **Tags** and **People**, after Note (TP-51).
+
+**Tags and People** (TP-52) open the list of §4.2 for the whole selection:
+
+- A row's box is ticked when every selected transaction has the tag, has a dash when some do, and is empty when none does.
+  At the right stands how many: "5 of 12".
+- A tap goes from the dash to all, then to none, then back to the dash, which leaves the tag as it is.
+- "Create #name" works as in the list of one transaction, and ticks the new tag for all.
+- Nothing is written until **Apply to 12 Transactions**. It then adds the word to each note that lacks it, and takes every
+  word of an emptied tag out of the notes, typed ones too. A word that was turned off is turned on where the tag is ticked.
+- A snackbar says how many transactions changed, and how many notes were full (§4.10).
+
+**Set Note** (TP-53) gets what the transaction page has: words that are highlighted and make tags, the suggestion bar and
+the two rows. The box starts with the note that all selected transactions share. When their notes differ, it starts with
+the words of the tags that all of them have, and one line says what happens: "Replaces 12 different notes, with their tags
+and people." Setting the note replaces the whole text, so a tag whose word isn't in the box is gone from these
+transactions.
+
+**Items in the selection.** A tag that is added to every item of a receipt goes into the receipt's note, and otherwise into
+the notes of the selected items. Taking off a tag of the whole receipt changes the receipt, for all of its items. A line
+in the sheet says so, like the one that the edit sheet has for the date and the account: "#lisbon is taken off the whole
+receipt: 3 items".
+
+### 4.10 When a note is full
+
+A note has room for 2,000 characters. Two rules hold everywhere: text that is stored is never cut to make room, and a tag
+never stays on a transaction whose note has no room for its word.
+
+| Where | What happens |
+|---|---|
+| Typing and pasting in a note box | The box takes no more text. A pasted text is cut where the room ends |
+| A longer note, from an older version, a file or another device | It stays whole. It can be made shorter, but not longer |
+| A chip, the list, "New tag" and the suggestion bar | Nothing changes, and a snackbar says "Note is full" |
+| Attaching a file | Refused with the message of today, which names the limit |
+| Tags and People of several transactions (§4.9) | A full note stays as it is, and its transaction doesn't get the tag. The snackbar counts them: "Added to 11 transactions · 1 note is full" |
+| Renaming with Edit Notes, when the new word is longer (§4.5) | A note without room is unlinked instead. The question says so before the answer: "1 note is full and is unlinked instead." |
+| Merging the items of a receipt | The words of all items go in first, then the lines of the items as far as they fit. The sheet says how many don't, as today |
+| Reading old notes (§4.7) | The transaction loses the tag that its note has no room for. The card counts them: "Tags removed, note full" |
+| A sync that brings a renamed tag (§7) | The old word is turned off |
+
 ---
 
 ## 5. Data model
 
 ### 5.1 Tables
 
-Tags keep their table. People and the two new tables follow the pattern of `Tags` and
-`TransactionToTagLinks`. They came with schema version 1005.
+The tables of version 1005 stay as they are. The links are still stored, because filters, counts and lists read them. They
+follow from the notes: a write that changes a note writes the links with it.
 
 ```dart
 // Cashcaval: a person, such as "Dan", tied to transactions with "@dan". Same shape as a tag.
@@ -552,14 +548,14 @@ class TransactionToPersonLinks extends Table {
 
 enum HashtagKind { tag, person }
 
-// Cashcaval: a `#word` or `@word` in a transaction's note that the user unselected, so the parser does
-// not select it again while the text is still there.
+// Cashcaval: a `#word` or `@word` in a transaction's note that the user turned off, so that it
+// is no tag while the text is still there.
 @DataClassName('DismissedHashtag')
 class TransactionDismissedHashtags extends Table {
   TextColumn get transactionPk =>
       text().references(Transactions, #transactionPk)();
   IntColumn get kind => intEnum<HashtagKind>()();
-  // The folded token (§6.2): lower case, NFC, `_` read as a space, no sigil.
+  // The key of the word (§6.2): lower case, without accents, no sigil.
   TextColumn get token => text().withLength(max: NAME_LIMIT)();
 
   @override
@@ -567,207 +563,242 @@ class TransactionDismissedHashtags extends Table {
 }
 ```
 
-- **Tags** gain no column. A name's uniqueness is checked in code (case-folded), not with an index, because
-  Cashew's table is unchanged and imported files may hold duplicates.
-- **A local-only index** `transaction_to_tag_links_tag` on `(tag_pk, transaction_pk)` (and the same for people)
-  makes usage counts, deleting a tag and the tag filter cheap on large databases. It is created by
-  `createLocalIndexes`, never exported ([storage-format.md](../storage-format.md) §2.3).
-- **No hit counters** and no stored usage counts: the counts are computed when a list opens (§6.5), which
-  keeps machine writes out of rows the user edits.
-- `DeleteLogType` and `UpdateLogType`: `Person`, 26. People use the generic sync path (no
-  `updateLogType`); only `DeleteLogType.Person` is needed.
+**Schema version 1018** makes these changes:
+
+- **`composite_transactions.dismissed_hashtags`**, a nullable text: the words of a receipt's note that are turned off, as
+  a JSON list with their sigils, such as `["#hashtag","@home"]`. A transaction has them in
+  `transaction_dismissed_hashtags`, whose rows name a transaction, so the header of a receipt can't use it. This version
+  writes `[]` when there are none. Null means that a version without the column wrote the row, and a sync then keeps the
+  value of the older row, as it does for a repeat day (`SyncChoice`).
+- **`NOTE_LIMIT`** goes from 500 to 2,000 characters. The words now share the note with the text, the attachment links and
+  the folded lines of a receipt. No column changes: the generated code doesn't check the length (`checkTextLength()`
+  without a maximum), so longer notes are in the databases already. The note boxes now keep to the limit with an input
+  formatter that refuses only growth, because Flutter's own one would cut a longer note at the first key. The writers of
+  §5.3 keep to it as §4.10 says.
+- **The upgrade** sets the flag `labelsFromNotesPending` in SharedPreferences, on the app's own database only
+  (`isMainDatabase`), and drops the flags `peopleFromNotesPending` and `tagsFromNotesOfferPending`. The schema step itself
+  reads no notes. The counts for the card are kept under `labelsFromNotesResult` until OK is tapped. Both are
+  device-local, outside `userSettings`.
+
+What stays: no index enforces unique names, because Cashew's table is unchanged and another device can send a duplicate;
+§6.2 and §6.4 say how names stay unique. The local index on `(tag_pk, transaction_pk)`, and the same for people, makes
+counts, deletions and filters cheap. `DeleteLogType.Person` is 26. No hit counters or usage counts are stored.
 
 ### 5.2 Delete rules
 
-- Deleting a transaction deletes its person links and dismissals as well as its tag links
-  (`deleteTransaction`, `deleteTransactions`, composite deletes).
-- Deleting a tag or person deletes its links, with a delete log of its own. Dismissals hold tokens, not keys,
-  and stay.
-- `deleteOrphanTagLinks` gains the person links and the dismissals of missing transactions.
+- Deleting a transaction deletes its links and what was turned off in it (`deleteTransaction`, `deleteTransactions`,
+  composite deletes).
+- Deleting a tag writes a delete log, deletes its links and changes the notes as the user chose (§4.5).
+- `deleteOrphanTagLinks` removes links and turned-off words of missing transactions.
 
-### 5.3 Provider and DAO
+### 5.3 One place that writes
 
-- `AllPeople`, like `AllTags` (`list`, `byTransactionPk`, `forTransaction`, `activeWith`), provided by
-  `WatchAllPeople` after `WatchAllTags` in the startup chain ([architecture.md](../architecture.md)).
-- The methods of each kind go through the interface of §8. For both kinds, `getDismissedTokens` and
-  `setDismissedHashtags` read and write the dismissals of a transaction.
-- `copyTransactionLabels` gives a copy the tags, people and dismissals of its original. Duplicating one or
-  several transactions uses it, and so does the next instance of a repeating transaction. A split keeps the
-  tags and people on the transaction it splits.
-- `setTransactionTags` and its person twin run in the same database transaction as the transaction's
-  save, together with `setDismissedHashtags`.
+`struct/labelNotes.dart` holds the two functions that every path goes through, so that no path can break the rule of §1:
 
-### 5.4 The migration
+- `writeNote(db, transactionPk, note, off)` stores a note, reads its words, creates what is missing, and writes the links
+  and the turned-off words, in one database transaction.
+- `noteWithLabels(note, labels)` returns the note with the words of the labels that it lacks at its end, and the labels
+  that there was no room for.
 
-Schema version 1005 creates `people`, `transaction_to_person_links` and
-`transaction_dismissed_hashtags`, creates the local indexes, and writes two device-local flags in
-SharedPreferences, outside `userSettings`: `peopleFromNotesPending` and `tagsFromNotesOfferPending`. The
-schema step itself reads no notes. The offer for tags belongs to this migration, the one that adds the
-People and dismissed-hashtag tables, and not to Cashew's v47–48 migration that added tags. It runs on:
+`AllTags` and `AllPeople` stay the providers of the lists (`WatchAllTags`, `WatchAllPeople`). `setTransactionTags` and
+`setTransactionPeople` become private to the database layer.
 
-- an upgrade of a Cashcaval database from a lower version;
-- a Cashew file imported or restored (Cashew files migrate through v47–v49 first);
-- not on a fresh install (no data), where both flags stay off;
-- not on the shared file that a sync downloads. It goes through the same schema steps when it is opened, but
-  only the app's own database (`isMainDatabase`) sets the flags.
-
-**The people pass** runs when the flag `peopleFromNotesPending` is set, right after the schema step and
-before the first home screen, behind the loading screen the upgrade already shows. It follows §6.4,
-clears the flag only when the last chunk is written, and is safe to run twice: an interrupted pass starts
-again at the next launch and adds only what is missing. The `pre-upgrade-…` safety snapshot of the
-upgrade ([backup-and-sync.md](backup-and-sync.md) §4.5) is the way back.
-
-**The tag popup** shows on the first home screen after that, when `tagsFromNotesOfferPending` is set and
-the scan finds candidates. It waits for the start's other dialogs to close, and either button clears the
-flag. A device that syncs later runs
-its own migration, its own pass and its own check.
+| Path | What it does |
+|---|---|
+| Add and edit page, item sheet | saves the note of the page |
+| Splitting a transaction into items | the note becomes the receipt's note, so its tags count for every item |
+| Merging items, or a receipt of which one item is left | the merged note gets the words of all items that it lacks |
+| Duplicate, and the next date of a repeating transaction | copies the note and what is turned off (`copyTransactionLabels`) |
+| A refund or another entry made from a purchase with its tags | starts with an empty note and gets the words |
+| Set Note, Tags and People of a selection | §4.9 |
+| CSV import, links that add a transaction | the words of the note, by the switch of the import |
+| An entry added from a bank row, a notification or a receipt scan | turns off the words of the text that it copies |
+| Merchant rename rules | change titles and categories, and no note |
+| Attaching a file | adds its link at the end of the note. A `#` inside a link is no word |
 
 ---
 
 ## 6. Algorithms
 
-Pure Dart in `lib/struct/hashtags.dart` (tokens, folding, matching, search, the draft) and
-`lib/struct/tagsFromNotes.dart` (the bulk scan). Written for both kinds from the start.
+Pure Dart in `lib/struct/hashtags.dart` (words, names, search, the draft) and `lib/struct/labelNotes.dart` (writing notes,
+reading old ones). Written for both kinds.
 
-### 6.1 Finding tokens
+### 6.1 Finding words, and names
 
-`findHashtags(String text, String sigil)` returns the tokens in order, each with its start, its end and
-the word after the sigil.
+`findHashtags(String text, String sigil)` returns the words in order, each with its start, its end and the text after the
+sigil.
 
-A sigil at position `i` starts a token when:
+A sigil at position `i` starts a word when:
 
 1. `i` is 0 or the character before it is whitespace, or one of `( [ { " ' “ „ « , ; :`. A letter, digit,
-   `_` or `/` before it rules the token out. This drops `abc#def`, `C#`, `a@b.com` and URL fragments.
-2. It is not inside a link (`extractLinks` spans, `https://…`, `www.…`).
-3. The next character starts a word: a Unicode letter or digit. `_`, `-`, marks, symbols and emoji do not.
+   `_` or `/` before it rules it out. This drops `abc#def`, `C#`, `a@b.com` and URL fragments. A sigil right after
+   another word starts one too, so `#kfc#work@dan` has three.
+2. It is not inside a link (`https://…`, `www.…`).
+3. The next character is a Unicode letter or digit. `_`, `-`, marks, symbols and emoji are not.
 
-The word runs over letters, marks, digits and `_`, plus `-`, `'` and `’` between two of those. A token
-ends at the first other character (space, newline, `.`, `,`, `!`, `)` and so on). A token longer than 50
-characters is never offered for creation.
+The word runs over letters, marks, digits and `_`, plus `-`, `'` and `’` between two of those. It ends at the first other
+character (space, newline, `.`, `,`, `!`, `)` and so on). A `'s` at the end is no part of it: `@dan's birthday` names "dan",
+while `@O'Neil` names "O'Neil".
 
-**Names.** A tag or person name is valid when, after trimming, it is not empty, is at most `NAME_LIMIT` long
-and its first character is a Unicode letter or digit (`\p{L}` or `\p{Nd}`). Later characters are free. The
-check, `isValidLabelName`, is the single gate of every way a name is made or changed: the editors, the
-create row of the list, the create chips and the passes over old notes. Names that already exist are not
-checked until the user edits the name.
+**A name follows the same rule**: a letter or digit first, then the characters of a word, at most 50 of them, and no
+`'s` at the end. So every name
+can be typed, and reading `#name` always gives back the name. `isValidLabelName` is the single check of every way a name is
+made or changed. Existing names of up to 250 characters stay valid.
 
-Creation candidates (a "create" chip, the tag offer's new names, the people pass) need at least one letter, and
-for `@` the first character must be a letter, so `@5pm` is not a person even though "5pm" would be a valid
-name when typed in the editor. `#123`, `#2026` and `@5pm` give none. A word made only of digits can still
-match an existing tag named exactly that.
+**What makes a new tag** needs at least one letter and at most 50 characters, and for `@` the first character must be a
+letter: `#123`, `#2026` and `@5pm` make nothing. A word of digits still names an existing tag of exactly that name.
 
-### 6.2 Matching
+**Respelling a name** that breaks the rule (`typableName`), for old data and for spaces typed in the editor: every run of
+characters that a name can't have becomes one `_`, and a `_` at the start or the end goes. "road trip" gives "road_trip",
+"Mom & Dad" gives "Mom_Dad", "@dan" gives "dan". A name without any letter or digit, such as "🍕", gives "tag_" or
+"person_" with the first four characters of its key.
 
-Folding turns a string into its key: lower case, `_` to a space, runs
-of white space collapsed and trimmed. Composed and decomposed forms of a letter differ in the key and meet in step 3. Keys have no sigil. A tag's key is `fold(name)`.
+### 6.2 The same name
 
-For a token at `i`, the matcher looks at the text after the sigil:
+Two names are the same when their keys are equal: `labelKey(name)` is the name in lower case without accents, with `’` read
+as `'`. "KFC" and "kfc" are one name, and so are "café" and "cafe". `road_trip`, `roadtrip` and `road-trip` are three. A
+`#tag` and a `@person` never compare.
 
-1. **Names with spaces.** Take the candidate tags whose key starts with the same first word as the text, longest
-   key first. A candidate matches when the text after the sigil starts with its key (after folding that
-   span) and the character after the span is not a word character. The first match wins, so
-   `#road trip` takes "road trip" over "road".
-2. **The single word.** If no candidate matched, fold the word of §6.1 and look for a tag with that key.
-3. **Without diacritics.** If still none, strip combining marks from the word and from all keys
-   and look again. One candidate: it matches. More than one: no match.
-4. **Archived tags** match like the others but are never selected by the parser: they produce the
-   "archived" chip of §4.3.
-5. **Ties.** Two tags with the same key (data from before the editor refused duplicates): the lower `order`
-   wins, then the smaller key.
+A word names the tag that has its key. That is one lookup in a map, which is built once per change of the tag list. The
+word in the note keeps the spelling that the user typed.
 
-The matcher indexes the tag names once per change of the tag list: a map from the first word of each key to
-its keys, longest first. A note of 500 characters has at most about 100 candidate sigils, so a search is a
-handful of lookups.
+**Every path keeps names unique:**
 
-The matched span, folded, is the **token key** used by the dismissals.
+| Path | How |
+|---|---|
+| The editor | refuses a name that is taken |
+| Typing, the list's create row, a CSV import, links | find the tag of the name before they create one |
+| An update, a Cashew file, a restored backup | the pass of §6.4 merges duplicates |
+| A sync | duplicates are merged after every merge that changed a tag (§7) |
 
-### 6.3 The draft: selection, text and dismissals
+**Merging duplicates** (`mergeSameNames`) gives the same result on every device, in whatever order the tags arrive:
 
-The add and edit pages keep, per kind:
+- **The key that stays** is the smallest one in text order.
+- **The name's spelling** comes from the tag that was changed last. **The colour** comes from the one that was changed last
+  among those that have a colour, and **the icon or emoji** likewise. Equal times go to the smaller key.
+- It is archived only when all of them are, and takes the first place of theirs in the order.
+- **Links** move to the key that stays. The notes don't change, because their words name it already.
+- **The others are deleted with a delete log** that has their own last time and not the time of the merge. A change that
+  another device made to one of them in the meantime therefore wins, comes back, and is merged again.
+- **Stored filters** name tags by key: `transactionsListPageSetFiltersString`, `calendarPageSetFiltersString`,
+  `searchTransactionsSetFiltersString` and `allSpendingSetFiltersString` in the settings. A key that is gone is replaced
+  by that of the tag with its name, and dropped when there is none. Budgets, goals, widgets and rules hold no tags.
 
-- `selected`: an ordered list of keys with a source, `manual` or `text`;
-- `dismissed`: the set of token keys, loaded from the database;
-- `tokens`: the committed tokens of the current note (§4.3: the one under the caret is excluded while
-  typing).
+### 6.3 The draft of a page
 
-On every change of the note, `reconcile(draft, text, caret)`:
+The add and edit pages keep, per kind: the note; `off`, the keys that are turned off; and `typed`, the spans of the note
+that the user typed since the page was opened. Nothing else is kept: **the selected tags are the tags that the words of the
+note name, without those in `off`.**
 
-1. `tokens = match(findHashtags(text))`, without the caret's token. There is no caret while the note has
-   no focus, and after the keyboard closed until it opens again or the user types.
-2. For each token with a tag T:
-   - if its key is in `dismissed`, nothing;
-   - else if T is archived, a chip "archived", nothing selected;
-   - else if T is not selected, select it with source `text` and remember the token key.
-3. For each tag with source `text` whose token key is no longer among the tokens: unselect it. A
-   tag with source `manual` is never unselected by the text.
-4. For each token with no tag and a valid candidate (§6.1) and no dismissal: a create chip.
-5. Drop from `dismissed` every key that is no longer among the tokens (the user deleted the text).
+On every change of the note, `read(text, caret)`:
 
-On a tap in the row or the sheet:
+1. Finds the words, without the one under the caret while the notes box has the focus and its keyboard is open. The word
+   under the caret keeps the state it had.
+2. Drops from `off` every key whose word is gone.
+3. Each other word that is not in `off` names its tag, or a new tag of the page when there is none (§4.1).
+4. A new tag of the page whose word is gone is dropped.
 
-- **Unselect** tag T: if a token in the text resolves to T, add its key to `dismissed`. Remove T from
-  `selected`.
-- **Select** tag T: add it with source `manual`, and remove from `dismissed` every key of a token that
-  resolves to T.
-- **Create from a chip**: make an unsaved tag (name as the token spells it, with `_` read as a space), select
-  it with source `text`. A tag made in the list or with "New tag" has source `manual`.
-- **Unselect an unsaved tag**: drop it, and dismiss nothing, so its token is a create chip again. In a
-  composite it is dropped once no holder has it (§8).
-- **× on a create chip**: add the key to `dismissed`.
+`typed` follows the text: the common start and end of the old and the new text say what was inserted. Writes that come from
+a chip don't add to it. A word counts as typed when one of its characters is in `typed`. A pasted word and one from the
+suggestion bar count as typed.
 
-When a tag is deleted while the page is open, there or on another page, it leaves `selected`. The tokens that
-named it are read again without it, and the keys they have now go to `dismissed`: no chip offers to create
-the tag again, and "#road trip" does not select "road" instead.
+On a tap on a chip or a row of the list:
 
-On opening a saved transaction, `selected` is its links with source `manual`, `dismissed` is loaded,
-and `reconcile` runs once without selecting anything the user did not touch: tokens that match unlinked,
-undismissed tags are offered by the first edit of the note, which is when the user is typing there. (A
-transaction opened and saved without touching its note changes nothing.)
+- **On**: when the note has the word, its key leaves `off`. Otherwise the word goes to the end of the note, after a space
+  unless the note is empty or ends in white space.
+- **Off**: every word of the tag that isn't typed is taken out. When typed ones are left, the key goes into `off`.
 
-On save, the transaction's links become `selected` and its dismissals become `dismissed`, and the unsaved
-tags among `selected` are created, all in one database transaction. An unsaved tag whose name a stored tag
-has by then, such as one from a sync, is not created: the stored one is linked. A kind that is switched
-off (§12, question 8) is skipped.
+A second tap on the same chip, with nothing changed in between, puts the note back exactly as it was before the first one.
+
+**Taking a word out** (`withoutWord`) also tidies up around it. The same function serves a chip, the list, deleting a tag and
+the bulk edit. The first rule that fits counts:
+
+1. Brackets or quotes around nothing but the word go with it, and so does a `'s`.
+2. When nothing but punctuation is left on the line, the line goes.
+3. In a list, one separator goes with the word. A `,` or `;` is a separator, and so is a `-`, `/`, `·`, `|`, `+` or `&` with
+   spaces around it. At the start of a line, a `:` after the word goes too.
+4. The space before the word goes, or the one after it at the start of a line or a bracket.
+
+Everything else stays as it is, also double spaces and words such as "and". Taking a word out never changes which other
+words the note has. Where rules 1 to 4 would do that, only the word itself goes.
+
+| Note | Without `#kfc` | |
+|---|---|---|
+| `Lunch #kfc with @dan` | `Lunch with @dan` | one space goes |
+| `#kfc lunch` | `lunch` | |
+| `Lunch #kfc, then home` | `Lunch, then home` | the comma belongs to the text |
+| `Lunch #kfc.` | `Lunch.` | |
+| `Lunch (#kfc), late` | `Lunch, late` | empty brackets go |
+| `Lunch (with #kfc)` | `Lunch (with)` | |
+| `#kfc, #work, #home` | `#work, #home` | |
+| `#work, #kfc, #home` | `#work, #home` | |
+| `#work, #home, #kfc` | `#work, #home` | |
+| `Lunch - #kfc - late` | `Lunch - late` | |
+| `#kfc: 2 menus` | `2 menus` | |
+| `#kfc#work` | `#work` | |
+| `@dan at #kfc's` | `@dan at` | |
+| `#kfc and #KFC` | `and` | every word of the tag goes |
+| `#kfc lunch, #kfc dinner` | `lunch, dinner` | |
+| `Lunch⏎#kfc⏎late` | `Lunch⏎late` | the empty line goes |
+| `- #kfc⏎- milk` | `- milk` | |
+| `#kfcdrive #kfc-ul #kfc_2 kfc x#kfc` | the same | other words, or no word at all |
+| `https://a.example/#kfc` | the same | inside a link |
+
+**Renaming** (`withWordRenamed`) replaces only the words of the tag, and nothing around them:
+
+| Note | `#lisbon` renamed to `#portugal` |
+|---|---|
+| `Trip (#lisbon), late` | `Trip (#portugal), late` |
+| `#lisbon #Lisbon #lisbón` | `#portugal #portugal #portugal` |
+| `#lisbon's trams` | `#portugal's trams` |
+| `#lisbon_2025 #lisbon-trip lisbon` | the same |
+
+**Adding** (`noteWithLabels`) writes the word at the end:
+
+| Note | With `#kfc` |
+|---|---|
+| (empty) | `#kfc` |
+| `Lunch.` | `Lunch. #kfc` |
+| `Lunch⏎` | `Lunch⏎#kfc` |
+| `Lunch at kfc` | `Lunch at kfc #kfc` |
+| `Lunch #KFC` | the same: it has the word |
+
+On save, the note, the links, the turned-off words and the new tags are written in one database transaction. A new tag
+whose name a stored tag has by then, such as one from a sync, is not created: the stored one is linked.
 
 ### 6.4 Reading old notes
 
-One scanner serves two callers: the tag offer and the people pass of the migration.
+`tidyLabels(db, scope)` brings notes and tags together. The first start after an update runs it over everything (§4.7), and
+a sync over what it brought (§7). For the old spellings it uses the matcher of 7.3.0, in which a name with spaces matches
+as a whole and a `_` stands for a space.
 
-`scanNotes(database, kind)`:
+1. **Plan**, in memory: each tag's new spelling (`typableName`), which tags then have the same name and the one that stays
+   (§6.2), and the new tags that the notes need. "road trip" and "road_trip" become one, and so do "Mom & Dad" and "Mom
+   Dad".
+2. **Create** the new tags. A new tag's spelling is the one used most often, ties broken by the lower code point order. Its
+   key follows from its name (a name-based UUID, as people from notes have since schema 1005) and its time is 2000-01-01
+   UTC, so two devices that read the same notes make the same row, and any change that a user made wins over it. A person
+   that a user deleted after an earlier run is not made again: its words are turned off.
+3. **Per page of 500 transactions and receipts**, in one database transaction, for each note:
+   - words of a tag whose spelling changes get the new one;
+   - a word that was declined before stays off, under its new key;
+   - a word that the note of the linked bank row has too is turned off, unless the transaction has that tag;
+   - every other word links its tag, archived ones too;
+   - every linked tag that the note doesn't name gets its word at the end, or loses the link when the note
+     is full (§4.10).
+4. **Finish**, in one database transaction: write the new spellings, merge the duplicates, and clear the flag.
 
-1. Select `transaction_pk, name, note, date_created, wallet_fk, amount` of transactions whose `note` contains
-   the sigil of `kind` (`#` or `@`), in pages of 500 ordered by key. Composite items are rows like the others.
-2. For each row, `findHashtags` and the matcher of §6.2, against the tags or the people as they are now.
-   Only tokens of the sigil's own kind are read; a `@` word is never matched against tags, nor a `#` word
-   against people.
-3. Collect, per token key: the existing tag or person, or a candidate name, and the transactions it appears
-   in. Skip links that already exist. The candidate's spelling is the one used most often, ties broken by
-   the lower code point order, so two devices choose the same one.
-4. Return the groups.
+**Receipts.** A word in the receipt's note counts for all of its items. A tag that all items have, and that no note names,
+goes into the receipt's note; one that some items have goes into theirs. When the receipt's note names a tag that some of
+its items lack, because the user took it off them, the word is turned off in the receipt's note and written into the notes
+of the items that have the tag. No item gains or loses a tag that way.
 
-**The tag offer** (`kind = tag`) offers a candidate for creation when it appears in at least 2 transactions
-(§12, question 2). Tokens that match nothing and appear once are counted as ignored. `applyTagScan`
-creates the ticked tags (name as first seen, no colour, `order` after the last), then writes the ticked
-links in chunks of 500 (`insertOrIgnore`), bumping each transaction's `date_time_modified` once, and
-records the run's journal (links added, tags created) in memory. Cancel stops after the current chunk.
+**It can stop anywhere.** Until step 4, tags keep their old names, and both spellings of a word name them. A pass that
+starts again finds the finished pages in order and goes on. Running it twice changes nothing the second time.
 
-**The people pass** (`kind = person`) creates every candidate, whatever its count, and links every
-transaction, without a preview. A name with spaces cannot appear in an old note, because without a known
-name a `@word` ends at the first space; `@ana_maria` becomes "ana maria" (§6.1, `_` as a space). A person
-created by the pass takes a key derived from its folded name (a name-based UUID in a fixed namespace) and not
-a random one. Two devices that run the pass on the same notes then create the same rows, and sync merges them
-instead of duplicating them. These rows carry a fixed old `date_time_modified` (2000-01-01 UTC), so when a
-second device upgrades later, a rename or a deletion that the user made on the first one wins over them. A
-later run of the pass links a renamed person under its new name, and leaves out a person that was deleted or
-archived. The pass does not change `date_time_modified` of the transactions: each device
-derives the same links itself, so a sync has nothing to reconcile, and an old device's rows are not
-re-uploaded.
-
-The scans make no write. A scan of 100,000 rows with a sigil in the SQL filter reads only those rows. Without
-an index on the note, the filter is a table scan, so it runs once for the preview, and its result is kept for the apply
-(no second scan) unless the data changed meanwhile. The preview scans again, with the user's ticks kept, after a
-cancelled or failed run and after that run is undone, because such a run may have created tags and written some of
-the links.
+**It is a cleanup that every device makes by itself** ([storage.md](storage.md) §5.1). It leaves `date_time_modified` alone,
+so the rows get only the next version, and a change that a user made on another device wins over it. Two devices with the
+same data come to the same result.
 
 ### 6.5 Suggested tags: recent
 
@@ -777,12 +808,9 @@ For the row and the sheet, once when they open:
   row and the sheet show the first 8 that are not selected.
 - **Usage count** of a row: the number of links of the tag (one `GROUP BY` over the links, using the local
   index).
-- **Row order** for tags and people: selected (selection order), then Recent, then the labels that no
-  transaction uses, in their own order. The row shows at most 8 of the unselected ones beside the
+- **Row order** for tags and people: selected (in the order of the note), the words that are turned off, then Recent, then
+  the labels that no transaction uses, in their own order. The row shows at most 8 of the unselected ones beside the
   selection; the box opens the rest.
-
-Related: the current code carries a note to offer tags by the selected category (`addTransactionPage.dart`).
-It is out of scope here; the groups above are where it would plug in.
 
 ### 6.6 Searching a list
 
@@ -800,48 +828,44 @@ computed once per list.
 
 ### 6.7 Worked examples
 
-Tags: "pebble burger", "road trip", "road", "Groceries" (written "groceries" by the user, edited to
-"Groceries"), "café" and archived "old". People: "dan", "maria".
+Tags: "pebble_burger", "road_trip", "road", "café" and archived "old_flat". People: "dan", "maria".
 
-**Example 1: typing.** The user types `Lunch #pebble burger with @dan`.
-- After `#pebble`, the bar suggests "pebble burger". The user keeps typing; at the space after
-  `burger` the token is committed. §6.2 step 1: the candidates starting with `pebble` are
-  "pebble burger"; the text after `#` starts with it and the next character is a space. The tag is
-  selected with source `text`.
-- `@dan` is under the caret until the user types a space or leaves the field; then "dan" is selected.
+**Example 1: typing.** The user types `Lunch #pebble_burger with @dan`. At the space after `burger` the tag is selected.
+`@dan` is under the caret until the user types a space or leaves the field; then "dan" is selected.
 
-**Example 2: a different tag with a shared start.** `#road trip to Rome` selects "road trip", not "road". `#road
-works` selects "road", and " works" is text.
+**Example 2: a new tag.** `#kfc ` matches no tag. The chip "#kfc" appears, selected. The user deletes the `c`: the word is
+open again and the chip is gone. They leave the field: "#kf" is selected as a new tag. They add the `c` and leave again:
+"kf" is gone, "kfc" is there. They save, and the only new tag in the database is "kfc".
 
-**Example 3: dismissal.** The user has `#pebble burger` in the note and unselects the tag in the row. The
-key `pebble burger` goes into `dismissed`. They fix a typo elsewhere in the note: `reconcile` skips the
-token, the tag stays off. They delete the words `#pebble burger` and save: the dismissal is dropped
-(step 5), nothing is stored. Next week they type `#pebble burger` again, and it selects the tag.
+**Example 3: off, typed.** The user types `We are #winning `, and taps "#winning" off. The note stays, without a highlight.
+They save, open the transaction a week later and fix a typo. "#winning" is still no tag, and no tag of that name exists.
 
-**Example 4: manual beats text.** The user taps "pebble burger" in the row (source `manual`) and also writes
-`#pebble burger`. They delete the text. The tag stays selected, because the text did not select it.
+**Example 4: off, not typed.** A saved note says `Harbor Museum #lisbon`. The user opens it and taps "#lisbon" off. The note
+says `Harbor Museum`.
 
-**Example 5: create.** `#kfc` matches no tag. A chip "+ #kfc" shows. The user taps it. "kfc" is created,
-selected (source `manual`) and the chip goes. Later the user edits the tag to "KFC": `#kfc` still matches it
-(case folding), and the note's text is not changed.
+**Example 5: accents.** The note says `#cafe`. The tag "café" is selected, and the note keeps `#cafe`.
 
-**Example 6: ignored.** In `Order #4821 paid, see https://shop.example/a#top, mail me@x.com`, there is no
-token: `#4821` has no letter and is all digits; the `#` after `a` is inside a link; `@x.com` follows a
-letter.
+**Example 6: ignored.** In `Order #4821 paid, see https://shop.example/a#top, mail me@x.com`, there is no word: `#4821` has
+no letter; the `#` after `a` is inside a link; `@x.com` follows a letter.
 
-**Example 7: diacritics.** The note says `#cafe`, the data has "café" only. Step 2 finds no key `cafe`; step 3
-strips marks, finds one candidate "café", and selects it. With a second tag "cafe" the step 2 match wins.
+**Example 7: reinstalling.** The first installation read `#kfc` from the notes with 7.3.0, so the storage has a tag "kfc"
+with the key `b9…`. The second one imports the same old backup with this version. The pass makes "kfc" with the key `4c…`
+that follows from the name. The first sync brings `b9…`. Both have one name: `4c…` is the smaller key and stays, `b9…` goes
+with a delete log, and its links move. The card had said "Tags created 1". Every device ends with one "kfc".
 
-**Example 8: the bulk scan.** 2,379 transactions, 214 with `#` or `@`. The scan finds `#coffee` in 31
-(an existing tag), `#road trip` in 4 (existing), `#kfc` in 2 (new), `#oneoff` in 1 (ignored, used once),
-`#4821` in 12 (ignored, number). The preview: link 35 transactions to 2 existing
-tags, create 1 tag that links 2 more, ignore 2 groups. The user unticks "kfc". Apply: 35
-transactions change.
+**Example 8: an old tag with a space.** The tag "road trip" is linked to four transactions. After the pass it is
+"road_trip", and the card counts two notes that got a missing word:
 
-**Example 9: the people pass.** The same database. `@dan` is in 9 notes, written "@Dan" in 2 of them, `@maria` in
-5 and `@5pm` in 1. The pass skips `@5pm` (no letter), creates "dan" (the most used spelling) and
-"maria", and links 9 and 5 transactions. A second device that migrates the same data creates the same two
-rows, with the same keys.
+| Note before | Note after |
+|---|---|
+| `To Rome #road trip` | `To Rome #road_trip` |
+| `#road_trip fuel` | `#road_trip fuel` |
+| `Hotel` | `Hotel #road_trip` |
+| (empty) | `#road_trip` |
+
+**Example 9: two devices, one name.** Phone and browser are both offline and both create "ski", the phone with a blue
+colour, the browser a minute later without one. After they sync, "ski" is there once, blue, and has the transactions of
+both.
 
 ---
 
@@ -849,47 +873,53 @@ rows, with the same keys.
 
 | Data | Sync | Cashcaval backup and restore | CSV | Export to Cashew |
 |---|---|---|---|---|
-| `tags`, tag links | as today | in the database file | not exported | as they are |
-| `people` | synced table (generic path), delete log `Person` | in the file; the round-trip test covers the table | not exported | not exported (§7.1) |
-| person links | travel with the transaction row, like tag links | in the file | — | not exported |
-| dismissed hashtags | travel with the transaction row | in the file | — | dropped |
-| the two migration flags | device-local, never synced, and not set by a downloaded shared file | not in a backup | — | — |
+| Notes with their words | with the row | in the database file | in the Notes column | as they are |
+| `tags`, tag links | tags as rows, links with the transaction | in the file | through the notes | as they are |
+| `people`, person links | the same | in the file | through the notes | not exported (§7.1) |
+| Turned-off words | with the transaction or the receipt | in the file | not exported | dropped |
+| The pass's flag and the card's counts | device-local | not in a backup | — | — |
 
-- **Sync.** `SyncLog` gains `personPks` and `dismissed` next to `tagPks`. When a newer remote transaction
-  wins, its tag links, person links and dismissals replace the local ones. The merge reads them with
-  one query per kind (`getTagPksOfTransactions` and its twins). `people` joins `syncedTables`. A bulk run
-  or any edit that changes links must bump the transaction's `date_time_modified`, as saving does today.
-  The bulk action touches up to every transaction that has a `#`; the next upload carries those rows, which a
-  sync already does for any big edit.
-- **A shared file from before this schema.** Until every device has upgraded, the shared file can come from a
-  device without people. Its schema version (`user_version`, read before the file is opened) tells. It says nothing
-  about people or dismissals, so a transaction that it updates keeps the local ones. After the merge, the
-  people pass of §6.4 reads the notes of the transactions that the file brought, and only those. A person that
-  this creates goes up with the same sync.
-- **Conflicts.** Last write wins per transaction row, with its tags, people and dismissals as one
-  unit, so a dismissal never survives a newer remote row that lacks it, and never separates from the note it
-  belongs to.
-- **Backups.** Both backup formats are the database, so the tables round-trip. The test that lists
-  every Cashcaval table gains `people`, `transaction_to_person_links` and `transaction_dismissed_hashtags`.
-  Restoring a backup from before the migration runs the migration, the people pass and sets the tag offer flag.
-- **Cashew import.** Cashew files have no people; the new tables are filled by the people pass of §5.4, from the
-  notes.
+**After a merge** that changed tags, people, transactions or receipts, the device runs these repairs, limited to what the
+merge took. Each device does the same, and writes them as the cleanup of §6.4:
+
+1. Duplicates are merged (§6.2).
+2. The links of each transaction are read from its note again, because the links that came along can name a key that was
+   merged away.
+3. Where two devices changed the same thing, the note decides, with these exceptions:
+
+| One device | The other, before it knew | After the sync |
+|---|---|---|
+| renames "lisbon" to "portugal" with Edit Notes | adds a transaction with `#lisbon` | its note says `#portugal`: the link names the renamed tag, and the note has one word that names nothing |
+| renames it with Unlink | adds a transaction with `#lisbon` | the same: the new transaction wasn't among those that were unlinked |
+| deletes "lisbon" | adds a transaction with `#lisbon` | the word is turned off: a deleted tag doesn't come back by itself |
+| creates "ski" | creates "ski" | one tag (example 9) |
+| edits the note of a transaction | edits it too | the newer version of the row wins, with its words, links and turned-off words as one |
+
+**A device that still has 7.3.0** skips the files of a device with schema 1018 and says so in its sync sheet, until it is
+updated. The updated device goes on reading the files of the old one. What such a file brings can have links without words,
+spaces in names and duplicates, so the transactions and tags that the merge took go through `tidyLabels`. A receipt that
+the old version changed keeps its turned-off words (§5.1). When the old device is updated, it runs its own pass and comes to
+the same result.
+
+**Backups.** Both backup formats are the database, so everything round-trips. Restoring a backup from before schema 1018
+runs the upgrade and the pass (§4.7).
+
+**CSV.** The Notes column carries the words both ways. The switch of the import (TP-31) says how many tags and people the
+file names and how many of them are new.
 
 ### 7.1 Export to Cashew
 
-Cashew has no People, and its screens show no tags either: the tag tables exist only in its data files. The
-export does not try to carry people over:
+Cashew has no People, and its screens show no tags either: the tag tables exist only in its data files.
 
 1. The export step `labelsExportStep` drops `people`, `transaction_to_person_links` and
    `transaction_dismissed_hashtags` with the other tables Cashew lacks, and the delete logs of people go with
-   the log types above 8. Tags and tag links export as they are, as before.
-2. The notes are exported unchanged, so the `#` and `@` words stay in the text, which is where Cashew's
-   users can read them.
-3. The export popup lists the loss (`lostKey`): "People and dismissed # suggestions are not exported. Tags are
-   exported, and the notes keep their #names and @names."
+   the log types above 8. Tags and tag links export as they are.
+2. The notes are exported with their words, which is where Cashew's users can read them. The first item of a receipt gets
+   the receipt's note, as before. Long notes are not cut: Cashew's last public source doesn't check the length either.
+3. The export popup lists the loss (`lostKey`): "People are not exported. Tags are exported, and the notes keep their #names
+   and @names."
 
-A person written as a tag would put `@` names into a tag list that Cashew never shows. Cashcaval's own data
-file keeps people and dismissals ([backup-and-sync.md](backup-and-sync.md)).
+Cashcaval's own data file keeps everything ([backup-and-sync.md](backup-and-sync.md)).
 
 ---
 
@@ -933,9 +963,8 @@ abstract class LabelStore {
 
 The code is in `struct/labels.dart`. `UnsavedLabels` there holds the new tags and people of a page (§4.1).
 `NoteLabels` has one, and `CompositeDraft.unsavedLabels` is the one that a composite's page, its item
-sheets and the receipt review share. A page that keeps item drafts of its own adds a `LabelHolder` to it, which
-says which labels the drafts have and takes a label off them when it is gone. The widgets take a `LabelKind`: `NoteLabelRow`, `LabelFilterRow`,
-`EditLabelsPage`, `EditLabelPopup`, and the entry chips (`UserTagChip` for tags, the same drawing with `@`
+sheets and the receipt review share. A new label lives as long as a note of the page has its word. The
+widgets take a `LabelKind`: `NoteLabelRow`, `LabelFilterRow`, `EditLabelsPage`, `EditLabelPopup`, and the entry chips (`UserTagChip` for tags, the same drawing with `@`
 for people). The parser (§6) and the bulk scan (§6.4) take a sigil and a list of labels.
 
 A person later becoming different (a phone number, an avatar photo, a default account, what is owed to them)
@@ -947,41 +976,62 @@ nothing for tags moves. Where a kind does not use the shared widget, it replaces
 
 ## 9. Code and tests
 
-Code paths are relative to `budget/lib/` and tests to `budget/`.
+Code paths are relative to `budget/lib/` and tests to `budget/`. TP3, TP4 and TP7 are built.
 
 | Part | Code | Tests |
 |---|---|---|
-| TP1 Parser, matcher, search and draft | `struct/hashtags.dart` | `test/hashtags_test.dart` |
+| TP1 Words, names, search and the draft | `struct/hashtags.dart` | `test/hashtags_test.dart` |
 | TP2 Tables, migration, sync, export | `database/tables.dart`, `struct/sharedSync.dart`, `struct/cashewExport.dart` | `test/migration_test.dart`, `test/people_sync_test.dart`, `test/copied_labels_test.dart`, `test/cashew_export_test.dart` |
 | TP3 Shared label layer, the tags and people pages | `struct/labels.dart`, `pages/editLabelsPage.dart`, `pages/editTagsPage.dart`, `pages/editPeoplePage.dart` | `test/labels_pages_test.dart`, `test/tags_test.dart` |
 | TP4 Browsable lists | `widgets/browsableChips.dart`, `widgets/itemPickerSheet.dart`, `widgets/accountPicker.dart`, `widgets/selectCategory.dart`, `widgets/selectChips.dart` | `test/browsable_chips_test.dart`, `test/account_picker_test.dart`, `test/chip_highlight_test.dart` |
 | TP5 Transaction page | `struct/noteLabels.dart`, `widgets/noteLabelWidgets.dart`, `pages/addTransactionPage.dart` | `test/note_labels_test.dart`, `test/note_labels_pages_test.dart`, `test/receipt_review_labels_test.dart` |
-| TP6 Old notes, the CSV switch | `struct/tagsFromNotes.dart`, `pages/tagsFromNotesPage.dart`, `struct/csvNoteLabels.dart`, `widgets/importCSVNoteLabels.dart` | `test/tags_from_notes_test.dart`, `test/tags_from_notes_pages_test.dart` |
+| TP6 Reading old notes, the card, the CSV switch | `struct/labelNotes.dart`, `pages/homePage/homePageLabelsFromNotesCard.dart`, `struct/csvNoteLabels.dart`, `widgets/importCSVNoteLabels.dart` | `test/tidy_labels_test.dart`, `test/labels_from_notes_card_test.dart` |
 | TP7 Filters, chips in lists | `pages/transactionFilters.dart`, `widgets/transactionEntry/transactionEntryTag.dart`, `widgets/transactionEntry/chipLine.dart`, `widgets/transactionsListLayoutSheet.dart` | `test/people_filters_test.dart`, `test/chip_line_test.dart`, `test/label_line_test.dart` |
+| TP8 Renaming and deleting with the notes | `struct/labelNotes.dart`, `pages/editLabelsPage.dart` | `test/rename_labels_test.dart` |
+| TP9 Several transactions at once | `widgets/selectedTransactionsAppBar.dart`, `pages/bulkLabelsSheet.dart` | `test/bulk_labels_test.dart` |
+
+**One pull request** brings TP1, TP2, TP5, TP6, TP8 and TP9, with a commit for each. They can't be released apart: the page
+relies on names and notes that the pass has put in order, and the pass relies on the page not to undo it. `main` stays
+ready for a release before and after it.
+
+The tests cover, besides the rules above:
+
+- **The tables of §6.3**, and random notes: taking a word out or renaming it leaves all other words as they were.
+- **The reinstall of §3**, in both orders: the sync before the pass, and after it.
+- **Two devices** that create, rename, merge, delete and turn off while they are offline, and the table of §7 row by row.
+  Syncing once more changes nothing.
+- **A device on 7.3.0** whose file has links without words, duplicates and names with spaces.
+- **A pass that is cut off** after each page and before the last step, then runs again, and a pass that runs twice.
+- **The round trip** of a backup, a Cashew file, a CSV file and Export to Cashew, with a note of more than 2,000 characters.
+- **Full notes**: each row of §4.10, and a longer old note that is opened, edited and saved.
+- **The page** at text scale 1.0 and 1.5 on a 360 dp wide screen.
+- **A large database** of 100,000 transactions, for the time of the pass. The numbers go into the pull request.
 
 ---
 
 ## 10. Privacy
 
-Tags, people, dismissals and the offer's flag stay on the device and in the user's own Drive like other
-Cashcaval data. A person's name is personal data about somebody else: it appears in the database and in
-backups, in the export only as text in the notes, and nowhere else. Nothing here uses a network service or Gemini.
+Tags, people and turned-off words stay on the device and in the user's own storage like other Cashcaval data. A person's
+name is personal data about somebody else: it appears in the database, in the notes and in backups, in exports as text in
+the notes, and nowhere else. Nothing here uses a network service or AI.
 
 ## 11. Risks
 
 | Risk | Effect | Mitigation |
 |---|---|---|
-| A `#` or `@` in a machine-made note | Wrong tags | Machine sources never parse (§4.3); the bulk scan matches only what the user ticks |
-| The bulk action relinks a tag the user once removed, with the text still in the note | Tags back that the user did not want | Preview and review list before anything is written; Undo; the safety snapshot |
-| Prefix tags while typing | A tag named "k" selected at `#k` | The token under the caret is never applied |
-| Tag names with spaces matched too eagerly | `#road trip` takes "road trip" when the user meant "road" and the word trip | The longest match is shown at once as a chip; unselecting dismisses it and keeps the text |
-| Two tags differing only by case | An unpredictable match | The lower `order` wins; the editor refuses new duplicates |
-| A big bulk run | A large upload | Only changed rows are written; the work is chunked and can be cancelled |
-| Dismissals out of step with the note after a sync | A tag reappears or stays off | They travel in the same unit as the note and the links |
+| The pass writes into many notes | A user finds words in notes that they didn't write | Only tags that the transaction already had are written, at the end of the note; the card counts them; the `pre-upgrade-…` snapshot is the way back |
+| A `#word` or `@word` in an old note that was no tag (`#1fan`, `@home`) | An unwanted tag | Deleting it with Unlink leaves the text and turns the words off, in one step |
+| A tag that was renamed in 7.3.0 and whose old word is still in the notes | The pass makes a tag of the old word too, next to the renamed one | Nothing is lost: the transactions have both. Guessing which word is an old name could overwrite text that isn't one |
+| A tag that was deleted in 7.3.0 and whose word is still in the notes | The pass makes it again | Its key was random, so nothing says which word it was. Deleting it again settles it for good |
+| Merging two tags that were meant to be different ("Mom & Dad", "Mom Dad"; "café", "cafe") | One tag instead of two | They would be typed the same way; the snapshot is the way back |
+| Prefix tags while typing | A tag named "k" at `#k` | The word under the caret is never applied |
+| Typed words create tags with typing mistakes | Tags such as "pebble_buger" | The suggestion bar offers the right one while typing; a new tag is stored only with the transaction; the chip shows it at once |
+| A code path writes a link or a note by itself | A link without its word | One place writes both (§5.3), and a test looks for other writers in the source |
+| The pass on a very large database | A slow first start | Only notes with a word or a tag are read, in pages of 500, with progress on the start screen |
+| A note is full | A tag can't be added, or is lost by the pass | The limit is four times the old one; every path says what it did (§4.10); no text is cut |
+| Turned-off words out of step with the note after a sync | A tag appears or stays off | They travel in the same unit as the note and the links |
 | The chevron box on every list | More UI on small phones | It shows from 4 items, takes 40 dp, and replaces the end of the row nowhere else |
 | People in an export | Cashew has no people, so their links are lost | The notes keep the `@name` text; the popup says so |
-| A `@word` in an old note that is no name (`@home`) | An unwanted person, created without an offer | Only a word with a letter that starts a word outside links counts; deleting a person is one tap on the People page; the `pre-upgrade-…` snapshot is the way back |
-| The people pass on a very large database | A slow first start | The SQL filter reads only notes with `@`, in chunks of 500; the loading screen stays up, and an interrupted pass resumes |
 
 ## 12. Questions and decisions
 
@@ -990,57 +1040,62 @@ backups, in the export only as text in the notes, and nowhere else. Nothing here
 1. **People in Export to Cashew [TP2].** **Decision:** people are not exported, and neither are tags
    made from them. The notes keep their `#` and `@` text, and the export popup lists the loss (§7.1). Cashew
    shows no tags, so tags and their links keep exporting as they are.
-2. **Which new names the tag offer creates [TP6].** **Decision:** a new tag is offered when
-   it appears in at least 2 transactions, and is ticked by default; links to existing ones are ticked; single
-   use is ignored. Everything can be unticked in the review list. People are not offered: the update reads
-   them by itself (question 18).
-3. **When the chevron box shows [TP4].** **Decision:** from 4 items for every list (the account row
-   already shows it above 3), always for tags and people; categories from 8.
+2. **Which words of old notes make tags [TP6].** **Decision:** all that count (§6.1), also one that is used once, without
+   asking. A flow with a preview was one more thing to go through, and the second run of it doubled the tags.
+3. **When the chevron box shows [TP4].** **Decision:** from 4 items for every list, always for tags and people; categories
+   from 8.
 4. **Search in Select account [TP4].** **Decision:** shown from 6 accounts, in every use of the
    sheet; below that the list is short enough to scan.
 5. **Search focus [TP4].** **Decision:** the tag and people lists focus the search field on opening;
    the account and filter lists do not, so the keyboard does not hide a short list.
-6. **Dismissals in sync [TP2].** **Decision:** they travel with the transaction row, like tag links, so
+6. **Turned-off words in sync [TP2].** **Decision:** they travel with the transaction row, like tag links, so
    no new log type is needed and a newer remote row replaces them as one unit.
 7. **Tags row order [TP5].** **Decision:** selected first, then the most recently used, then the rest; the
    other lists keep their order and scroll to the selection.
 8. **Hiding People [TP3].** **Decision** (not built)**:** a setting, on by default, in More › People. Off
    hides the row, the page's tile and the `@` parsing, and keeps the data.
-9. **Undo after a restart [TP6].** **Decision:** Undo covers the session; the `pre-tags-…` safety snapshot is the way back
-   afterwards. A persistent journal would store up to a link per row.
-10. **Duplicate names [TP3].** **Decision:** the editor refuses a name equal to another's ignoring case;
-    existing duplicates are left alone and resolved by `order`.
-11. **Diacritics [TP1].** **Decision:** an exact case-folded match first; a diacritics-free match only
-    when exactly one tag qualifies.
-12. **`_` as a space [TP1].** **Decision:** yes, in hashtags only, so tags with spaces can be typed
-    without spaces. Names are inserted with their spaces by the suggestion bar.
-13. **Imports [TP6].** **Decision:** a CSV switch (on when any row would link an existing tag or person,
-    with the count); external accounts, notifications and receipt scans never parse.
-14. **Archived tags in notes [TP1].** **Decision:** a chip offers them; they are never selected without a tap.
+9. **Undoing the pass [TP6].** **Decision:** no undo. The safety snapshot is the way back.
+10. **Duplicate names [TP2].** **Decision:** there are none. Every path finds the existing tag or merges (§6.2). Of two
+    colours or icons, the newest stays, and equal ones are settled by the key.
+11. **Accents [TP1].** **Decision:** they don't make another name: "café" and "cafe" are one. Phones often write without
+    them, and typing must not create a second tag.
+12. **Characters of a name [TP1].** **Decision:** letters, digits, `_`, and `-` or `'` inside: what can be typed after a
+    `#`. So no spaces, none of `# @ [ ] { }`, and no other punctuation either. With "B&B" or "food/drink" as names, the
+    reading would have to run up to the next space, and "#lunch,with Dan" would make the tag "lunch,with".
+13. **Imports [TP6].** **Decision:** a CSV switch, on by default, that also creates; external accounts, notifications and
+    receipt scans never make tags, and their words are turned off.
+14. **Archived tags in notes [TP1].** **Decision:** typing the word selects the tag, and it stays archived. The word would
+    otherwise be the only one that isn't what it says, and a second tag of that name can't be made.
 15. **"Summary" filters [TP7].** **Decision:** the filter sheet of Transactions search, Calendar and account
     details. It is the filter UI of the all-transactions summary page too, so one change covers them.
 16. **Categories strip [TP4].** **Decision:** gets the box from 8 categories; its sheet nests subcategories
     (the nesting is not built).
-17. **Composite items [TP5].** **Decision:** the composite note's hashtags become shared tags and people of
-    every item; an item's note affects that item only.
-18. **Existing `@names` [TP6].** **Decision:** `@` people and `#` tags do not mix. The first migration or
-    upgrade reads the `@names` of existing notes and adds them as people automatically (§4.7, §6.4). Tags
-    that happen to be named "@name" stay tags; nothing converts them.
-19. **Numbering [TP2].** **Decision:** schema version 1005 and log type 26.
-20. **First character of a name [TP1].** **Decision:** a tag or person name starts with a letter or a number,
-    in any script, and nothing else. The editors refuse other starts, the list offers no create row for them,
-    and the parser reads no token that starts with a symbol (§6.1). Old names that start with a symbol keep
-    working and are checked only when changed.
-21. **When a new tag is created [TP5].** **Decision:** with the transaction, not with the tap that made it,
-    so a tag accepted by mistake needs no deleting. A tag that saved transactions use can't be deleted from a
+17. **Items of a receipt [TP5].** **Decision:** the words of the receipt's note count for every item; an item's note counts
+    for that item only. In an item's sheet, the receipt's tags are fixed.
+18. **`@names` and `#names` [TP6].** **Decision:** people and tags do not mix. A tag that is named "@dan" in old data becomes
+    the tag "dan".
+19. **Numbering [TP2].** **Decision:** schema versions 1005 and 1018, and log type 26.
+20. **First character of a name [TP1].** **Decision:** a letter or a number, in any script, and nothing else.
+21. **When a new tag is created [TP5].** **Decision:** with the transaction, not with the word or the tap that made it,
+    so a typing mistake leaves no tag behind. A tag that saved transactions use can't be deleted from a
     transaction, only from the Tags page.
+22. **Tags without a word in the note [TP5].** **Decision:** there are none. A chip writes and removes the word, and the pass
+    writes the missing ones.
+23. **Room in the note [TP2].** **Decision:** 2,000 characters, and every path handles a full note (§4.10). At 500, many
+    old notes would have no room for the words of their tags.
+24. **Which text stays when a chip is turned off [TP5].** **Decision:** what the user typed by hand since the page was
+    opened. A word from an earlier visit is removed like any other, so nothing has to store who wrote it.
+25. **Renaming a tag [TP8].** **Decision:** asks for Edit Notes or Unlink, and Cancel keeps the name.
+26. **Deleting a tag [TP8].** **Decision:** the same two choices. With both, no later edit of the note brings the tag back.
+27. **Several transactions [TP9].** **Decision:** Set Note has the tags and people of the page, and the edit sheet has Tags
+    and People to add and remove them.
+28. **Icons [TP3].** **Decision:** the archive box archives, and the eye shows and hides, on every page with such rows.
 
 ## 13. Out of scope
 
 - Tag suggestions from the selected category (the existing note in `addTransactionPage.dart`).
 - Amounts owed to a person, a person's contact details or avatar; the hook is §8.
-- Hierarchical tags (`#trip/rome`) and renaming a tag inside the notes.
-- Rewriting notes when a tag is renamed.
-- Parsing notes of external rows, notifications or Gemini output.
-- Gemini suggestions of tags.
-- A tag column in the CSV export.
+- Hierarchical tags (`#trip/rome`).
+- Merging two tags with different names, by renaming one to the other or otherwise.
+- Tags from external rows, notifications or AI output, and AI suggestions of tags.
+- Tag and people columns in the CSV export: the notes carry them.
