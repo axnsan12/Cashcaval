@@ -178,7 +178,9 @@ merges, and clocks up to a day apart. All 1,500 runs ended with the same data on
 `test/row_versions_test.dart` does the same with the app's own merge.
 
 The merge applies everything in one transaction. A row that changed on this device while the merge was
-reading keeps its change, and the sync merges the same file again to compare it.
+reading keeps its change, and the sync merges the same file again to compare it. A change that the user makes waits until
+the transaction ends, so the merge writes each row once and sends the rows to the database in batches of 500
+(`rowsPerBatch`). Between two batches, the app can draw.
 
 What stays as it is:
 
@@ -737,7 +739,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/test/`.
 
 | Part | Code | Tests |
 |---|---|---|
-| Row versions and the merge (§5.1, §5.2) | `database/rowVersions.dart`, `struct/sharedSync.dart`, `struct/syncRegistry.dart` | `row_versions_test.dart`, `shared_sync_test.dart`, `sync_registry_test.dart` |
+| Row versions and the merge (§5.1, §5.2) | `database/rowVersions.dart`, `struct/sharedSync.dart`, `struct/syncRegistry.dart` | `row_versions_test.dart`, `shared_sync_test.dart`, `sync_registry_test.dart`, `merge_writes_test.dart` |
 | Files and protocol (§5.3, §5.4) | `struct/sync/syncFile.dart`, `struct/sync/syncState.dart`, `struct/sync/deviceSync.dart` | `sync_file_test.dart`, `device_sync_test.dart` |
 | Storages (§6) | `struct/storage/fileStorage.dart`, `struct/storage/webDavStorage.dart`, `struct/storage/driveFileStorage.dart` | `webdav_storage_test.dart`, `cloud_backups_test.dart` |
 | Sync on a storage | `struct/sync/driveSyncStorage.dart` and `struct/sync/folderSyncStorage.dart` behind `struct/sync/syncStorage.dart` | `sync_file_test.dart`, `webdav_sync_test.dart` |

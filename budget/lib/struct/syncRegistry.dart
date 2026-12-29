@@ -1,5 +1,6 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/repeatDay.dart';
+import 'package:collection/collection.dart' show ListExtensions;
 import 'package:drift/drift.dart';
 
 // A foreign key of a synced table that points at a row of another synced table, which comes earlier in the registry. A
@@ -320,37 +321,51 @@ final SyncParent _externalTransactionParent =
 String _quoted(String identifier) =>
     '"' + identifier.replaceAll('"', '""') + '"';
 
+// How many rows a merge hands to the database at once. The app can't draw a frame while it puts a batch together, so
+// a large merge writes many small ones.
+const int rowsPerBatch = 500;
+
 // Inserts rows as they are into `table`. A row whose primary key exists already replaces the local row,
 // or is skipped when `replace` is false. The rows come from another database of the same schema, so
-// their values are already in storage form.
+// their values are already in storage form. They all have the same columns.
 Future<void> insertRawRows(
   DatabaseConnectionUser db,
   String table,
   List<Map<String, dynamic>> rows, {
   bool replace = true,
 }) async {
-  for (Map<String, dynamic> row in rows) {
-    List<String> columns = row.keys.toList();
-    await db.customStatement(
+  if (rows.isEmpty) return;
+  List<String> columns = rows.first.keys.toList();
+  String sql =
       (replace ? 'INSERT OR REPLACE INTO ' : 'INSERT OR IGNORE INTO ') +
-          _quoted(table) +
-          ' (' +
-          columns.map(_quoted).join(", ") +
-          ') VALUES (' +
-          List.filled(columns.length, "?").join(", ") +
-          ')',
-      [for (String column in columns) row[column]],
-    );
+      _quoted(table) +
+      ' (' +
+      columns.map(_quoted).join(", ") +
+      ') VALUES (' +
+      List.filled(columns.length, "?").join(", ") +
+      ')';
+  for (List<Map<String, dynamic>> part in rows.slices(rowsPerBatch)) {
+    await db.batch((batch) {
+      for (Map<String, dynamic> row in part) {
+        batch.customStatement(sql, [for (String column in columns) row[column]]);
+      }
+    });
   }
 }
 
-// Deletes a row of a generic table.
-Future<void> deleteGenericRow(
+// Deletes rows of a generic table.
+Future<void> deleteGenericRows(
   DatabaseConnectionUser db,
   SyncedTable table,
-  String primaryKey,
-) => db.customUpdate(
-  'DELETE FROM ${_quoted(table.name)} WHERE ${_quoted(table.primaryKey)} = ?',
-  variables: [Variable(primaryKey)],
-  updateKind: UpdateKind.delete,
-);
+  List<String> primaryKeys,
+) async {
+  if (primaryKeys.isEmpty) return;
+  await db.batch((batch) {
+    for (String primaryKey in primaryKeys) {
+      batch.customStatement(
+        'DELETE FROM ${_quoted(table.name)} WHERE ${_quoted(table.primaryKey)} = ?',
+        [primaryKey],
+      );
+    }
+  });
+}

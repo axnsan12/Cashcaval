@@ -359,9 +359,7 @@ Future<MergeResult> mergeSharedDatabase(
           deletes[synced]!.where((pk) => isTaken(synced, pk)).toList();
       if (newerRows.isEmpty && deletedPks.isEmpty) continue;
       await insertRawRows(local, synced.name, newerRows);
-      for (String pk in deletedPks) {
-        await deleteGenericRow(local, synced, pk);
-      }
+      await deleteGenericRows(local, synced, deletedPks);
       appliedChanges += newerRows.length + deletedPks.length;
       changedTables.add(synced.name);
     }

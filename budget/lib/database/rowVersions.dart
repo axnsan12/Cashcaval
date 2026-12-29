@@ -1,5 +1,6 @@
 import 'package:budget/struct/databaseGlobal.dart' show uuid;
 import 'package:budget/struct/syncRegistry.dart';
+import 'package:collection/collection.dart' show IterableExtension;
 import 'package:drift/drift.dart';
 import 'package:sqlite3/common.dart' show CommonDatabase, Row;
 
@@ -257,24 +258,26 @@ Future<void> writeRowVersions(
   Map<String, Map<String, RowVersion>> versions, {
   bool unsent = false,
 }) async {
-  await db.batch((batch) {
-    for (MapEntry<String, Map<String, RowVersion>> table in versions.entries) {
-      for (MapEntry<String, RowVersion> row in table.value.entries) {
-        batch.customStatement(
-          "INSERT OR REPLACE INTO row_versions (synced_table, row_pk, changed_at, origin, deleted, unsent) "
-          "VALUES (?, ?, ?, ?, ?, ?)",
-          [
-            table.key,
-            row.key,
-            row.value.changedAt,
-            row.value.origin,
-            row.value.deleted ? 1 : 0,
-            unsent ? 1 : 0,
-          ],
-        );
-      }
+  for (MapEntry<String, Map<String, RowVersion>> table in versions.entries) {
+    for (List<MapEntry<String, RowVersion>> part in table.value.entries.slices(rowsPerBatch)) {
+      await db.batch((batch) {
+        for (MapEntry<String, RowVersion> row in part) {
+          batch.customStatement(
+            "INSERT OR REPLACE INTO row_versions (synced_table, row_pk, changed_at, origin, deleted, unsent) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            [
+              table.key,
+              row.key,
+              row.value.changedAt,
+              row.value.origin,
+              row.value.deleted ? 1 : 0,
+              unsent ? 1 : 0,
+            ],
+          );
+        }
+      });
     }
-  });
+  }
 }
 
 // Whether this device made a change that it hasn't sent yet.

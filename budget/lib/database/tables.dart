@@ -20,6 +20,7 @@ import 'package:budget/struct/categoryMerge.dart';
 import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, totalsFollowItems;
 import 'package:budget/struct/depositsCategory.dart' show depositsCategoryPk;
+import 'package:budget/struct/syncRegistry.dart' show rowsPerBatch;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/syncClient.dart';
 import 'package:budget/struct/labelNotes.dart'
@@ -42,7 +43,7 @@ export 'package:budget/database/externalAccountsDao.dart';
 import 'dart:convert';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/external/slateKeys.dart' show firstSlatePrefix;
-import 'package:collection/collection.dart' show ListEquality, MapEquality;
+import 'package:collection/collection.dart' show ListEquality, ListExtensions, MapEquality;
 import 'package:flutter/foundation.dart';
 import 'schema_versions.dart';
 import 'package:budget/database/bankRowSql.dart';
@@ -4690,29 +4691,33 @@ class FinanceDatabase extends _$FinanceDatabase {
     syncLogs.sort(
         (a, b) => a.transactionDateTime!.compareTo(b.transactionDateTime!));
 
-    await batch((batch) {
-      for (SyncLog syncLog in syncLogs) {
-        if (syncLog.deleteLogType != null) {
-          print("Sync Log: Deleting " +
-              syncLog.deleteLogType.toString() +
-              " " +
-              syncLog.pk.toString());
-        } else if (syncLog.updateLogType != null) {
-          String name = "";
-          try {
-            name = syncLog.itemToUpdate?.title;
-          } catch (e) {}
-          try {
-            name = syncLog.itemToUpdate?.name;
-          } catch (e) {}
-          print(
-            "Sync Log: Creating " +
-                syncLog.updateLogType.toString() +
-                " " +
-                name,
-          );
-        }
+    Future<void> write(List<SyncLog> syncLogs) => batch((batch) {
+      // The other device's tags, people and dismissed hashtags of a transaction replace the local ones. A single
+      // statement deletes those of all the transactions.
+      List<String> transactionsWith(Object? Function(SyncLog log) rows) => [
+            for (SyncLog log in syncLogs)
+              if (log.updateLogType == UpdateLogType.Transaction &&
+                  rows(log) != null)
+                log.pk
+          ];
+      List<String> withTags = transactionsWith((log) => log.tagPks);
+      if (withTags.isNotEmpty) {
+        batch.deleteWhere(transactionToTagLinks,
+            (tbl) => tbl.transactionPk.isIn(withTags));
+      }
+      List<String> withPeople = transactionsWith((log) => log.personPks);
+      if (withPeople.isNotEmpty) {
+        batch.deleteWhere(transactionToPersonLinks,
+            (tbl) => tbl.transactionPk.isIn(withPeople));
+      }
+      List<String> withDismissed =
+          transactionsWith((log) => log.dismissedHashtags);
+      if (withDismissed.isNotEmpty) {
+        batch.deleteWhere(transactionDismissedHashtags,
+            (tbl) => tbl.transactionPk.isIn(withDismissed));
+      }
 
+      for (SyncLog syncLog in syncLogs) {
         if (syncLog.deleteLogType == DeleteLogType.TransactionWallet) {
           batch.deleteWhere(
             wallets,
@@ -4765,69 +4770,21 @@ class FinanceDatabase extends _$FinanceDatabase {
                 tbl.objectivePk.equals(syncLog.pk),
           );
         } else if (syncLog.updateLogType == UpdateLogType.TransactionWallet) {
-          batch.update(
-            wallets,
-            syncLog.itemToUpdate,
-            where: (tbl) =>
-                tbl.walletPk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
-          );
           batch.insert(wallets, syncLog.itemToUpdate,
               mode: InsertMode.insertOrReplace);
         } else if (syncLog.updateLogType == UpdateLogType.TransactionCategory) {
-          batch.update(
-            categories,
-            syncLog.itemToUpdate,
-            where: (tbl) =>
-                tbl.categoryPk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
-          );
           batch.insert(categories, syncLog.itemToUpdate,
               mode: InsertMode.insertOrReplace);
         } else if (syncLog.updateLogType == UpdateLogType.Budget) {
-          batch.update(
-            budgets,
-            syncLog.itemToUpdate,
-            where: (tbl) =>
-                tbl.budgetPk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
-          );
           batch.insert(budgets, syncLog.itemToUpdate,
               mode: InsertMode.insertOrReplace);
         } else if (syncLog.updateLogType == UpdateLogType.CategoryBudgetLimit) {
-          batch.update(
-            categoryBudgetLimits,
-            syncLog.itemToUpdate,
-            where: (tbl) =>
-                tbl.categoryLimitPk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
-          );
           batch.insert(categoryBudgetLimits, syncLog.itemToUpdate,
               mode: InsertMode.insertOrReplace);
         } else if (syncLog.updateLogType == UpdateLogType.Transaction) {
-          batch.update(
-            transactions,
-            syncLog.itemToUpdate,
-            where: (tbl) =>
-                tbl.transactionPk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
-          );
           batch.insert(transactions, syncLog.itemToUpdate,
               mode: InsertMode.insertOrReplace);
-          // The other device's tags of this transaction replace the local ones.
           if (syncLog.tagPks != null) {
-            batch.deleteWhere(transactionToTagLinks,
-                (tbl) => tbl.transactionPk.equals(syncLog.pk));
             batch.insertAll(
               transactionToTagLinks,
               [
@@ -4838,10 +4795,7 @@ class FinanceDatabase extends _$FinanceDatabase {
               mode: InsertMode.insertOrIgnore,
             );
           }
-          // The same for the people and the dismissed hashtags.
           if (syncLog.personPks != null) {
-            batch.deleteWhere(transactionToPersonLinks,
-                (tbl) => tbl.transactionPk.equals(syncLog.pk));
             batch.insertAll(
               transactionToPersonLinks,
               [
@@ -4854,8 +4808,6 @@ class FinanceDatabase extends _$FinanceDatabase {
             );
           }
           if (syncLog.dismissedHashtags != null) {
-            batch.deleteWhere(transactionDismissedHashtags,
-                (tbl) => tbl.transactionPk.equals(syncLog.pk));
             batch.insertAll(
               transactionDismissedHashtags,
               [
@@ -4873,32 +4825,17 @@ class FinanceDatabase extends _$FinanceDatabase {
               mode: InsertMode.insertOrReplace);
         } else if (syncLog.updateLogType ==
             UpdateLogType.TransactionAssociatedTitle) {
-          batch.update(
-            associatedTitles,
-            syncLog.itemToUpdate,
-            where: (tbl) =>
-                tbl.associatedTitlePk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
-          );
           batch.insert(associatedTitles, syncLog.itemToUpdate,
               mode: InsertMode.insertOrReplace);
         } else if (syncLog.updateLogType == UpdateLogType.Objective) {
-          batch.update(
-            objectives,
-            syncLog.itemToUpdate,
-            where: (tbl) =>
-                tbl.objectivePk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
-          );
           batch.insert(objectives, syncLog.itemToUpdate,
               mode: InsertMode.insertOrReplace);
         }
       }
     });
+    for (List<SyncLog> part in syncLogs.slices(rowsPerBatch)) {
+      await write(part);
+    }
     await deleteOrphanTagLinks();
     return true;
   }
