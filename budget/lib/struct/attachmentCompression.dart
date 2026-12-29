@@ -164,12 +164,11 @@ img.Decoder? stillPhotoDecoder(Uint8List bytes) {
 
 bool isCompressiblePhoto(Uint8List bytes) => stillPhotoDecoder(bytes) != null;
 
-// The largest factor a JPEG can be scaled down by while it is decoded, so its shorter side stays at
-// least maxSide.
-int jpegDecodeScale(int width, int height, int maxSide) {
-  int shortSide = min(width, height);
+// The largest factor a JPEG can be scaled down by while it is decoded, so a side of it stays at least
+// `needed` pixels long.
+int jpegDecodeScale(int side, int needed) {
   for (int scale in [8, 4, 2]) {
-    if ((shortSide / scale).ceil() >= maxSide) return scale;
+    if ((side / scale).ceil() >= needed) return scale;
   }
   return 1;
 }
@@ -215,8 +214,8 @@ ScaledPhoto? scalePhoto(Uint8List bytes,
       img.DecodeInfo? info = img.JpegDecoder().startDecode(bytes);
       int scale = 1;
       if (info != null) {
-        scale = jpegDecodeScale(info.width, info.height, maxSide);
         sourceShortSide = min(info.width, info.height);
+        scale = jpegDecodeScale(sourceShortSide, maxSide);
       }
       decoded = img.JpegDecoder(scale: scale).decode(bytes);
     } else {

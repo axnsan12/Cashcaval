@@ -831,6 +831,17 @@ void main() {
       expect(prepared.size, lessThan(original.length));
     });
 
+    test('decodes a large JPEG at a smaller scale that is still enough for the photo it sends', () {
+      Uint8List photo = img.encodeJpg(img.Image(width: 6600, height: 200), quality: 50);
+      expect(decodeReceiptPhoto(photo)!.width, 1650);
+      expect(prepareReceiptImage(photo, name: "receipt-1.jpg").width, 1600);
+      Uint8List tall = img.encodeJpg(img.Image(width: 200, height: 3000), quality: 50);
+      expect(decodeReceiptPhoto(tall)!.height, 3000);
+      // Other formats have no such step.
+      Uint8List png = img.encodePng(img.Image(width: 6600, height: 200));
+      expect(decodeReceiptPhoto(png)!.width, 6600);
+    });
+
     test('keeps a small photo at its size, refuses bytes that are not an image, and sends a PDF as it is', () async {
       img.Image photo = img.Image(width: 800, height: 1200);
       AiAttachment small =

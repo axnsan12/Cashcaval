@@ -154,11 +154,11 @@ void main() {
 
     test('decodes a large JPEG at a smaller scale that still covers the cap',
         () {
-      expect(jpegDecodeScale(4000, 3000, 1080), 2);
-      expect(jpegDecodeScale(8000, 6000, 720), 8);
-      expect(jpegDecodeScale(2000, 1500, 1080), 1);
-      expect(jpegDecodeScale(4320, 2160, 1080), 2);
-      expect(jpegDecodeScale(1000, 800, 1080), 1);
+      expect(jpegDecodeScale(3000, 1080), 2);
+      expect(jpegDecodeScale(6000, 720), 8);
+      expect(jpegDecodeScale(1500, 1080), 1);
+      expect(jpegDecodeScale(2160, 1080), 2);
+      expect(jpegDecodeScale(800, 1080), 1);
     });
   });
 

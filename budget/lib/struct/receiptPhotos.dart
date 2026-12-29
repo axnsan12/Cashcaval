@@ -161,13 +161,25 @@ Future<List<PickedReceiptFile>> Function() lostReceiptFilesReader =
 Future<List<PickedReceiptFile>> Function(ReceiptPhotoSource source)
     receiptFilesPicker = pickReceiptFiles;
 
+// Decodes a photo. A JPEG is scaled down on the way, as far as receiptPhotoMaxSide allows, because a decoded
+// photo takes three bytes for each of its pixels.
+@visibleForTesting
+img.Image? decodeReceiptPhoto(Uint8List bytes) {
+  img.JpegDecoder jpeg = img.JpegDecoder();
+  if (!jpeg.isValidFile(bytes)) return img.decodeImage(bytes);
+  img.DecodeInfo? info = jpeg.startDecode(bytes);
+  if (info == null) return null;
+  int scale = jpegDecodeScale(max(info.width, info.height), receiptPhotoMaxSide);
+  return img.JpegDecoder(scale: scale).decode(bytes);
+}
+
 // Prepares one photo for Gemini: turned upright by its EXIF orientation, scaled so its long side is
 // at most receiptPhotoMaxSide, and encoded again as a JPEG without the EXIF block, so the location and
 // the device stay on the phone. Throws a ReceiptPhotoException when the bytes are not an image.
 AiAttachment prepareReceiptImage(Uint8List bytes, {required String name}) {
   img.Image? decoded;
   try {
-    decoded = img.decodeImage(bytes);
+    decoded = decodeReceiptPhoto(bytes);
   } catch (e) {
     decoded = null;
   }
