@@ -472,20 +472,6 @@ void main() {
     });
   });
 
-  test('a long list shows five items until one is added or the others are asked for', () {
-    List<CompositeItemDraft> many(int count) => [for (int i = 0; i < count; i++) item("$i", -1)];
-    edit(many(6));
-    expect(items.shownCount, 6);
-    edit(many(18));
-    expect(items.shownCount, 5);
-    items.unfold();
-    expect(items.shownCount, 18);
-    items.tookReceipt();
-    expect(items.shownCount, 5);
-    items.add(item("last", -1));
-    expect(items.shownCount, 19);
-  });
-
   group('saving', () {
     late FinanceDatabase db;
     setUp(() async {
@@ -513,7 +499,7 @@ void main() {
       List<Object?> shown = [for (CompositeItemDraft i in items.draft.items) itemSignature(i)];
       await items.save(db);
       expect([for (CompositeItemDraft i in items.draft.items) itemSignature(i)], shown);
-      expect((items.shownCount, items.draft.notItemized), (2, -70.9));
+      expect((items.draft.items.length, items.draft.notItemized), (2, -70.9));
     });
 
     test('a single item leaves a plain transaction with the title of the page', () async {

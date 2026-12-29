@@ -8,7 +8,6 @@ import 'package:budget/struct/transactionLinks.dart' show MoneyBack;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionItems/itemRows.dart';
-import 'package:budget/widgets/viewAllTransactionsButton.dart' show LowKeyButton;
 import 'package:budget/widgets/watchAllWallets.dart' show allLinksOf;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -72,7 +71,6 @@ class TransactionItemsBox extends StatelessWidget {
     String? budgetPk = items.budget.pk;
     String? goalPk = items.goal.pk;
     String? sharedMainKey = items.sharedMainKey;
-    int hidden = draft.items.length - items.shownCount;
     return Container(
       margin: const EdgeInsetsDirectional.symmetric(horizontal: 13),
       decoration: BoxDecoration(
@@ -120,7 +118,7 @@ class TransactionItemsBox extends StatelessWidget {
             buildDefaultDragHandles: false,
             onReorderItem: items.move,
             children: [
-              for (int i = 0; i < items.shownCount; i++)
+              for (int i = 0; i < draft.items.length; i++)
                 TransactionItemRow(
                   key: ValueKey("item-$i-${draft.items[i].transactionPk}"),
                   index: i,
@@ -148,14 +146,6 @@ class TransactionItemsBox extends StatelessWidget {
                 ),
             ],
           ),
-          if (hidden > 0)
-            Center(
-              child: LowKeyButton(
-                key: const ValueKey("show-more-items"),
-                onTap: items.unfold,
-                text: "show-n-more".tr(args: [hidden.toString()]),
-              ),
-            ),
           if (notItemized != 0)
             NotItemizedRow(
               amount: notItemized,

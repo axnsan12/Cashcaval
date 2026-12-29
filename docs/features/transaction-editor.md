@@ -135,8 +135,7 @@ down. The page scrolls until the box is in view. Nothing is saved.
 - Its two buttons read "Add" and "Scan" and stand side by side.
 - An item shows a chip for a budget, a goal, a tag, a person or a link that the page doesn't show (TE-09), as it does
   for a category. What all items have shows on the page alone. The "Not itemized" line shows the same chips.
-- **A long list folds.** With more than six items, the box shows five and "Show 13 More" (TE-08). It unfolds with a tap,
-  and by itself when an item is added.
+- **All items show,** however many there are. TE-08 folds a long list.
 
 ### 3.4 The rest of the page with items (TE-04)
 
@@ -405,8 +404,8 @@ What `addTransactionPage.dart` has for the items:
    under a second name, and it changed the amount of an item that a user had added without a name.
 9. **An item needs a name.** The item without one is then always what is not itemized, and the database needs no mark
    for it.
-10. **A long list folds** from seven items on (TE-08). Otherwise the note and the tags of a scanned receipt are a few
-    screens down.
+10. **The box shows all items,** as an expanded transaction does in the list. TE-08 shows five of a long list and a
+    button for the others.
 
 ## 12. Out of scope
 

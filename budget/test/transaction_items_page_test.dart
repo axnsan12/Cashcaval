@@ -568,7 +568,7 @@ void main() {
     expect(await rows(tester), hasLength(1));
   });
 
-  testWidgets('a long receipt folds, and the note stays near', (tester) async {
+  testWidgets('a long receipt shows all of its items', (tester) async {
     await seed(tester);
     Transaction before = await shop(tester);
     await pumpAndOpen(tester, (context) => openSplitEditor(context, before));
@@ -578,8 +578,6 @@ void main() {
     }
     tester.widget<TransactionItemsBox>(find.byType(TransactionItemsBox)).items.tookReceipt();
     await settle(tester);
-    expect(find.byType(TransactionItemRow), findsNWidgets(5));
-    await tapAndSettle(tester, find.text("Show 4 More"));
     expect(find.byType(TransactionItemRow), findsNWidgets(9));
     expect(appStateSettings["selectedWalletPk"], "card");
   });

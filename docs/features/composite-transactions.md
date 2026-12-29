@@ -287,7 +287,6 @@ What is particular to a composite:
    - When Keep Total is on and the items do not add up, a
      "Not itemized" line shows the difference with its category; a tap picks another one. Amber when negative ("Items are
      0.50 more than the total").
-   - With more than six items, five show, and "Show 13 More" shows the others.
    - Under the rows: "Add" and "Scan".
 5. The note is the composite's, and so are the links to attachments in it.
 6. The bottom button is disabled with a reason while an expense or

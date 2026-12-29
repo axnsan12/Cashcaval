@@ -183,7 +183,6 @@ class TransactionItems extends ChangeNotifier {
   void add(CompositeItemDraft item) {
     _shareWithOpenAmount();
     draft.items.add(item);
-    _unfolded = true;
     notifyListeners();
   }
 
@@ -208,17 +207,6 @@ class TransactionItems extends ChangeNotifier {
   // Shows the items that a receipt scan has put in the draft.
   void tookReceipt() {
     _totalBeforeOff = null;
-    _unfolded = false;
-    notifyListeners();
-  }
-
-  // A box with more than six items shows five of them until the user asks for the others, or adds one.
-  bool _unfolded = false;
-  int get shownCount =>
-      _unfolded || draft.items.length <= 6 ? draft.items.length : 5;
-
-  void unfold() {
-    _unfolded = true;
     notifyListeners();
   }
 
