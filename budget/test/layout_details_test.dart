@@ -199,7 +199,7 @@ void main() {
       // The four actions are still there, below the name and with room to tap.
       for (IconData icon in [
         Icons.star_outline,
-        Icons.visibility_rounded,
+        Icons.archive_rounded,
         Icons.delete_rounded,
         Icons.drag_handle_rounded,
       ]) {

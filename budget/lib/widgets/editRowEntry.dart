@@ -13,6 +13,15 @@ import 'package:flutter/material.dart'
         ReorderableDelayedDragStartListener;
 import 'package:budget/modified/reorderable_list.dart';
 
+// The icon of the button that archives something, or that takes it out of the archive.
+IconData archiveIcon(bool archived) => archived
+    ? (appStateSettings["outlinedIcons"]
+        ? Icons.unarchive_outlined
+        : Icons.unarchive_rounded)
+    : (appStateSettings["outlinedIcons"]
+        ? Icons.archive_outlined
+        : Icons.archive_rounded);
+
 class EditRowEntry extends StatelessWidget {
   const EditRowEntry({
     required this.index,
@@ -197,13 +206,7 @@ class EditRowEntry extends StatelessWidget {
                                       width: 40,
                                       child: ScaledAnimatedSwitcher(
                                         keyToWatch: archived.toString(),
-                                        child: Icon(archived!
-                                            ? appStateSettings["outlinedIcons"]
-                                                ? Icons.visibility_off_outlined
-                                                : Icons.visibility_off_rounded
-                                            : appStateSettings["outlinedIcons"]
-                                                ? Icons.visibility_outlined
-                                                : Icons.visibility_rounded),
+                                        child: Icon(archiveIcon(archived!)),
                                       ),
                                     ),
                                     onTap: disableActions

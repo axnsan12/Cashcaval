@@ -196,13 +196,7 @@ class _EditObjectivesPageState extends State<EditObjectivesPage> {
                     Objective objective = snapshot.data![index];
                     return EditRowEntry(
                       key: ValueKey(objective.objectivePk),
-                      extraIcon: objective.archived
-                          ? appStateSettings["outlinedIcons"]
-                              ? Icons.visibility_off_outlined
-                              : Icons.visibility_off_rounded
-                          : appStateSettings["outlinedIcons"]
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_rounded,
+                      extraIcon: archiveIcon(objective.archived),
                       onExtra: () async {
                         Objective updatedObjective = objective.copyWith(
                           archived: !objective.archived,

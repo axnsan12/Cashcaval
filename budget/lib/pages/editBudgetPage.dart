@@ -223,13 +223,7 @@ class _EditBudgetPageState extends State<EditBudgetPage> {
                       children: [
                         EditRowEntry(
                           key: ValueKey(budget.budgetPk),
-                          extraIcon: budget.archived
-                              ? appStateSettings["outlinedIcons"]
-                                  ? Icons.visibility_off_outlined
-                                  : Icons.visibility_off_rounded
-                              : appStateSettings["outlinedIcons"]
-                                  ? Icons.visibility_outlined
-                                  : Icons.visibility_rounded,
+                          extraIcon: archiveIcon(budget.archived),
                           onExtra: () async {
                             Budget updatedBudget = budget.copyWith(
                               archived: !budget.archived,
