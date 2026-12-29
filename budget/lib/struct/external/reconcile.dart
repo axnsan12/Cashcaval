@@ -7,6 +7,7 @@ import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/datedAmounts.dart';
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/decisions.dart' show markedVoid;
+import 'package:budget/struct/external/editedValues.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart' show markPaidDays;
 import 'package:budget/struct/external/merge.dart' show softAmountTolerance;
@@ -1556,7 +1557,8 @@ Future<BalanceCheckData> loadBalanceCheck(
             ? (payments[state.links[x.externalTransactionPk]?.key] ?? estimateOf(x, account.currency))
             : null,
         timeKnown: x.eventTimeKnown,
-        dateFromBooking: datedByBooking.contains(x.externalTransactionPk),
+        dateFromBooking: datedByBooking.contains(x.externalTransactionPk) &&
+            editedValuesOf(state.decisions[x.externalTransactionPk]?.rejectedEntryRefs).date == null,
       ),
   ];
   BalanceCheckInput input = BalanceCheckInput(

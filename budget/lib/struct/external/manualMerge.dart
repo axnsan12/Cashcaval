@@ -2,6 +2,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, ResolvedEntry, resolveEntries;
 import 'package:budget/struct/external/cancelledPairs.dart' show noCounterpart;
 import 'package:budget/struct/external/decisions.dart';
+import 'package:budget/struct/external/editedValues.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/linkState.dart';
@@ -101,13 +102,14 @@ Future<ManualMergePlan?> planManualMerge(FinanceDatabase db, List<String> pks) a
     for (String pk in rows.keys) pk: ?state.decisions[pk],
   };
 
-  // A title that the user picked in an earlier merge stays the first choice.
+  // A title that the user typed, or picked in an earlier merge, stays the first choice.
   PickedTexts before =
       decisions.values.map(pickedTextsOf).where((texts) => texts.counterparty != null).firstOrNull ?? PickedTexts.none;
   MergedValues merged =
       mergeValues(all, names: context.names, decimals: context.decimals, picked: before);
   ExternalTransaction primary =
-      transactions.where((x) => x.displayName != null && x.displayName == merged.displayName).firstOrNull ??
+      transactions.where((x) => _editsIn(decisions[x.externalTransactionPk]).name != null).firstOrNull ??
+          transactions.where((x) => x.displayName != null && x.displayName == merged.displayName).firstOrNull ??
           transactions.first;
 
   Map<String, int> rowsOfSource = {};
@@ -117,7 +119,7 @@ Future<ManualMergePlan?> planManualMerge(FinanceDatabase db, List<String> pks) a
   return ManualMergePlan(
     account: account,
     transactions: transactions,
-    merged: merged,
+    merged: merged.withEdits(_editedFigures(transactions, decisions)),
     primaryPk: primary.externalTransactionPk,
     titles: {
       for (ExternalTransaction x in transactions)
@@ -133,6 +135,20 @@ Future<ManualMergePlan?> planManualMerge(FinanceDatabase db, List<String> pks) a
         if (rows.values.where((own) => own.any((r) => r.sourcePk == s.key)).length > 1)
           RepeatedSource(sources[s.key]!.kind, s.value),
     ],
+  );
+}
+
+EditedValues _editsIn(ExternalMatchDecision? decision) => editedValuesOf(decision?.rejectedEntryRefs);
+
+// Returns the amounts and the day that the user gave the transactions. When several have one, the first one's counts.
+EditedValues _editedFigures(List<ExternalTransaction> transactions, Map<String, ExternalMatchDecision> decisions) {
+  EditedValues all = transactions.fold(
+      EditedValues.none, (edits, x) => edits.orElse(_editsIn(decisions[x.externalTransactionPk])));
+  return EditedValues(
+    amount: all.amount,
+    originalAmount: all.originalAmount,
+    date: all.date,
+    timeKnown: all.timeKnown,
   );
 }
 
@@ -293,6 +309,14 @@ ExternalMatchDecisionsCompanion _decisionOf(
       : ExternalDecisionKind.rejected;
   ExternalTransaction primary = plan.transactions.firstWhere((x) => x.externalTransactionPk == primaryPk);
   String note = (primary.note ?? "").trim();
+  // A name that the user typed stays with the title that they pick here. A note that they typed stays too, unless the
+  // picked transaction has another one.
+  EditedValues typed = _editsIn(plan.decisions[primaryPk]);
+  String? typedNote = [
+    typed.note,
+    if (note.isEmpty)
+      for (ExternalTransaction x in plan.transactions) _editsIn(plan.decisions[x.externalTransactionPk]).note,
+  ].where((text) => (text ?? "").isNotEmpty).firstOrNull;
   Set<String> rejected = {for (ExternalMatchDecision d in all) ...?d.rejectedEntryRefs}..remove(link?.key);
   int dismissed = all.fold(0, (bits, d) => bits | d.dismissedConflicts);
   // The sheet said that the amounts differ, so the queue doesn't ask about it again.
@@ -303,9 +327,15 @@ ExternalMatchDecisionsCompanion _decisionOf(
     kind: Value(kind),
     entryRef: Value(link?.entry?.ref),
     pairedExternalFk: Value(link?.counterpart?.externalTransactionPk ?? noCounterpart),
-    rejectedEntryRefs: Value(withPickedTexts(
-      rejected,
-      PickedTexts(counterparty: plan.titles[primaryPk], note: note.isEmpty ? null : primary.note),
+    rejectedEntryRefs: Value(withEditedValues(
+      withPickedTexts(
+        rejected,
+        PickedTexts(
+          counterparty: plan.titles[primaryPk],
+          note: note.isEmpty || typedNote != null ? null : primary.note,
+        ),
+      ),
+      EditedValues(name: typed.name, note: typedNote).orElse(_editedFigures(plan.transactions, plan.decisions)),
     )),
     acceptedDifference: Value(byUser && base!.acceptedDifference),
     dismissedConflicts: Value(dismissed),

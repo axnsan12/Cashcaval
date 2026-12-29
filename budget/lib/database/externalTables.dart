@@ -303,7 +303,7 @@ class ExternalMatchDecisions extends Table {
   // Entries the user turned down, as stored refs, and "x:<key>" for an external transaction that is not
   // the other half of a pair. The engine never proposes them again for this external transaction. The list also
   // holds the title and the note that the user picked in a merge by hand, as "title:<text>" and "note:<text>"
-  // (pickedTexts.dart).
+  // (pickedTexts.dart), and the values that they edited, as "edit-amount:<amount>" and so on (editedValues.dart).
   TextColumn get rejectedEntryRefs =>
       text().map(const StringListInColumnConverter()).nullable()();
   // The user keeps a linked pair whose amounts differ.

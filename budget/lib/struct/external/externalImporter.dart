@@ -5,9 +5,10 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, ResolvedEntry, resolveEntry;
 import 'package:budget/struct/databaseGlobal.dart' show uuid;
 import 'package:budget/struct/external/datedAmounts.dart';
+import 'package:budget/struct/external/editedValues.dart';
 import 'package:budget/struct/external/merge.dart';
 import 'package:budget/struct/external/parsedRow.dart';
-import 'package:budget/struct/external/cancelledPairs.dart' show namesCounterpart;
+import 'package:budget/struct/external/cancelledPairs.dart' show namesCounterpart, noCounterpart;
 import 'package:budget/struct/external/linkState.dart' show postingDelayPairs;
 import 'package:budget/struct/external/links.dart' show EffectiveLink, LinkOrigin, effectiveLink;
 import 'package:budget/struct/external/matchRunner.dart' show runMatchingForAll;
@@ -232,9 +233,21 @@ class ExternalImporter {
 
   // Returns the merge context of an account: its decimals, posting delay and merchant names.
   Future<MergeContext> contextFor(ExternalAccount account) async {
-    List<RenameRule> rules = (await dao.getRules()).map(renameRuleOf).toList();
     List<(DateTime, DateTime)> pairs = await postingDelayPairs(db, account.externalAccountPk);
-    MerchantName names(MergeRow row) {
+    return MergeContext(
+      decimals: await decimalsOf(account),
+      postingDelayDays: postingDelay(userDays: account.postingDelayDays, pairs: pairs),
+      convert: convert ?? datedConverter(account.currency),
+      linkedWorth: await _linkedWorth(account),
+      scanned: await _scannedDays(account.externalAccountPk),
+      names: await _namesFor(account),
+    );
+  }
+
+  // Returns the function that gives a row of an account its display name.
+  Future<MerchantName Function(MergeRow row)> _namesFor(ExternalAccount account) async {
+    List<RenameRule> rules = (await dao.getRules()).map(renameRuleOf).toList();
+    return (MergeRow row) {
       // What the user typed is a name already, not the text of a merchant.
       if (row.typed) return MerchantName((row.counterparty ?? "").trim() == "" ? null : row.counterparty);
       RenameRule? rule = winningRule(row.merchantKey ?? "", account.externalAccountPk,
@@ -242,16 +255,7 @@ class ExternalImporter {
       if (rule != null) return MerchantName(rule.displayName, ruleFk: rule.pk);
       String counterparty = (row.counterparty ?? "").trim();
       return MerchantName(counterparty == "" ? null : fallbackMerchantName(counterparty));
-    }
-
-    return MergeContext(
-      decimals: await _decimalsOf(account),
-      postingDelayDays: postingDelay(userDays: account.postingDelayDays, pairs: pairs),
-      convert: convert ?? datedConverter(account.currency),
-      linkedWorth: await _linkedWorth(account),
-      scanned: await _scannedDays(account.externalAccountPk),
-      names: names,
-    );
+    };
   }
 
   // Returns what the payments in another currency say that the external transactions linked to them are worth, for
@@ -281,7 +285,7 @@ class ExternalImporter {
     return scan == null ? ScannedDays.none : ScannedDays.fromConfig(dao.configOf(scan)[scannedDaysKey]);
   }
 
-  Future<int> _decimalsOf(ExternalAccount account) async =>
+  Future<int> decimalsOf(ExternalAccount account) async =>
       (await db.getWalletInstanceOrNull(account.walletFk))?.decimals ?? 2;
 
   // Adds `days` to those that the scan source read in full, and `until` for the day of the scan. Returns whether
@@ -311,13 +315,36 @@ class ExternalImporter {
             ..where((r) => r.externalTransactionFk.equals(externalTransactionPk)))
           .get();
 
-  // Returns the texts that the user picked for the external transactions of an account, for those that have some.
-  Future<Map<String, PickedTexts>> _pickedTexts(String accountPk) async => {
+  // Returns the decisions of an account that can hold a title or a note that the user picked, or an edit.
+  Future<Map<String, ExternalMatchDecision>> _saidByUser(String accountPk) async => {
         for (ExternalMatchDecision d in await (db.select(db.externalMatchDecisions)
               ..where((d) => d.externalAccountFk.equals(accountPk) & d.rejectedEntryRefs.isNotNull()))
             .get())
-          if (pickedTextsOf(d) case PickedTexts picked when !picked.isEmpty) d.externalTransactionFk: picked,
+          d.externalTransactionFk: d,
       };
+
+  // Returns what the sources of an external transaction say about it, under the title that the user picked in its
+  // `decision`, without what the user edited. Null when it has no rows.
+  Future<MergedValues?> sourceValuesOf(
+    String externalTransactionPk,
+    ExternalAccount account,
+    ExternalMatchDecision? decision,
+  ) async {
+    Map<String, ExternalSourceKind> kinds = await _sourceKinds(account.externalAccountPk);
+    List<MergeRow> rows = _mergeRows(await _rowsOf(externalTransactionPk), kinds);
+    if (rows.isEmpty) return null;
+    return mergeValues(
+      rows,
+      names: await _namesFor(account),
+      decimals: await decimalsOf(account),
+      picked: pickedTextsOf(decision),
+    );
+  }
+
+  MergedValues _sourceValues(List<MergeRow> rows, MergeContext context, ExternalMatchDecision? decision) =>
+      mergeValues(rows, names: context.names, decimals: context.decimals, picked: pickedTextsOf(decision));
+
+  EditedValues _editsOf(ExternalMatchDecision? decision) => editedValuesOf(decision?.rejectedEntryRefs);
 
   // Returns the source rows of an account by their external transaction.
   Future<Map<String, List<ExternalSourceRow>>> _rowsByTransaction(String accountPk) async {
@@ -522,19 +549,25 @@ class ExternalImporter {
       if (newRows.isNotEmpty) {
         DateTime from = newRows.map((r) => r.eventDate).reduce((a, b) => a.isBefore(b) ? a : b);
         DateTime to = newRows.map((r) => r.eventDate).reduce((a, b) => a.isAfter(b) ? a : b);
+        Map<String, ExternalMatchDecision> said = await _saidByUser(account.externalAccountPk);
+        // A transaction that the user gave another day can be far from the day that its sources know.
+        List<String> redated = [
+          for (ExternalMatchDecision d in said.values)
+            if (_editsOf(d).date != null) d.externalTransactionFk,
+        ];
         List<ExternalTransaction> nearby = await (db.select(db.externalTransactions)
               ..where((t) =>
                   t.externalAccountFk.equals(account.externalAccountPk) &
-                  t.eventDate.isBiggerOrEqualValue(
-                      from.subtract(const Duration(days: mergeCandidateDays + 1))) &
-                  t.eventDate.isSmallerOrEqualValue(
-                      to.add(const Duration(days: mergeCandidateDays + 1)))))
+                  (t.externalTransactionPk.isIn(redated) |
+                      t.eventDate.isBiggerOrEqualValue(
+                              from.subtract(const Duration(days: mergeCandidateDays + 1))) &
+                          t.eventDate.isSmallerOrEqualValue(
+                              to.add(const Duration(days: mergeCandidateDays + 1))))))
             .get();
         List<MergeCandidate> candidates = [];
         List<MergeCandidate> preferred = [];
         // The new rows have no transaction yet, so none of them is among these.
         Map<String, List<ExternalSourceRow>> rowsByTx = await _rowsByTransaction(account.externalAccountPk);
-        Map<String, PickedTexts> picked = await _pickedTexts(account.externalAccountPk);
         for (ExternalTransaction t in nearby) {
           List<ExternalSourceRow> current = (rowsByTx[t.externalTransactionPk] ?? const <ExternalSourceRow>[])
               .where((r) => confirmed[t.externalTransactionPk]?.externalSourceRowPk != r.externalSourceRowPk)
@@ -547,12 +580,8 @@ class ExternalImporter {
           List<MergeRow> valueRows = rowsOf(current.isEmpty ? gone! : current);
           MergeCandidate candidate = MergeCandidate(
             pk: t.externalTransactionPk,
-            values: mergeValues(
-              valueRows,
-              names: context.names,
-              decimals: decimals,
-              picked: picked[t.externalTransactionPk] ?? PickedTexts.none,
-            ),
+            values: _sourceValues(valueRows, context, said[t.externalTransactionPk]),
+            edits: _editsOf(said[t.externalTransactionPk]),
             rows: rowsOf([...current, ...?gone]),
             sourcePks: current.map((r) => r.externalSourceFk).toSet(),
             mergeLocked: t.mergeLocked,
@@ -710,7 +739,7 @@ class ExternalImporter {
         };
         Set<String> seen = {};
         List<ImportedTransaction> rows = [];
-        List<String> refs = sourceRefs(source.kind, request.rows, decimals: await _decimalsOf(account));
+        List<String> refs = sourceRefs(source.kind, request.rows, decimals: await decimalsOf(account));
         for (var (int i, String ref) in refs.indexed) {
           if (request.choices.leftOut.contains(i)) {
             rows.add(const ImportedTransaction(change: ImportChange.matched, leftOut: true));
@@ -863,15 +892,8 @@ class ExternalImporter {
     kinds ??= await _sourceKinds(stored.externalAccountFk);
     List<MergeRow> rows = _mergeRows(await _rowsOf(externalTransactionPk), kinds);
     if (rows.isEmpty) return false;
-    return _writeValues(
-      stored,
-      mergeValues(
-        rows,
-        names: context.names,
-        decimals: context.decimals,
-        picked: pickedTextsOf(await dao.decisionOf(externalTransactionPk)),
-      ),
-    );
+    ExternalMatchDecision? said = await dao.decisionOf(externalTransactionPk);
+    return _writeValues(stored, _sourceValues(rows, context, said).withEdits(_editsOf(said)));
   }
 
   // Recomputes several external transactions of one account, with one read and one write for all of them.
@@ -883,7 +905,7 @@ class ExternalImporter {
   ) async {
     if (externalTransactionPks.isEmpty) return;
     Map<String, List<ExternalSourceRow>> rowsByTx = await _rowsByTransaction(accountPk);
-    Map<String, PickedTexts> picked = await _pickedTexts(accountPk);
+    Map<String, ExternalMatchDecision> said = await _saidByUser(accountPk);
     Map<String, ExternalTransactionsCompanion> changes = {};
     for (ExternalTransaction stored in await (db.select(db.externalTransactions)
           ..where((t) => t.externalAccountFk.equals(accountPk)))
@@ -892,12 +914,7 @@ class ExternalImporter {
       if (!externalTransactionPks.contains(pk)) continue;
       List<MergeRow> rows = _mergeRows(rowsByTx[pk] ?? const [], kinds);
       if (rows.isEmpty) continue;
-      MergedValues values = mergeValues(
-        rows,
-        names: context.names,
-        decimals: context.decimals,
-        picked: picked[pk] ?? PickedTexts.none,
-      );
+      MergedValues values = _sourceValues(rows, context, said[pk]).withEdits(_editsOf(said[pk]));
       ExternalTransactionsCompanion? change = _changeOf(stored, values);
       if (change != null) changes[pk] = change;
     }
@@ -979,8 +996,9 @@ class ExternalImporter {
   // Moves some rows of an external transaction into a new one by hand ("Split sources", EA-23 and
   // EA-27), for rows that were merged by mistake. Both are locked against automatic merges. The new
   // one's key is "e-" and the first moved row's key, or a new key when that one is taken. A title or a note that the
-  // user picked from the moved rows doesn't stay behind. Returns the new key, or null when the rows are none or all
-  // of them.
+  // user picked from the moved rows doesn't stay behind. Neither do an amount and a day that the user edited, when the
+  // rows that are left have a source that is taken at its word. Returns the new key, or null when the rows are none or
+  // all of them.
   Future<String?> splitByHand(String externalTransactionPk, Set<String> rowPks) {
     return db.transaction(() async {
       ExternalTransaction? stored = await dao.getTransaction(externalTransactionPk);
@@ -1021,9 +1039,44 @@ class ExternalImporter {
         dateTimeModified: Value(now),
       ));
       await _dropMovedTexts(externalTransactionPk, moving);
+      await _moveEditedFigures(externalTransactionPk, newPk);
       await recompute(externalTransactionPk, context, kinds: kinds);
+      await recompute(newPk, context, kinds: kinds);
       return newPk;
     });
+  }
+
+  // Moves the amounts and the day that the user edited to the external transaction `to`, which was split off `from`,
+  // when the sources left in `from` are taken at their word. They were about a row that is now in `to`.
+  Future<void> _moveEditedFigures(String from, String to) async {
+    ExternalMatchDecision? decision = await dao.decisionOf(from);
+    EditedValues edits = _editsOf(decision);
+    if (!edits.hasFigures) return;
+    Map<String, ExternalSourceKind> kinds = await _sourceKinds(decision!.externalAccountFk);
+    Future<bool> trusted(String pk) async =>
+        (await _rowsOf(pk)).any((r) => kinds[r.externalSourceFk] != null && isTrustedKind(kinds[r.externalSourceFk]!));
+    if (!await trusted(from) || await trusted(to)) return;
+    DateTime now = _newerThan(decision.dateTimeModified);
+    await db.into(db.externalMatchDecisions).insertOnConflictUpdate(decision.copyWith(
+          rejectedEntryRefs: Value(withEditedValues(
+              decision.rejectedEntryRefs, EditedValues(name: edits.name, note: edits.note))),
+          dateTimeModified: Value(now),
+        ));
+    await db.into(db.externalMatchDecisions).insertOnConflictUpdate(ExternalMatchDecisionsCompanion.insert(
+          externalTransactionFk: to,
+          externalAccountFk: decision.externalAccountFk,
+          kind: ExternalDecisionKind.rejected,
+          pairedExternalFk: const Value(noCounterpart),
+          rejectedEntryRefs: Value(withEditedValues(
+              const [],
+              EditedValues(
+                amount: edits.amount,
+                originalAmount: edits.originalAmount,
+                date: edits.date,
+                timeKnown: edits.timeKnown,
+              ))),
+          dateTimeModified: Value(now),
+        ));
   }
 
   // Drops the texts that the user picked for an external transaction when they went away with the `moved` rows.
@@ -1079,7 +1132,7 @@ class ExternalImporter {
   // Gives `to` the decision of `from`, unless it has one that says as much. A link wins over a payment that was
   // ignored or whose suggestions were turned down, so no link of the user's gets lost. A payment and the
   // refund that cancels it out are linked too, and the other half then names `to`. The texts that the user picked
-  // for `from` move in any case, unless `to` has some.
+  // for `from` move in any case, unless `to` has some, and so does each edit that `to` has none of.
   Future<void> _moveDecision(String from, String to) async {
     bool links(ExternalMatchDecision d) =>
         d.kind == ExternalDecisionKind.confirmed ||
@@ -1090,11 +1143,13 @@ class ExternalImporter {
     if (moving == null) return;
     PickedTexts own = pickedTextsOf(kept);
     PickedTexts picked = own.isEmpty ? pickedTextsOf(moving) : own;
-    Value<List<String>?> said(ExternalMatchDecision d) => picked.isEmpty
+    EditedValues edits = _editsOf(kept).orElse(_editsOf(moving));
+    Value<List<String>?> said(ExternalMatchDecision d) => picked.isEmpty && edits.isEmpty
         ? Value(d.rejectedEntryRefs)
-        : Value(withPickedTexts(d.rejectedEntryRefs, picked));
+        : Value(withEditedValues(withPickedTexts(d.rejectedEntryRefs, picked), edits));
     if (kept != null && (links(kept) || !links(moving))) {
-      if (!own.isEmpty || picked.isEmpty) return;
+      bool nothingNew = (!own.isEmpty || picked.isEmpty) && edits == _editsOf(kept);
+      if (nothingNew) return;
       await db.into(db.externalMatchDecisions).insertOnConflictUpdate(kept.copyWith(
           rejectedEntryRefs: said(kept), dateTimeModified: Value(_newerThan(kept.dateTimeModified))));
       return;
@@ -1210,7 +1265,7 @@ class ExternalImporter {
       ]))
           .length;
       Map<String, EffectiveLink> links = await _linksOf(accountPk);
-      Map<String, PickedTexts> picked = await _pickedTexts(accountPk);
+      Map<String, ExternalMatchDecision> said = await _saidByUser(accountPk);
       List<(ExternalTransaction, ConsolidationEntry)> entries = [];
       for (ExternalTransaction t in all) {
         List<MergeRow> rows = _mergeRows(rowsByTx[t.externalTransactionPk] ?? [], kinds);
@@ -1220,12 +1275,8 @@ class ExternalImporter {
           ConsolidationEntry(
             pk: t.externalTransactionPk,
             rows: rows,
-            values: mergeValues(
-              rows,
-              names: context.names,
-              decimals: context.decimals,
-              picked: picked[t.externalTransactionPk] ?? PickedTexts.none,
-            ),
+            values: _sourceValues(rows, context, said[t.externalTransactionPk]),
+            edits: _editsOf(said[t.externalTransactionPk]),
             mergeLocked: t.mergeLocked,
             dateCreated: t.dateCreated,
             linkedTo: links[t.externalTransactionPk]?.key,
@@ -1238,7 +1289,7 @@ class ExternalImporter {
       if (merges.isEmpty) {
         if (refreshValues) {
           for ((ExternalTransaction, ConsolidationEntry) e in entries) {
-            if (await _writeValues(e.$1, e.$2.values)) writes++;
+            if (await _writeValues(e.$1, e.$2.shown)) writes++;
           }
         }
         break;

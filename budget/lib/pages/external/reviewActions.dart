@@ -27,10 +27,12 @@ import 'package:budget/pages/external/newRowPrompt.dart';
 import 'package:budget/pages/external/pairActions.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart'
     show ExternalMatchState, externalMatchStateColor, externalMatchStateLabel;
+import 'package:budget/pages/external/typedTransactionSheet.dart' show openEditExternal;
 import 'package:budget/struct/balanceTransfer.dart' show roundToDecimals;
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/decisions.dart';
+import 'package:budget/struct/external/editExternal.dart' show canEditExternal;
 import 'package:budget/struct/external/cancelledPairs.dart' show pairPickerDays;
 import 'package:budget/struct/external/cleanSlates.dart' show slateOf;
 import 'package:budget/struct/external/duePayments.dart';
@@ -1516,13 +1518,14 @@ enum ReviewRowAction {
   split,
   refund,
   askAi,
+  edit,
   goTo,
   ignore,
   delete,
 }
 
-// Opens the actions of an unmatched bank row and runs the one the user picks. `offerGoTo` leaves out
-// Go to Transaction on the row's own detail page.
+// Opens the actions of an unmatched bank row and runs the one the user picks. Without `offerGoTo`, it leaves out
+// Go to Transaction, and Edit, which the row's own detail page has in its menu.
 Future<void> openReviewRowActions(
   BuildContext context,
   ExternalTransaction x,
@@ -1583,6 +1586,8 @@ Future<void> runReviewRowAction(
       await reviewRefund(context, x, account);
     case ReviewRowAction.askAi:
       await askAiToReconcile(context, account, focusPk: x.externalTransactionPk);
+    case ReviewRowAction.edit:
+      await openEditExternal(context, account, x);
     case ReviewRowAction.goTo:
       await goToBankRow(context, x);
     case ReviewRowAction.ignore:
@@ -1704,6 +1709,14 @@ class ReviewRowActionsSheet extends StatelessWidget {
               title: "review-action-ask-gemini".tr(),
               description: "review-action-ask-gemini-description".tr(),
               onTap: () => pick(ReviewRowAction.askAi),
+            ),
+          if (offerGoTo && canEditExternal(x))
+            ReviewOption(
+              key: const ValueKey("review-action-edit"),
+              icon: externalIcon(Icons.edit_outlined, Icons.edit_rounded),
+              title: "edit".tr(),
+              description: "review-action-edit-description".tr(),
+              onTap: () => pick(ReviewRowAction.edit),
             ),
           if (offerGoTo) goToBankRowOption(() => pick(ReviewRowAction.goTo)),
           ReviewOption(

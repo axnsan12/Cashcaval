@@ -12,7 +12,7 @@ import 'package:budget/pages/external/pairActions.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart' show ExternalRowSuggestion;
 import 'package:budget/pages/external/reviewActions.dart';
 import 'package:budget/pages/external/splitSourcesSheet.dart';
-import 'package:budget/pages/external/typedTransactionSheet.dart' show openEditTypedTransaction;
+import 'package:budget/pages/external/typedTransactionSheet.dart' show openEditExternal, useSourceValues;
 import 'package:budget/pages/openTransaction.dart'
     show openCompositeEditor, openStoredTransaction;
 import 'package:budget/pages/renameRules/editRenameRulePage.dart';
@@ -23,6 +23,8 @@ import 'package:budget/struct/compositeTransactions.dart'
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/cancelledPairs.dart';
 import 'package:budget/struct/external/decisions.dart';
+import 'package:budget/struct/external/editExternal.dart';
+import 'package:budget/struct/external/editedValues.dart';
 import 'package:budget/struct/external/linkState.dart' show loadLinkState, pendingAtBank, typedOnly;
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart' show MatchReason;
@@ -62,8 +64,8 @@ String externalStatusName(ExternalRowStatus status) => switch (status) {
 
 // The detail of one external transaction (EA-23): its merged values, one card per source row that saw
 // it, with that row's own values and raw text, and the Cashcaval entry it is linked to. Values that
-// disagree with the merged ones are marked on their card. The menu ignores the row.
-class ExternalTransactionPage extends StatelessWidget {
+// disagree with the merged ones are marked on their card. The menu edits and ignores it.
+class ExternalTransactionPage extends StatefulWidget {
   const ExternalTransactionPage({
     required this.externalTransactionPk,
     super.key,
@@ -72,11 +74,26 @@ class ExternalTransactionPage extends StatelessWidget {
   final String externalTransactionPk;
 
   @override
+  State<ExternalTransactionPage> createState() => _ExternalTransactionPageState();
+}
+
+class _ExternalTransactionPageState extends State<ExternalTransactionPage> {
+  // An edited transaction can turn out to be another one of the list, which the page then goes on to show.
+  late String pk = widget.externalTransactionPk;
+  late Stream<ExternalTransaction?> stream = database.externalAccountsDao.watchTransaction(pk);
+
+  void show(String other) {
+    if (!mounted || other == pk) return;
+    setState(() {
+      pk = other;
+      stream = database.externalAccountsDao.watchTransaction(pk);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     return StreamBuilder<ExternalTransaction?>(
-      stream: database.externalAccountsDao.watchTransaction(
-        externalTransactionPk,
-      ),
+      stream: stream,
       builder: (context, snapshot) {
         ExternalTransaction? transaction = snapshot.data;
         if (transaction == null) {
@@ -90,8 +107,9 @@ class ExternalTransactionPage extends StatelessWidget {
           );
         }
         return _ExternalTransactionDetail(
-          key: ValueKey(transaction.externalAccountFk),
+          key: ValueKey(transaction.externalTransactionPk),
           transaction: transaction,
+          onMoved: show,
         );
       },
     );
@@ -107,9 +125,11 @@ class _DetailContext {
 }
 
 class _ExternalTransactionDetail extends StatefulWidget {
-  const _ExternalTransactionDetail({required this.transaction, super.key});
+  const _ExternalTransactionDetail({required this.transaction, required this.onMoved, super.key});
 
   final ExternalTransaction transaction;
+  // Called with the key of the external transaction that this one became part of.
+  final void Function(String externalTransactionPk) onMoved;
 
   @override
   State<_ExternalTransactionDetail> createState() =>
@@ -133,6 +153,31 @@ class _ExternalTransactionDetailState
           ),
         ),
       );
+
+  // Loads what the menu offers and what the user edited, once for both and again after a change.
+  Stream<_DetailMenu>? menuStream;
+
+  Stream<_DetailMenu> menuOf(ExternalAccount account) =>
+      menuStream ??= watchExternalLinks(database, () => loadMenu(account));
+
+  Future<_DetailMenu> loadMenu(ExternalAccount account) async {
+    String pk = widget.transaction.externalTransactionPk;
+    ExternalMatchDecision? decision = await dao.decisionOf(pk);
+    ExternalTransaction? x = await dao.getTransaction(pk);
+    bool edited = !editedValuesOf(decision?.rejectedEntryRefs).isEmpty;
+    return _DetailMenu(
+      ignored: decision?.kind == ExternalDecisionKind.ignored && !namesCounterpart(decision),
+      inPair: await counterpartOf(database, pk) != null,
+      canBePaired: x != null && await canBePaired(database, await loadLinkState(database, account), x),
+      canBeSplit: (await dao.watchRowsOf(pk).first).length > 1,
+      values: edited ? await editableFrom(database, account, pk, decision) : null,
+    );
+  }
+
+  Future<void> edit(ExternalAccount account) async {
+    String? now = await openEditExternal(context, account, widget.transaction);
+    if (now != null) widget.onMoved(now);
+  }
 
   Future<_DetailContext> loadContext() async {
     String accountPk = widget.transaction.externalAccountFk;
@@ -169,44 +214,51 @@ class _ExternalTransactionDetailState
           (List<ExternalSourceRow>, Map<String, ExternalImport>)
         >(
           stream: rows,
-          builder: (context, snapshot) => PageFramework(
-            title: "external-transaction-title".tr(),
-            dragDownToDismiss: true,
-            horizontalPaddingConstrained: true,
-            actions: [
-              if (details?.account != null)
-                _DetailActions(
-                  transaction: widget.transaction,
-                  account: details!.account!,
-                ),
-            ],
-            listWidgets: details?.account == null
-                ? []
-                : [
-                    ExternalMergedCard(
-                      transaction: widget.transaction,
-                      account: details!.account!,
-                      statementExtension: statementExtensionOf(
-                        statementImportOf(snapshot.data, details.sources),
+          builder: (context, snapshot) => StreamBuilder<_DetailMenu>(
+            stream: details?.account == null ? null : menuOf(details!.account!),
+            builder: (context, menu) => PageFramework(
+              title: "external-transaction-title".tr(),
+              dragDownToDismiss: true,
+              horizontalPaddingConstrained: true,
+              actions: [
+                if (details?.account != null && menu.hasData)
+                  _DetailActions(
+                    transaction: widget.transaction,
+                    account: details!.account!,
+                    menu: menu.data!,
+                    onEdit: () => edit(details.account!),
+                  ),
+              ],
+              listWidgets: details?.account == null
+                  ? []
+                  : [
+                      ExternalMergedCard(
+                        transaction: widget.transaction,
+                        account: details!.account!,
+                        statementExtension: statementExtensionOf(
+                          statementImportOf(snapshot.data, details.sources),
+                        ),
+                        values: menu.data?.values,
                       ),
-                    ),
-                    ExternalSectionHeader(title: "external-transaction-seen-by".tr()),
-                    for (ExternalSourceRow row in snapshot.data?.$1 ?? const [])
-                      ExternalSeenByCard(
-                        key: ValueKey("seen-by-${row.externalSourceRowPk}"),
-                        row: row,
+                      ExternalSectionHeader(title: "external-transaction-seen-by".tr()),
+                      for (ExternalSourceRow row in snapshot.data?.$1 ?? const [])
+                        ExternalSeenByCard(
+                          key: ValueKey("seen-by-${row.externalSourceRowPk}"),
+                          row: row,
+                          transaction: widget.transaction,
+                          account: details.account!,
+                          kind: details.sources[row.externalSourceFk]?.kind,
+                          statementImport:
+                              snapshot.data?.$2[row.externalImportFk],
+                          onEdit: () => edit(details.account!),
+                        ),
+                      ExternalInCashcavalSection(
                         transaction: widget.transaction,
                         account: details.account!,
-                        kind: details.sources[row.externalSourceFk]?.kind,
-                        statementImport:
-                            snapshot.data?.$2[row.externalImportFk],
                       ),
-                    ExternalInCashcavalSection(
-                      transaction: widget.transaction,
-                      account: details.account!,
-                    ),
-                    SizedBox(height: 20),
-                  ],
+                      SizedBox(height: 20),
+                    ],
+            ),
           ),
         );
       },
@@ -223,6 +275,7 @@ class ExternalMergedCard extends StatelessWidget {
     required this.transaction,
     required this.account,
     required this.statementExtension,
+    this.values,
     super.key,
   });
 
@@ -231,9 +284,14 @@ class ExternalMergedCard extends StatelessWidget {
   // The file type of the statement that listed it, for the statement badge.
   final String? statementExtension;
 
+  // What it shows and what its sources say, when the user edited it.
+  final EditableExternal? values;
+
   @override
   Widget build(BuildContext context) {
     ExternalTransaction t = transaction;
+    bool edited = values?.isEdited ?? false;
+    bool typedName = edited && values!.edits.name != null;
     Color faint = getColor(context, "textLight");
     bool voided = t.status == ExternalRowStatus.voided;
     String name = externalTransactionName(t);
@@ -307,6 +365,15 @@ class ExternalMergedCard extends StatelessWidget {
                 sourceKinds: t.sourceKinds,
                 statementExtension: statementExtension,
               ),
+              if (edited)
+                KeyedSubtree(
+                  key: ValueKey("external-merged-edited"),
+                  child: TransactionTag(
+                    color: Theme.of(context).colorScheme.primary,
+                    name: "external-edited".tr(),
+                    margin: const EdgeInsetsDirectional.only(end: 4),
+                  ),
+                ),
               if (t.status != ExternalRowStatus.pending || pendingAtBank(t))
                 KeyedSubtree(
                   key: ValueKey("external-merged-status"),
@@ -320,8 +387,8 @@ class ExternalMergedCard extends StatelessWidget {
                 ),
             ],
           ),
-          // Without a rule, ExternalNameSource shows the raw text instead.
-          if (raw.isNotEmpty && raw != name && t.renameRuleFk != null)
+          // Without a rule, ExternalNameSource shows the raw text instead. A name that the user typed has none.
+          if (raw.isNotEmpty && raw != name && (t.renameRuleFk != null || typedName))
             Padding(
               padding: const EdgeInsetsDirectional.only(top: 6),
               child: TextFont(
@@ -341,7 +408,7 @@ class ExternalMergedCard extends StatelessWidget {
                 textColor: faint,
               ),
             ),
-          if (raw.isNotEmpty && !typedOnly(t))
+          if (raw.isNotEmpty && !typedOnly(t) && !typedName)
             Padding(
               padding: const EdgeInsetsDirectional.only(top: 8),
               child: ExternalNameSource(transaction: t),
@@ -428,6 +495,7 @@ class ExternalSeenByCard extends StatefulWidget {
     required this.account,
     this.kind,
     this.statementImport,
+    this.onEdit,
     super.key,
   });
 
@@ -438,6 +506,8 @@ class ExternalSeenByCard extends StatefulWidget {
   final ExternalSourceKind? kind;
   // The import that wrote a statement row, for its file type and name.
   final ExternalImport? statementImport;
+  // Opens the form of a transaction that only the user reported. Null leaves Edit out.
+  final VoidCallback? onEdit;
 
   @override
   State<ExternalSeenByCard> createState() => _ExternalSeenByCardState();
@@ -630,11 +700,11 @@ class _ExternalSeenByCardState extends State<ExternalSeenByCard> {
                       : "external-transaction-show-raw".tr(),
                   onTap: () => setState(() => showRaw = !showRaw),
                 ),
-              if (typed && typedOnly(merged))
+              if (typed && typedOnly(merged) && widget.onEdit != null)
                 textLink(
                   key: ValueKey("seen-by-edit"),
                   label: "edit".tr(),
-                  onTap: () => openEditTypedTransaction(context, widget.account, row),
+                  onTap: widget.onEdit!,
                 ),
             ],
           ),
@@ -1025,7 +1095,10 @@ class _DetailMenu {
     required this.inPair,
     required this.canBePaired,
     required this.canBeSplit,
+    this.values,
   });
+  // What it shows and what its sources say. Null when the user edited nothing.
+  final EditableExternal? values;
   final bool ignored;
   final bool inPair;
   final bool canBePaired;
@@ -1033,33 +1106,27 @@ class _DetailMenu {
   final bool canBeSplit;
 }
 
-// The actions of the detail: Rename merchant, linking a payment and its refund, Split sources, Ignore or Stop
-// ignoring, and Delete.
+// The actions of the detail: Edit, Rename merchant, linking a payment and its refund, Split sources, Ignore or Stop
+// ignoring, and Delete. Use Source Values is there for a payment that the user can't edit any more, because the bank
+// connection reported it, and that still has the name or the note that they typed.
 class _DetailActions extends StatefulWidget {
-  const _DetailActions({required this.transaction, required this.account});
+  const _DetailActions({
+    required this.transaction,
+    required this.account,
+    required this.menu,
+    required this.onEdit,
+  });
 
   final ExternalTransaction transaction;
   final ExternalAccount account;
+  final _DetailMenu menu;
+  final VoidCallback onEdit;
 
   @override
   State<_DetailActions> createState() => _DetailActionsState();
 }
 
 class _DetailActionsState extends State<_DetailActions> {
-  late final Stream<_DetailMenu> menu = watchExternalLinks(database, () => _loadMenu(pk));
-
-  Future<_DetailMenu> _loadMenu(String pk) async {
-    ExternalMatchDecision? decision = await database.externalAccountsDao.decisionOf(pk);
-    ExternalTransaction? x = await database.externalAccountsDao.getTransaction(pk);
-    return _DetailMenu(
-      ignored: decision?.kind == ExternalDecisionKind.ignored && !namesCounterpart(decision),
-      inPair: await counterpartOf(database, pk) != null,
-      canBePaired: x != null &&
-          await canBePaired(database, await loadLinkState(database, widget.account), x),
-      canBeSplit: (await database.externalAccountsDao.watchRowsOf(pk).first).length > 1,
-    );
-  }
-
   String get pk => widget.transaction.externalTransactionPk;
 
   // Closes the page once its transaction is gone. This widget can go before that, because the page then has
@@ -1073,69 +1140,77 @@ class _DetailActionsState extends State<_DetailActions> {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<_DetailMenu>(
-      stream: menu,
-      builder: (context, snapshot) {
-        _DetailMenu? menu = snapshot.data;
-        if (menu == null) return SizedBox.shrink();
-        bool ignored = menu.ignored;
-        return CustomPopupMenuButton(
-          items: [
-            // A name that only the user typed is no merchant's.
-            if (!typedOnly(widget.transaction))
-              DropdownItemMenu(
-                id: "rename",
-                label: "rename-prompt-rename-merchant".tr(),
-                icon: externalIcon(
-                  Icons.drive_file_rename_outline_outlined,
-                  Icons.drive_file_rename_outline_rounded,
-                ),
-                action: () => renameMerchant(this.context, externalTransactionPk: pk),
-              ),
-            if (menu.canBePaired)
-              DropdownItemMenu(
-                id: "pair",
-                label: ((widget.transaction.amount ?? 0) < 0
-                        ? "review-action-pair-refund"
-                        : "review-action-pair-payment")
-                    .tr(),
-                icon: pairIcon(),
-                action: () => runReviewAction(
-                  () => reviewPickPair(this.context, widget.transaction, widget.account),
-                ),
-              ),
-            if (menu.canBeSplit)
-              DropdownItemMenu(
-                id: "split",
-                label: "review-split-sources".tr(),
-                icon: splitSourcesIcon(),
-                action: () => runReviewAction(
-                  () => openSplitSources(this.context, widget.transaction, widget.account),
-                ),
-              ),
-            // Unlink takes a pair apart, and the row can be ignored after it.
-            if (!menu.inPair)
-              DropdownItemMenu(
-                id: "ignore",
-                label: ignored ? "external-transaction-stop-ignoring".tr() : "review-ignore".tr(),
-                icon: ignored
-                    ? externalIcon(Icons.visibility_outlined, Icons.visibility_rounded)
-                    : externalIcon(Icons.visibility_off_outlined, Icons.visibility_off_rounded),
-                action: () => runReviewAction(
-                  () => ignored
-                      ? unignoreExternal(database, pk)
-                      : reviewIgnore(this.context, widget.transaction, widget.account),
-                ),
-              ),
-            DropdownItemMenu(
-              id: "delete",
-              label: "delete".tr(),
-              icon: externalIcon(Icons.delete_outlined, Icons.delete_rounded),
-              action: () => runReviewAction(delete),
+    _DetailMenu menu = widget.menu;
+    bool ignored = menu.ignored;
+    return CustomPopupMenuButton(
+      items: [
+        if (canEditExternal(widget.transaction))
+          DropdownItemMenu(
+            id: "edit",
+            label: "edit".tr(),
+            icon: externalIcon(Icons.edit_outlined, Icons.edit_rounded),
+            action: widget.onEdit,
+          ),
+        // A name that the user typed is no merchant's.
+        if (!typedOnly(widget.transaction) && menu.values?.edits.name == null)
+          DropdownItemMenu(
+            id: "rename",
+            label: "rename-prompt-rename-merchant".tr(),
+            icon: externalIcon(
+              Icons.drive_file_rename_outline_outlined,
+              Icons.drive_file_rename_outline_rounded,
             ),
-          ],
-        );
-      },
+            action: () => renameMerchant(this.context, externalTransactionPk: pk),
+          ),
+        if (menu.canBePaired)
+          DropdownItemMenu(
+            id: "pair",
+            label: ((widget.transaction.amount ?? 0) < 0
+                    ? "review-action-pair-refund"
+                    : "review-action-pair-payment")
+                .tr(),
+            icon: pairIcon(),
+            action: () => runReviewAction(
+              () => reviewPickPair(this.context, widget.transaction, widget.account),
+            ),
+          ),
+        if (menu.canBeSplit)
+          DropdownItemMenu(
+            id: "split",
+            label: "review-split-sources".tr(),
+            icon: splitSourcesIcon(),
+            action: () => runReviewAction(
+              () => openSplitSources(this.context, widget.transaction, widget.account),
+            ),
+          ),
+        if (!canEditExternal(widget.transaction) && (menu.values?.isEdited ?? false))
+          DropdownItemMenu(
+            id: "use-source",
+            label: "external-edit-use-source".tr(),
+            icon: externalIcon(Icons.undo_outlined, Icons.undo_rounded),
+            action: () => runReviewAction(() => useSourceValues(widget.account, pk)),
+          ),
+        // Unlink takes a pair apart, and the row can be ignored after it.
+        if (!menu.inPair)
+          DropdownItemMenu(
+            id: "ignore",
+            label: ignored ? "external-transaction-stop-ignoring".tr() : "review-ignore".tr(),
+            icon: ignored
+                ? externalIcon(Icons.visibility_outlined, Icons.visibility_rounded)
+                : externalIcon(Icons.visibility_off_outlined, Icons.visibility_off_rounded),
+            action: () => runReviewAction(
+              () => ignored
+                  ? unignoreExternal(database, pk)
+                  : reviewIgnore(this.context, widget.transaction, widget.account),
+            ),
+          ),
+        DropdownItemMenu(
+          id: "delete",
+          label: "delete".tr(),
+          icon: externalIcon(Icons.delete_outlined, Icons.delete_rounded),
+          action: () => runReviewAction(delete),
+        ),
+      ],
     );
   }
 }

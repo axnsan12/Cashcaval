@@ -954,7 +954,8 @@ A list per external account, grouped by day like the transactions list:
 **Detail** (EA-23):
 
 - **Merged values**: event and booking dates, amount (with the original amount and rate for FX),
-  merchant, note, status.
+  merchant, note, status. "Edited" marks a transaction that shows something else than its sources say, because the
+  user edited it (EA-72, §5.11).
 - **Seen by**: one card per source row with its own values, its raw text (expandable) and when it
   arrived. Values that disagree are marked ("Notification said 23.00"). A notification's card shows no
   status.
@@ -962,9 +963,10 @@ A list per external account, grouped by day like the transactions list:
   items (a tap opens it), and how it was linked: "Linked automatically: same amount, same day, names
   agree" or "You linked it on Dec 3". Actions: Change, Unlink. A row without a link shows its
   suggestion card from the review queue, when it has one, above Add or Link….
+- **Edit** (EA-72, §5.11) is a button at the top, unless the bank connection or an API reported the payment.
 - **Menu**: Ignore; Delete (§5.11); Split sources, when several sources saw it (moves a row that was merged by mistake
-  into an external transaction of its own, §7.2.5); Rename merchant (rename plan). Merging starts from the list
-  (EA-71, §5.11).
+  into an external transaction of its own, §7.2.5); Rename merchant (rename plan), unless the user typed the name.
+  Merging starts from the list (EA-71, §5.11).
 
 **Transaction page chip** (EA-30): "Seen by Northbank card · Bank · Notif". A tap opens the external
 transaction. When several external transactions map to one Cashcaval entry, the chip reads "2 bank
@@ -1093,6 +1095,7 @@ A tap on a row under Unmatched opens the row actions sheet, which offers:
   linked plan's picker and creates the linked row. Reimbursement is for a third party such as an
   employer or an insurer; a friend's payment is a settle-up instead (below).
 - Ask AI: about this row and the other unmatched ones (EA-46, below).
+- Edit (EA-72, §5.11), unless the bank connection or an API reported the row.
 - Go to Transaction (below).
 - Ignore, with an optional reason. "Ignore everything before this date" also opens the clean slate sheet for
   that day (§5.11).
@@ -1831,10 +1834,38 @@ twice.
 - **When a source reports it later**, the two become one row, which takes the source's name and keeps
   the badge (§7.9.7). A row that was in the list before the user typed theirs is a different payment and
   never joins it.
-- **Changing it:** the "By hand" card in the detail (EA-23) has Edit while no source has reported the
-  payment. The page then offers no rename rule, because the name isn't a merchant text.
+- **Changing it:** Edit opens the same form (EA-72). While no source has reported the payment, it changes what the
+  user typed, and the "By hand" card in the detail (EA-23) has Edit too. The page then offers no rename rule, because
+  the name isn't a merchant text.
 
 "By hand" is not listed under Sources or in Add source, because it has nothing to set up.
+
+#### Editing (EA-72)
+
+App scans, notifications and statements can get a payment wrong: money that came in reads as an expense, a month
+heading gives another day, or the name is a card terminal's. The user can correct each such transaction.
+
+- **Where:** the pencil at the top of the detail (EA-23), and Edit in the sheet of an unmatched row (EA-25). A
+  transaction that the bank connection or an API reported has neither: those sources are taken at their word.
+- **The form** is the one for inserting. Expense or income sets the sign. A payment that names another currency has a
+  second amount, in that currency, with the same sign. When its source gave no amount in the account's currency, that
+  one can stay empty.
+- **The source's values:** under each value that differs stands what the source says, "Source: −50.00 RON". "Use Source
+  Values" fills them in again, and Save then ends the edit.
+- **What stays:** only what differs is kept. It counts whatever the sources report later, on every device and also
+  when a statement joins the payment, and nothing asks about it. A value that the user left alone still follows the
+  sources.
+- **When the bank connection or an API reports the payment later**, its amount and its day replace the edited ones. The
+  name and the note that the user typed stay, and the detail's menu has Use Source Values to drop them.
+- **How it shows:** the detail has the tag "Edited", and the cards under Seen by keep what each source said, marked
+  "other amount" or "other date".
+- **Already in the list:** the form names transactions of the same amount within a day, as for an inserted one. When
+  the corrected payment is one that the list already has, the two become one (§7.2.6), and the detail goes on to show
+  that one.
+- **The linked transaction** in Cashcaval isn't changed, and the link stays. The review queue then says "Amounts
+  differ" (EA-27), where Use Bank Amount gives the transaction the corrected amount, and income in place of an expense.
+- **A wrong sign on many payments** is a matter of the source: the scan's template says how the app writes money that
+  comes in (§5.4).
 
 ---
 
@@ -2207,7 +2238,8 @@ class ExternalMatchDecisions extends Table {
   // The other half of a payment and the refund that cancels it out (cancelled-pairs.md §4).
   TextColumn get pairedExternalFk => text().nullable()();
   // Entries the user turned down, as stored refs. The engine never proposes them again for this
-  // external transaction. The list also holds the title and the note that the user picked in a merge by hand (§7.2.5).
+  // external transaction. The list also holds the title and the note that the user picked in a merge by hand (§7.2.5),
+  // and the values that they edited (§7.2.6).
   TextColumn get rejectedEntryRefs =>
       text().map(const StringListInColumnConverter()).nullable()();
   // The user keeps a linked pair whose amounts differ.
@@ -2631,7 +2663,8 @@ the person joins a payment that shows the app's "Card Refund".
 
 The rows of one import come from one source.
 
-1. Candidates for a row: external transactions of the account dated within 6 days of it.
+1. Candidates for a row: external transactions of the account dated within 6 days of it. For one that the user gave
+   another day, the day that its sources state counts as well.
 2. Keep the pairs where `fits` holds, or `fitsAnyRow`. Cost = |date gap in days| + |amount gap| / 100 − 3 × similarity
    The amount gap is 0 for original-amount matches and the converted gap for
    soft ones.
@@ -2664,6 +2697,9 @@ Runs after each import, and after each sync that brought external rows, on which
    before then, because the app showed it too. A payment that the bank lists later may have been made after the
    scan, so it waits for the next one.
 
+   What the user edited (§7.2.6) counts here alone, and not what the sources say. The amount and the day are all that
+   speaks for such a pair, and a payment that the user gave +50.00 is not the bank's −50.00.
+
    Among the payments of the scan that a payment of the bank's may be, only one may be left:
    - When several are, as with two equal withdrawals four days apart and a bank that states only booking days,
      the pairs that are certain come first. The earlier booking takes the earlier withdrawal, which leaves
@@ -2683,7 +2719,8 @@ Runs after each import, and after each sync that brought external rows, on which
    move to the survivor. The survivor keeps its decision, except that a link of the other one wins over
    "ignored" and over suggestions that were turned down. When both are linked to different Cashcaval
    entries, the survivor's link stays.
-   A title and a note that the user picked for the other one (§7.2.5) go along, unless the survivor has some.
+   A title and a note that the user picked for the other one (§7.2.5) go along, unless the survivor has some, and so
+   does each edited value (§7.2.6) that the survivor has none of.
 5. Recompute the survivor and delete the other one (one delete log; its match and decision go with
    it).
 
@@ -2704,7 +2741,7 @@ writes.
 | Sources disagree | Two rows' amounts in one currency differ by more than half a minor unit |
 
 The external transaction row is written only when one of these values changes. A title and a note that the user picked
-(§7.2.5) come before those of the sources.
+(§7.2.5) come before those of the sources, and what the user edited (§7.2.6) comes before both.
 
 #### 7.2.5 Merging by hand
 
@@ -2729,12 +2766,59 @@ rows of all, one decision and one match.
 
 - **Two rows of one source** stay both. An import updates each by its reference, and removes the one that the source no
   longer lists. When a source gives both rows new references at once, one of them stands apart again.
+- **Edits** (§7.2.6) go along. An edited amount or day counts for the merged one, the survivor's first. A typed name
+  goes with the title that the user picks, and so does a typed note.
 - **Undo** puts back the external transactions with their keys, the rows, the links and the decisions. A row that an
   import removed since stays gone.
 - **Split sources** gives the moved row an external transaction of its own, with its own title and without a decision.
-  The link stays with the rest. The picked title goes when its row was moved out. Both are merge-locked.
+  The link stays with the rest, and so do edits. The picked title goes when its row was moved out. An edited amount or
+  day goes with the moved row when the rest has a row of the bank connection or an API, where it wouldn't count. Both
+  are merge-locked.
 - **Sync:** the title travels with the decision, and every device works out the merged values from it. A version up to
   7.3.0 doesn't know it and writes the title of §7.2.4. This version then puts the picked one back.
+
+#### 7.2.6 Edited values
+
+`editExternal` (`editExternal.dart`) keeps what the user changed, and leaves the source rows as they are. A row that
+says another amount than its source would not be found again by its reference (§7.1.2).
+
+- **Where they are kept:** in the decision's `rejected_entry_refs`, next to a picked title:
+
+  | Entry | Value |
+  |---|---|
+  | `edit-amount:<number>` | The signed amount in the account's currency |
+  | `edit-original:<number>` | The signed amount in the currency that a source named |
+  | `edit-day:<seconds>`, `edit-time:<seconds>` | The day alone, or the day and the time, as a moment |
+  | `edit-name:<text>` | The name, as typed. No rename rule applies to it |
+  | `edit-note:<text>` | The note. Empty when the user removed the source's |
+
+  An entry exists only for a value that differs from the merged one of §7.2.4 when the user saves.
+- **The values** are worked out in two steps, after every import, sync and rename rule: first those of the sources
+  (§7.2.4), then the edits on top (`MergedValues.withEdits`). The merchant text and its key stay the source's. An edited
+  amount clears "Sources disagree". A booking date before the edited day is left out.
+- **Sources taken at their word:** when a row of the bank connection or an API joins the transaction, what it states
+  takes the place of an edited amount and an edited day (`MergedValues.stated`). The edit gives way to that row alone,
+  and not to the scan or the statement that the user corrected. While the bank states only the day of the booking, the
+  edited day stays. The edits stay stored, and count again when that row is split off.
+- **Finding the payment again:**
+  - The same source finds its row by the reference, which the edit doesn't touch.
+  - A row of another source, or one that takes the place of the source's, fits when it agrees with the edited values
+    or with the source's own (`MergeCandidate.readings`). The latter costs as much as 2 days, so of a payment of −50.00
+    and one of +50.00 on one statement, the one that agrees with the edit joins.
+  - The edited transaction itself may be one that the list already has. Saving runs the consolidation (§7.2.3), which
+    tries its rows with the edited values as well. For two payments under different names, it tries the edited values
+    alone.
+- **The decision** otherwise stays as it was: ignored, turned down, or linked. An automatic link becomes the user's,
+  because the matching may not make it again. An accepted difference counts only for the amount that it was accepted
+  for. A payment and its refund are a pair only while their amounts cancel out
+  ([cancelled-pairs.md](cancelled-pairs.md)), so an edit can open both, and its way back closes them again.
+- **An automatic merge** keeps the survivor's edits, and takes those of the other one for the values that the survivor
+  has none of.
+- **A source that corrects itself:** a source with references of its own changes its row in place, and the edit
+  stays. For a statement or a scan, another amount is another reference. The new row takes the place of the old one when
+  it agrees with the edit. Otherwise it is another payment, as without an edit.
+- **Sync:** the edits travel with the decision, and every device works out the values from them. A version up to 7.3.0
+  keeps the entries, but shows the sources' values and writes them. This version then puts the edited ones back.
 
 ### 7.3 Replacement per source
 
@@ -3473,7 +3557,8 @@ with the same tolerance. A row without a known rate is no candidate, and the wal
    doesn't hold it (`_postedFrom`).
 4. **Unsure rows.** The data can't place these, so they start on a default side:
    - a row of the same day without a time: held;
-   - a row whose only date is its booking date, booked up to D days (§7.7) after `b`: not held;
+   - a row whose only date is its booking date, booked up to D days (§7.7) after `b`: not held. A day that the user gave
+     it is a true date;
    - for a bank balance that came with a date and no time (stored as 00:00), every row of that day:
      held. Its line stands at the end of the day.
 
@@ -4045,6 +4130,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA14 Deleting | `deletion.dart`, `externalImporter.dart` (rows stored twice), `decisions.dart` (`markedVoid`); `deleteExternalSheet.dart`, `reviewSelectionBar.dart`, `externalTransactionsPage.dart` | `test/external_delete_test.dart`, `test/external_delete_sheet_test.dart`, `test/external_consolidation_test.dart` |
 | Merging by hand (EA-71) | `manualMerge.dart`, `pickedTexts.dart`, `merge.dart` (`fitsAnyRow`, `PickedTexts`), `externalImporter.dart` (`mergeByHand`, `splitByHand`); `mergeExternalsSheet.dart`, `splitSourcesSheet.dart`, `reviewSelectionBar.dart` | `test/external_manual_merge_test.dart`, `test/external_manual_merge_sync_test.dart`, `test/external_merge_sheet_test.dart` |
 | EA15 Inserting by hand | `typedRows.dart`, `externalImporter.dart` (`insertTyped`, `updateTyped`), `merge.dart` (what a typed row joins); `typedTransactionSheet.dart`, `externalTransactionsPage.dart`, `balanceLineRow.dart`, `externalTransactionPage.dart` | `test/external_typed_test.dart`, `test/external_typed_sheet_test.dart`, `test/external_backup_test.dart`, `test/cashew_export_test.dart` |
+| Editing (EA-72) | `editExternal.dart`, `editedValues.dart`, `merge.dart` (`withEdits`, `readings`), `externalImporter.dart`; `typedTransactionSheet.dart`, `externalTransactionPage.dart`, `reviewActions.dart` | `test/external_edit_test.dart`, `test/external_edit_sync_test.dart`, `test/external_edit_sheet_test.dart` |
 | EA16 Clean slates | `slateKeys.dart`, `cleanSlates.dart` (corrections, previews, how far a scan must go), `balanceLines.dart`, `reconcile.dart`, `matchRunner.dart`, `reviewQueue.dart`; `cleanSlateSheet.dart`, `balanceLineRow.dart`, `linkExternalAccountSheet.dart`, `balanceHistoryPage.dart`, `scanSourcePage.dart`, `scanPreviewPage.dart` | `test/clean_slate_test.dart`, `test/clean_slate_database_test.dart`, `test/clean_slate_sheet_test.dart`, `test/external_accounts_pages_test.dart`, `test/migration_test.dart` |
 | EA17 The introduction, and the review before a clean slate | `slateStretch.dart`, `slateHints.dart`, `reviewQueue.dart` (`loadStretchQueue`), `matchRunner.dart` (`proposalsFor`), `balanceLines.dart`, `reconcile.dart`; `slateIntroSheet.dart`, `slateReview.dart`, `reviewQueuePage.dart`, `externalTransactionsPage.dart`, `widgets/balanceNumbersCard.dart`, `widgets/balanceCheckCard.dart` | `test/slate_stretch_test.dart`, `test/slate_stretch_queue_test.dart`, `test/slate_review_test.dart` |
 | EA11 Other APIs | Not built. §5.4 describes the adapter; the first service also needs the pages of EA-43 and EA-20 and the API fetch of §8.1 | — |
@@ -4059,7 +4145,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 - **EA-67 departs from its mockup.** Remove clean slate has no line under it. The sheet that asks says what follows.
 - **EA-58 has no mockup.** It copies the row of accounts on the home page, and both are built from the same
   widgets.
-- **EA-68 to EA-71 have no mockup.** They are built from the app's sheets, chips and rows.
+- **EA-68 to EA-72 have no mockup.** They are built from the app's sheets, chips and rows.
 - **EA-08 departs from its mockup.** It has the counts and the rows of the scan's preview (EA-19), built from the
   same widgets (`importPreview.dart`), instead of a match with Cashcaval on each row.
 - **EA-46 departs from its mockup.** It has cards for payments entered in parts and for refunds, which the mockup doesn't
@@ -4292,6 +4378,9 @@ sync like other Cashcaval data. The user grants notification access in Android's
     nearly equal, because another payment of about that amount is as likely.
 33. **Merging by hand [EA2].** **Decided:** other amounts and two rows of one source merge after a warning, because
     both happen with real payments. The picked title is stored with the user's decision, without a new column.
+34. **Editing [EA2].** **Decided:** the bank connection and the APIs are taken at their word, and what every other
+    source reports can be edited. An edited value stays whatever these sources report later, and nothing asks about it.
+    The linked transaction isn't changed: "Amounts differ" asks, as for any other difference.
 
 ---
 

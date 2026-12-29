@@ -229,7 +229,7 @@ void main() {
   });
 
   test("what the user inserts without a hint starts on a day of the stretch", () {
-    (DateTime, bool, double) startOf(List<BalanceRowInput> balances) {
+    (DateTime, bool, double?) startOf(List<BalanceRowInput> balances) {
       TypedTransaction typed = insertedInto(newestStretch(dataOf(balances, const [], const []))!);
       return (typed.date, typed.timeKnown, typed.amount);
     }

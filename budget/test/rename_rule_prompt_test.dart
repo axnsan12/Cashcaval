@@ -1005,7 +1005,9 @@ void main() {
       matching: find.text(text, findRichText: true),
     );
     expect(nameSource("Name from merchant text FRESHMART 0423 LAKESIDE"), findsOneWidget);
-    await tester.tap(find.byTooltip("Rename Merchant"));
+    await tester.tap(find.byIcon(Icons.more_vert_rounded).last);
+    await finishWork(tester);
+    await tester.tap(find.text("Rename Merchant"));
     await finishWork(tester);
     await nameMerchant(tester, "FreshMart");
 

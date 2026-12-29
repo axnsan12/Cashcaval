@@ -11,10 +11,12 @@ import 'package:budget/struct/external/statementRates.dart' show linkOf;
 // Transactions that the user inserts into an external account by hand (docs/features/external-accounts.md
 // §5.11 and §7.9.7), for a payment that no source reported.
 
-// What the user typed.
+// What the user typed: a transaction to insert, or the values of one that they edit (editExternal.dart).
 class TypedTransaction {
   const TypedTransaction({
     required this.amount,
+    this.originalAmount,
+    this.originalCurrency,
     required this.date,
     this.timeKnown = false,
     this.name = "",
@@ -30,8 +32,12 @@ class TypedTransaction {
         note: row.note ?? "",
       );
 
-  // Signed, in the account's currency: an expense is negative.
-  final double amount;
+  // Signed, in the account's currency: an expense is negative. Null when an edited transaction has only an amount in
+  // another currency.
+  final double? amount;
+  // Signed, in the currency that a source named. Null for a transaction that the user inserts.
+  final double? originalAmount;
+  final String? originalCurrency;
   final DateTime date;
   final bool timeKnown;
   final String name;
@@ -69,6 +75,12 @@ Future<void> updateTypedTransaction(
   await runMatchingForAccount(db, account.externalAccountPk);
 }
 
+// Returns the key of the external transaction that a source row belongs to.
+Future<String?> externalOfRow(FinanceDatabase db, String rowPk) async => (await (db.select(db.externalSourceRows)
+          ..where((r) => r.externalSourceRowPk.equals(rowPk)))
+        .getSingleOrNull())
+    ?.externalTransactionFk;
+
 // Whether nothing in Cashcaval belongs to an external transaction yet, not even as a suggestion.
 Future<bool> nothingMatches(FinanceDatabase db, String externalTransactionPk) async {
   if (await linkOf(db, externalTransactionPk) != null) return false;
@@ -91,7 +103,8 @@ List<ExternalTransaction> alreadyListed(
         if (x.externalTransactionPk != except &&
             x.status != ExternalRowStatus.voided &&
             x.amount != null &&
-            (x.amount! - typed.amount).abs() < unit &&
+            typed.amount != null &&
+            (x.amount! - typed.amount!).abs() < unit &&
             dayGap(x.eventDate, typed.date).abs() <= 1)
           x,
     ]..sort((a, b) {

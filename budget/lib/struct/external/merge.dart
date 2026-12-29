@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:budget/database/externalEnums.dart';
+import 'package:budget/struct/external/editedValues.dart';
 import 'package:budget/struct/external/scannedDays.dart';
 import 'package:budget/struct/merchantNames.dart';
 
@@ -25,6 +26,10 @@ const double closeAmountTolerance = 0.01;
 // The days between two dates that a pair costs when a scan lists the payment by its booking day. It is more
 // than a pair by the day of the payment costs, so that one is taken first.
 const int bookingDayCost = 2;
+
+// What a pair costs when a row fits an edited transaction only by what its sources say. A row that fits what the user
+// said is taken first.
+const int uneditedCost = 2;
 
 // The merchant similarity a match needs, and a soft match needs whatever the names say.
 const double merchantSimilarityThreshold = 0.5;
@@ -114,6 +119,26 @@ class MergeRow {
 
   // The signed amount that tells the direction: the account amount, else the original one.
   double get directionAmount => amount ?? originalAmount ?? 0;
+
+  // The same row with the amounts and the day that the user gave its transaction.
+  MergeRow withEdits(EditedValues edits) => MergeRow(
+        pk: pk,
+        sourcePk: sourcePk,
+        sourceKind: sourceKind,
+        status: status,
+        eventDate: edits.date ?? eventDate,
+        eventTimeKnown: edits.date == null ? eventTimeKnown : edits.timeKnown,
+        eventDateFromBooking: edits.date == null && eventDateFromBooking,
+        bookingDate: bookingDate,
+        amount: edits.amount ?? amount,
+        originalAmount: edits.originalAmount ?? originalAmount,
+        originalCurrency: originalCurrency,
+        counterparty: counterparty,
+        merchantKey: merchantKey,
+        note: note,
+        mcc: mcc,
+        firstSeen: firstSeen,
+      );
 }
 
 // Whether a source reads the bank's own books: a statement or the bank connection.
@@ -182,6 +207,7 @@ class MergedValues {
     required this.sourceKinds,
     required this.primaryRowFk,
     required this.sourcesDisagree,
+    this.stated = EditedValues.none,
   });
 
   final ExternalRowStatus status;
@@ -204,6 +230,8 @@ class MergedValues {
   // The row whose amount the transaction shows.
   final String primaryRowFk;
   final bool sourcesDisagree;
+  // The amounts and the day of the payment as the bank connection or an API states them. They come before an edit.
+  final EditedValues stated;
 
   // Whether a scan, and whether the bank's own books, reported it.
   bool get hasScan => sourceKinds & (1 << ExternalSourceKind.scan.index) != 0;
@@ -233,7 +261,38 @@ class MergedValues {
         sourceKinds: sourceKinds,
         primaryRowFk: primaryRowFk,
         sourcesDisagree: sourcesDisagree,
+        stated: stated,
       );
+
+  // These values with what the user edited (§7.2.6), or what the bank connection or an API states about a value that
+  // they edited. Either settles what the sources disagree on. A booking date before the edited day says nothing about
+  // the payment.
+  MergedValues withEdits(EditedValues all) {
+    if (all.isEmpty) return this;
+    EditedValues edits = all.settledBy(stated);
+    return MergedValues(
+      status: status,
+      eventDate: edits.date ?? eventDate,
+      eventTimeKnown: edits.date == null ? eventTimeKnown : edits.timeKnown,
+      eventDateFromBooking: edits.date == null && eventDateFromBooking,
+      bookingDate: edits.date != null && bookingDate != null && dayGap(edits.date!, bookingDate!) < 0
+          ? null
+          : bookingDate,
+      amount: edits.amount ?? amount,
+      originalAmount: edits.originalAmount ?? originalAmount,
+      originalCurrency: originalCurrency,
+      counterparty: counterparty,
+      merchantKey: merchantKey,
+      displayName: edits.name ?? displayName,
+      renameRuleFk: edits.name == null ? renameRuleFk : null,
+      note: edits.note == null ? note : (edits.note!.isEmpty ? null : edits.note),
+      mcc: mcc,
+      sourceKinds: sourceKinds,
+      primaryRowFk: primaryRowFk,
+      sourcesDisagree: sourcesDisagree && edits.amount == null && edits.originalAmount == null,
+      stated: stated,
+    );
+  }
 }
 
 // Returns the merged values of an external transaction's rows. `names` gives a row's display name;
@@ -342,6 +401,10 @@ MergedValues mergeValues(
     kinds |= 1 << row.sourceKind.index;
   }
 
+  Iterable<MergeRow> trusted = byAmount.where((r) => isTrustedKind(r.sourceKind));
+  MergeRow? dated = trusted.where((r) => r.eventTimeKnown).firstOrNull ??
+      trusted.where((r) => !r.eventDateFromBooking).firstOrNull;
+
   return MergedValues(
     status: status,
     eventDate: eventDate,
@@ -361,6 +424,12 @@ MergedValues mergeValues(
     sourceKinds: kinds,
     primaryRowFk: (withAmount ?? byAmount.first).pk,
     sourcesDisagree: disagree,
+    stated: EditedValues(
+      amount: trusted.map((r) => r.amount).nonNulls.firstOrNull,
+      originalAmount: trusted.map((r) => r.originalAmount).nonNulls.firstOrNull,
+      date: dated?.eventDate,
+      timeKnown: dated?.eventTimeKnown ?? false,
+    ),
   );
 }
 
@@ -383,6 +452,7 @@ class MergeCandidate {
   MergeCandidate({
     required this.pk,
     required this.values,
+    this.edits = EditedValues.none,
     this.rows = const [],
     required this.sourcePks,
     this.mergeLocked = false,
@@ -390,7 +460,10 @@ class MergeCandidate {
     this.typedAt,
   });
   final String pk;
-  MergedValues values;
+  // What its sources say.
+  final MergedValues values;
+  // What the user changed about it.
+  final EditedValues edits;
   // Its rows, and those that the import took away from it.
   final List<MergeRow> rows;
   final Set<String> sourcePks;
@@ -398,6 +471,13 @@ class MergeCandidate {
   final DateTime firstSeen;
   // When the user inserted one of its rows. Null when no row is the user's.
   final DateTime? typedAt;
+
+  // What another source may report about it, with what a pair costs that agrees with it: the values that the user
+  // gave it, and those of its sources.
+  late final List<(MergedValues, int)> readings = [
+    if (!edits.isEmpty) (values.withEdits(edits), 0),
+    (values, edits.hasFigures ? uneditedCost : 0),
+  ];
 
   // The same transaction with other values.
   MergeCandidate withValues(MergedValues values) => MergeCandidate(
@@ -445,7 +525,13 @@ class MergeFit {
   final bool soft;
   // False for a pair under other names that only may be one payment.
   final bool proven;
+
+  MergeFit costing(int more) => more == 0 ? this : MergeFit(cost: cost + more, soft: soft, proven: proven);
 }
+
+// Returns the cheapest of `found`, or null when there is none.
+MergeFit? _cheapest(Iterable<MergeFit?> found) =>
+    found.nonNulls.fold(null, (best, fit) => best == null || fit.cost < best.cost ? fit : best);
 
 // Returns the seconds between two payments when both times are known, to rank pairs of equal cost. A
 // pair without them comes after the others.
@@ -581,31 +667,41 @@ MergeFit? fits(MergeRow r, MergeCandidate e, MergeContext context, {bool anyName
   return MergeFit(cost: gap.abs() + amountGap / 100 - 3 * similarity, soft: soft, proven: proven);
 }
 
-// Returns how a row fits an external transaction by its merged values (`fits`), or else by what one of its rows says.
-// The transaction shows one name and one day, but its sources may print others: the bank's app calls a payment
-// "Card Refund" that the statement lists under a person. A row of the bank's own books, and one that the import took
-// away, lends its day too, because the next row of its kind states the same one. Another kind of row lends its name
-// alone. The amounts have to be equal, without a conversion, and a name that the user typed says nothing.
+// Returns how a row fits an external transaction as the user edited it, or as its sources report it (`fits`).
+MergeFit? _fitsReading(MergeRow r, MergeCandidate e, MergeContext context) => _cheapest([
+      for ((MergedValues, int) reading in e.readings)
+        fits(r, e.withValues(reading.$1), context)?.costing(reading.$2),
+    ]);
+
+// Returns how a row fits an external transaction by its merged values (`_fitsReading`), or else by what one of its
+// rows says. The transaction shows one name and one day, but its sources may print others: the bank's app calls a
+// payment "Card Refund" that the statement lists under a person. A row of the bank's own books, and one that the
+// import took away, lends its day too, because the next row of its kind states the same one. Another kind of row lends
+// its name alone. The amounts have to be equal, without a conversion, and a name that the user typed says nothing.
 MergeFit? fitsAnyRow(MergeRow r, MergeCandidate e, MergeContext context) {
-  MergeFit? fit = fits(r, e, context);
+  MergeFit? fit = _fitsReading(r, e, context);
   if (fit != null) return fit;
   bool near(double? a, double? b) => a != null && b != null && (a - b).abs() <= max(context.halfMinor, 0.005);
+  EditedValues edits = e.edits.settledBy(e.values.stated);
+  List<MergeFit?> found = [];
   for (MergeRow own in e.rows) {
     if (own.typed || (own.merchantKey ?? "") == "") continue;
-    if (!near(r.amount, own.amount) &&
-        !near(r.amount, e.values.amount) &&
-        !near(r.originalAmount, own.originalAmount) &&
-        !near(r.originalAmount, e.values.originalAmount)) {
-      continue;
-    }
-    MergedValues alone = mergeValues([own], names: context.names, decimals: context.decimals);
     bool sameCalendar = own.fromBank || own.sourcePk == r.sourcePk;
-    MergeFit? byOwn =
-        fits(r, e.withValues(sameCalendar ? alone : e.values.withMerchantOf(alone)), context);
-    if (byOwn == null || byOwn.soft) continue;
-    if (fit == null || byOwn.cost < fit.cost) fit = byOwn;
+    for ((MergedValues, int) reading in e.readings) {
+      MergedValues values = reading.$1;
+      if (!near(r.amount, own.amount) &&
+          !near(r.amount, values.amount) &&
+          !near(r.originalAmount, own.originalAmount) &&
+          !near(r.originalAmount, values.originalAmount)) {
+        continue;
+      }
+      MergeRow said = identical(values, e.values) ? own : own.withEdits(edits);
+      MergedValues alone = mergeValues([said], names: context.names, decimals: context.decimals);
+      MergeFit? byOwn = fits(r, e.withValues(sameCalendar ? alone : values.withMerchantOf(alone)), context);
+      if (byOwn != null && !byOwn.soft) found.add(byOwn.costing(reading.$2));
+    }
   }
-  return fit;
+  return _cheapest(found);
 }
 
 // Whether each word of the shorter merchant is in the other one, give or take an ending of two letters: "carrefour
@@ -657,7 +753,8 @@ List<MergeAssignment> assignBatch(
       if (placed.contains(row.pk)) continue;
       for (MergeCandidate candidate in pool) {
         if (taken.contains(candidate.pk)) continue;
-        if (dayGap(candidate.values.eventDate, row.eventDate).abs() > mergeCandidateDays) {
+        if (candidate.readings
+            .every((reading) => dayGap(reading.$1.eventDate, row.eventDate).abs() > mergeCandidateDays)) {
           continue;
         }
         MergeFit? fit = fitsAnyRow(row, candidate, context);
@@ -697,6 +794,7 @@ class ConsolidationEntry {
     required this.pk,
     required this.rows,
     required this.values,
+    this.edits = EditedValues.none,
     this.mergeLocked = false,
     required this.dateCreated,
     this.linkedTo,
@@ -704,7 +802,12 @@ class ConsolidationEntry {
   });
   final String pk;
   List<MergeRow> rows;
-  MergedValues values;
+  // What its sources say.
+  final MergedValues values;
+  // What the user changed about it.
+  final EditedValues edits;
+  // What it shows.
+  late final MergedValues shown = values.withEdits(edits);
   final bool mergeLocked;
   final DateTime dateCreated;
   // The key of the Cashcaval entry it is linked to. Null when it has none.
@@ -749,7 +852,7 @@ List<ConsolidationMerge> _consolidationPairs(
 }) {
   // Sorted by date, so each entry meets only the ones within the candidate window after it.
   List<ConsolidationEntry> sorted = [...entries]..sort((a, b) {
-      int c = a.values.eventDate.compareTo(b.values.eventDate);
+      int c = a.shown.eventDate.compareTo(b.shown.eventDate);
       return c != 0 ? c : a.pk.compareTo(b.pk);
     });
   List<(ConsolidationEntry, ConsolidationEntry, double)> pairs = [];
@@ -758,7 +861,7 @@ List<ConsolidationMerge> _consolidationPairs(
     for (int j = i + 1; j < sorted.length; j++) {
       ConsolidationEntry first = sorted[i];
       ConsolidationEntry second = sorted[j];
-      if (dayGap(first.values.eventDate, second.values.eventDate) > mergeCandidateDays) break;
+      if (dayGap(first.shown.eventDate, second.shown.eventDate) > mergeCandidateDays) break;
       // Each pair keeps the smaller key first, so the order of equal costs is the same everywhere.
       bool firstSmaller = first.pk.compareTo(second.pk) < 0;
       ConsolidationEntry a = firstSmaller ? first : second;
@@ -778,13 +881,24 @@ List<ConsolidationMerge> _consolidationPairs(
       MergeCandidate target = MergeCandidate(
         pk: more.pk,
         values: more.values,
+        edits: more.edits,
         rows: more.rows,
         sourcePks: more.sourcePks,
         firstSeen: more.firstSeen,
         typedAt: more.typedAt,
       );
-      MergeFit? fitOf(MergeRow row) =>
-          anyName ? fits(row, target, context, anyName: true) : fitsAnyRow(row, target, context);
+      // Under two names, the amount and the day are all that speaks for a pair, so what the user edited counts alone. A
+      // payment that they gave another amount isn't one of the old amount.
+      EditedValues edits = fewer.edits.settledBy(fewer.values.stated);
+      MergeCandidate shown = target.withValues(more.shown);
+      MergeFit? fitOf(MergeRow row) => anyName
+          ? fits(row.withEdits(edits), shown, context, anyName: true)
+          : !edits.hasFigures
+          ? fitsAnyRow(row, target, context)
+          : _cheapest([
+              fitsAnyRow(row.withEdits(edits), target, context),
+              fitsAnyRow(row, target, context)?.costing(uneditedCost),
+            ]);
       List<MergeFit?> found = [for (MergeRow row in fewer.rows) fitOf(row)];
       mergeable = mergeable && !found.contains(null);
       if (anyName && found.any((fit) => fit != null)) {
@@ -805,8 +919,8 @@ List<ConsolidationMerge> _consolidationPairs(
   pairs.sort((x, y) {
     int c = x.$3.compareTo(y.$3);
     if (c != 0) return c;
-    int gap((ConsolidationEntry, ConsolidationEntry, double) p) => _timeGap(p.$1.values.eventDate,
-        p.$1.values.eventTimeKnown, p.$2.values.eventDate, p.$2.values.eventTimeKnown);
+    int gap((ConsolidationEntry, ConsolidationEntry, double) p) => _timeGap(
+        p.$1.shown.eventDate, p.$1.shown.eventTimeKnown, p.$2.shown.eventDate, p.$2.shown.eventTimeKnown);
     c = gap(x).compareTo(gap(y));
     if (c != 0) return c;
     c = x.$1.pk.compareTo(y.$1.pk);
