@@ -507,16 +507,14 @@ void main() {
       FinanceDatabase db = await openTestDatabase(tester);
       String link = attachPdf();
       await openNew(tester, "Snack #kfc @mara \n$link ");
-      await tap(tester, find.text("+ #kfc"));
-      await tap(tester, find.text("+ @mara"));
       await tap(tester, scanButton(link));
       await tap(tester, find.text("Send"));
       await waitFor(tester, find.text("Review Receipt"));
       await tap(tester, find.byKey(const ValueKey("receipt-use-items")));
-      // The items have the tag, which only the page has so far.
-      List<CompositeItemDraft> items = draftOf(tester).items;
-      expect(items, hasLength(2));
-      expect({for (CompositeItemDraft item in items) item.tagPks.single}, hasLength(1));
+      // The receipt has the tag, which only the page has so far.
+      CompositeDraft draft = draftOf(tester);
+      expect(draft.items, hasLength(2));
+      expect((draft.tagPks.length, draft.personPks.length), (1, 1));
       expect(await dbRun(tester, () => db.select(db.tags).get()), isEmpty);
       if (saved) {
         await tap(tester, find.byKey(const ValueKey("save-transaction")));
@@ -621,8 +619,7 @@ void main() {
     expect(find.textContaining("28.70 RON not itemized"), findsOneWidget);
     await tap(tester, find.byKey(const ValueKey("receipt-use-items")));
     CompositeDraft draft = draftOf(tester);
-    expect(draft.newItemTagPks, ["trip"]);
-    expect(draft.newItemPersonPks, ["dan"]);
+    expect([draft.tagPks, draft.personPks], [["trip"], ["dan"]]);
     expect(draft.total, -50);
     expect(draft.walletPk, "card");
     await save(tester);

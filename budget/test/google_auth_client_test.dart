@@ -8,6 +8,7 @@ import 'package:budget/struct/storage/driveFileStorage.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
 import 'package:budget/struct/storage/storageCopy.dart';
 import 'package:budget/struct/storage/storageErrorText.dart';
+import 'package:budget/struct/tidyLabels.dart' show OldNotesUnreadException;
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
@@ -137,5 +138,6 @@ void main() {
     expect(storageErrorText(const StorageCopyException(StorageException(StorageProblem.full, status: 507), whileReading: false)),
         "storage-full · 507");
     expect(storageErrorText(DriveFileAccessMissing()), "cloud-backup-needs-drive-access");
+    expect(storageErrorText(OldNotesUnreadException()), "old-notes-unread");
   });
 }

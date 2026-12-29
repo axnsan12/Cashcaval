@@ -7,6 +7,7 @@ import 'package:budget/pages/editLabelsPage.dart' show EditLabelPopup;
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/ai/geminiClient.dart';
+import 'package:budget/struct/labelNotes.dart';
 import 'package:budget/struct/labels.dart';
 import 'package:budget/struct/files/namedFile.dart';
 import 'package:budget/struct/receiptPhotos.dart';
@@ -29,7 +30,7 @@ import 'helpers/settle_io.dart' show disappears, settleIo;
 import 'helpers/widget_harness.dart';
 
 // The tags of a receipt while its scan is under review: the review keeps edited lines of its own, over the
-// editor that holds the shared tags (docs/features/tags-and-people.md §4.1). Data is invented.
+// editor that holds the note of the whole receipt (docs/features/tags-and-people.md §4.1). Data is invented.
 
 // Dated today, because a day far in the past asks a question before the save.
 final Map<String, Object?> _receipt = {
@@ -141,7 +142,6 @@ void main() {
     await tester.ensureVisible(note);
     await tester.enterText(note, "Snack #kfc ");
     await settle(tester);
-    await tap(tester, inSheet(find.text("+ #kfc")));
   }
 
   // Opens the editor of a tag from the open sheet and taps its delete button.
@@ -176,15 +176,16 @@ void main() {
             TagsCompanion.insert(tagPk: Value("t-old"), name: "old", order: 0)),
       );
 
-  testWidgets('a new shared tag stays on the receipt when one line takes it and drops it', (tester) async {
+  testWidgets('a new tag of the whole receipt goes on every line, and no line can drop it', (tester) async {
     FinanceDatabase db = await openTestDatabase(tester);
     Label kfc = tagStore.draft("kfc");
-    CompositeDraft draft = shop()..newItemTagPks = [kfc.pk];
+    CompositeDraft draft = shop()..tagPks = [kfc.pk];
     draft.unsavedLabels.put(LabelKind.tag, kfc);
     await openReview(tester, draft);
     await openLine(tester, "MILK");
     await tap(tester, inSheet(find.text("#kfc")).last);
-    await tap(tester, inSheet(find.text("#kfc")).last);
+    expect(find.text("In the receipt's note"), findsOneWidget);
+    await dismissSnackbars(tester);
     await closeLine(tester);
     expect(draft.unsavedLabels.contains(kfc.pk), isTrue);
     await useItemsAndSave(tester);
@@ -252,7 +253,8 @@ void main() {
     await tap(tester, inSheet(find.text("#old")).last);
     await closeLine(tester);
     // Runs in the page's own zone, as a sync does.
-    unawaited(tagStore.delete("t-old"));
+    List<Label> tags = await dbRun(tester, tagStore.getAll);
+    unawaited(deleteLabel(db, LabelKind.tag, tags.single));
     await settle(tester);
     await settle(tester);
     await useItemsAndSave(tester);
@@ -294,8 +296,6 @@ void main() {
     await tester.ensureVisible(note);
     await tester.enterText(note, "Groceries #weekly @ana ");
     await settle(tester);
-    await tap(tester, find.text("+ #weekly"));
-    await tap(tester, find.text("+ @ana"));
     await tap(tester, find.byKey(const ValueKey("save-transaction")));
 
     // The labels of each item by name, and the names of all labels.

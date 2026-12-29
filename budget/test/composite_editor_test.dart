@@ -955,22 +955,4 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
-
-  test('shared tags go on every item and come off every item', () {
-    CompositeDraft draft = CompositeDraft(
-      walletPk: "card",
-      date: when,
-      items: [
-        CompositeItemDraft(amount: -1, kind: CompositeItemKind.expense, tagPks: ["a", "own"]),
-        CompositeItemDraft(amount: -2, kind: CompositeItemKind.expense, tagPks: ["a"]),
-      ],
-    );
-    setSharedTagsOf(draft, ["a", "b"]);
-    expect(draft.items[0].tagPks, ["a", "own", "b"]);
-    expect(draft.items[1].tagPks, ["a", "b"]);
-    setSharedTagsOf(draft, ["b"]);
-    expect(draft.items[0].tagPks, ["own", "b"]);
-    expect(draft.items[1].tagPks, ["b"]);
-    expect(sharedTags(draft.items), ["b"]);
-  });
 }

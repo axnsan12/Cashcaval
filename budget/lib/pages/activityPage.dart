@@ -39,6 +39,14 @@ void rememberDeletedAmounts(Iterable<String> transactionPks, String? holderPk) {
   saveRecentlyDeletedTransactions();
 }
 
+// Cashcaval: the words that were turned off in the note of each deleted transaction, with their sigil. Restoring it
+// turns them off again. A transaction that an older version deleted has no entry.
+Map<String, Set<String>> deletedOffWords = {};
+
+// Cashcaval: the tags and people of each deleted item of a receipt, as their links. It can have them by the note of the
+// receipt, so restoring it without the receipt writes their words into its own note.
+Map<String, Set<String>> deletedLinks = {};
+
 // Cashcaval: the deleted transactions that the activity log leaves out, because the app deleted them on its
 // own: the Not itemized amount of a receipt whose items make up the total.
 Set<String> hiddenDeletions = {};
@@ -49,12 +57,14 @@ void hideDeletedTransaction(String transactionPk) {
 }
 
 void addTransactionToRecentlyDeleted(Transaction transaction,
-    {bool save = true}) {
+    {bool save = true, Set<String> offWords = const {}, Set<String> links = const {}}) {
   // Cashcaval: a transaction that was restored and deleted again comes back as it was last.
   recentlyDeletedTransactions
       .removeWhere((entry) => entry.key == transaction.transactionPk);
   deletedAmountHolders.remove(transaction.transactionPk);
   hiddenDeletions.remove(transaction.transactionPk);
+  deletedOffWords[transaction.transactionPk] = offWords;
+  deletedLinks[transaction.transactionPk] = transaction.compositeFk == null ? const {} : links;
   while (recentlyDeletedTransactions.length >= 50) {
     recentlyDeletedTransactions.removeAt(0);
   }
@@ -80,6 +90,10 @@ Future<void> saveRecentlyDeletedTransactions() async {
             if (deletedAmountHolders.containsKey(entry.key))
               'amountHolder': deletedAmountHolders[entry.key],
             if (hiddenDeletions.contains(entry.key)) 'hidden': true,
+            if (deletedOffWords[entry.key]?.isNotEmpty == true)
+              'offWords': deletedOffWords[entry.key]!.toList(),
+            if (deletedLinks[entry.key]?.isNotEmpty == true)
+              'links': deletedLinks[entry.key]!.toList(),
           })
       .toList();
   String jsonString = jsonEncode(encodedData);
@@ -108,6 +122,16 @@ Future<void> loadRecentlyDeletedTransactions() async {
       hiddenDeletions = {
         for (dynamic entry in decodedData)
           if ((entry as Map)['hidden'] == true) entry['key'] as String,
+      };
+      deletedOffWords = {
+        for (dynamic entry in decodedData)
+          if ((entry as Map)['offWords'] case List words)
+            entry['key'] as String: {for (Object? word in words) word.toString()},
+      };
+      deletedLinks = {
+        for (dynamic entry in decodedData)
+          if ((entry as Map)['links'] case List links)
+            entry['key'] as String: {for (Object? link in links) link.toString()},
       };
     } catch (e) {
       print("Error loading recently deleted transactions: " + e.toString());

@@ -293,6 +293,9 @@ Future<({List<String> rest, Map<String, String> copies})> duplicateCompositesOfS
     CompositeDraft copy = CompositeDraft(
       name: draft.name,
       note: draft.note,
+      tagPks: [...draft.tagPks],
+      personPks: [...draft.personPks],
+      offWords: {...draft.offWords},
       walletPk: draft.walletPk,
       date: date ?? draft.date,
       paid: draft.paid,

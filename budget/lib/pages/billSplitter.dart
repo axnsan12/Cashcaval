@@ -5,6 +5,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addBudgetPage.dart';
 import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/struct/labelNotes.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/button.dart';
@@ -1543,7 +1544,7 @@ Future<bool> generateLoanTransactionsFromBillSummary(
             .getPersonsLongTermDifferenceLoanInstance(summary.splitPerson.name);
       }
 
-      await database.createOrUpdateTransaction(
+      int? rowId = await database.createOrUpdateTransaction(
         insert: true,
         Transaction(
           transactionPk: "-1",
@@ -1564,6 +1565,10 @@ Future<bool> generateLoanTransactionsFromBillSummary(
           objectiveLoanFk: associatedPersonLoan?.objectivePk,
         ),
       );
+      if (rowId != null) {
+        // Cashcaval: the note lists the items of the bill, whose names make no tags.
+        await turnOffNotes(database, [(await database.getTransactionFromRowId(rowId)).transactionPk]);
+      }
       i++;
     }
   }));

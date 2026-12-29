@@ -66,7 +66,7 @@ void main() {
             transactionPk: Value(pk),
             name: pk,
             amount: pk == "rent" ? -100 : 20,
-            note: "",
+            note: pk == "rent" ? "#home @ana #trip" : "",
             categoryFk: "housing",
             income: Value(pk == "refund"),
             paid: Value(true),

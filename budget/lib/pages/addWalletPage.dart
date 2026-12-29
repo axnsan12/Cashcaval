@@ -7,6 +7,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/editWalletsPage.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/settingsPage.dart';
+import 'package:budget/struct/labelNotes.dart' show turnOffNotes;
 import 'package:budget/struct/compositeTransactions.dart' show CompositeSchedule;
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
@@ -844,6 +845,8 @@ Future<String?> createCorrectionTransaction(
   if (rowId != null) {
     final Transaction transactionJustAdded =
         await database.getTransactionFromRowId(rowId);
+    // Cashcaval: the app wrote the note, and the names of accounts in it make no tags.
+    if (note != null) await turnOffNotes(database, [transactionJustAdded.transactionPk]);
     return transactionJustAdded.transactionPk;
   }
   return null;

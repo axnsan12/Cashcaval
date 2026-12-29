@@ -4,9 +4,12 @@ import 'dart:math';
 import 'package:budget/database/rowVersions.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/budgetHistoryStorage.dart';
+import 'package:budget/struct/hashtags.dart' show canHaveNoteWords, labelKey;
+import 'package:budget/struct/labelNotes.dart' show linkId, linksOfPks, wordId;
+import 'package:budget/struct/labels.dart';
 import 'package:budget/struct/syncClient.dart';
 import 'package:budget/struct/syncRegistry.dart';
-import 'package:budget/struct/tagsFromNotes.dart' show runPeopleFromNotes;
+import 'package:budget/struct/tidyLabels.dart';
 import 'package:drift/drift.dart';
 
 // Merges the data of another device into this one's (docs/features/storage.md §5.2). struct/sync/deviceSync.dart says
@@ -45,9 +48,12 @@ int _compareContent(Map<String, dynamic> a, Map<String, dynamic> b) {
 //
 // `remoteVersion` is the schema version of the shared file before it was opened, or null for the current
 // one. A file from before people says nothing about them, so the transactions it updates keep their
-// people and dismissed hashtags, and the merge reads the notes of the transactions it took for people.
+// people and dismissed hashtags.
 // A file from before budget spans holds budgets that changed in all their periods, so the merge keeps
 // what they had before in spans.
+//
+// In the same transaction, the notes that it brought and their tags and people go together again, and tags with the same
+// name become one (tidyLabels). A later merge would find the same rows on both sides and have nothing to tidy.
 Future<MergeResult> mergeSharedDatabase(
   FinanceDatabase local,
   FinanceDatabase remote, {
@@ -298,6 +304,7 @@ Future<MergeResult> mergeSharedDatabase(
       .where((log) => !localLogPks.contains(log["delete_log_pk"]))
       .toList();
 
+  Map<String, String> remoteNames = await _labelNames(remote);
   if (beforeApplying != null) {
     await beforeApplying(deletes.values.fold(0, (sum, pks) => sum + pks.length));
   }
@@ -307,7 +314,9 @@ Future<MergeResult> mergeSharedDatabase(
   Set<String> changedTables = {};
   int appliedChanges = 0;
   int skippedRows = 0;
-  bool deletedGenericRows = false;
+  // The names of this device's tags and people before the merge, and the ones that are gone after it.
+  Map<String, String> localNames = {};
+  Map<String, String> moved = {};
   await local.transaction(() async {
     if (local.isMainDatabase) await pauseRowVersionTriggers(local, true);
     // A row that changed here after the merge read it keeps its change.
@@ -328,6 +337,14 @@ Future<MergeResult> mergeSharedDatabase(
       for ((SyncedTable, SyncLog) log in syncLogs)
         if (isTaken(log.$1, log.$2.pk)) log.$2,
     ];
+    localNames = await _labelNames(local);
+    Set<String> withDeletedLabels = {
+      for (LabelKind kind in LabelKind.values)
+        for (MapEntry<SyncedTable, Set<String>> deleted in deletes.entries)
+          if (deleted.key.name == _labelTable(kind))
+            for (String pk in deleted.value)
+              if (isTaken(deleted.key, pk)) ...await _transactionsWith(local, kind, pk),
+    };
     List<BudgetSpan> keptSpans = remoteHasBudgetSpans
         ? []
         : await spansBeforeOlderChanges(local, applied);
@@ -345,7 +362,6 @@ Future<MergeResult> mergeSharedDatabase(
       for (String pk in deletedPks) {
         await deleteGenericRow(local, synced, pk);
       }
-      if (deletedPks.isNotEmpty) deletedGenericRows = true;
       appliedChanges += newerRows.length + deletedPks.length;
       changedTables.add(synced.name);
     }
@@ -394,25 +410,83 @@ Future<MergeResult> mergeSharedDatabase(
       );
       changedTables.add(kept.$1.name);
     }
+
+    // A person deleted on another device leaves its links on this one's transactions.
+    if (changedTables.contains("people")) {
+      await local.deleteOrphanPersonLinks();
+      changedTables.add("transaction_to_person_links");
+    }
+    Map<String, Set<String>> links = {};
+    // Most transactions have neither, and reading all of them again would keep the pages waiting for the database.
+    Set<String> withWordsOrLinks = {};
+    for (SyncLog log in applied) {
+      if (log.updateLogType != UpdateLogType.Transaction) continue;
+      links[log.pk] = linksOfPks(log.tagPks ?? const [], log.personPks ?? const []);
+      Transaction row = log.itemToUpdate;
+      if (links[log.pk]!.isNotEmpty || row.compositeFk != null || canHaveNoteWords(row.note)) {
+        withWordsOrLinks.add(log.pk);
+      }
+    }
+    Set<String> compositePks = {
+      for (MapEntry<SyncedTable, Map<String, Object?>> rows in upserts.entries)
+        if (rows.key.name == "composite_transactions")
+          for (String pk in rows.value.keys)
+            if (isTaken(rows.key, pk)) pk,
+    };
+    bool labelsChanged = LabelKind.values.any((kind) => takenVersions[_labelTable(kind)]?.isNotEmpty == true);
+    if (withWordsOrLinks.isEmpty && compositePks.isEmpty && !labelsChanged) return;
+    await tidyLabels(
+      local,
+      oldData: remoteVersion != null && remoteVersion < labelNotesSchemaVersion,
+      scope: TidyScope(
+        transactionPks: {...withWordsOrLinks, ...withDeletedLabels},
+        compositePks: compositePks,
+        localNames: localNames,
+        otherNames: remoteNames,
+        links: links,
+      ),
+    );
+    changedTables.addAll([for (TableInfo table in tidiedTables(local)) table.actualTableName]);
+    moved = await _movedLinks(local, localNames);
   });
-  // A person deleted on another device leaves its links on this one's transactions.
-  if (deletedGenericRows) {
-    await local.deleteOrphanPersonLinks();
-    if (changedTables.contains("people")) changedTables.add("transaction_to_person_links");
-  }
+  if (moved.isNotEmpty) await followInStoredFilters(moved);
   if (changedTables.isNotEmpty) {
     local.notifyUpdates({for (String table in changedTables) TableUpdate(table)});
   }
-  if (!remoteHasPeople) {
-    await runPeopleFromNotes(
-      local,
-      transactionPks: {
-        for ((SyncedTable, SyncLog) log in syncLogs)
-          if (log.$2.updateLogType == UpdateLogType.Transaction) log.$2.pk,
-      },
-    );
-  }
   return MergeResult(appliedChanges: appliedChanges, skippedRows: skippedRows);
+}
+
+String _labelTable(LabelKind kind) => kind == LabelKind.tag ? "tags" : "people";
+
+// The name of each tag and person, by its link.
+Future<Map<String, String>> _labelNames(FinanceDatabase db) async => {
+  for (Tag tag in await db.select(db.tags).get()) linkId(LabelKind.tag, tag.tagPk): tag.name,
+  for (Person person in await db.select(db.people).get()) linkId(LabelKind.person, person.personPk): person.name,
+};
+
+// The transactions that have the tag or person `pk`.
+Future<List<String>> _transactionsWith(FinanceDatabase db, LabelKind kind, String pk) async => [
+  for (QueryRow row in await db
+      .customSelect(
+        kind == LabelKind.tag
+            ? "SELECT transaction_pk AS pk FROM transaction_to_tag_links WHERE tag_pk = ?"
+            : "SELECT transaction_pk AS pk FROM transaction_to_person_links WHERE person_pk = ?",
+        variables: [Variable<String>(pk)],
+      )
+      .get())
+    ?row.readNullable<String>("pk"),
+];
+
+// The link that takes the place of each tag and person of `before` that is gone, by its name, or an empty text when none
+// does. Another device may have merged two tags with the same name.
+Future<Map<String, String>> _movedLinks(FinanceDatabase db, Map<String, String> before) async {
+  Map<String, String> now = await _labelNames(db);
+  String wordOf(MapEntry<String, String> label) => wordId(label.key[0], labelKey(label.value));
+  Map<String, String> byWord = {for (MapEntry<String, String> label in now.entries) wordOf(label): label.key};
+  return {
+    for (MapEntry<String, String> label in before.entries)
+      if (!now.containsKey(label.key)) label.key: byWord[wordOf(label)] ?? "",
+  };
 }
 
 // Copies the cached exchange rates the local database lacks from the other one. The rates are a

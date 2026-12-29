@@ -1,4 +1,5 @@
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/labelNotes.dart';
 import 'package:budget/struct/cashewExport.dart';
 import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeCurrency.dart' show currencyOfItems;
@@ -566,8 +567,6 @@ Future<CompositeDraft> refundItemsDraft(
       objectiveFk: refund?.objectiveFk,
       manualBudgetFk: refund?.sharedReferenceBudgetPk,
       budgetFksExclude: excluded.isEmpty ? null : excluded,
-      tagPks: [...?tagPks],
-      personPks: [...?personPks],
       linkedTransactionFk: target.transactionPk,
       linkType: type,
     ));
@@ -588,8 +587,9 @@ Future<CompositeDraft> refundItemsDraft(
             currency: currency.originalCurrency, accountCurrency: account?.currency ?? "") ??
         currency.rate),
     items: items,
-    newItemTagPks: [...?tagPks],
-    newItemPersonPks: [...?personPks],
+    note: await noteWithLinks(db, "", linksOfPks([...?tagPks], [...?personPks])),
+    tagPks: [...?tagPks],
+    personPks: [...?personPks],
   );
 }
 

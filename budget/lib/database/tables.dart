@@ -22,7 +22,9 @@ import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef
 import 'package:budget/struct/depositsCategory.dart' show depositsCategoryPk;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/syncClient.dart';
-import 'package:budget/struct/tagsFromNotes.dart' show markNotesReadPending;
+import 'package:budget/struct/labelNotes.dart'
+    show keepLinksInNotes, linksOfRows, offWordsOfRow, offWordsOfRows;
+import 'package:budget/struct/tidyLabels.dart' show markLabelsFromNotesPending;
 import 'package:budget/struct/textSearch.dart' show foldForSearch;
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionSort.dart';
@@ -54,7 +56,7 @@ import 'package:flutter/material.dart' show RangeValues;
 import 'package:easy_localization/easy_localization.dart';
 part 'tables.g.dart';
 
-int schemaVersionGlobal = 1017;
+int schemaVersionGlobal = 1018;
 
 // Whether budgets and the Summary count a refund, cashback or reimbursement with the transaction it
 // is linked to: on that transaction's date and side ("Count with the Purchase").
@@ -69,6 +71,9 @@ const int peopleSchemaVersion = 1005;
 
 // The first schema version with the values of budgets in their past periods.
 const int budgetSpansSchemaVersion = 1011;
+
+// Cashcaval: the schema version from which on a transaction has a tag or a person exactly when its note has the word.
+const int labelNotesSchemaVersion = 1018;
 
 // Marks a database file as Cashcaval's. The value spells "CCVL". Cashew's files carry 0. Every open
 // writes it, so an imported Cashew file carries it from then on.
@@ -122,7 +127,7 @@ bool isCashewDatabaseFile(Uint8List bytes) =>
 
 // Character Limits
 const int NAME_LIMIT = 250;
-const int NOTE_LIMIT = 500;
+const int NOTE_LIMIT = 2000;
 const int COLOUR_LIMIT = 50;
 
 // Query Constants
@@ -600,6 +605,9 @@ class CompositeTransactions extends Table {
       text().nullable().references(Categories, #categoryPk)();
   TextColumn get subCategoryFk =>
       text().nullable().references(Categories, #categoryPk)();
+  // Schema 1018: the `#words` and `@words` of the note that the user turned off, as a JSON list of their keys with the
+  // sigil. Null in a row that a version without the column wrote.
+  TextColumn get dismissedHashtags => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {compositePk};
@@ -850,8 +858,8 @@ class TransactionToPersonLinks extends Table {
 // The two kinds of `#word` and `@word` in a note. Stored by index.
 enum HashtagKind { tag, person }
 
-// Cashcaval: a `#word` or `@word` in a transaction's note that the user unselected, so that it is not
-// selected again while the text stays. `token` is the folded key of the words, without the sigil.
+// Cashcaval: a `#word` or `@word` in a transaction's note that is turned off, so that it is no tag or person while the
+// text stays. `token` is the key of the word (labelKey), without the sigil.
 @DataClassName('DismissedHashtag')
 class TransactionDismissedHashtags extends Table {
   TextColumn get transactionPk =>
@@ -1863,6 +1871,11 @@ class FinanceDatabase extends _$FinanceDatabase {
               await m.createTable(schema.namedFiles);
               await _addColumnOnce(m, schema.externalImports, schema.externalImports.namedFileFk);
             },
+            // The turned-off words of a receipt's note. What the notes of all transactions name is read after the upgrade.
+            from1017To1018: (m, schema) async {
+              await _addColumnOnce(m, schema.compositeTransactions,
+                  schema.compositeTransactions.dismissedHashtags);
+            },
           ),
         );
       },
@@ -1900,9 +1913,9 @@ class FinanceDatabase extends _$FinanceDatabase {
               "Migration Version Before: " + details.versionBefore.toString());
           print("Migration Version After: " + details.versionNow.toString());
 
-          if (isMainDatabase && details.versionBefore! < peopleSchemaVersion) {
-            // Cashcaval: the upgrade that adds people asks for the pass over the notes.
-            await markNotesReadPending();
+          if (isMainDatabase && details.versionBefore! < labelNotesSchemaVersion) {
+            // Cashcaval: the upgrade asks for the pass that brings the notes and the tags together.
+            await markLabelsFromNotesPending();
           }
 
           if (details.versionBefore! < 42) {
@@ -2095,9 +2108,9 @@ class FinanceDatabase extends _$FinanceDatabase {
             .equals(a.byTransactionPk, b.byTransactionPk));
   }
 
-  // Gives each copy the tags, the people and the dismissed hashtags of its original. `copyPks` holds the
-  // key of each copy by the key of its original. A copy has the note of its original, so it keeps the
-  // words that the user declined there.
+  // Gives each copy the tags, the people and the turned-off words of its original. `copyPks` holds the
+  // key of each copy by the key of its original. A copy has the note of its original. The copy of a receipt's item gets
+  // the words of the tags that it had from the receipt's note.
   Future copyTransactionLabels(Map<String, String> copyPks) async {
     Map<String, List<String>> tagPks =
         await getTagPksOfTransactions(copyPks.keys);
@@ -2121,6 +2134,7 @@ class FinanceDatabase extends _$FinanceDatabase {
           ]);
         }
       }
+      await keepLinksInNotes(this, copyPks.values);
     });
   }
 
@@ -3819,9 +3833,15 @@ class FinanceDatabase extends _$FinanceDatabase {
   Future<bool> createDeleteLog(DeleteLogType type, String deletedPk,
       {Transaction? transaction}) async {
     Transaction? deleted;
+    Set<String> offWords = {};
+    Set<String> links = {};
     if (type == DeleteLogType.Transaction) {
       deleted = await database.tryGetTransactionFromPk(deletedPk);
-      if (deleted != null) deleted = await namingItsOtherSide(deleted);
+      if (deleted != null) {
+        deleted = await namingItsOtherSide(deleted);
+        offWords = await offWordsOfRow(database, deletedPk);
+        links = (await linksOfRows(database, [deletedPk]))[deletedPk] ?? {};
+      }
     }
     await into(deleteLogs).insert(
       DeleteLogsCompanion.insert(
@@ -3832,7 +3852,7 @@ class FinanceDatabase extends _$FinanceDatabase {
     );
     // Follows the write, because a trial run (recordedReads.dart) stops at the first write. It then leaves the list and
     // the preferences alone, which its isolate doesn't have.
-    if (deleted != null) addTransactionToRecentlyDeleted(deleted, save: true);
+    if (deleted != null) addTransactionToRecentlyDeleted(deleted, offWords: offWords, links: links, save: true);
     // print((await getAllDeleteLogs()).length);
     return true;
   }
@@ -3841,6 +3861,12 @@ class FinanceDatabase extends _$FinanceDatabase {
       DeleteLogType type, List<String> deletedPks) async {
     List<DeleteLogsCompanion> deleteLogsToInsert = [];
     Map<String, Transaction?> fetchedTransactions = {};
+    Map<String, Set<String>> offWords = type == DeleteLogType.Transaction
+        ? await offWordsOfRows(database, deletedPks)
+        : {};
+    Map<String, Set<String>> links = type == DeleteLogType.Transaction
+        ? await linksOfRows(database, deletedPks)
+        : {};
 
     await Future.wait(deletedPks.map((deletePk) async {
       deleteLogsToInsert.add(
@@ -3866,7 +3892,8 @@ class FinanceDatabase extends _$FinanceDatabase {
     // Follows the write, as in createDeleteLog.
     fetchedTransactions.forEach((deletePk, transactionToDelete) {
       if (transactionToDelete != null)
-        addTransactionToRecentlyDeleted(transactionToDelete, save: false);
+        addTransactionToRecentlyDeleted(transactionToDelete,
+            offWords: offWords[deletePk] ?? {}, links: links[deletePk] ?? {}, save: false);
     });
     saveRecentlyDeletedTransactions();
 

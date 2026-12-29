@@ -1,8 +1,10 @@
 import 'dart:async' show TimeoutException;
 import 'dart:io' show SocketException;
 
+import 'package:budget/struct/diagnostics/diagnosticsKey.dart' show diagnosticsEmail;
 import 'package:budget/struct/storage/fileStorage.dart';
 import 'package:budget/struct/storage/storageCopy.dart';
+import 'package:budget/struct/tidyLabels.dart' show OldNotesUnreadException;
 import 'package:budget/widgets/accountAndBackup.dart' show DriveFileAccessMissing, GoogleGrantMissing;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:googleapis/drive/v3.dart' show DetailedApiRequestError;
@@ -43,6 +45,7 @@ String storageErrorText(Object error) {
   return switch (cause) {
     DetailedApiRequestError() => StorageException(_problemOf(cause), status: cause.status).message,
     SocketException() || ClientException() || TimeoutException() => "storage-unreachable".tr(),
+    OldNotesUnreadException() => "old-notes-unread".tr(args: [diagnosticsEmail]),
     _ => cause.toString(),
   };
 }

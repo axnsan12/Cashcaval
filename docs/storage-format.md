@@ -27,7 +27,7 @@ Cashew 5.4.3:
 | Main database | App documents dir: `db.sqlite` | SQLite, managed by drift | [src] `database/platform/native.dart` |
 | User settings (live copy) | SharedPreferences key `userSettings` | JSON object as a string | [src] `struct/settings.dart` |
 | User settings (backup copy) | DB table `app_settings`, row `settings_pk = 0` | Same JSON string | Written by `backupSettings()` before each backup [src] |
-| Other app prefs | SharedPreferences: `clientID`, `dateOfLastSyncedWithClient`, `globalCollapsedFutureID`, `peopleFromNotesPending` and `tagsFromNotesOfferPending` (device-local flags of the upgrade to schema 1005), `askBeforeSyncAfterRestore` (a restored backup whose sync the user hasn't decided on yet), `deletingAppData` (a reset of a damaged database that hasn't ended), … | Strings / JSON strings | [src] |
+| Other app prefs | SharedPreferences: `clientID`, `dateOfLastSyncedWithClient`, `globalCollapsedFutureID`, `labelsFromNotesPending` (set by the upgrade to schema 1018 until the notes are read), `labelsFromNotesWritten` (set while only the last step of that is left) and `labelsFromNotesResult` (what that did, as JSON, until its card on Home is closed), `askBeforeSyncAfterRestore` (a restored backup whose sync the user hasn't decided on yet), `deletingAppData` (a reset of a damaged database that hasn't ended), … | Strings / JSON strings | [src] |
 | Home-screen widget data | Android SharedPreferences `HomeWidgetPreferences` (the `home_widget` plugin's store) | Strings written from Dart via `home_widget` | [src] `widgets/util/checkWidgetLaunch.dart` |
 | Sync scratch DB | App documents dir: `syncdb.sqlite` | SQLite | Downloaded copy of a remote sync DB [src] |
 | Cloud backups | Google Drive **appDataFolder** (hidden, per-app), root level | `db-v<schema>-<deviceName>.sqlite` | [src] |
@@ -48,7 +48,7 @@ points:
 | Data | Cashcaval |
 |---|---|
 | Cloud backups | My Drive › Cashcaval › Backups, or `Backups` in the user's folder on a WebDAV server, visible to the user, named `cashcaval-<yyyy-MM-dd-HHmmss>-<device>-v<schema>.sqlite` with `-manual` before the extension for a backup the user started (`struct/cloudBackups.dart`). Automatic backups are kept in tiers: the newest of each of the last 7 days, 8 ISO weeks and 12 months. Manual backups are never deleted automatically (`struct/backupRetention.dart`). Backups from Cashcaval builds that wrote to appDataFolder are listed as older backups |
-| Local backups | "Data Recovery" snapshots in the app's private storage (`cashcaval-recovery-…`), removed on uninstall. Safety snapshots (`cashcaval-safety-…`, at most 5) before a schema upgrade, a restore or an import of a data file, deleting 20 or more transactions at once, a sync merge that deletes 20 or more local rows, and adding tags from notes to 20 or more transactions (`struct/localBackups.dart`). The web build has none |
+| Local backups | "Data Recovery" snapshots in the app's private storage (`cashcaval-recovery-…`), removed on uninstall. Safety snapshots (`cashcaval-safety-…`, at most 5) before a schema upgrade, a restore or an import of a data file, deleting 20 or more transactions at once, a sync merge that deletes 20 or more local rows, and renaming, deleting or changing tags in 20 or more notes at once (`struct/localBackups.dart`). The web build has none |
 | Cloud sync | One file per device, in the `devices` folder of appDataFolder or the `Sync` folder on a WebDAV server (§5.3) |
 | Storage connection | SharedPreferences key `storageConnection`: the kind, address, user name and folder of a WebDAV server, or `none` after the user disconnected one. Without the key, a device that is signed in to Google uses Google Drive (`struct/storage/storageConnection.dart`). `storageSyncedAt` and `storageBackedUpAt` hold the times of the last sync and of the last backup by a background job, in milliseconds, `storageUnsentChanges` whether there are changes to send, which starts and ends the background job, `storageRefusedAt` when the storage last refused a sync or a file, and `startedSchemaVersion` the schema version of the app's last start |
 | Android OS backup | As in Cashew, without the diagnostics folders `scan_diagnostics/` and `diagnostics/`, Gemini's suggestions `externalGeminiSuggestions.json`, the sent requests of the category suggestions `aiCategoryRequests.json` and the notifications that couldn't be read `externalNotificationFailures.json` of the app support directory, and without the SharedPreferences file `CashcavalNotificationQueue` with the other notifications that the app keeps, which all stay on the phone, and without the files that wait for their upload, which would take the space of Google's backup (`res/xml/data_extraction_rules.xml`, `res/xml/backup_rules.xml`) |
@@ -163,7 +163,7 @@ from a Cashew v49 export). Columns marked **(v47–48)** are not in source 5.4.3
 | `paired_transaction_fk` | TEXT? FK→transactions | The other half of a transfer. One of the two rows holds it (§2.6) |
 | `name` | TEXT | Title, ≤250 |
 | `amount` | REAL | Signed (expense < 0) |
-| `note` | TEXT | ≤500. Attachment links are appended here |
+| `note` | TEXT | ≤500, which nothing enforces. Attachment links are appended here |
 | `category_fk` | TEXT FK | Required |
 | `sub_category_fk` | TEXT? FK | |
 | `wallet_fk` | TEXT FK | Default `"0"` |
@@ -298,7 +298,7 @@ version migrates from the one before; a Cashew file migrates through v47–v49 f
 | 1002 | Composite transactions: table `composite_transactions` and columns `composite_fk`, `composite_order`, `quantity`, `quantity_unit` and `unit_price` on `transactions` |
 | 1003 | Linked transactions: columns `linked_transaction_fk` and `link_type` on `transactions` |
 | 1004 | External accounts and merchant rename rules: tables `external_accounts`, `external_sources`, `external_source_states`, `external_imports`, `external_source_rows`, `external_transactions`, `external_matches`, `external_match_decisions`, `external_balances`, `external_balance_offsets`, `external_parse_templates` and `merchant_rename_rules`. Cashew's `scanner_templates` rows are converted into notification templates |
-| 1005 | Tags and people: tables `people`, `transaction_to_person_links` and `transaction_dismissed_hashtags` (the hashtags a transaction's note holds that the user declined, by kind and folded token), and the local index `transaction_to_tag_links_tag`. See [features/tags-and-people.md](features/tags-and-people.md) |
+| 1005 | Tags and people: tables `people`, `transaction_to_person_links` and `transaction_dismissed_hashtags` (the `#` and `@` words of a transaction's note that are turned off, by kind and key), and the local index `transaction_to_tag_links_tag`. See [features/tags-and-people.md](features/tags-and-people.md) |
 | 1006 | Repeat day: column `repeat_day` on `transactions`, the day of the month (1–31) that a monthly or yearly repeat falls on. A shorter month uses its last day, so 31 is the last day of every month. It counts only while `date_created` falls on it, because a new date moves the series. A series on March 30 that is moved to February 28 goes on from the 28th, and one on March 31 stays on the last day. 0 means the day of `date_created`. Null means the same, on a row that does not repeat by the month or that a version without the column wrote, which is what existing transactions keep. The rules are in `struct/repeatDay.dart` |
 | 1007 | Columns `category_fk` and `sub_category_fk` on `composite_transactions`: the category chosen for a composite as a whole. Null, also for every composite that existed before, means that it follows its items. See [features/composite-transactions.md](features/composite-transactions.md#the-category-of-the-whole-receipt) |
 | 1008 | The value `manual` of `external_sources.kind`, for the external transactions that the user inserts by hand. No table changes. The version rises so that an older app refuses a file with a source kind that it doesn't know. See [features/external-accounts.md](features/external-accounts.md#68-accuracy-clean-slates-and-rows-typed-by-hand) |
@@ -311,6 +311,7 @@ version migrates from the one before; a Cashew file migrates through v47–v49 f
 | 1015 | Transactions in another currency: columns `original_amount`, `original_currency` and `amount_source` on `transactions`, all three or none. `original_amount` is what was paid, signed like `amount`, in `original_currency`, a lower-case code that is never the account's. `amount_source` says where `amount` comes from: 0 the rate of the day, 1 a rate that the user typed, 2 an amount that the user typed, 3 pending at the bank, 4 booked by the bank. 0, 1 and 3 are estimates. The rate columns of such a row hold the rate that follows from the two amounts, with origin `user`. Existing rows stay null, which means the currency of the account. See [features/transaction-currency.md §4](features/transaction-currency.md#4-data-model) |
 | 1016 | Links to a whole composite: column `linked_composite_fk` on `transactions`, the composite that a row is linked to instead of a transaction. An empty text says that the link was taken off, and null that there is none or that a version without the column wrote the row. `link_type` gets the value `fee`, which an older app doesn't know, and upcoming and repeating rows can be items of a composite. See [features/repeating-receipts-and-fees.md §5](features/repeating-receipts-and-fees.md#5-data-model) |
 | 1017 | Files with a row: table `named_files`, the attachments and statement files that Cashcaval saved, by the hash of their content, and column `named_file_fk` on `external_imports`. The table starts empty: attachments from before are links to Google Drive in the notes, and statement files keep their `drive_file_id`, until a copy to another storage gives them a row. See [features/storage.md §8](features/storage.md#8-backups-and-files) |
+| 1018 | Tags and people in the notes: column `dismissed_hashtags` on `composite_transactions`, the turned-off words of a receipt's note as a JSON list of their keys with the sigil. Null means that a version without the column wrote the row. From this version on, a transaction has a tag or a person exactly when its note, or that of its receipt, has the word, and no two tags have the same name. The first start after the upgrade reads all notes, writes the missing words and merges the tags with the same name (`struct/tidyLabels.dart`). A note may hold 2,000 characters instead of 500. The version rises so that an older app refuses the file. See [features/tags-and-people.md](features/tags-and-people.md) |
 
 **The key "-1".** The add page gives a transaction this key until it is saved, and no stored row may have
 it. Cashcaval up to 7.1.0 could store one item of a new refund receipt there. `rekeyPlaceholderTransaction`
@@ -463,7 +464,7 @@ the keys of a Cashew file into the tables, and Export to Cashew writes them back
   (linked transactions and fixed rates become note lines, composites become their items, table-backed
   settings go back into the settings row, and `transactionEntryLayoutType` 2, a list layout of
   Cashcaval's own, becomes 0). A note that ends in a link gets a space after it, because Cashew lists a
-  link only when whitespace follows it. The link of a file that is in Google Drive becomes the link there. People and dismissed hashtags have no place in Cashew's
+  link only when whitespace follows it. The link of a file that is in Google Drive becomes the link there. People and turned-off words have no place in Cashew's
   format and are left out; the notes keep their `#` and `@` text. A repeat loses its repeat day, so Cashew
   counts on from the day of the next date. Then the export drops the tables Cashew lacks, rebuilds
   the Cashew tables that gained columns from their v49 definitions (`database/cashewSchemaV49.dart`),
@@ -577,11 +578,12 @@ server, and reads those of the other devices. No file has two writers, so there 
 - **What a device knows** about the files, such as its key and what it has merged, is in SharedPreferences under
   `syncState`, outside the settings and the database. A restored or imported database gives the device a new key, so
   that it merges everything again, its own last file included.
-- **What syncs.** Cashew's tables, tags and tag links, people and person links, and the dismissed
-  hashtags (a transaction's tags, people and dismissed hashtags travel with the transaction row), and every Cashcaval table except the exchange-rate cache: custom currencies, custom
+- **What syncs.** Cashew's tables, tags and tag links, people and person links, and the turned-off words of notes (a
+  transaction's links and turned-off words travel with the transaction row), and every Cashcaval table except the exchange-rate cache: custom currencies, custom
   rates, pinned transactions, scanner templates, composites and the external-account and rename-rule
-  tables. A file from before schema 1005 has no people or dismissed hashtags: the merge keeps the local
-  ones, and reads the notes of the transactions it took for people.
+  tables. A file from before schema 1005 has no people or turned-off words: the merge keeps the local ones. After each
+  merge, `tidyLabels` brings the notes that it took and their tags and people together
+  ([features/tags-and-people.md §7](features/tags-and-people.md#7-sync-backups-exports)).
 - **Settings.** A file carries the settings row without secrets (§3). A device restores the settings of the newest
   file on its first sync after signing in (`shouldSyncSettings`), and keeps its own values
   for device settings such as theme, locale, sign-in state and sync switches. The Gemini models picked on

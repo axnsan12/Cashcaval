@@ -3,16 +3,15 @@ import 'dart:async';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/hashtags.dart';
+import 'package:budget/struct/labelNotes.dart';
 import 'package:budget/struct/labels.dart';
 import 'package:budget/struct/linkHighlighter.dart';
-import 'package:budget/struct/settings.dart';
+import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/services.dart' show TextEditingValue, TextInputFormatter;
 import 'package:flutter/widgets.dart';
 
 // The most suggestions the bar above the keyboard shows.
 const int maxBarSuggestions = 5;
-
-// The longest word a sigil can start while the bar still follows it. Longer text is not a name.
-const int _maxQueryLength = 60;
 
 // The word under the caret that follows a sigil: `#ro` in "lunch #ro|".
 class CaretQuery {
@@ -31,66 +30,37 @@ class CaretQuery {
   final String query;
 }
 
-// The setting that makes a tap on a label write its name at the end of the note, and take it out again
-// on the next tap while nothing else changed.
-const String appendLabelToNoteSetting = "appendLabelToNote";
-
-// The text that a tap appended to the note: the note before and after it.
-class _Appended {
-  const _Appended(this.kind, this.pk, this.before, this.after);
-
-  final LabelKind kind;
-  final String pk;
-  final String before;
-  final String after;
-}
-
-// What one kind keeps while a transaction is edited.
+// What one kind keeps while a note is edited.
 class _KindState {
-  _KindState(this.spec)
-    : draft = HashtagDraft(
-        sigil: spec.sigil,
-        matcher: HashtagMatcher(const []),
-      );
+  _KindState(this.spec);
 
   final LabelKindSpec spec;
-  HashtagDraft draft;
-  // The keys that were selected when the selection was last read.
-  Set<String> saved = {};
+  // The keys of the labels that the note names, in the order of the note.
+  List<String> selected = [];
   // The labels of the database, and all labels of the page: these and the unsaved ones.
   List<Label> stored = [];
   List<Label> labels = [];
   Map<String, Label> byPk = {};
+  Map<String, Label> byKey = {};
   // The keys of the labels to suggest, best first.
   List<String> suggested = [];
   Map<String, int> usage = {};
   StreamSubscription<List<Label>>? subscription;
-  // Whether the labels were read. The words of the note are not read before, because a name with
-  // spaces would show as a shorter word and its dismissal would be dropped.
+  // Whether the labels were read. Until then the selection is the saved one.
   bool ready = false;
 
   void setLabels(List<Label> next) {
     labels = next;
     byPk = {for (Label label in next) label.pk: label};
-    draft.updateMatcher(_matcherOf(next));
+    byKey = {for (Label label in next.reversed) labelKey(label.name): label};
   }
 }
 
-HashtagMatcher _matcherOf(List<Label> labels) => HashtagMatcher([
-  for (Label label in labels)
-    HashtagLabel(
-      id: label.pk,
-      name: label.name,
-      archived: label.archived,
-      order: label.order,
-    ),
-]);
-
-// The tags and the people of the transaction that one note box edits, kept in step with the note
-// (docs/features/tags-and-people.md §4.3 and §6.3). The page reads the selection from here, shows
-// the rows and the chips from it, and calls `save` with the transaction.
+// The tags and the people of the note that a page edits (docs/features/tags-and-people.md §4.1, §4.3 and §6.3). The note
+// decides: a label is selected when its word is in the text and isn't turned off. A tap on a chip changes the text.
 //
-// A note is read only after the user changes its text, so opening and saving a transaction without
+// The page reads the selection from here, shows the rows from it, and calls `save` with the transaction. A word that
+// names nothing makes a new label only after the user changed the text, so opening and saving a transaction without
 // touching its note changes nothing.
 class NoteLabels extends ChangeNotifier {
   NoteLabels({
@@ -98,21 +68,24 @@ class NoteLabels extends ChangeNotifier {
     this.loaded = true,
     Iterable<String> tagPks = const [],
     Iterable<String> personPks = const [],
-    Iterable<String> dismissedTags = const [],
-    Iterable<String> dismissedPeople = const [],
-    this.onSelectionChanged,
+    Set<String> offWords = const {},
+    this.onChanged,
+    this.onFull,
     UnsavedLabels? unsaved,
-    this.follower,
+    this.fixedTagPks = const [],
+    this.fixedPersonPks = const [],
+    this.isOpen,
+    // Whether the text counts as entered by the user from the start, as the one of a link that adds a transaction.
+    bool entered = false,
     bool watchLabels = true,
-  }) : unsaved = unsaved ?? UnsavedLabels() {
-    _kinds = {
-      LabelKind.tag: _KindState(tagSpec),
-      LabelKind.person: _KindState(personSpec),
-    };
-    _setSelection(tagPks, personPks, dismissedTags, dismissedPeople);
+  }) : unsaved = unsaved ?? UnsavedLabels(),
+       _touched = entered {
+    _setSaved(tagPks, personPks, offWords);
     _lastText = noteController.text;
+    _untyped = findNoteWords(_lastText);
     noteController.addListener(_onNoteChanged);
     this.unsaved.addListener(_onUnsavedChanged);
+    this.unsaved.addHolder(_holder);
     if (watchLabels) {
       for (_KindState kind in _kinds.values) {
         kind.subscription = kind.spec.store.watchAll().listen((labels) {
@@ -128,7 +101,6 @@ class NoteLabels extends ChangeNotifier {
         });
       }
     }
-    _reconcile();
   }
 
   final TextEditingController noteController;
@@ -136,121 +108,200 @@ class NoteLabels extends ChangeNotifier {
   // Whether the saved selection has been read. Saving before that would erase it.
   bool loaded;
 
-  // Called after the selection of a kind changed, from a tap or from the text.
-  final VoidCallback? onSelectionChanged;
+  // Called after the selection or the turned-off words changed, from a tap or from the text.
+  final VoidCallback? onChanged;
 
-  // The labels made on this page. `save` creates the ones that are selected.
+  // Called when the note has no room for the word of a label.
+  final VoidCallback? onFull;
+
+  // The labels made on this page. `save` creates the ones that the note names.
   final UnsavedLabels unsaved;
 
-  // The holder that takes over the selection of this note: the items of a composite, for its shared
-  // labels. It has a selected label only because of this note.
-  final LabelHolder? follower;
+  // The labels of the whole receipt, for the note of one of its items. The item has them, but they aren't in its note.
+  final List<String> fixedTagPks;
+  final List<String> fixedPersonPks;
 
-  late final Map<LabelKind, _KindState> _kinds;
-  // The appends that no edit of the note has followed yet, the latest last.
-  final List<_Appended> _appended = [];
+  // Whether the user can still edit this note. A closed sheet keeps no new label alive while it slides out. Null means
+  // always.
+  final bool Function()? isOpen;
+
+  final Map<LabelKind, _KindState> _kinds = {
+    LabelKind.tag: _KindState(tagSpec),
+    LabelKind.person: _KindState(personSpec),
+  };
+  late final LabelHolder _holder = LabelHolder(
+    has: (pk) =>
+        isOpen?.call() != false &&
+        // A saved label gets its word once the labels are read.
+        (_names(pk) || _kinds.values.any((kind) => !kind.ready && kind.selected.contains(pk))),
+    replace: (old, now) {
+      if (now == null) _turnOffWord(old);
+    },
+  );
+
+  // The words that are turned off, and the ones that were when they were last read.
+  Set<String> _off = {};
+  Set<String> _savedOff = {};
+  // The words of the text that the user didn't type since the page opened: the ones it had, and the ones that taps wrote.
+  List<NoteWord> _untyped = [];
+  // The note before and after the last tap that changed it, with the word of its chip, until the text changes.
+  (String before, String after, String word)? _tapped;
+  // What this class changed in the note by itself: names that changed while the page was open, and words that the saved
+  // note lacked.
+  final List<String Function(String note)> _ownChanges = [];
+  // The selection that `onChanged` was last called with.
+  List<String> _reported = [];
   bool _writing = false;
+  bool _reading = false;
   String _lastText = "";
-  bool _touched = false;
+  bool _touched;
   bool _focused = false;
   // Whether the keyboard closed while the note kept its focus, and nothing was typed since.
   bool _keyboardClosed = false;
   late TextSelection _lastSelection = noteController.selection;
   bool _disposed = false;
 
-  HashtagDraft draftOf(LabelKind kind) => _kinds[kind]!.draft;
   List<Label> labelsOf(LabelKind kind) => _kinds[kind]!.labels;
   Label? labelOf(LabelKind kind, String pk) => _kinds[kind]!.byPk[pk];
   List<String> suggestedOf(LabelKind kind) => _kinds[kind]!.suggested;
   Map<String, int> usageOf(LabelKind kind) => _kinds[kind]!.usage;
-  List<String> selectedPks(LabelKind kind) => draftOf(kind).selectedIds;
-  Set<String> dismissedKeys(LabelKind kind) => draftOf(kind).dismissedKeys;
-  HashtagReadout readoutOf(LabelKind kind) => draftOf(kind).readout;
+  List<String> selectedPks(LabelKind kind) => List.unmodifiable(_kinds[kind]!.selected);
+  List<String> fixedPks(LabelKind kind) => kind == LabelKind.tag ? fixedTagPks : fixedPersonPks;
+  bool isSelected(LabelKind kind, String pk) => _kinds[kind]!.selected.contains(pk);
+  bool isFixed(LabelKind kind, String pk) => fixedPks(kind).contains(pk);
+  Set<String> get offWords => Set.unmodifiable(_off);
 
-  // Whether the note has a chip of its own to show under it: one that creates a label, or one for an
-  // archived or unselected label.
-  bool get hasHashtagChips {
-    for (LabelKind kind in LabelKind.values) {
-      HashtagReadout readout = readoutOf(kind);
-      if (readout.createChips.isNotEmpty ||
-          readout.archivedChips.isNotEmpty ||
-          readout.dismissedChips.isNotEmpty) {
-        return true;
-      }
-    }
-    return false;
+  // The words of the note that are turned off, as labels. One that no label has is made up, so that the row can show it.
+  List<Label> offLabelsOf(LabelKind kind) {
+    _KindState state = _kinds[kind]!;
+    Set<String> seen = {};
+    return [
+      for (NoteWord word in findNoteWords(noteController.text))
+        if (word.sigil == state.spec.sigil && _off.contains(word.id) && seen.add(word.id))
+          state.byKey[word.key] ?? state.spec.store.draft(word.name, pk: word.id),
+    ];
   }
-  bool isSelected(LabelKind kind, String pk) => draftOf(kind).isSelected(pk);
 
   // Whether the label was made on this page and is not in the database yet.
   bool isUnsaved(LabelKind kind, String pk) =>
       unsaved.contains(pk) && !_kinds[kind]!.stored.any((label) => label.pk == pk);
 
-  // Whether taps left another selection than the saved one, in any order. A label that the words of
-  // the note selected does not count: the note changed with it, or a new page opened with that note. An
-  // unsaved label counts, because a tap made it.
-  bool get selectionChanged {
-    for (_KindState kind in _kinds.values) {
-      List<String> selected = kind.draft.selectedIds;
-      if (!selected.toSet().containsAll(kind.saved)) return true;
-      for (String pk in selected) {
-        if (!kind.saved.contains(pk) &&
-            (kind.draft.sourceOf(pk) != HashtagSource.text ||
-                isUnsaved(kind.spec.kind, pk))) return true;
-      }
-    }
-    return false;
+  // Whether other words are turned off than the saved ones. The page compares the text itself.
+  bool get offWordsChanged => _off.length != _savedOff.length || !_off.containsAll(_savedOff);
+
+  // Returns a saved note with what this class changed in it by itself since the page opened, for telling whether the user
+  // changed it.
+  String withOwnChanges(String note) => _ownChanges.fold(note, (note, change) => change(note));
+
+  void _setSaved(Iterable<String> tagPks, Iterable<String> personPks, Set<String> offWords) {
+    _kinds[LabelKind.tag]!.selected = tagPks.toList();
+    _kinds[LabelKind.person]!.selected = personPks.toList();
+    _off = {...offWords};
+    _savedOff = {...offWords};
+    _reported = _selection();
   }
 
-  // Replaces the saved selection and dismissals, after they were read from the database.
+  // What `onChanged` tells about, as one list: the selected tags and people and the words that are off.
+  List<String> _selection() => [
+    for (_KindState kind in _kinds.values) ...[...kind.selected, ""],
+    ..._off.toList()..sort(),
+  ];
+
+  // Replaces the saved selection and turned-off words, after they were read from the database.
   void load({
     required Iterable<String> tagPks,
     required Iterable<String> personPks,
-    required Iterable<String> dismissedTags,
-    required Iterable<String> dismissedPeople,
+    required Set<String> offWords,
   }) {
-    _setSelection(tagPks, personPks, dismissedTags, dismissedPeople);
+    _setSaved(tagPks, personPks, offWords);
     loaded = true;
-    _reconcile();
+    for (_KindState kind in _kinds.values) {
+      if (kind.ready) _writeMissing(kind);
+    }
+    _read();
   }
 
-  // Shows a selection that changed outside the note, such as the labels that every item of a composite
-  // shares after one item changed. The words of the note that name a label which left the selection are
-  // dismissed, so they don't select it again. A label that came in loses its dismissal.
-  void showSelection({
-    required Iterable<String> tagPks,
-    required Iterable<String> personPks,
+  // Replaces the note with a text that the user didn't type, such as the one of merged items. The labels `tagPks` and
+  // `personPks` get their words in it.
+  void replaceNote(
+    String text, {
+    Set<String> offWords = const {},
+    Iterable<String> tagPks = const [],
+    Iterable<String> personPks = const [],
   }) {
-    for (MapEntry<LabelKind, Set<String>> entry in {
-      LabelKind.tag: tagPks.toSet(),
-      LabelKind.person: personPks.toSet(),
+    for (MapEntry<LabelKind, Iterable<String>> wanted in {
+      LabelKind.tag: tagPks,
+      LabelKind.person: personPks,
     }.entries) {
-      HashtagDraft draft = draftOf(entry.key);
-      for (String pk in draft.selectedIds) {
-        if (!entry.value.contains(pk)) draft.unselect(pk);
-      }
-      for (String pk in entry.value) {
-        if (!draft.isSelected(pk)) draft.select(pk);
+      for (String pk in wanted.value) {
+        Label? label = labelOf(wanted.key, pk);
+        if (label == null) continue;
+        text = withNoteWord(text, labelSpecOf(wanted.key).sigil, label.name, limit: NOTE_LIMIT) ?? text;
       }
     }
-    _reconcile();
+    _off = {...offWords};
+    for (LabelKind kind in LabelKind.values) {
+      for (String pk in kind == LabelKind.tag ? tagPks : personPks) {
+        if (labelOf(kind, pk) case Label label) {
+          _off.remove(wordId(labelSpecOf(kind).sigil, labelKey(label.name)));
+        }
+      }
+    }
+    _writeNote(text);
+    _touched = true;
+    _read();
   }
 
-  // Replaces the stored labels of a kind without the database, for tests and for pages that hold their
-  // own list.
-  void setLabels(LabelKind kind, List<Label> labels) =>
-      _refreshLabels(_kinds[kind]!, stored: labels);
+  // The room that the words of labels take at the end of a note which has none of them.
+  int lengthOfWords(Iterable<String> tagPks, Iterable<String> personPks) => [
+    for (String pk in tagPks) labelOf(LabelKind.tag, pk),
+    for (String pk in personPks) labelOf(LabelKind.person, pk),
+  ].nonNulls.fold(0, (length, label) => length + label.name.length + 2);
 
-  // Takes a label off the page: one that was just deleted, without waiting for the list to be read
-  // again, or an unsaved one, which is then never created.
+  // Replaces the stored labels of a kind without the database, for tests and for pages that hold their own list.
+  void setLabels(LabelKind kind, List<Label> labels) => _refreshLabels(_kinds[kind]!, stored: labels);
+
+  // Takes a label off the page: one that was just deleted, without waiting for the list to be read again, or an unsaved
+  // one, whose word leaves the note.
   void removeLabel(LabelKind kind, String pk) {
-    unsaved.remove(pk);
-    List<Label> stored = _kinds[kind]!.stored;
-    if (!stored.any((label) => label.pk == pk)) return;
+    if (isUnsaved(kind, pk)) {
+      Label? label = labelOf(kind, pk);
+      String sigil = labelSpecOf(kind).sigil;
+      if (label != null) _writeNote(withoutNoteWord(noteController.text, sigil, labelKey(label.name)));
+      unsaved.remove(pk);
+      _read();
+      return;
+    }
     setLabels(kind, [
-      for (Label label in stored)
+      for (Label label in _kinds[kind]!.stored)
         if (label.pk != pk) label,
     ]);
+  }
+
+  // Turns off the words of a label that is about to get another name, for a user who leaves the notes alone. The other
+  // notes of the page follow.
+  void turnOff(LabelKind kind, String pk) {
+    if (labelOf(kind, pk) case Label label) unsaved.replaceInHolders(label, null);
+  }
+
+  // Turns off the words of a label that is gone or was renamed. The saved note has them off by then too, or lost them, so
+  // this is no change to ask about.
+  void _turnOffWord(Label label) {
+    String word = wordId(labelSpecOf(label.kind).sigil, labelKey(label.name));
+    if (!_kinds[label.kind]!.selected.contains(label.pk)) return;
+    _off.add(word);
+    _savedOff.add(word);
+    _read();
+  }
+
+  // Whether the text has the word of a label, also one that is turned off.
+  bool _names(String pk) {
+    // A label that another note of the page just made can be missing in the lists of this one.
+    Label? label = unsaved[pk] ?? labelOf(LabelKind.tag, pk) ?? labelOf(LabelKind.person, pk);
+    if (label == null) return false;
+    String sigil = labelSpecOf(label.kind).sigil;
+    String key = labelKey(label.name);
+    return findNoteWords(noteController.text).any((word) => word.names(sigil, key));
   }
 
   void _onUnsavedChanged() {
@@ -259,108 +310,130 @@ class NoteLabels extends ChangeNotifier {
     }
   }
 
-  // Shows the stored labels, which `stored` replaces, and the unsaved ones. A label that is in neither
-  // any more leaves the selection and every holder, so saving does not link it. The words that named it
-  // are dismissed when it was deleted from the database. The words of an unsaved one offer to create it
-  // again.
+  // Shows the stored labels, which `stored` replaces, and the unsaved ones. The words of a label that was deleted are
+  // turned off, so that they don't make it again. The words of one that got another name follow it.
   void _refreshLabels(_KindState kind, {List<Label>? stored}) {
     if (_disposed) return;
-    LabelKind of = kind.spec.kind;
-    Set<String> wereStored = {for (Label label in kind.stored) label.pk};
+    bool first = !kind.ready && stored != null;
     if (stored != null) {
       kind.stored = stored;
       kind.ready = true;
     }
     Set<String> storedPks = {for (Label label in kind.stored) label.pk};
-    List<Label> next = [
+    Map<String, Label> before = kind.byPk;
+    kind.setLabels([
       ...kind.stored,
-      for (Label label in unsaved.of(of))
+      for (Label label in unsaved.of(kind.spec.kind))
         if (!storedPks.contains(label.pk)) label,
-    ];
-    Map<String, Label> nextByPk = {for (Label label in next) label.pk: label};
-    Set<String> gone = {
-      for (Label label in kind.labels)
-        if (!nextByPk.containsKey(label.pk)) label.pk,
-    };
-    bool wasSelected = gone.any(kind.draft.isSelected);
-    for (String pk in gone) {
-      _takeAppendedOut(of, pk);
-      unsaved.dropFromHolders(pk);
-      kind.draft.drop(pk);
-    }
-    // A label that the words selected stays selected under a new name, which they don't match.
-    for (Label label in kind.labels) {
-      Label? renamed = nextByPk[label.pk];
-      if (renamed != null &&
-          foldKey(renamed.name) != foldKey(label.name) &&
-          kind.draft.isSelected(label.pk)) {
-        kind.draft.select(label.pk);
+    ]);
+    if (_reading) return;
+    String sigil = kind.spec.sigil;
+    for (Label old in before.values) {
+      String key = labelKey(old.name);
+      Label? now = kind.byPk[old.pk] ?? kind.byKey[key];
+      if (now != null && now.pk == old.pk && labelKey(now.name) == key) continue;
+      if (now == null) {
+        unsaved.replaceInHolders(old, null);
+        continue;
       }
+      if (kind.selected.contains(old.pk) && !kind.byKey.containsKey(key)) {
+        var (String text, Set<String> off) = noteAfterLabelChange(noteController.text, _off, old, now);
+        if (text == noteController.text) {
+          _turnOffWord(old);
+        } else {
+          _ownChanges.add((note) => withNoteWordRenamed(note, sigil, key, now.name));
+          _off = off;
+          _writeNote(text);
+        }
+      }
+      unsaved.replaceInHolders(old, now);
     }
-    Set<String> deleted = gone.intersection(wereStored);
-    if (deleted.isNotEmpty) {
-      kind.saved = kind.saved.difference(deleted);
-      kind.draft.dismissDeleted(deleted, _matcherOf(next), noteController.text);
-    }
-    kind.setLabels(next);
-    _reconcile();
-    if (wasSelected) onSelectionChanged?.call();
+    if (first && loaded) _writeMissing(kind);
+    _read();
   }
 
-  void _setSelection(
-    Iterable<String> tagPks,
-    Iterable<String> personPks,
-    Iterable<String> dismissedTags,
-    Iterable<String> dismissedPeople,
-  ) {
-    for (MapEntry<LabelKind, (Iterable<String>, Iterable<String>)> entry in {
-      LabelKind.tag: (tagPks, dismissedTags),
-      LabelKind.person: (personPks, dismissedPeople),
-    }.entries) {
-      _KindState kind = _kinds[entry.key]!;
-      kind.saved = entry.value.$1.toSet();
-      kind.draft = HashtagDraft(
-        sigil: kind.spec.sigil,
-        matcher: _matcherOf(kind.labels),
-        selectedIds: entry.value.$1,
-        dismissedKeys: entry.value.$2,
-      );
+  // Writes the words of saved labels that the note lacks. A note has them all, unless something went wrong.
+  void _writeMissing(_KindState kind) {
+    String text = noteController.text;
+    for (String pk in kind.selected) {
+      Label? label = kind.byPk[pk];
+      if (label == null) continue;
+      String add(String note) => withNoteWord(note, kind.spec.sigil, label.name, limit: NOTE_LIMIT) ?? note;
+      if (add(text) != text) _ownChanges.add(add);
+      text = add(text);
+      _off.remove(wordId(kind.spec.sigil, labelKey(label.name)));
     }
+    if (text != noteController.text) _writeNote(text);
   }
 
-  // Tells whether the note box has the focus. The word under the caret is not applied while it
-  // has, unless the keyboard closes, and it is applied once the focus leaves.
+  // Tells whether the note box has the focus. The word under the caret is open while it has, unless the keyboard closes.
   void setNoteFocused(bool focused) {
     if (_focused == focused) return;
     _focused = focused;
     _keyboardClosed = false;
-    _reconcile();
+    _read();
   }
 
-  // Tells that the keyboard opened or closed under the focused note. Closing it applies the word under
-  // the caret, like a space typed after it, and leaves the text and the caret alone. The word is open
-  // again once the keyboard is back, or once the user types or moves the caret without it.
+  // Tells that the keyboard opened or closed under the focused note. Closing it finishes the word under the caret, like a
+  // space typed after it, and leaves the text and the caret alone. The word is open again once the keyboard is back, or
+  // once the user types or moves the caret without it.
   void setKeyboardShown(bool shown) {
     bool closed = _focused && !shown;
     if (_keyboardClosed == closed) return;
     _keyboardClosed = closed;
-    _reconcile();
+    _read();
+  }
+
+  // Finishes the word under the caret, before the note is saved.
+  void finishWord() {
+    if (_caret == null) return;
+    _keyboardClosed = true;
+    _read();
   }
 
   void _onNoteChanged() {
     String text = noteController.text;
     TextSelection selection = noteController.selection;
-    if (!_writing && (text != _lastText || selection != _lastSelection)) {
-      _keyboardClosed = false;
-    }
+    if (!_writing && (text != _lastText || selection != _lastSelection)) _keyboardClosed = false;
     _lastSelection = selection;
     if (text != _lastText) {
+      _followText(_lastText, text);
       _lastText = text;
-      _touched = true;
-      if (!_writing) _appended.clear();
+      if (!_writing) {
+        _touched = true;
+        _tapped = null;
+      }
     }
-    _reconcile();
+    if (!_writing) _read();
   }
+
+  // Finds the words of `after` that the user didn't type: the ones from before that the change left alone, and the ones
+  // that this class wrote.
+  void _followText(String before, String after) {
+    int shorter = before.length < after.length ? before.length : after.length;
+    int start = 0;
+    while (start < shorter && before[start] == after[start]) start++;
+    int tail = 0;
+    while (tail < shorter - start && before[before.length - 1 - tail] == after[after.length - 1 - tail]) tail++;
+    int changedTo = before.length - tail;
+    int shift = after.length - before.length;
+    Set<(int, String)> kept = {
+      for (NoteWord word in _untyped)
+        if (word.end <= start)
+          (word.start, word.name)
+        else if (word.start >= changedTo)
+          (word.start + shift, word.name),
+    };
+    _untyped = [
+      for (NoteWord word in findNoteWords(after))
+        if (kept.contains((word.start, word.name)) ||
+            _writing && word.end > start && word.start < after.length - tail)
+          word,
+    ];
+  }
+
+  bool _isTyped(NoteWord word) =>
+      !_untyped.any((other) => other.start == word.start && other.sigil == word.sigil && other.name == word.name);
 
   int? get _caret {
     TextSelection selection = noteController.selection;
@@ -369,137 +442,117 @@ class NoteLabels extends ChangeNotifier {
     return selection.baseOffset;
   }
 
-  // Reads the note again, applies its words to the selection, and tells the listeners.
-  void _reconcile() {
-    if (_disposed) return;
-    String text = noteController.text;
+  // Reads the note: which labels it names, and which words make new ones. The word under the caret keeps what it was.
+  void _read() {
+    if (_disposed || _reading) return;
+    _reading = true;
     int? caret = _caret;
-    Map<LabelKind, List<String>> before = {
-      for (MapEntry<LabelKind, _KindState> e in _kinds.entries)
-        e.key: List.of(e.value.draft.selectedIds),
-    };
+    List<NoteWord> words = findNoteWords(noteController.text);
+    _off = {for (NoteWord word in words) if (_off.contains(word.id)) word.id};
+    List<TextRange> accents = [];
     for (_KindState kind in _kinds.values) {
-      if (kind.ready) {
-        kind.draft.reconcile(text, caret: caret, applyText: _touched);
+      if (!kind.ready) continue;
+      List<String> selected = [];
+      for (NoteWord word in words) {
+        if (word.sigil != kind.spec.sigil || _off.contains(word.id)) continue;
+        bool open = caret != null && caret > word.start && caret <= word.end;
+        Label? label = kind.byKey[word.key];
+        if (open && !kind.selected.contains(label?.pk)) continue;
+        if (label == null) {
+          if (!_touched || !word.makesLabel) continue;
+          label = kind.spec.store.draft(word.name);
+          unsaved.put(kind.spec.kind, label);
+        }
+        if (!selected.contains(label.pk)) selected.add(label.pk);
+        accents.add(TextRange(start: word.start, end: word.end));
+      }
+      kind.selected = selected;
+      // An unsaved label goes with the last word that names it.
+      for (Label label in unsaved.of(kind.spec.kind)) {
+        if (!_names(label.pk) && !unsaved.isHeld(label.pk, except: _holder)) unsaved.remove(label.pk);
       }
     }
-    _updateAccents();
-    bool changed = false;
-    for (MapEntry<LabelKind, _KindState> e in _kinds.entries) {
-      if (!_sameList(before[e.key]!, e.value.draft.selectedIds)) changed = true;
+    if (noteController case LinkHighlighter controller) {
+      controller.setAccents(accents..sort((a, b) => a.start.compareTo(b.start)));
     }
-    if (changed) onSelectionChanged?.call();
-    // An unsaved label goes with the words that selected it.
-    for (MapEntry<LabelKind, List<String>> e in before.entries) {
-      for (String pk in e.value) {
-        if (!isSelected(e.key, pk) && _isLastUse(e.key, pk)) unsaved.remove(pk);
-      }
+    _reading = false;
+    List<String> selection = _selection();
+    if (!listEquals(selection, _reported)) {
+      _reported = selection;
+      onChanged?.call();
     }
     notifyListeners();
   }
 
-  // Whether nothing but this note has the unsaved label. It is dropped once the note lets it go.
-  bool _isLastUse(LabelKind kind, String pk) =>
-      isUnsaved(kind, pk) &&
-      !unsaved.isHeld(pk, except: isSelected(kind, pk) ? follower : null);
-
-  // Gives the note box the spans of the words that name a selected label.
-  void _updateAccents() {
-    TextEditingController controller = noteController;
-    if (controller is! LinkHighlighter) return;
-    List<TextRange> ranges = [];
-    for (_KindState kind in _kinds.values) {
-      for (HashtagHit hit in kind.draft.readout.hits) {
-        if (hit.state == HashtagState.selected) {
-          ranges.add(TextRange(start: hit.start, end: hit.end));
-        }
-      }
-    }
-    ranges.sort((a, b) => a.start.compareTo(b.start));
-    controller.setAccents(ranges);
+  // Selects or unselects a label from a tap on its chip or its row. A chip of a word that no label has goes by the word.
+  void toggle(LabelKind kind, Label label) {
+    if (isFixed(kind, label.pk)) return;
+    isSelected(kind, label.pk) ? _turnOff(kind, label) : _turnOn(kind, label);
+    _read();
   }
 
-  bool _sameList(List<String> a, List<String> b) {
-    if (a.length != b.length) return false;
-    for (int i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
-  }
-
-  // Selects or unselects a label from a tap on its chip or its row.
-  void toggle(LabelKind kind, String pk) {
-    if (draftOf(kind).isSelected(pk)) {
-      _unselect(kind, pk);
-    } else {
-      _select(kind, pk);
-    }
-    _afterTap();
-  }
-
-  void select(LabelKind kind, String pk) {
-    _select(kind, pk);
-    _afterTap();
+  void select(LabelKind kind, Label label) {
+    if (isSelected(kind, label.pk) || isFixed(kind, label.pk)) return;
+    _turnOn(kind, label);
+    _read();
   }
 
   // Unselects every label of the kind.
   void clear(LabelKind kind) {
-    for (String pk in draftOf(kind).selectedIds.reversed) {
-      _unselect(kind, pk);
+    for (String pk in _kinds[kind]!.selected.reversed.toList()) {
+      if (labelOf(kind, pk) case Label label) _turnOff(kind, label);
     }
-    _afterTap();
+    _read();
   }
 
-  void _select(LabelKind kind, String pk) {
-    draftOf(kind).select(pk);
-    _appendName(kind, pk);
-  }
-
-  // Unselects the label. The text that its own selecting appended goes first, so the words are not
-  // dismissed. An unsaved label that nothing else has is dropped, and its words offer to create it
-  // again.
-  void _unselect(LabelKind kind, String pk) {
-    _takeAppendedOut(kind, pk);
-    if (_isLastUse(kind, pk)) {
-      draftOf(kind).drop(pk);
-      unsaved.remove(pk);
-    } else {
-      draftOf(kind).unselect(pk);
+  // Puts the note back as it was before the last tap, when that one was on the same chip and nothing changed since.
+  bool _undoTap(String word) {
+    if (_tapped case (String before, String after, String tapped) when after == noteController.text && tapped == word) {
+      _writeNote(before);
+      _tapped = null;
+      return true;
     }
+    return false;
   }
 
-  // Takes the text that selecting the label appended out of the note. That is possible while the label
-  // is the latest append and no edit followed.
-  void _takeAppendedOut(LabelKind kind, String pk) {
-    int index = _appended.lastIndexWhere((a) => a.kind == kind && a.pk == pk);
-    if (index >= 0) {
-      _Appended appended = _appended.removeAt(index);
-      if (index == _appended.length && noteController.text == appended.after) {
-        _writeNote(appended.before);
+  // Counts the word of the label, or writes it at the end of the note.
+  void _turnOn(LabelKind kind, Label label) {
+    String word = wordId(labelSpecOf(kind).sigil, labelKey(label.name));
+    if (!_undoTap(word)) {
+      String text = noteController.text;
+      String? next = withNoteWord(text, labelSpecOf(kind).sigil, label.name, limit: NOTE_LIMIT);
+      if (next == null) {
+        onFull?.call();
+        return;
+      }
+      if (next != text) {
+        _writeNote(next);
+        _tapped = (text, next, word);
       }
     }
+    _touched = true;
+    _off.remove(word);
+    // The word counts from the tap on, also with the caret still at its end.
+    if (labelOf(kind, label.pk) != null) _kinds[kind]!.selected = [..._kinds[kind]!.selected, label.pk];
   }
 
-  bool get _appendsNames => appStateSettings[appendLabelToNoteSetting] != false;
-
-  // Writes the name of a label that a tap selected at the end of the note, after a space unless the
-  // note is empty or ends in white space, and unless the note names it already.
-  void _appendName(LabelKind kind, String pk) {
-    Label? label = _kinds[kind]!.byPk[pk];
-    if (!_appendsNames || label == null) return;
+  // Takes the words of the label out of the note, except the ones that the user typed. Those are turned off.
+  void _turnOff(LabelKind kind, Label label) {
+    String sigil = labelSpecOf(kind).sigil;
     String text = noteController.text;
-    HashtagDraft draft = draftOf(kind);
-    draft.reconcile(text, applyText: false);
-    if (draft.readout.hits.any((hit) => hit.label?.id == pk)) return;
-    bool separated = text.isEmpty || text.endsWith(" ") || text.endsWith("\n");
-    String next = "$text${separated ? "" : " "}${labelSpecOf(kind).sigil}${label.name}";
-    _appended.add(_Appended(kind, pk, text, next));
+    String key = labelKey(label.name);
+    _touched = true;
+    if (_undoTap(wordId(sigil, key))) return;
+    String next = withoutNoteWord(text, sigil, key, keep: _isTyped);
+    if (findNoteWords(next).any((word) => word.names(sigil, key))) _off.add(wordId(sigil, key));
+    if (next == text) return;
     _writeNote(next);
+    _tapped = (text, next, wordId(sigil, key));
   }
 
-  // Replaces the note and puts the caret at its end. This is not an edit of the user, so it does
-  // not forget the appends.
+  // Replaces the note and puts the caret at its end. This is not an edit of the user.
   void _writeNote(String text) {
+    if (text == noteController.text) return;
     _writing = true;
     noteController.value = TextEditingValue(
       text: text,
@@ -508,122 +561,76 @@ class NoteLabels extends ChangeNotifier {
     _writing = false;
   }
 
-  // Dismisses the create chip of a word: the text stays and nothing is offered for it.
-  void dismiss(LabelKind kind, String key) {
-    draftOf(kind).dismissKey(key);
-    _afterTap();
-  }
-
-  void _afterTap() {
-    _reconcile();
-    onSelectionChanged?.call();
-  }
-
-  // Selects the label named `name` and returns it. When there is none, it makes one on the page, which
-  // `save` creates. With `fromNote`, for a create chip, the words of the note selected it, and it goes
-  // when they go.
-  Label createAndSelect(LabelKind kind, String name, {bool fromNote = false}) {
-    String key = foldKey(name);
-    for (Label label in labelsOf(kind)) {
-      if (foldKey(label.name) == key) {
-        select(kind, label.pk);
-        return label;
-      }
-    }
-    Label made = labelSpecOf(kind).store.draft(name.trim());
-    addLabel(kind, made, fromNote: fromNote);
-    return made;
+  // Selects the label named `name`, and makes it on the page when there is none.
+  void createAndSelect(LabelKind kind, String name) {
+    Label? label = _kinds[kind]!.byKey[labelKey(name)];
+    label == null ? addLabel(kind, labelSpecOf(kind).store.draft(name)) : select(kind, label);
   }
 
   // Adds a label that was made on the page, and selects it.
-  void addLabel(LabelKind kind, Label label, {bool fromNote = false}) {
+  void addLabel(LabelKind kind, Label label) {
+    _reading = true;
     unsaved.put(kind, label);
-    if (fromNote) {
-      draftOf(kind).selectFromText(label.pk);
-    } else {
-      _select(kind, label.pk);
-    }
-    _afterTap();
+    _reading = false;
+    _turnOn(kind, label);
+    _read();
   }
 
   // The word under the caret after a sigil, or null when the caret is not in one.
   CaretQuery? get caretQuery {
     int? caret = _caret;
-    if (caret == null) return null;
     String text = noteController.text;
-    if (caret > text.length) return null;
-    int lowest = caret - _maxQueryLength < 0 ? 0 : caret - _maxQueryLength;
-    for (int i = caret - 1; i >= lowest; i--) {
-      String char = text[i];
-      if (char == '\n') return null;
-      LabelKind? kind = char == tagSigil
-          ? LabelKind.tag
-          : char == personSigil
-          ? LabelKind.person
-          : null;
-      if (kind == null) continue;
-      if (i > 0 && !_startsWord(text[i - 1])) return null;
-      return CaretQuery(
-        kind: kind,
-        start: i,
-        end: caret,
-        query: text.substring(i + 1, caret),
-      );
+    if (caret == null || caret > text.length) return null;
+    int start = caret - 1;
+    while (start >= 0 && caret - start <= maxNewNameLength + 1 && text[start] != tagSigil && text[start] != personSigil) {
+      if (text[start].trim().isEmpty) return null;
+      start--;
     }
-    return null;
+    if (start < 0 || (text[start] != tagSigil && text[start] != personSigil)) return null;
+    if (!canStartNoteWord(text, start)) return null;
+    return CaretQuery(
+      kind: kindOfSigil(text[start]),
+      start: start,
+      end: caret,
+      query: text.substring(start + 1, caret),
+    );
   }
 
-  bool _startsWord(String before) =>
-      before.trim().isEmpty || '([{"\'“„«,;:'.contains(before);
-
-  // The labels the bar offers for the word under the caret, at most `maxBarSuggestions`. An empty
-  // word gives the suggested labels. A word with a space gives the labels that start with it.
+  // The labels the bar offers for the word under the caret, at most `maxBarSuggestions`. An empty word gives the
+  // suggested labels.
   List<Label> suggestionsFor(CaretQuery query) {
     _KindState state = _kinds[query.kind]!;
     List<Label> active = [
       for (Label label in state.labels)
         if (!label.archived) label,
     ];
-    List<Label> matches;
-    String trimmed = query.query.trim();
-    if (trimmed.isEmpty) {
-      Map<String, int> rank = {
-        for (int i = 0; i < state.suggested.length; i++) state.suggested[i]: i,
-      };
-      matches = List.of(active)
-        ..sort((a, b) {
-          int byRank = (rank[a.pk] ?? 1 << 20).compareTo(rank[b.pk] ?? 1 << 20);
-          if (byRank != 0) return byRank;
-          return foldKey(a.name).compareTo(foldKey(b.name));
-        });
-    } else if (RegExp(r'\s').hasMatch(query.query)) {
-      String key = foldKey(query.query);
-      matches = [
-        for (Label label in active)
-          if (foldKey(label.name).startsWith(key) &&
-              foldKey(label.name) != key)
-            label,
-      ];
-    } else {
-      matches = [
-        for (SearchHit<Label> hit in searchItems<Label>(
-          active,
-          query.query,
-          (label) => label.name,
-        ))
+    if (query.query.isNotEmpty) {
+      return [
+        for (SearchHit<Label> hit
+            in searchItems<Label>(active, query.query, (label) => label.name).take(maxBarSuggestions))
           hit.item,
       ];
     }
-    return matches.take(maxBarSuggestions).toList();
+    Map<String, int> rank = {
+      for (int i = 0; i < state.suggested.length; i++) state.suggested[i]: i,
+    };
+    active.sort((a, b) {
+      int byRank = (rank[a.pk] ?? 1 << 20).compareTo(rank[b.pk] ?? 1 << 20);
+      return byRank != 0 ? byRank : labelKey(a.name).compareTo(labelKey(b.name));
+    });
+    return active.take(maxBarSuggestions).toList();
   }
 
-  // Replaces the word under the caret with the name of `label` and a space, puts the caret after
-  // the space, and returns the new text. The words are then applied like typed ones.
+  // Replaces the word under the caret with the name of `label` and a space, puts the caret after the space, and returns
+  // the new text. The word counts as typed.
   String applySuggestion(CaretQuery query, Label label) {
     String text = noteController.text;
-    String sigil = labelSpecOf(query.kind).sigil;
-    String insert = sigil + label.name + " ";
+    String insert = labelSpecOf(query.kind).sigil + label.name + " ";
     String next = text.replaceRange(query.start, query.end, insert);
+    if (next.length > NOTE_LIMIT && next.length > text.length) {
+      onFull?.call();
+      return text;
+    }
     noteController.value = TextEditingValue(
       text: next,
       selection: TextSelection.collapsed(offset: query.start + insert.length),
@@ -631,26 +638,22 @@ class NoteLabels extends ChangeNotifier {
     return next;
   }
 
-  // Writes the links and the dismissals of both kinds for `transactionPk`, and creates the unsaved
-  // labels among them, in one database transaction. It does nothing before the saved selection was
-  // read.
+  // Creates the unsaved labels that the note names, and returns the key in the database for the key of each.
+  Future<Map<String, String>> createUnsaved() => unsaved.insert({
+    for (_KindState kind in _kinds.values) ...kind.selected,
+  });
+
+  // Writes the links and the turned-off words for `transactionPk`, and creates the unsaved labels that the note names, in
+  // one database transaction. It does nothing before the saved selection was read.
   Future<void> save(String transactionPk) async {
     if (!loaded) return;
+    finishWord();
     await database.transaction(() async {
-      Map<String, String> created = await unsaved.insert({
-        for (_KindState kind in _kinds.values) ...kind.draft.selectedIds,
-      });
-      for (_KindState kind in _kinds.values) {
-        await kind.spec.store.setTransactionLinks(
-          transactionPk,
-          [for (String pk in kind.draft.selectedIds) created[pk] ?? pk],
-        );
-        await database.setDismissedHashtags(
-          transactionPk,
-          kind.spec.hashtagKind,
-          kind.draft.dismissedKeys,
-        );
-      }
+      await createUnsaved();
+      await linkPageNote(database, transactionPk, off: _off, selected: [
+        for (_KindState kind in _kinds.values)
+          for (String pk in kind.selected) ?kind.byPk[pk],
+      ]);
     });
   }
 
@@ -659,6 +662,7 @@ class NoteLabels extends ChangeNotifier {
     _disposed = true;
     noteController.removeListener(_onNoteChanged);
     unsaved.removeListener(_onUnsavedChanged);
+    unsaved.removeHolder(_holder);
     for (_KindState kind in _kinds.values) {
       kind.subscription?.cancel();
     }
@@ -666,26 +670,34 @@ class NoteLabels extends ChangeNotifier {
   }
 }
 
-// Reads the saved selection and the dismissals of a transaction for `labels`.
+// Keeps a note box at NOTE_LIMIT characters. A longer note from before stays whole, and can only get shorter.
+class NoteLimitFormatter extends TextInputFormatter {
+  const NoteLimitFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    int longest = oldValue.text.length > NOTE_LIMIT ? oldValue.text.length : NOTE_LIMIT;
+    int over = newValue.text.length - longest;
+    if (over <= 0) return newValue;
+    // What was put in at the caret is cut where the room ends.
+    int caret = newValue.selection.isValid ? newValue.selection.baseOffset : newValue.text.length;
+    int inserted = newValue.text.length - oldValue.text.length + oldValue.selection.end - oldValue.selection.start;
+    if (over >= inserted || caret < over) return oldValue;
+    return TextEditingValue(
+      text: newValue.text.replaceRange(caret - over, caret, ""),
+      selection: TextSelection.collapsed(offset: caret - over),
+    );
+  }
+}
+
+// Reads the saved selection and the turned-off words of a transaction for `labels`.
 Future<void> loadNoteLabels(NoteLabels labels, String transactionPk) async {
-  Map<String, List<String>> tags = await tagStore.pksOfTransactions([
-    transactionPk,
-  ]);
-  Map<String, List<String>> people = await personStore.pksOfTransactions([
-    transactionPk,
-  ]);
-  Set<String> dismissedTags = await database.getDismissedTokens(
-    transactionPk,
-    HashtagKind.tag,
-  );
-  Set<String> dismissedPeople = await database.getDismissedTokens(
-    transactionPk,
-    HashtagKind.person,
-  );
+  Map<String, List<String>> tags = await tagStore.pksOfTransactions([transactionPk]);
+  Map<String, List<String>> people = await personStore.pksOfTransactions([transactionPk]);
+  Set<String> offWords = await offWordsOfRow(database, transactionPk);
   labels.load(
     tagPks: tags[transactionPk] ?? const [],
     personPks: people[transactionPk] ?? const [],
-    dismissedTags: dismissedTags,
-    dismissedPeople: dismissedPeople,
+    offWords: offWords,
   );
 }

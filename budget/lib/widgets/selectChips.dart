@@ -28,6 +28,7 @@ class SelectChips<T> extends StatefulWidget {
     this.wrapped = false,
     this.extraHorizontalPadding,
     this.getAvatar,
+    this.getLabelIcon,
     this.selectedColor,
     this.scrollablePositionedList = true,
     this.padding,
@@ -50,6 +51,8 @@ class SelectChips<T> extends StatefulWidget {
   final bool wrapped;
   final double? extraHorizontalPadding;
   final Widget Function(T)? getAvatar;
+  // Cashcaval: a small icon before the text of a chip, which keeps its check mark.
+  final IconData? Function(T)? getLabelIcon;
   final Color? selectedColor;
   final scrollablePositionedList;
   final EdgeInsetsDirectional? padding;
@@ -131,6 +134,17 @@ class SelectChipsState<T> extends State<SelectChips<T>> {
       alignment: _alignmentOf(index),
     );
   }
+
+  Widget _withIcon(IconData? icon, Widget label) => icon == null
+      ? label
+      : Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: widget.compact ? 14 : 16),
+            const SizedBox(width: 4),
+            Flexible(child: label),
+          ],
+        );
 
   @override
   Widget build(BuildContext context) {
@@ -229,21 +243,24 @@ class SelectChipsState<T> extends State<SelectChips<T>> {
                           : BorderSide(
                               color: widget.getCustomBorderColor!(item)!,
                             ),
-                      label: widget.maxLabelWidth == null
-                          ? TextFont(
-                              text: label,
-                              fontSize: widget.compact ? 13 : 15,
-                            )
-                          : ConstrainedBox(
-                              constraints: BoxConstraints(
-                                  maxWidth: widget.maxLabelWidth!),
-                              child: TextFont(
+                      label: _withIcon(
+                        widget.getLabelIcon?.call(item),
+                        widget.maxLabelWidth == null
+                            ? TextFont(
                                 text: label,
                                 fontSize: widget.compact ? 13 : 15,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                              )
+                            : ConstrainedBox(
+                                constraints: BoxConstraints(
+                                    maxWidth: widget.maxLabelWidth!),
+                                child: TextFont(
+                                  text: label,
+                                  fontSize: widget.compact ? 13 : 15,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
-                            ),
+                      ),
                       selected: selected,
                       onSelected: (bool selected) {
                         widget.onSelected(item);

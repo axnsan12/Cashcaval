@@ -533,9 +533,8 @@ both:
 The sheet opens once nothing else covers the app's main pages: on start and on resume, when a
 notification is read while the app is open, or when the last page over them closes. It waits while the
 app is locked, during onboarding and before a restart. Of the dialogs of one start, those that open first (the changelog,
-Cashew's attachments, the support dialog) come before it. The later ones, the backup reminder and the
-offer of tags from notes, wait until the questions are answered, because a payment that just happened matters more than a
-reminder that can come at any time. A tapped notification answers its own row, so the app opens on that
+Cashew's attachments, the support dialog) come before it. The later one, the backup reminder, waits until the questions
+are answered, because a payment that just happened matters more than a reminder that can come at any time. A tapped notification answers its own row, so the app opens on that
 row alone, and the other waiting rows follow when the user is back on the main pages.
 
 Up to three waiting rows come one after another ("1 of 3"). More of them, such as after a few days

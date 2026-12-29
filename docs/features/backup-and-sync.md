@@ -17,7 +17,7 @@ no local backups, and it can't yet open the attachments of a Cashew import (§4.
 | Data | On the device | In backups (cloud and local) | Synced | Notes |
 |---|---|---|---|---|
 | Cashew's data: wallets, categories, budgets, category limits, transactions, associated titles, objectives, tags | Database | Yes | Yes, through `syncedTables` | A transaction's tag links travel with it |
-| Cashcaval's data: people, composites, external accounts, rename rules | Database | Yes | Yes, through `syncedTables` | Person links and dismissed hashtags travel with the transaction |
+| Cashcaval's data: people, composites, external accounts, rename rules | Database | Yes | Yes, through `syncedTables` | Links to tags and people and the turned-off words of a note travel with the transaction |
 | Custom currencies, custom rates, pinned transactions | Database (§4.1) | Yes | Yes, through `syncedTables` | |
 | `scanner_templates` (Cashew's notification parsing) | Database | Yes | Yes (§4.2) | |
 | `exchange_rates` (the cache of daily rates) | Database | Yes | Rows that a device lacks are copied to it | |
@@ -182,7 +182,7 @@ Cashcaval takes one:
 - before restoring a backup or importing a Cashew file (CSV import already takes one);
 - before deleting 20 or more transactions at once from a selection;
 - before a sync merge that would delete 20 or more local rows;
-- before adding tags from notes, when the run changes 20 or more transactions
+- before renaming or deleting a tag or a person, or editing the tags of a selection, when 20 or more transactions change
   ([tags-and-people.md](tags-and-people.md) §4.7).
 
 Their names give the reason and the time (`pre-upgrade-49-1000-…`, `pre-restore-…`, `pre-delete-…`,

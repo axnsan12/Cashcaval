@@ -360,7 +360,7 @@ void main() {
         name: "trip",
         order: 0,
         dateTimeModified: Value(at(1))));
-    await a.addTransaction("t1", at(1));
+    await a.addTransaction("t1", at(1), note: "Taxi #trip");
     await a.db.setTransactionTags("t1", ["g1"]);
     await a.sync(remote, clock: clock);
     await b.sync(remote, clock: clock);

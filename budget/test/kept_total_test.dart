@@ -21,25 +21,24 @@ void main() {
   final DateTime march3 = DateTime(2026, 3, 3, 18, 20);
 
   CompositeItemDraft item(String name, double amount, String category,
-          {List<String>? tags, double? quantity}) =>
+          {double? quantity}) =>
       CompositeItemDraft(
         name: name,
         amount: amount,
         kind: amount > 0 ? CompositeItemKind.income : CompositeItemKind.expense,
         categoryPk: category,
-        tagPks: tags,
         quantity: quantity,
         unitPrice: quantity == null ? null : amount.abs() / quantity,
       );
 
   // Saves a receipt and returns its key. Without a `total`, the total follows the items.
-  // With `followsItems`, no category is chosen for it.
+  // With `followsItems`, no category is chosen for it. `tags` are the ones of the whole receipt.
   Future<String> receipt(List<CompositeItemDraft> items,
-          {double? total, bool followsItems = false}) async =>
+          {double? total, bool followsItems = false, List<String>? tags}) async =>
       (await saveComposite(
           db,
           CompositeDraft(
-              name: "Market", walletPk: "card", date: march3, total: total, items: items)
+              name: "Market", walletPk: "card", date: march3, total: total, items: items, tagPks: tags)
             ..setRootCategory(
                 followsItems ? null : (categoryPk: "food", subCategoryPk: null))))!;
 
@@ -199,16 +198,16 @@ void main() {
       expect(await itemsIn(pk), [("Rolls", -4), ("Cake", -6)]);
     });
 
-    test('keeps the tags that all items share on the amount it leaves', () async {
-      String pk = await receipt([
-        item("Bread", -4, "food", tags: ["trip"]),
-        item("Cheese", -12, "food", tags: ["trip"]),
-        item("Soap", -6, "home", tags: ["trip"]),
-      ], total: -22);
+    test('keeps the tags of the receipt on the amount it leaves', () async {
+      String pk = await receipt(market(), total: -22, tags: ["trip"]);
       await delete("Cheese");
       CompositeDraft draft = (await loadCompositeDraft(db, pk))!;
       expect(draft.items, hasLength(3));
-      expect(sharedTags(draft.items), ["trip"]);
+      expect(draft.tagPks, ["trip"]);
+      expect(
+        (await db.getTagPksOfTransactions([for (CompositeItemDraft i in draft.items) i.transactionPk!])).values,
+        [["trip"], ["trip"], ["trip"]],
+      );
     });
 
     test('that leaves only the rest makes one transaction of the whole total', () async {

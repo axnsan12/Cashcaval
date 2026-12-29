@@ -568,10 +568,6 @@ List<SettingsEntry> _transactions() => [
         description: "attachment-button-description",
       ),
       const SettingsEntry(
-        "label-in-note",
-        description: "label-in-note-description",
-      ),
-      const SettingsEntry(
         "photo-compression",
         words: "search-words-photo-compression",
         settings: [

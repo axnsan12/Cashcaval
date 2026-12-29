@@ -199,7 +199,7 @@ void main() {
             amountSource: dinner.$3);
       }
       await addTransaction(db, "long",
-          note: "x" * 495, exchangeRate: 4.95, exchangeRateCurrency: "ron");
+          note: "x" * (NOTE_LIMIT - 5), exchangeRate: 4.95, exchangeRateCurrency: "ron");
       await storeSnapshot(db, "2025-03-03", {"eur": 0.92}, {"eur"});
       await db.close();
 
@@ -222,7 +222,7 @@ void main() {
               "IN ('settled', 'estimate') ORDER BY amount").map((row) => row["amount"]),
           [-61.18, -59.64]);
       expect(notes["long"]!.length, NOTE_LIMIT);
-      expect(notes["long"], startsWith("x" * 495 + "\nFixe"));
+      expect(notes["long"], startsWith("x" * (NOTE_LIMIT - 5) + "\nFixe"));
       expect(
           snapshot.select("SELECT name FROM sqlite_master WHERE name = 'exchange_rates'"),
           isEmpty);

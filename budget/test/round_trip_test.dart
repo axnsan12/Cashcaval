@@ -81,7 +81,8 @@ Future<Uint8List> cashewV49Backup(Directory folder) async {
         transactionPk: Value("t1"),
         name: "Lunch",
         amount: -23.45,
-        note: "with a note",
+        // Longer than the room that Cashcaval's own note boxes give.
+        note: "with a note " + "x" * (2 * NOTE_LIMIT),
         categoryFk: "c1",
         subCategoryFk: Value("c2"),
         walletFk: Value("w2"),

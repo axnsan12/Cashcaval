@@ -2561,6 +2561,18 @@ class $CompositeTransactionsTable extends CompositeTransactions
       'REFERENCES categories (category_pk)',
     ),
   );
+  static const VerificationMeta _dismissedHashtagsMeta = const VerificationMeta(
+    'dismissedHashtags',
+  );
+  @override
+  late final GeneratedColumn<String> dismissedHashtags =
+      GeneratedColumn<String>(
+        'dismissed_hashtags',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
   @override
   List<GeneratedColumn> get $columns => [
     compositePk,
@@ -2572,6 +2584,7 @@ class $CompositeTransactionsTable extends CompositeTransactions
     dateTimeModified,
     categoryFk,
     subCategoryFk,
+    dismissedHashtags,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2647,6 +2660,15 @@ class $CompositeTransactionsTable extends CompositeTransactions
         ),
       );
     }
+    if (data.containsKey('dismissed_hashtags')) {
+      context.handle(
+        _dismissedHashtagsMeta,
+        dismissedHashtags.isAcceptableOrUnknown(
+          data['dismissed_hashtags']!,
+          _dismissedHashtagsMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -2694,6 +2716,10 @@ class $CompositeTransactionsTable extends CompositeTransactions
         DriftSqlType.string,
         data['${effectivePrefix}sub_category_fk'],
       ),
+      dismissedHashtags: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}dismissed_hashtags'],
+      ),
     );
   }
 
@@ -2719,6 +2745,7 @@ class CompositeTransaction extends DataClass
   final DateTime? dateTimeModified;
   final String? categoryFk;
   final String? subCategoryFk;
+  final String? dismissedHashtags;
   const CompositeTransaction({
     required this.compositePk,
     required this.name,
@@ -2729,6 +2756,7 @@ class CompositeTransaction extends DataClass
     this.dateTimeModified,
     this.categoryFk,
     this.subCategoryFk,
+    this.dismissedHashtags,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2754,6 +2782,9 @@ class CompositeTransaction extends DataClass
     if (!nullToAbsent || subCategoryFk != null) {
       map['sub_category_fk'] = Variable<String>(subCategoryFk);
     }
+    if (!nullToAbsent || dismissedHashtags != null) {
+      map['dismissed_hashtags'] = Variable<String>(dismissedHashtags);
+    }
     return map;
   }
 
@@ -2778,6 +2809,9 @@ class CompositeTransaction extends DataClass
       subCategoryFk: subCategoryFk == null && nullToAbsent
           ? const Value.absent()
           : Value(subCategoryFk),
+      dismissedHashtags: dismissedHashtags == null && nullToAbsent
+          ? const Value.absent()
+          : Value(dismissedHashtags),
     );
   }
 
@@ -2800,6 +2834,9 @@ class CompositeTransaction extends DataClass
       ),
       categoryFk: serializer.fromJson<String?>(json['categoryFk']),
       subCategoryFk: serializer.fromJson<String?>(json['subCategoryFk']),
+      dismissedHashtags: serializer.fromJson<String?>(
+        json['dismissedHashtags'],
+      ),
     );
   }
   @override
@@ -2817,6 +2854,7 @@ class CompositeTransaction extends DataClass
       'dateTimeModified': serializer.toJson<DateTime?>(dateTimeModified),
       'categoryFk': serializer.toJson<String?>(categoryFk),
       'subCategoryFk': serializer.toJson<String?>(subCategoryFk),
+      'dismissedHashtags': serializer.toJson<String?>(dismissedHashtags),
     };
   }
 
@@ -2830,6 +2868,7 @@ class CompositeTransaction extends DataClass
     Value<DateTime?> dateTimeModified = const Value.absent(),
     Value<String?> categoryFk = const Value.absent(),
     Value<String?> subCategoryFk = const Value.absent(),
+    Value<String?> dismissedHashtags = const Value.absent(),
   }) => CompositeTransaction(
     compositePk: compositePk ?? this.compositePk,
     name: name ?? this.name,
@@ -2844,6 +2883,9 @@ class CompositeTransaction extends DataClass
     subCategoryFk: subCategoryFk.present
         ? subCategoryFk.value
         : this.subCategoryFk,
+    dismissedHashtags: dismissedHashtags.present
+        ? dismissedHashtags.value
+        : this.dismissedHashtags,
   );
   CompositeTransaction copyWithCompanion(CompositeTransactionsCompanion data) {
     return CompositeTransaction(
@@ -2866,6 +2908,9 @@ class CompositeTransaction extends DataClass
       subCategoryFk: data.subCategoryFk.present
           ? data.subCategoryFk.value
           : this.subCategoryFk,
+      dismissedHashtags: data.dismissedHashtags.present
+          ? data.dismissedHashtags.value
+          : this.dismissedHashtags,
     );
   }
 
@@ -2880,7 +2925,8 @@ class CompositeTransaction extends DataClass
           ..write('dateCreated: $dateCreated, ')
           ..write('dateTimeModified: $dateTimeModified, ')
           ..write('categoryFk: $categoryFk, ')
-          ..write('subCategoryFk: $subCategoryFk')
+          ..write('subCategoryFk: $subCategoryFk, ')
+          ..write('dismissedHashtags: $dismissedHashtags')
           ..write(')'))
         .toString();
   }
@@ -2896,6 +2942,7 @@ class CompositeTransaction extends DataClass
     dateTimeModified,
     categoryFk,
     subCategoryFk,
+    dismissedHashtags,
   );
   @override
   bool operator ==(Object other) =>
@@ -2909,7 +2956,8 @@ class CompositeTransaction extends DataClass
           other.dateCreated == this.dateCreated &&
           other.dateTimeModified == this.dateTimeModified &&
           other.categoryFk == this.categoryFk &&
-          other.subCategoryFk == this.subCategoryFk);
+          other.subCategoryFk == this.subCategoryFk &&
+          other.dismissedHashtags == this.dismissedHashtags);
 }
 
 class CompositeTransactionsCompanion
@@ -2923,6 +2971,7 @@ class CompositeTransactionsCompanion
   final Value<DateTime?> dateTimeModified;
   final Value<String?> categoryFk;
   final Value<String?> subCategoryFk;
+  final Value<String?> dismissedHashtags;
   final Value<int> rowid;
   const CompositeTransactionsCompanion({
     this.compositePk = const Value.absent(),
@@ -2934,6 +2983,7 @@ class CompositeTransactionsCompanion
     this.dateTimeModified = const Value.absent(),
     this.categoryFk = const Value.absent(),
     this.subCategoryFk = const Value.absent(),
+    this.dismissedHashtags = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   CompositeTransactionsCompanion.insert({
@@ -2946,6 +2996,7 @@ class CompositeTransactionsCompanion
     this.dateTimeModified = const Value.absent(),
     this.categoryFk = const Value.absent(),
     this.subCategoryFk = const Value.absent(),
+    this.dismissedHashtags = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : name = Value(name);
   static Insertable<CompositeTransaction> custom({
@@ -2958,6 +3009,7 @@ class CompositeTransactionsCompanion
     Expression<DateTime>? dateTimeModified,
     Expression<String>? categoryFk,
     Expression<String>? subCategoryFk,
+    Expression<String>? dismissedHashtags,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -2970,6 +3022,7 @@ class CompositeTransactionsCompanion
       if (dateTimeModified != null) 'date_time_modified': dateTimeModified,
       if (categoryFk != null) 'category_fk': categoryFk,
       if (subCategoryFk != null) 'sub_category_fk': subCategoryFk,
+      if (dismissedHashtags != null) 'dismissed_hashtags': dismissedHashtags,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -2984,6 +3037,7 @@ class CompositeTransactionsCompanion
     Value<DateTime?>? dateTimeModified,
     Value<String?>? categoryFk,
     Value<String?>? subCategoryFk,
+    Value<String?>? dismissedHashtags,
     Value<int>? rowid,
   }) {
     return CompositeTransactionsCompanion(
@@ -2996,6 +3050,7 @@ class CompositeTransactionsCompanion
       dateTimeModified: dateTimeModified ?? this.dateTimeModified,
       categoryFk: categoryFk ?? this.categoryFk,
       subCategoryFk: subCategoryFk ?? this.subCategoryFk,
+      dismissedHashtags: dismissedHashtags ?? this.dismissedHashtags,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -3032,6 +3087,9 @@ class CompositeTransactionsCompanion
     if (subCategoryFk.present) {
       map['sub_category_fk'] = Variable<String>(subCategoryFk.value);
     }
+    if (dismissedHashtags.present) {
+      map['dismissed_hashtags'] = Variable<String>(dismissedHashtags.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -3050,6 +3108,7 @@ class CompositeTransactionsCompanion
           ..write('dateTimeModified: $dateTimeModified, ')
           ..write('categoryFk: $categoryFk, ')
           ..write('subCategoryFk: $subCategoryFk, ')
+          ..write('dismissedHashtags: $dismissedHashtags, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -27994,6 +28053,7 @@ typedef $$CompositeTransactionsTableCreateCompanionBuilder =
       Value<DateTime?> dateTimeModified,
       Value<String?> categoryFk,
       Value<String?> subCategoryFk,
+      Value<String?> dismissedHashtags,
       Value<int> rowid,
     });
 typedef $$CompositeTransactionsTableUpdateCompanionBuilder =
@@ -28007,6 +28067,7 @@ typedef $$CompositeTransactionsTableUpdateCompanionBuilder =
       Value<DateTime?> dateTimeModified,
       Value<String?> categoryFk,
       Value<String?> subCategoryFk,
+      Value<String?> dismissedHashtags,
       Value<int> rowid,
     });
 
@@ -28107,6 +28168,11 @@ class $$CompositeTransactionsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get dismissedHashtags => $composableBuilder(
+    column: $table.dismissedHashtags,
+    builder: (column) => ColumnFilters(column),
+  );
+
   $$CategoriesTableFilterComposer get categoryFk {
     final $$CategoriesTableFilterComposer composer = $composerBuilder(
       composer: this,
@@ -28198,6 +28264,11 @@ class $$CompositeTransactionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get dismissedHashtags => $composableBuilder(
+    column: $table.dismissedHashtags,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$CategoriesTableOrderingComposer get categoryFk {
     final $$CategoriesTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -28278,6 +28349,11 @@ class $$CompositeTransactionsTableAnnotationComposer
 
   GeneratedColumn<DateTime> get dateTimeModified => $composableBuilder(
     column: $table.dateTimeModified,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get dismissedHashtags => $composableBuilder(
+    column: $table.dismissedHashtags,
     builder: (column) => column,
   );
 
@@ -28376,6 +28452,7 @@ class $$CompositeTransactionsTableTableManager
                 Value<DateTime?> dateTimeModified = const Value.absent(),
                 Value<String?> categoryFk = const Value.absent(),
                 Value<String?> subCategoryFk = const Value.absent(),
+                Value<String?> dismissedHashtags = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CompositeTransactionsCompanion(
                 compositePk: compositePk,
@@ -28387,6 +28464,7 @@ class $$CompositeTransactionsTableTableManager
                 dateTimeModified: dateTimeModified,
                 categoryFk: categoryFk,
                 subCategoryFk: subCategoryFk,
+                dismissedHashtags: dismissedHashtags,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -28400,6 +28478,7 @@ class $$CompositeTransactionsTableTableManager
                 Value<DateTime?> dateTimeModified = const Value.absent(),
                 Value<String?> categoryFk = const Value.absent(),
                 Value<String?> subCategoryFk = const Value.absent(),
+                Value<String?> dismissedHashtags = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CompositeTransactionsCompanion.insert(
                 compositePk: compositePk,
@@ -28411,6 +28490,7 @@ class $$CompositeTransactionsTableTableManager
                 dateTimeModified: dateTimeModified,
                 categoryFk: categoryFk,
                 subCategoryFk: subCategoryFk,
+                dismissedHashtags: dismissedHashtags,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

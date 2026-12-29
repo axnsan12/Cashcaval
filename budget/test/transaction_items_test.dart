@@ -134,11 +134,9 @@ void main() {
     });
 
     test('what every item had goes to the next one after the last item is removed', () async {
-      CompositeDraft draft = edit([item("Milk", -6.4, goal: "trip", tags: ["weekly"], people: ["ana"])]);
+      CompositeDraft draft = edit([item("Milk", -6.4, goal: "trip")]);
       items.removeAt(0);
       expect(draft.items, isEmpty);
-      expect(items.tagPks, ["weekly"]);
-      expect(items.personPks, ["ana"]);
       expect(goalAndBudgetsOfNewItem(draft).objectiveFk, "trip");
     });
 
@@ -154,15 +152,16 @@ void main() {
   group('a new item', () {
     test('starts with what the total lacks, and with what all items share', () {
       edit([
-        item("Milk", -6.4, goal: "trip", tags: ["weekly", "gift"]),
-        item("Soap", -6.9, goal: "trip", tags: ["weekly"]),
+        item("Milk", -6.4, goal: "trip", tags: ["gift"]),
+        item("Soap", -6.9, goal: "trip"),
       ], total: -84.2)
-          .newItemTagPks = ["weekly", "own of the open amount"];
+          .tagPks = ["weekly"];
       CompositeItemDraft added = items.newItem();
       expect(added.amount, closeTo(-70.9, 1e-9));
       expect(added.kind, CompositeItemKind.expense);
       expect(added.categoryPk, "food");
-      expect(added.tagPks, ["weekly"]);
+      // The tags of the whole receipt are not its own.
+      expect(added.tagPks, isEmpty);
       expect(added.objectiveFk, "trip");
       // It joins the items only when the user takes it over.
       expect(items.draft.items, hasLength(2));
@@ -184,21 +183,15 @@ void main() {
     });
   });
 
-  test('tags and people wait for the first item, and go on every item afterwards', () {
-    CompositeDraft draft = edit([]);
-    items.setLabels(tagPks: ["weekly"], personPks: ["ana"]);
-    expect(draft.newItemTagPks, ["weekly"]);
-    expect(draft.newItemPersonPks, ["ana"]);
-
-    draft = edit([item("Milk", -1, tags: ["own"]), item("Soap", -2)]);
-    items.setLabels(tagPks: ["weekly"], personPks: ["ana"]);
-    expect(draft.items.first.tagPks, ["own", "weekly"]);
-    expect(items.tagPks, ["weekly"]);
-    expect(items.personPks, ["ana"]);
-    items.setLabels(tagPks: [], personPks: []);
-    expect(draft.items.first.tagPks, ["own"]);
-    expect(items.personPks, isEmpty);
-    expect(changes, 2);
+  test('the tags and people of the note belong to the whole receipt, and not to its items', () {
+    CompositeDraft draft = edit([item("Milk", -1, tags: ["own"]), item("Soap", -2)]);
+    items
+      ..setLabels(tagPks: ["weekly"], personPks: ["ana"], offWords: {"#home"})
+      ..labelsChanged();
+    expect([items.tagPks, items.personPks], [["weekly"], ["ana"]]);
+    expect([draft.tagPks, draft.personPks, draft.offWords], [["weekly"], ["ana"], {"#home"}]);
+    expect([for (CompositeItemDraft i in draft.items) i.tagPks], [["own"], isEmpty]);
+    expect(changes, 1);
   });
 
   group('links', () {
@@ -269,12 +262,9 @@ void main() {
 
   // The tables of docs/features/transaction-editor.md §5.
   group('what the page sets for all items', () {
-    CompositeItemDraft milk({String? budget, List<String>? tags}) =>
-        item("Milk", -10, budget: budget, tags: tags);
-    CompositeItemDraft skis({String? budget, List<String>? tags}) =>
-        item("Skis", -90, budget: budget, tags: tags);
+    CompositeItemDraft milk({String? budget}) => item("Milk", -10, budget: budget);
+    CompositeItemDraft skis({String? budget}) => item("Skis", -90, budget: budget);
     List<String?> budgets() => [for (CompositeItemDraft i in items.draft.items) i.manualBudgetFk];
-    List<List<String>> tags() => [for (CompositeItemDraft i in items.draft.items) i.tagPks];
     late FinanceDatabase db;
     setUp(() => db = FinanceDatabase(NativeDatabase.memory()));
     tearDown(() => db.close());
@@ -310,19 +300,7 @@ void main() {
       expect(budgets(), ["ski", "ski"]);
     });
 
-    test('a tag comes on and off every item, and the other tags of an item stay', () {
-      edit([milk(tags: ["weekly"]), skis(tags: ["weekly", "gift"])]);
-      expect(items.tagPks, ["weekly"]);
-      items.setLabels(tagPks: ["weekly", "work"], personPks: []);
-      expect(tags(), [["weekly", "work"], ["weekly", "gift", "work"]]);
-
-      edit([milk(tags: ["weekly"]), skis(tags: ["weekly", "gift"])]);
-      items.setLabels(tagPks: ["weekly", "gift"], personPks: []);
-      items.setLabels(tagPks: ["weekly"], personPks: []);
-      expect(tags(), [["weekly"], ["weekly"]]);
-    });
-
-    test('excluded budgets are set one by one, like tags', () {
+    test('excluded budgets are set one by one', () {
       edit([milk(), skis()..budgetFksExclude = ["food"]]);
       expect(items.excludedBudgetPks, isEmpty);
       items.setExcludedBudgets(["home"]);
@@ -337,14 +315,12 @@ void main() {
       ]);
     });
 
-    test('a transfer gets tags, and no budget and no goal', () {
+    test('a transfer gets no budget and no goal', () {
       CompositeDraft draft = edit([milk(), transfer(-5)]);
       items
         ..setBudget("ski")
-        ..setGoal("trip")
-        ..setLabels(tagPks: ["work"], personPks: ["ana"]);
+        ..setGoal("trip");
       expect((draft.items.last.manualBudgetFk, draft.items.last.objectiveFk), (null, null));
-      expect(draft.items.last.tagPks, ["work"]);
       expect(items.budget, (pk: "ski", mixed: false));
       expect(items.goal, (pk: "trip", mixed: false));
     });
@@ -358,23 +334,17 @@ void main() {
       expect(items.budget, (pk: null, mixed: true));
 
       items.setBudget("home");
-      items.setLabels(tagPks: ["work"], personPks: []);
       expect(draft.newItemGoalAndBudgets?.manualBudgetFk, "home");
-      expect(draft.newItemTagPks, ["work"]);
-      expect(items.tagPks, ["work"]);
     });
 
     test('an amount that a removed item leaves open has what all items shared', () {
-      CompositeDraft draft = edit([milk(budget: "ski", tags: ["work"]), skis(budget: "ski", tags: ["work", "gift"])],
-          total: -100)
+      CompositeDraft draft = edit([milk(budget: "ski"), skis(budget: "ski")], total: -100)
         // Left over from a split, before both items got another budget.
         ..newItemGoalAndBudgets =
-            (objectiveFk: "old", manualBudgetFk: "old", budgetFksExclude: null)
-        ..newItemTagPks = ["old"];
+            (objectiveFk: "old", manualBudgetFk: "old", budgetFksExclude: null);
       items.removeAt(1);
       expect(draft.newItemGoalAndBudgets,
           (objectiveFk: null, manualBudgetFk: "ski", budgetFksExclude: null));
-      expect(draft.newItemTagPks, ["work"]);
     });
   });
 
@@ -586,7 +556,7 @@ void main() {
     Future<(String, TransactionItems)> saved(List<CompositeItemDraft> list, {double? total}) async {
       CompositeDraft draft = edit(list, total: total, category: "food")
         ..name = "FreshMart"
-        ..newItemTagPks = ["weekly"];
+        ..tagPks = ["weekly"];
       String pk = (await saveComposite(db, draft))!;
       return (pk, TransactionItems.opened((await loadCompositeDraft(db, pk))!));
     }
@@ -599,7 +569,7 @@ void main() {
       String row = (await itemsOf(db, pk)).firstWhere((t) => t.name == "").transactionPk;
       expect([for (CompositeItemDraft i in opened.draft.items) i.name], ["Milk", "Soap"]);
       expect((opened.draft.notItemized, opened.total), (-70.9, -84.2));
-      expect(opened.draft.newItemTagPks, ["weekly"]);
+      expect([opened.draft.tagPks, opened.draft.note], [["weekly"], "#weekly"]);
 
       opened.add(item("Bread", -10));
       await opened.save(db);
@@ -683,10 +653,11 @@ void main() {
     test('tags and people of all items stay, and a budget only when they share it', () {
       edit([
         item("Milk", -10, tags: ["weekly"], people: ["ana"], budget: "ski", goal: "trip"),
-        item("Skis", -90, tags: ["weekly", "gift"], budget: "home", goal: "trip"),
-      ]);
+        item("Skis", -90, tags: ["gift"], budget: "home", goal: "trip"),
+      ])
+        ..tagPks = ["work"];
       MergedItems merged = items.merged;
-      expect(merged.tagPks, ["weekly", "gift"]);
+      expect(merged.tagPks, ["work", "weekly", "gift"]);
       expect(merged.personPks, ["ana"]);
       expect((merged.budget, merged.goal), ((pk: null, mixed: true), (pk: "trip", mixed: false)));
       expect(merged.linksDiffer, isFalse);

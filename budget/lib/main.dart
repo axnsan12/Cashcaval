@@ -22,7 +22,7 @@ import 'package:budget/widgets/util/watchForDayChange.dart';
 import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart';
-import 'package:budget/struct/tagsFromNotes.dart' show runPeopleFromNotesIfPending;
+import 'package:budget/struct/tidyLabels.dart' show dropGoneFromStoredFilters, tidyLabelsIfPending;
 import 'package:budget/struct/privateMode.dart';
 import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/struct/settings.dart';
@@ -36,6 +36,7 @@ import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/struct/initializeNotifications.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/restartApp.dart';
+import 'package:budget/widgets/startProgress.dart';
 import 'package:budget/widgets/systemBarStyle.dart';
 import 'package:budget/struct/customDelayedCurve.dart';
 import 'package:flutter/foundation.dart';
@@ -93,8 +94,11 @@ void main() async {
     await initializeSettings();
     // Cashcaval: the API keys of a test build.
     if (!kReleaseMode) await saveTestKeys();
-    // Cashcaval: after an upgrade, adds the people that the notes name, before the first screen.
-    await runPeopleFromNotesIfPending(database);
+    // Cashcaval: after an upgrade, brings the notes and the tags and people together, before the first screen.
+    if (!isDatabaseCorrupted) {
+      await withStartProgress((onProgress) => tidyLabelsIfPending(database, onProgress: onProgress));
+      await dropGoneFromStoredFilters(database);
+    }
     // Cashcaval: a first start next to an installed Cashew shows the guide for moving its data.
     showMoveFromCashewGuide =
         await shouldShowMoveFromCashewGuide(appStateSettings);

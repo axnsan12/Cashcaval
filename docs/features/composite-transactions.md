@@ -282,7 +282,7 @@ What is particular to a composite:
      is nothing to bring back, so it keeps the sum of the items.
    - One row per item: drag handle, icon, name (or category name in grey when unnamed), then a meta
      line with the category chip when it differs from the receipt's, the quantity ("2 × 3.20") when
-     set, and chips for its tags and people that not every item has; the amount at the right. A transfer item's meta line shows
+     set, and chips for the tags and people of its own note; the amount at the right. A transfer item's meta line shows
      "→ Pending reimbursements".
    - When Keep Total is on and the items do not add up, a
      "Not itemized" line shows the difference with its category; a tap picks another one. Amber when negative ("Items are
@@ -349,8 +349,9 @@ transfer item's heading reads "Transfer" and has no picker.
 - `canSplit` refuses transfers (category "0"), loans and credit/debt, and transactions that are already items.
 - Split saves nothing yet. The box starts with:
   - total = the transaction's amount, Keep Total on;
-  - the transaction's goal, manual budget, budget exclusions, tags and people for every new item, the rest
-    included, so a split changes none of their totals. Each item can have others;
+  - the transaction's goal, manual budget and budget exclusions for every new item, the rest included, so a split
+    changes none of their totals. Each item can have others. Its note becomes the composite's, so its tags and people
+    count for every item;
   - no items, and a "Not itemized" line for the full amount, which follows the transaction's category (screen 6).
 - With one item and nothing "Not itemized", saving gives a plain transaction in the item's category. It keeps the
   title of the page, and the item's name goes to its note.
@@ -385,8 +386,7 @@ transfer items has no Merge Items.
 - Delete from the list or the selection bar with only some items of a composite selected
   (`takeItemsOff`). A selected transfer item takes its paired leg with it.
   - **Keep Total on:** the total stays, as on the page, because it is what was paid. The deleted amount
-    goes to the Rest, or becomes a new one in the category that the composite had before the deletion, with
-    the tags and people that every item shares. The popup says "2 items of Supermarket: its total stays
+    goes to the Rest, or becomes a new one in the category that the composite had before the deletion. The popup says "2 items of Supermarket: its total stays
     −84.20, and 18.30 becomes not itemized". Its extra button "Lower the Total" makes the total the sum
     of the items left, for an item that wasn't on the receipt. When a deleted discount makes that sum
     larger, the button reads "Change the Total".
@@ -415,7 +415,7 @@ transfer items has no Merge Items.
     transaction that holds the item's amount, by a deletion or by Merge Items, that one gives it back.
   - A transfer item and its other side come back together, from either of the two. When the other side is
     no longer kept, the item comes back with "Other side missing".
-  - Tags, people and the links of refunds don't come back, as for any restored transaction.
+  - The tags and people that its note names come back, as for any restored transaction, and the links of refunds don't.
   - For an item that version 7.1.0 or an earlier one deleted, the app doesn't know where the amount went.
     It takes the amount out of a Rest that is large enough, and otherwise raises the total.
 - Deleting a category that items use goes through the existing delete-category flow. Its popup gains
@@ -524,8 +524,8 @@ Flow:
    - Buttons: "Rescan" and "Use Items". Rescan opens the source sheet again, with the same photos or
      attachments offered.
 5. "Use Items" returns to the add or edit page with the items filled in. Nothing is saved until the
-   user saves the editor. Every item gets the tags, people, goal and budgets that the transaction has, or
-   that all the items it replaces share.
+   user saves the editor. Every item gets the goal and budgets that the transaction has, or that all the items it
+   replaces share. The words of the printed lines in an item's note make no tags.
 6. On that save:
    - A day that was read from the receipt and stands out needs the user's word first: "Check the Date:
      Dec 28, 2020 is far in the past. Are you sure it is correct?", with "Save" and "Change Date". A day
@@ -928,7 +928,7 @@ merged data, so they converge.
   snapshot, the composite transform runs before the Cashcaval columns are dropped:
   - each item's name becomes "<composite name>: <item name>", or the composite name for an unnamed
     item; a quantity, when set, is appended ("Supermarket: Milk 2 × 3.20"); cut to 250 characters;
-  - the composite's note is appended to the note of the item with order 0, cut to 500 characters;
+  - the composite's note is appended to the note of the item with order 0, cut to 2,000 characters;
   - transfer items stay Balance Correction rows paired with their legs, so Cashew shows them as
     transfers;
   - then `composite_transactions` is dropped and `transactions` is rebuilt without the five Cashcaval

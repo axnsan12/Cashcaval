@@ -440,7 +440,7 @@ void main() {
     String text = english["export-to-cashew-lost-people"] as String;
     expect(text, contains("Tags are exported"));
     expect(text, contains("People"));
-    expect(text, contains("dismissed"));
+    expect(text, contains("#names"));
   });
 
   test('the popup lists what each step leaves out', () {

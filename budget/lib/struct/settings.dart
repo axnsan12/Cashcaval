@@ -55,6 +55,8 @@ Map<String, dynamic> appStateSettings = {};
 bool isDatabaseCorrupted = false;
 String databaseCorruptedError = "";
 bool isDatabaseImportedOnThisSession = false;
+// Cashcaval: whether this isolate runs a background job, which leaves the settings to the app.
+bool settingsAreReadOnly = false;
 PackageInfo? packageInfoGlobal;
 
 Future<bool> initializeSettings() async {

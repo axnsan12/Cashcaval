@@ -722,6 +722,27 @@ void main() {
     await db.close();
   });
 
+  test('a v1017 file has no turned-off words on its receipts, and keeps its notes and links', () async {
+    final schema = await verifier.schemaAt(1017);
+    schema.rawDatabase
+      ..execute("INSERT INTO composite_transactions (composite_pk, name, note, date_created, date_time_modified) "
+          "VALUES ('c1', 'Market', 'with #trip', 1000, 100)")
+      ..execute("INSERT INTO tags (tag_pk, name, \"order\", date_created, date_time_modified) "
+          "VALUES ('g1', 'road trip', 0, 1000, 100)")
+      ..execute("INSERT INTO transactions (transaction_pk, name, amount, note, category_fk, wallet_fk, date_created, "
+          "date_time_modified, income, paid, skip_paid) VALUES ('t1', 'Fuel', -80, '#kfc', 'c', '0', 1000, 100, 0, 1, 0)")
+      ..execute("INSERT INTO transaction_to_tag_links (transaction_pk, tag_pk) VALUES ('t1', 'g1')");
+    FinanceDatabase db = FinanceDatabase(schema.newConnection(), isMainDatabase: false);
+    CompositeTransaction receipt = await db.select(db.compositeTransactions).getSingle();
+    expect((receipt.note, receipt.dismissedHashtags), ("with #trip", null));
+    expect(receipt.dateTimeModified, DateTime.fromMillisecondsSinceEpoch(100000));
+    // Reading the notes is a step of its own, after the upgrade.
+    expect((await db.getTransactionFromPk("t1")).note, "#kfc");
+    expect((await db.select(db.tags).getSingle()).name, "road trip");
+    expect(await db.getTagPksOfTransaction("t1"), ["g1"]);
+    await db.close();
+  });
+
   test('recreates indexes that an imported file lacks', () async {
     final schema = await verifier.schemaAt(schemaVersionGlobal);
     for (final row in schema.rawDatabase

@@ -21,6 +21,8 @@ import 'package:budget/struct/sync/syncLock.dart';
 import 'package:budget/struct/sync/syncState.dart';
 import 'package:budget/struct/sync/syncStorage.dart';
 import 'package:budget/struct/sync/syncTriggers.dart' show scheduleBackgroundSync;
+import 'package:budget/struct/tidyLabels.dart'
+    show OldNotesUnreadException, labelsFromNotesPending, tidyLabelsIfPending;
 import 'package:budget/pages/storage/storageFlow.dart' show allowLocalNetwork, reconnectStorage;
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/navigationFramework.dart';
@@ -345,6 +347,10 @@ Future<SyncResult> syncWithStorage(
   String? removeDevice,
   bool removeUnreadable = false,
 }) async {
+  // The other devices take the data of this version for tidied, and drop a tag whose word isn't in the note. An error at
+  // the start can have left the pass over the old notes undone.
+  await tidyLabelsIfPending(database);
+  if (labelsFromNotesPending) throw OldNotesUnreadException();
   var (String deviceName, SyncDeviceKind deviceKind) = await describeDevice();
   SyncResult result = await DeviceSync(
     storage,

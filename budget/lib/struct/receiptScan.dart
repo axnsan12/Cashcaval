@@ -4,6 +4,7 @@ import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/datedRates.dart' show DatedRates;
 import 'package:budget/struct/depositWords.dart';
+import 'package:budget/struct/labelNotes.dart' show machineWordsOf;
 import 'package:budget/struct/ai/aiPrompts.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/receiptDate.dart';
@@ -897,12 +898,16 @@ List<ReceiptItemLine> _withDiscountNotes(List<ReceiptItemLine> rows, int decimal
             "−${row.discount!.abs().toStringAsFixed(decimals)}";
     row.item.note = row.item.note.isEmpty ? text : row.item.note + "\n" + text;
   }
+  for (ReceiptItemLine row in rows) {
+    row.item.offWords = machineWordsOf(row.item.note);
+  }
   return rows;
 }
 
 // Folds expense and income rows into one item per category, named `categoryName` of it, in the order
 // each category first appears. The item's note lists the folded line texts, each with its own note
-// (a discount) in brackets. Rows without a category stay as they are.
+// (a discount) in brackets, and names the tags and people that the user gave the lines. Rows without a category stay as
+// they are.
 List<ReceiptItemLine> foldReceiptLines(
   List<ReceiptItemLine> rows, {
   required String Function(ReceiptCategoryChoice category) categoryName,
@@ -910,6 +915,7 @@ List<ReceiptItemLine> foldReceiptLines(
 }) {
   Map<ReceiptCategoryChoice, int> byCategory = {};
   Map<ReceiptCategoryChoice, List<String>> texts = {};
+  Map<ReceiptCategoryChoice, List<ReceiptItemLine>> lines = {};
   List<ReceiptItemLine> folded = [];
   for (ReceiptItemLine row in rows) {
     String? categoryPk = row.item.categoryPk;
@@ -919,6 +925,7 @@ List<ReceiptItemLine> foldReceiptLines(
     }
     ReceiptCategoryChoice key =
         ReceiptCategoryChoice(categoryPk, row.item.subCategoryPk);
+    lines.putIfAbsent(key, () => []).add(row);
     int? at = byCategory[key];
     if (at == null) {
       byCategory[key] = folded.length;
@@ -953,8 +960,15 @@ List<ReceiptItemLine> foldReceiptLines(
     }
   }
   for (MapEntry<ReceiptCategoryChoice, int> entry in byCategory.entries) {
-    folded[entry.value].item.note =
-        texts[entry.key]!.where((t) => t.isNotEmpty).join("\n");
+    CompositeItemDraft item = folded[entry.value].item
+      ..note = texts[entry.key]!.where((t) => t.isNotEmpty).join("\n")
+      ..tagPks = {for (ReceiptItemLine line in lines[entry.key]!) ...line.item.tagPks}.toList()
+      ..personPks = {for (ReceiptItemLine line in lines[entry.key]!) ...line.item.personPks}.toList();
+    // Only the words that count in a line's own note count here.
+    item.offWords = machineWordsOf(item.note).difference({
+      for (ReceiptItemLine line in lines[entry.key]!)
+        ...machineWordsOf(line.item.note).difference(line.item.offWords),
+    });
   }
   return folded;
 }
@@ -1026,8 +1040,8 @@ double? accountCharge(CompositeDraft draft) {
 // total instead. A composite that exists, or a transaction being split, keeps its date and its total: the
 // bank's charge is the total the items must make up. The composite gets the `category` the user picked in
 // the review, or else receiptCategory, or else `fallback`. The Not itemized difference follows it, except
-// that money of an existing entry stays in the category it had. Every item gets the tags, people, goal and
-// budgets that the draft's items share, and the ones that wait for its first item.
+// that money of an existing entry stays in the category it had. Every item gets the goal and budgets that the
+// draft's items share, and the ones that wait for its first item. The tags and people of the draft stay.
 //
 // A receipt in another currency than the draft's amounts gives the composite its currency and its total. What the
 // account was charged stays, and otherwise the account pays an estimate at the rate of the day.
@@ -1060,20 +1074,11 @@ void applyReceiptToDraft(
     );
   }
   double previousTotal = draft.keepTotal ? draft.total! : draft.itemsSum;
-  List<String> sharedTagPks =
-      {...sharedTags(draft.items), ...draft.newItemTagPks}.toList();
-  List<String> sharedPersonPks =
-      {...sharedPeople(draft.items), ...draft.newItemPersonPks}.toList();
-  // What the receipt leaves not itemized has them too.
-  draft.newItemTagPks = sharedTagPks;
-  draft.newItemPersonPks = sharedPersonPks;
   draft.newItemGoalAndBudgets = goalAndBudgetsOfNewItem(draft);
   draft.items = [
     for (CompositeItemDraft item in items)
       item.copy()
         ..transactionPk = null
-        ..tagPks = {...item.tagPks, ...sharedTagPks}.toList()
-        ..personPks = {...item.personPks, ...sharedPersonPks}.toList()
         ..takeGoalAndBudgets(draft.newItemGoalAndBudgets!),
   ];
   if (draft.name.trim().isEmpty && result.merchant != null) {

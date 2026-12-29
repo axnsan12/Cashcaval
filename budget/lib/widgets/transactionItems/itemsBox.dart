@@ -58,7 +58,7 @@ class TransactionItemsBox extends StatelessWidget {
     String? mainCategoryPk = draft.rootCategory?.categoryPk;
     TransactionCategory? restCategory = categories[draft.restCategory?.categoryPk];
     double notItemized = draft.notItemized;
-    // What all items have shows on the page alone.
+    // What the whole transaction has shows on the page alone.
     List<String> shared = [...items.tagPks, ...items.personPks];
     String? budgetPk = items.budget.pk;
     String? goalPk = items.goal.pk;
@@ -265,7 +265,7 @@ class _BoxButton extends StatelessWidget {
       );
 }
 
-// The tags and people with the keys `pks`, without the ones in `shared`, which all items have.
+// The tags and people with the keys `pks`, without the ones in `shared`, which the whole transaction has.
 List<Label> ownLabels(BuildContext context, List<String> pks,
     {required List<String> shared, required List<Label> unsaved}) {
   List<String> own = [

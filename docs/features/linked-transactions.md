@@ -438,7 +438,7 @@ Linked transactions came with schema version 1003. They add no log types.
 - **Export to Cashew** (a separate action under Import & Export) writes a file Cashew can read and drops
   the columns. Each linked row becomes a plain transaction with its own date, sign and category,
   which is what Cashew would have had. A line naming the target ("Refund for Running shoes, Mar 28")
-  is appended to its note, cut to 500 characters, so the link stays readable. In Cashew a refund then
+  is appended to its note, cut to 2,000 characters, so the link stays readable. In Cashew a refund then
   counts as income on its own date, and a discount line of a receipt as income; the export popup says
   so. Deposits and transfers to the pending account need nothing: they are ordinary rows.
 

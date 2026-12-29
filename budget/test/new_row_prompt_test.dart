@@ -5,7 +5,6 @@ import 'package:budget/pages/addTransactionPage.dart' show AddTransactionPage;
 import 'package:budget/pages/external/newRowPrompt.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/pages/sharedFiles/sharedFilesFlow.dart' show sharedFilesInbox;
-import 'package:budget/pages/tagsFromNotesPage.dart' show offerNotesAfterUpgrade;
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/decisions.dart' show ignoreExternal, quickAddExternal;
 import 'package:budget/struct/external/newRowAsks.dart';
@@ -15,8 +14,6 @@ import 'package:budget/struct/settings.dart'
     show appStateSettings, askBeforeSyncPreference;
 import 'package:budget/struct/sharedFiles/sharedFilesInbox.dart';
 import 'package:budget/struct/syncClient.dart' show confirmSyncAfterRestore;
-import 'package:budget/struct/tagsFromNotes.dart'
-    show peopleFromNotesPendingKey, tagsFromNotesOfferPendingKey;
 import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/navigationFramework.dart' show navigatorKey;
 import 'package:budget/widgets/tappable.dart';
@@ -304,49 +301,6 @@ void main() {
     expect(await waiting(tester), isEmpty);
     expect(notifier.withdrawn, unorderedEquals(pks));
     expect(await transactions(tester, f), isEmpty);
-    await finish(tester);
-  });
-
-  testWidgets('the sheets and the offer of tags at one start never open over each other',
-      (tester) async {
-    MatchingFixture f = await openReviewFixture(tester);
-    await dbWork(tester, () async {
-      // A new tag is offered once two transactions name it.
-      await f.cashcaval("lunch", "Lunch", -30, daysAgo(5), note: "with #coffee");
-      await f.cashcaval("snack", "Snack", -12, daysAgo(6), note: "more #coffee");
-      await global.sharedPreferences.setBool(tagsFromNotesOfferPendingKey, true);
-      await global.sharedPreferences.setBool(peopleFromNotesPendingKey, false);
-    });
-    List<String> pks = await askAbout(tester, f, [("PETRO PLUS", -41.90), ("BOOKNOOK", -61.18)]);
-    Finder offer = find.text("Add tags from your notes?");
-    appStateSettings["hasOnboarded"] = true;
-    await pumpAndRun(
-      tester,
-      (context) async {
-        newRowPrompts.homeIsReady();
-        offerNotesAfterUpgrade(context);
-      },
-      size: const Size(400, 1400),
-      observers: [NewRowPromptObserver()],
-    );
-    await settleLong(tester);
-    for (String pk in pks) {
-      expect(sheet(pk), findsOneWidget);
-      expect(offer, findsNothing);
-      await tester.tap(find.byKey(const ValueKey("external-ask-later")));
-      await settleLong(tester, rounds: 24);
-    }
-    expect(offer, findsOneWidget);
-
-    // A payment that arrives while the offer is open waits for it.
-    List<String> late = await askAbout(tester, f, [("FRESHMART", -84)]);
-    newRowPrompts.schedule();
-    await settleLong(tester, rounds: 24);
-    expect(sheet(late.single), findsNothing);
-    await tester.tap(find.text("Not Now"));
-    await settleLong(tester, rounds: 24);
-    expect(offer, findsNothing);
-    expect(sheet(late.single), findsOneWidget);
     await finish(tester);
   });
 

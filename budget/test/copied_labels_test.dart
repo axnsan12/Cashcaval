@@ -113,7 +113,7 @@ void main() {
     await settle(tester);
     CompositeDraft draft =
         tester.widget<TransactionItemsBox>(find.byType(TransactionItemsBox)).items.draft;
-    expect(draft.newItemPersonPks, ["ana"]);
+    expect([draft.tagPks, draft.personPks, draft.offWords], [["trip"], ["ana"], {"@bob"}]);
     draft.items.add(CompositeItemDraft(
       name: "Tea",
       amount: -5,
@@ -126,6 +126,10 @@ void main() {
       expect(await db.select(db.transactions).get(), hasLength(2));
       expect(await db.getTagPksOfTransaction("lunch"), ["trip"]);
       expect(await db.getPersonPksOfTransaction("lunch"), ["ana"]);
+      // The word that was turned off moved to the receipt with the note.
+      CompositeTransaction header = await db.select(db.compositeTransactions).getSingle();
+      expect((header.note, header.dismissedHashtags), ("#trip with @Ana and @bob", '["@bob"]'));
+      expect(await db.select(db.people).get(), hasLength(1));
     });
   });
 }

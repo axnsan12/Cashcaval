@@ -150,11 +150,11 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
     has: (pk) =>
         route?.isActive != false &&
         edited.values.any((item) => itemHasLabel(item, pk)),
-    drop: (pk) {
+    replace: (old, now) {
       if (!mounted) return;
       setState(() {
         for (CompositeItemDraft item in edited.values) {
-          dropLabelOfItem(item, pk);
+          replaceLabelOfItem(item, old, now);
         }
       });
     },
@@ -349,6 +349,8 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
       walletPk: widget.draft.walletPk,
       date: date,
       items: [for (ReceiptItemLine r in lineRows(wallets)) r.item],
+      tagPks: widget.draft.tagPks,
+      personPks: widget.draft.personPks,
       unsavedLabels: widget.draft.unsavedLabels,
       currency: receiptCurrency(wallets),
     )..setRootCategory(pickedCategory);

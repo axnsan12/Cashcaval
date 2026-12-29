@@ -29,6 +29,7 @@ Future<MergeChoice?> openMergeItemsSheet(
   required TransactionCategory? category,
   required TransactionCategory? subCategory,
   required String note,
+  int roomForWords = 0,
 }) async {
   Map<String, TransactionCategory> categories = {
     for (TransactionCategory c in await database.getAllCategories(includeSubCategories: true)) c.categoryPk: c
@@ -42,6 +43,7 @@ Future<MergeChoice?> openMergeItemsSheet(
       category: category,
       subCategory: subCategory,
       note: note,
+      roomForWords: roomForWords,
       lines: mergedItemLines(
           Provider.of<AllWallets>(context, listen: false), items, categories),
     ),
@@ -85,6 +87,7 @@ class MergeItemsSheet extends StatefulWidget {
     required this.subCategory,
     required this.note,
     required this.lines,
+    this.roomForWords = 0,
     super.key,
   });
   final TransactionItems items;
@@ -92,6 +95,8 @@ class MergeItemsSheet extends StatefulWidget {
   final TransactionCategory? subCategory;
   final String note;
   final List<String> lines;
+  // The characters that the tags and people of the items need at the end of the note.
+  final int roomForWords;
 
   @override
   State<MergeItemsSheet> createState() => _MergeItemsSheetState();
@@ -108,7 +113,7 @@ class _MergeItemsSheetState extends State<MergeItemsSheet> {
     CompositeDraft draft = widget.items.draft;
     TransactionWallet? account = wallets.indexedByPk[draft.walletPk];
     MergedItems merged = widget.items.merged;
-    var (note: String listed, left: int left) = noteWithItems(widget.note, widget.lines);
+    var (note: String listed, left: int left) = noteWithItems(widget.note, widget.lines, limit: NOTE_LIMIT - widget.roomForWords);
     int count = widget.lines.length;
     int merging = draft.items.where((item) => !item.isTransfer).length;
     // One line for each thing that a single transaction can't keep.

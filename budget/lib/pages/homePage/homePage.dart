@@ -13,6 +13,7 @@ import 'package:budget/pages/homePage/homePageWalletList.dart';
 import 'package:budget/pages/homePage/homePageWalletSwitcher.dart';
 import 'package:budget/pages/homePage/homeTransactions.dart';
 import 'package:budget/pages/homePage/homePageBackupBanner.dart';
+import 'package:budget/pages/homePage/homePageLabelsFromNotesCard.dart';
 import 'package:budget/pages/homePage/homePageRatesByDateCard.dart';
 import 'package:budget/pages/homePage/homePageOverdueBanner.dart';
 import 'package:budget/struct/backupRetention.dart';
@@ -336,6 +337,7 @@ class HomePageState extends State<HomePage> with TickerProviderStateMixin {
                             ),
                           )
                         : SizedBox(height: 5),
+                    HomePageLabelsFromNotesCard(),
                     HomePageRatesByDateCard(),
                     // Not full screen
                     if (enableDoubleColumn(context) != true) ...[

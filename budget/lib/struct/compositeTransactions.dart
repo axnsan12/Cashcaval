@@ -5,6 +5,8 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/pages/activityPage.dart'
     show
         deletedAmountHolders,
+        deletedLinks,
+        deletedOffWords,
         getTransactionFromRecentlyDeleted,
         hideDeletedTransaction,
         recentlyDeletedTransactions,
@@ -15,7 +17,8 @@ import 'package:budget/struct/datedRates.dart' show DatedRates;
 import 'package:budget/struct/balanceTransfer.dart';
 import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeCurrency.dart';
-import 'package:budget/struct/labels.dart' show UnsavedLabels;
+import 'package:budget/struct/labelNotes.dart';
+import 'package:budget/struct/labels.dart' show Label, LabelKind, UnsavedLabels;
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionLinks.dart'
     show
@@ -147,8 +150,10 @@ class CompositeItemDraft {
     this.linkedCompositeFk,
     this.linkType,
     this.payment,
+    Set<String>? offWords,
   })  : tagPks = tagPks ?? [],
-        personPks = personPks ?? [];
+        personPks = personPks ?? [],
+        offWords = offWords ?? {};
 
   // The row this item is, or null for a new item.
   String? transactionPk;
@@ -159,10 +164,11 @@ class CompositeItemDraft {
   String? categoryPk;
   String? subCategoryPk;
   String note;
-  // Every tag of the item, the shared ones included.
+  // The tags and people of the item alone, which its own note names. Those of the whole composite are in the draft.
   List<String> tagPks;
-  // Every person of the item, the shared ones included.
   List<String> personPks;
+  // The words of the note that are turned off (`wordId` in struct/labelNotes.dart).
+  Set<String> offWords;
   String? objectiveFk;
   String? manualBudgetFk;
   List<String>? budgetFksExclude;
@@ -224,8 +230,8 @@ class CompositeItemDraft {
       quantity == null &&
       !isLinked;
 
-  // Whether the item holds what only a user adds. Tags and people can come from the whole composite, and
-  // so can the goal and the budgets in `shared`.
+  // Whether the item holds what only a user adds. The goal and the budgets in `shared` can come from the whole
+  // composite.
   bool hasOwnDetails(GoalAndBudgets shared) =>
       note.trim() != "" ||
       (objectiveFk != null && objectiveFk != shared.objectiveFk) ||
@@ -255,6 +261,7 @@ class CompositeItemDraft {
         note: note,
         tagPks: [...tagPks],
         personPks: [...personPks],
+        offWords: {...offWords},
         objectiveFk: objectiveFk,
         manualBudgetFk: manualBudgetFk,
         budgetFksExclude:
@@ -286,6 +293,7 @@ List<Object?> itemSignature(CompositeItemDraft item) => [
       item.note.trim(),
       [...item.tagPks]..sort(),
       [...item.personPks]..sort(),
+      item.offWords.toList()..sort(),
       item.objectiveFk,
       item.manualBudgetFk,
       [...?item.budgetFksExclude]..sort(),
@@ -325,12 +333,18 @@ class CompositeDraft {
     this.exchangeRate,
     this.exchangeRateCurrency,
     this.exchangeRateOrigin,
+    List<String>? tagPks,
+    List<String>? personPks,
+    Set<String>? offWords,
     List<String>? newItemTagPks,
     List<String>? newItemPersonPks,
     this.newItemGoalAndBudgets,
     this.currency,
     UnsavedLabels? unsavedLabels,
   })  : items = items ?? [],
+        tagPks = tagPks ?? [],
+        personPks = personPks ?? [],
+        offWords = offWords ?? {},
         newItemTagPks = newItemTagPks ?? [],
         newItemPersonPks = newItemPersonPks ?? [],
         unsavedLabels = unsavedLabels ?? UnsavedLabels();
@@ -371,14 +385,18 @@ class CompositeDraft {
   double? exchangeRate;
   String? exchangeRateCurrency;
   FixedRateOrigin? exchangeRateOrigin;
-  // Tags that every new item gets, such as the split transaction's tags.
+  // The tags and people of the whole composite, which its note names. Every item has them.
+  List<String> tagPks;
+  List<String> personPks;
+  // The words of the note that are turned off.
+  Set<String> offWords;
+  // The tags and people that the Not itemized amount has of its own, from the note of the item that held it.
   List<String> newItemTagPks;
-  // People that every new item gets.
   List<String> newItemPersonPks;
   // The goal and the budgets that every new item gets, such as the split transaction's. Null gives it the
   // ones that the items share.
   GoalAndBudgets? newItemGoalAndBudgets;
-  // The tags and people made while editing. `saveComposite` creates the ones that its items have.
+  // The tags and people made while editing. `saveComposite` creates the ones that the composite and its items have.
   UnsavedLabels unsavedLabels;
   // Set for a composite in another currency than its account's, such as a receipt in euros: the amounts of the items,
   // `total` and `ownTotal` are then in that currency. It says what the account pays, and `payment` works that out for
@@ -497,9 +515,11 @@ String draftSignature(CompositeDraft d) => jsonEncode({
         d.schedule.repeatDay,
         d.schedule.endDate?.toIso8601String(),
       ],
-      // Once there are items, these are the tags and people of the items.
-      if (d.items.isEmpty)
-        "labels": [[...d.newItemTagPks]..sort(), [...d.newItemPersonPks]..sort()],
+      "labels": [
+        [...d.tagPks, ...d.newItemTagPks]..sort(),
+        [...d.personPks, ...d.newItemPersonPks]..sort(),
+        d.offWords.toList()..sort(),
+      ],
       "items": [for (CompositeItemDraft i in d.items) itemSignature(i)],
     });
 
@@ -583,15 +603,6 @@ void applyKeepTotal(CompositeDraft draft, int? changedIndex) {
   draft.items[rest].amount = restAmount(draft)!;
 }
 
-// Gives what every item shares, its tags, people, goal and budgets, to the items the draft gets next, the
-// one of the Not itemized amount included. Otherwise the shared ones would stop being shared.
-void shareWithNewItems(CompositeDraft draft) {
-  draft.newItemTagPks = {...draft.newItemTagPks, ...sharedTags(draft.items)}.toList();
-  draft.newItemPersonPks =
-      {...draft.newItemPersonPks, ...sharedPeople(draft.items)}.toList();
-  draft.newItemGoalAndBudgets = goalAndBudgetsOfNewItem(draft);
-}
-
 // Returns the goal and the budgets that a new item starts with: the ones that wait for it, or else the
 // ones that every expense and income item has. A split transaction then still counts in full toward them.
 GoalAndBudgets goalAndBudgetsOfNewItem(CompositeDraft draft) {
@@ -631,7 +642,9 @@ Set<String> deletableItems(CompositeDraft draft, Set<String> pks) {
 // total it had.
 bool takeItemsOff(CompositeDraft draft, Set<String> pks, {bool lowerTotal = false}) {
   CategoryChoice? category = draft.rootCategory;
-  shareWithNewItems(draft);
+  // What every item shares goes to the items that the draft gets next, the one of the Not itemized amount included.
+  // Otherwise it would stop being shared.
+  draft.newItemGoalAndBudgets = goalAndBudgetsOfNewItem(draft);
   draft.items.removeWhere((item) => pks.contains(item.transactionPk));
   if (!draft.keepTotal) return false;
   if (!lowerTotal && draft.items.isNotEmpty) {
@@ -793,8 +806,8 @@ CompositeDraft draftFromTransaction(Transaction t,
     exchangeRateCurrency: currency == null ? t.exchangeRateCurrency : null,
     exchangeRateOrigin: currency == null ? t.exchangeRateOrigin : null,
     items: [],
-    newItemTagPks: [...?tagPks],
-    newItemPersonPks: [...?personPks],
+    tagPks: [...?tagPks],
+    personPks: [...?personPks],
     newItemGoalAndBudgets: goalAndBudgetsOf(t),
   );
 }
@@ -805,38 +818,9 @@ GoalAndBudgets goalAndBudgetsOf(Transaction t) => (
       budgetFksExclude: t.budgetFksExclude,
     );
 
-// The tags every item carries, which the editor shows as the composite's tags.
-List<String> sharedTags(List<CompositeItemDraft> items) {
-  if (items.isEmpty) return [];
-  Set<String> shared = items.first.tagPks.toSet();
-  for (CompositeItemDraft item in items.skip(1)) {
-    shared = shared.intersection(item.tagPks.toSet());
-  }
-  return [
-    for (String tagPk in items.first.tagPks)
-      if (shared.contains(tagPk)) tagPk
-  ];
-}
-
 // Whether part of a kept total is not itemized yet, or there is no item yet. That part counts like an item with the
-// tags, people, goal and budgets that wait for the next one.
+// goal and budgets that wait for the next one.
 bool hasOpenAmount(CompositeDraft draft) => draft.items.isEmpty || draft.notItemized != 0;
-
-// The tags and the people that every item of a draft has, and the Not itemized amount too.
-List<String> sharedTagsOf(CompositeDraft draft) => _inAll([
-      if (hasOpenAmount(draft)) draft.newItemTagPks,
-      for (CompositeItemDraft item in draft.items) item.tagPks,
-    ]);
-List<String> sharedPeopleOf(CompositeDraft draft) => _inAll([
-      if (hasOpenAmount(draft)) draft.newItemPersonPks,
-      for (CompositeItemDraft item in draft.items) item.personPks,
-    ]);
-
-// Returns what all of the lists hold, in the order of the first one.
-List<String> _inAll(List<List<String>> lists) => [
-      for (String pk in lists.firstOrNull ?? const [])
-        if (lists.every((list) => list.contains(pk))) pk
-    ];
 
 // Returns `own` after what all lists share changed from `before` to `now`: what is new in it comes in, and what left
 // it goes. The rest of `own` stays.
@@ -847,66 +831,45 @@ List<String> withSharedChange(List<String> own, List<String> before, List<String
         if (!own.contains(pk)) pk,
     ];
 
-// Sets the tags that every item of a draft has: a tag that is added goes on every item, and a removed one comes off
-// every item. The Not itemized amount and the next item get them too. Tags of single items stay.
-void setSharedTagsOf(CompositeDraft draft, List<String> tagPks) {
-  List<String> before = sharedTagsOf(draft);
-  for (CompositeItemDraft item in draft.items) {
-    item.tagPks = withSharedChange(item.tagPks, before, tagPks);
-  }
-  draft.newItemTagPks = withSharedChange(draft.newItemTagPks, before, tagPks);
-}
-
-// The people every item carries, which the editor shows as the composite's people.
-List<String> sharedPeople(List<CompositeItemDraft> items) {
-  if (items.isEmpty) return [];
-  Set<String> shared = items.first.personPks.toSet();
-  for (CompositeItemDraft item in items.skip(1)) {
-    shared = shared.intersection(item.personPks.toSet());
-  }
-  return [
-    for (String pk in items.first.personPks)
-      if (shared.contains(pk)) pk
-  ];
-}
-
-// Sets the people that every item of a draft has, the way `setSharedTagsOf` sets tags.
-void setSharedPeopleOf(CompositeDraft draft, List<String> personPks) {
-  List<String> before = sharedPeopleOf(draft);
-  for (CompositeItemDraft item in draft.items) {
-    item.personPks = withSharedChange(item.personPks, before, personPks);
-  }
-  draft.newItemPersonPks = withSharedChange(draft.newItemPersonPks, before, personPks);
-}
-
 bool itemHasLabel(CompositeItemDraft item, String pk) =>
     item.tagPks.contains(pk) || item.personPks.contains(pk);
 
-// Whether an item of the draft has the tag or person with the key `pk`, or new items get it.
-bool draftHasLabel(CompositeDraft draft, String pk) =>
+// Whether the note of an item of the draft has the word of the tag or person with the key `pk`. The note of the whole
+// composite is on the page.
+bool itemsHaveLabel(CompositeDraft draft, String pk) =>
     draft.newItemTagPks.contains(pk) ||
     draft.newItemPersonPks.contains(pk) ||
     draft.items.any((item) => itemHasLabel(item, pk));
 
-// Takes the tag or person with the key `pk`, which is gone, off an item.
-void dropLabelOfItem(CompositeItemDraft item, String pk) {
-  item.tagPks = _without(item.tagPks, pk);
-  item.personPks = _without(item.personPks, pk);
+// Puts the tag or person `now` in the place of `old` in the note of an item, as `LabelHolder.replace` says.
+void replaceLabelOfItem(CompositeItemDraft item, Label old, Label? now) {
+  if (!itemHasLabel(item, old.pk)) return;
+  var (String note, Set<String> offWords) = noteAfterLabelChange(item.note, item.offWords, old, now);
+  item.note = note;
+  item.offWords = offWords;
+  item.tagPks = _replaced(item.tagPks, old, now);
+  item.personPks = _replaced(item.personPks, old, now);
 }
 
-// Takes the tag or person with the key `pk`, which is gone, off every item and off the ones that new
-// items get.
-void dropDeletedLabel(CompositeDraft draft, String pk) {
-  for (CompositeItemDraft item in draft.items) {
-    dropLabelOfItem(item, pk);
+// Does the same in the notes of every item and of the whole composite.
+void replaceLabel(CompositeDraft draft, Label old, Label? now) {
+  if (draft.tagPks.contains(old.pk) || draft.personPks.contains(old.pk)) {
+    var (String note, Set<String> offWords) = noteAfterLabelChange(draft.note, draft.offWords, old, now);
+    draft.note = note;
+    draft.offWords = offWords;
+    draft.tagPks = _replaced(draft.tagPks, old, now);
+    draft.personPks = _replaced(draft.personPks, old, now);
   }
-  draft.newItemTagPks = _without(draft.newItemTagPks, pk);
-  draft.newItemPersonPks = _without(draft.newItemPersonPks, pk);
+  for (CompositeItemDraft item in [...draft.items, ?draft.openItem?.$1]) {
+    replaceLabelOfItem(item, old, now);
+  }
+  draft.newItemTagPks = _replaced(draft.newItemTagPks, old, now);
+  draft.newItemPersonPks = _replaced(draft.newItemPersonPks, old, now);
 }
 
-List<String> _without(List<String> pks, String pk) => [
-      for (String other in pks)
-        if (other != pk) other
+List<String> _replaced(List<String> pks, Label old, Label? now) => [
+      for (String pk in pks)
+        if (pk != old.pk) pk else ?now?.pk
     ];
 
 // Folds expense and income items into one per category, in the order each category first appears.
@@ -1222,6 +1185,7 @@ CompositeItemDraft itemDraftOf(Transaction t,
     {Transaction? leg,
     List<String>? tagPks,
     List<String>? personPks,
+    Set<String>? offWords,
     TransactionCurrency? currency,
     int decimals = 2}) {
   double amount = currency == null
@@ -1239,6 +1203,7 @@ CompositeItemDraft itemDraftOf(Transaction t,
       note: t.note,
       tagPks: tagPks,
       personPks: personPks,
+      offWords: offWords,
       objectiveFk: t.objectiveFk,
       manualBudgetFk: t.sharedReferenceBudgetPk,
       budgetFksExclude: t.budgetFksExclude,
@@ -1265,10 +1230,10 @@ Future<CompositeDraft?> loadCompositeDraft(
       .getSingleOrNull();
   List<Transaction> items = await itemsOf(db, compositePk);
   if (header == null || items.isEmpty) return null;
-  Map<String, List<String>> tags = await db.getTagPksOfTransactions(
-      items.map((t) => t.transactionPk).toList());
-  Map<String, List<String>> people = await db.getPersonPksOfTransactions(
-      items.map((t) => t.transactionPk).toList());
+  EntryNotes notes = (await loadEntryNotes(db, compositePks: [compositePk])).single;
+  LabelNames names = await LabelNames.load(db);
+  Set<String> sharedLinks = names.linksOf(notes.sharedNote, notes.sharedOff);
+  Map<String, RowNote> rowNotes = {for (RowNote row in notes.rows) row.transactionPk: row};
   Transaction first = items.first;
   int decimals = (await db.getWalletInstanceOrNull(first.walletFk))?.decimals ?? 2;
   TransactionCurrency? shared = currencyOfItems(items, decimals: decimals);
@@ -1279,10 +1244,16 @@ Future<CompositeDraft?> loadCompositeDraft(
     Transaction? leg = t.pairedTransactionFk == null
         ? null
         : await db.tryGetTransactionFromPk(t.pairedTransactionFk!);
+    RowNote row = rowNotes[t.transactionPk]!;
+    Set<String> own = {
+      ...names.linksOf(row.note, row.off),
+      ...row.links.difference(sharedLinks),
+    };
     drafts.add(itemDraftOf(t,
         leg: leg,
-        tagPks: tags[t.transactionPk],
-        personPks: people[t.transactionPk],
+        tagPks: pksOfLinks(LabelKind.tag, own),
+        personPks: pksOfLinks(LabelKind.person, own),
+        offWords: row.off,
         currency: currency,
         decimals: decimals));
   }
@@ -1305,6 +1276,9 @@ Future<CompositeDraft?> loadCompositeDraft(
     exchangeRateOrigin: shared == null ? first.exchangeRateOrigin : null,
     currency: currency,
     schedule: CompositeSchedule.of(first),
+    tagPks: pksOfLinks(LabelKind.tag, sharedLinks),
+    personPks: pksOfLinks(LabelKind.person, sharedLinks),
+    offWords: notes.sharedOff,
   );
 }
 
@@ -1355,6 +1329,7 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
         (draft.openItem?.$2 ?? items.length).clamp(0, items.length), CompositeItemDraft(
       transactionPk: open?.transactionPk,
       note: open?.note ?? "",
+      offWords: open?.offWords,
       savedAmount: open?.savedAmount,
       amount: difference,
       kind: difference > 0 || (difference == 0 && open?.income == true)
@@ -1508,6 +1483,7 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
     bool dissolve = items.length < 2;
     Set<String> categoriesUsed = {};
     List<Transaction> rows = [];
+    Map<String, Set<String>> offWordsOf = {};
 
     for (int i = 0; i < items.length; i++) {
       CompositeItemDraft item = items[i];
@@ -1520,12 +1496,20 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
       double? original = amounts.original[i];
       String name = item.name.trim();
       String note = item.note.trim();
+      Set<String> offWords = item.offWords;
       if (dissolve) {
         String title = draft.name.trim();
         bool moveName = keepTitle && title != "" && name != title;
-        note = [draft.note.trim(), if (moveName) name, note].where((n) => n != "").join("\n");
+        List<(String, Set<String>)> parts = [
+          (draft.note.trim(), draft.offWords),
+          if (moveName) (name, machineWordsOf(name)),
+          (note, item.offWords),
+        ];
+        offWords = offWordsOfJoined(parts);
+        note = parts.map((part) => part.$1).where((n) => n != "").join("\n");
         if (moveName || name == "") name = title;
       }
+      offWordsOf[pk] = offWords;
       bool hasQuantity = !dissolve && !item.isTransfer && item.quantity != null;
       Transaction row = Transaction(
         transactionPk: pk,
@@ -1642,14 +1626,17 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
           .insert(row.toCompanion(true), mode: InsertMode.insertOrReplace);
     }
     Map<String, String> created = await draft.unsavedLabels.insert({
-      for (CompositeItemDraft item in items) ...item.tagPks,
-      for (CompositeItemDraft item in items) ...item.personPks,
+      ...draft.tagPks,
+      ...draft.personPks,
+      for (CompositeItemDraft item in items) ...[...item.tagPks, ...item.personPks],
     });
+    List<String> stored(List<String> pks) => [for (String pk in pks) created[pk] ?? pk];
+    draft.tagPks = stored(draft.tagPks);
+    draft.personPks = stored(draft.personPks);
     for (CompositeItemDraft item in items) {
-      item.tagPks = [for (String pk in item.tagPks) created[pk] ?? pk];
-      item.personPks = [for (String pk in item.personPks) created[pk] ?? pk];
-      await db.setTransactionTags(item.transactionPk!, item.tagPks);
-      await db.setTransactionPeople(item.transactionPk!, item.personPks);
+      item.tagPks = stored(item.tagPks);
+      item.personPks = stored(item.personPks);
+      await setOffWords(db, item.transactionPk!, offWordsOf[item.transactionPk]!);
     }
 
     if (dissolve) {
@@ -1671,6 +1658,7 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
               compositePk: Value(compositePk),
               name: Value(draft.name.trim()),
               note: Value(draft.note.trim()),
+              dismissedHashtags: Value(encodeOffWords(draft.offWords)),
               total: Value(totalAfter),
               source: Value(draft.source),
               dateCreated: Value(draft.date),
@@ -1689,6 +1677,14 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
       }
       if (deletedItems.isNotEmpty) await _dropUnfitLinks(db, compositePk, now);
     }
+    await settleSavedNotes(
+      db,
+      shared: linksOfPks(draft.tagPks, draft.personPks),
+      own: {
+        for (CompositeItemDraft item in items)
+          item.transactionPk!: linksOfPks(item.tagPks, item.personPks),
+      },
+    );
   });
   for (String pk in draft.emptiedPks) {
     if (deletedItems.remove(pk)) hideDeletedTransaction(pk);
@@ -1966,16 +1962,9 @@ Future<String?> mergeComposite(
   Transaction survivor = flows.firstWhere(
       (t) => t.name.trim() == "" && t.quantity == null,
       orElse: () => flows.first);
-  Map<String, List<String>> tags = await db
-      .getTagPksOfTransactions(items.map((t) => t.transactionPk).toList());
-  List<String> allTags = {
-    for (Transaction t in flows) ...?tags[t.transactionPk],
-  }.toList();
-  Map<String, List<String>> people = await db
-      .getPersonPksOfTransactions(items.map((t) => t.transactionPk).toList());
-  List<String> allPeople = {
-    for (Transaction t in flows) ...?people[t.transactionPk],
-  }.toList();
+  EntryNotes notes = (await loadEntryNotes(db, compositePks: [compositePk])).single;
+  Map<String, RowNote> rowNotes = {for (RowNote row in notes.rows) row.transactionPk: row};
+  Set<String> allLinks = {for (Transaction t in flows) ...rowNotes[t.transactionPk]!.links};
   double total = sumOf(flows.map((t) => t.amount));
   TransactionCurrency? currency = currencyOfItems(flows);
   DateTime now = DateTime.now();
@@ -2045,8 +2034,20 @@ Future<String?> mergeComposite(
             )
             .toCompanion(true),
         mode: InsertMode.insertOrReplace);
-    await db.setTransactionTags(survivor.transactionPk, allTags);
-    await db.setTransactionPeople(survivor.transactionPk, allPeople);
+    await setOffWords(
+      db,
+      survivor.transactionPk,
+      offWordsOfJoined([
+        (header.note, notes.sharedOff),
+        (survivor.note, rowNotes[survivor.transactionPk]!.off),
+      ]),
+    );
+    await settleSavedNotes(db, own: {
+      survivor.transactionPk: allLinks,
+      // A transfer that stays on its own keeps the tags that it had from the receipt.
+      for (Transaction t in items)
+        if (t.categoryFk == balanceCorrectionCategoryPk) t.transactionPk: rowNotes[t.transactionPk]!.links,
+    });
     await _moveLinksToRow(db, compositePk, survivor.transactionPk, now);
     await _deleteHeader(db, compositePk);
     for (var hook in CompositeHooks.onMerge) {
@@ -2126,6 +2127,8 @@ Future<void> deleteItems(FinanceDatabase db, List<String> pks,
 // - An item whose composite is gone comes back as a plain transaction, because an item opens through its
 //   composite. When its amount went to the transaction that the composite became, that one gives it back.
 // - A transfer item and its other side come back together, from either one.
+// - The tags and people that its note names come back. The words that were turned off stay so, and a word that names
+//   nothing makes no new tag. An item whose composite is gone also keeps the ones that it had by the composite's note.
 // A transaction that was stored under the placeholder key gets a key of its own.
 Future<void> restoreDeletedTransaction(FinanceDatabase db, Transaction t) async {
   if (t.compositeFk == null && t.categoryFk == balanceCorrectionCategoryPk) {
@@ -2152,12 +2155,15 @@ Future<void> restoreDeletedTransaction(FinanceDatabase db, Transaction t) async 
       t.compositeFk == null ? null : await loadCompositeDraft(db, t.compositeFk!);
   if (draft != null &&
       draft.items.any((item) => item.transactionPk == t.transactionPk)) return;
+  Future<Set<String>> offWordsOf(Transaction row, String deletedPk) async =>
+      {...?deletedOffWords[deletedPk], ...await unknownWordsOf(db, row.note)};
 
   await db.transaction(() async {
     if (draft != null) {
       CompositeItemDraft item =
           itemDraftOf(t, leg: leg ?? deletedLeg, currency: draft.currency)
-            ..legAmount = deletedLeg?.amount.abs();
+            ..legAmount = deletedLeg?.amount.abs()
+            ..offWords = await offWordsOf(t, deletedPk);
       CompositeItemDraft? holder = deletedAmountHolders.containsKey(deletedPk)
           ? draft.items
               .where((i) => i.transactionPk == holderPk && i.canBeRest)
@@ -2172,6 +2178,14 @@ Future<void> restoreDeletedTransaction(FinanceDatabase db, Transaction t) async 
       // composite's account by now. The editor asks for the account.
       await db.createOrUpdateTransaction(draft == null ? withoutComposite(t) : t);
       if (deletedLeg != null) await db.createOrUpdateTransaction(deletedLeg);
+      await setOffWords(db, t.transactionPk, await offWordsOf(t, deletedPk));
+      if (deletedLeg != null) {
+        await setOffWords(db, deletedLeg.transactionPk, await offWordsOf(deletedLeg, deletedLeg.transactionPk));
+      }
+      await settleSavedNotes(db, own: {
+        t.transactionPk: draft == null ? {...?deletedLinks[deletedPk]} : const {},
+        if (deletedLeg != null) deletedLeg.transactionPk: const {},
+      });
       Transaction? holder = draft != null || holderPk == null
           ? null
           : await db.tryGetTransactionFromPk(holderPk);
@@ -2236,10 +2250,10 @@ Future<CashcavalEntryRef> combineIntoComposite(
   if (rows.length < 2 || rows.map((t) => t.walletFk).toSet().length != 1) {
     throw CompositeError("combine-needs-one-account");
   }
-  Map<String, List<String>> tags =
-      await db.getTagPksOfTransactions(transactionPks);
-  Map<String, List<String>> people =
-      await db.getPersonPksOfTransactions(transactionPks);
+  Map<String, RowNote> notes = {
+    for (EntryNotes entry in await loadEntryNotes(db, transactionPks: transactionPks))
+      for (RowNote row in entry.rows) row.transactionPk: row,
+  };
   int decimals = (await db.getWalletInstanceOrNull(rows.first.walletFk))?.decimals ?? 2;
   TransactionCurrency? currency = _currencyOfRows(rows, decimals: decimals);
   // Payments in one currency make a composite in it. Otherwise each keeps its own amounts beside the others.
@@ -2266,8 +2280,9 @@ Future<CashcavalEntryRef> combineIntoComposite(
         payment: paymentOf(t),
         kind: CompositeItemKind.transfer,
         note: t.note,
-        tagPks: tags[t.transactionPk] ?? [],
-        personPks: people[t.transactionPk] ?? [],
+        tagPks: pksOfLinks(LabelKind.tag, notes[t.transactionPk]!.links),
+        personPks: pksOfLinks(LabelKind.person, notes[t.transactionPk]!.links),
+        offWords: notes[t.transactionPk]!.off,
         transferWalletPk: other?.walletFk,
         transfersIn: t.income,
         legPk: other?.transactionPk,
@@ -2285,8 +2300,9 @@ Future<CashcavalEntryRef> combineIntoComposite(
         categoryPk: t.categoryFk,
         subCategoryPk: t.subCategoryFk,
         note: t.note,
-        tagPks: tags[t.transactionPk] ?? [],
-        personPks: people[t.transactionPk] ?? [],
+        tagPks: pksOfLinks(LabelKind.tag, notes[t.transactionPk]!.links),
+        personPks: pksOfLinks(LabelKind.person, notes[t.transactionPk]!.links),
+        offWords: notes[t.transactionPk]!.off,
         objectiveFk: t.objectiveFk,
         manualBudgetFk: t.sharedReferenceBudgetPk,
         budgetFksExclude: t.budgetFksExclude,
@@ -2343,8 +2359,11 @@ Future<bool> repairComposites(FinanceDatabase db) async {
       byComposite.putIfAbsent(t.compositeFk!, () => []).add(t);
     }
 
+    // The rows that left their composite, which keep its tags in a note of their own.
+    List<String> released = [];
     Future<void> write(Transaction row) async {
       changed = true;
+      if (row.compositeFk == null) released.add(row.transactionPk);
       await db.into(db.transactions).insert(
           row.copyWith(dateTimeModified: Value(now)).toCompanion(true),
           mode: InsertMode.insertOrReplace);
@@ -2365,6 +2384,14 @@ Future<bool> repairComposites(FinanceDatabase db) async {
           name: last.name.trim() == "" ? header.name : last.name,
           note: [header.note, last.note].where((n) => n.trim() != "").join("\n"),
         ));
+        await setOffWords(
+          db,
+          last.transactionPk,
+          offWordsOfJoined([
+            (header.note, decodeOffWords(header.dismissedHashtags)),
+            (last.note, await offWordsOfRow(db, last.transactionPk)),
+          ]),
+        );
         await _moveLinksToRow(db, header.compositePk, last.transactionPk, now);
         await _deleteHeader(db, header.compositePk);
         changed = true;
@@ -2498,6 +2525,7 @@ Future<bool> repairComposites(FinanceDatabase db) async {
         changed = true;
       }
     }
+    await keepLinksInNotes(db, released);
   });
   return changed;
 }

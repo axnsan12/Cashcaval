@@ -35,8 +35,6 @@ import 'package:budget/struct/files/fileUploads.dart';
 import 'package:budget/pages/storage/copyToStorage.dart';
 import 'package:budget/struct/external/scan/scanDiagnostics.dart';
 import 'package:budget/struct/databaseGlobal.dart';
-import 'package:budget/pages/tagsFromNotesPage.dart'
-    show offerNotesAfterUpgrade;
 import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/struct/navBarIconsData.dart';
 import 'package:budget/struct/pinnedTransactions.dart';
@@ -581,10 +579,6 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
 
       // Cashcaval: a user of another storage can have files in Google Drive from before.
       offerFilesInDrive(context);
-
-      // Cashcaval: after the upgrade that adds people, tells the user about the people read from the
-      // notes and offers the tags, once the dialogs above are closed.
-      offerNotesAfterUpgrade(context);
 
       // Mark subscriptions as paid AFTER syncing with cloud
       // Maybe another device already marked them as paid

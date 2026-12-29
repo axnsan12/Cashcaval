@@ -5,9 +5,9 @@ import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/editLabelsPage.dart' show EditLabelPopup;
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/labelNotes.dart';
 import 'package:budget/struct/labels.dart';
 import 'package:budget/struct/noteLabels.dart';
-import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/browsableChips.dart';
 import 'package:budget/functions.dart' show pushRoute;
 import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
@@ -26,8 +26,8 @@ import 'helpers/itemized_page.dart';
 import 'helpers/external_pages_harness.dart';
 import 'helpers/widget_harness.dart';
 
-// The tags and people rows, the notes box and the chips under it on the transaction page and in the
-// composite editor (TP-04 … TP-12). Data is invented.
+// The tags and people rows and the notes box on the transaction page and in the editor of a receipt
+// (TP-04 … TP-08, TP-12, TP-43 … TP-45, TP-48, TP-49). Data is invented.
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
 
@@ -43,8 +43,8 @@ void main() {
   Future<void> seedLabels(FinanceDatabase db, WidgetTester tester) =>
       dbRun(tester, () async {
         for (var (String pk, String name, int order) in [
-          ("t-pebble", "pebble burger", 0),
-          ("t-road", "road trip", 1),
+          ("t-pebble", "pebble_burger", 0),
+          ("t-road", "road_trip", 1),
           ("t-fuel", "fuel", 2),
         ]) {
           await db.into(db.tags).insert(
@@ -107,6 +107,9 @@ void main() {
         matching: find.text(text),
       );
 
+  Future<String> nameOf(FinanceDatabase db, WidgetTester tester, String tagPk) async =>
+      (await dbRun(tester, () => (db.select(db.tags)..where((t) => t.tagPk.equals(tagPk))).getSingle())).name;
+
   Future<void> saveChanges(WidgetTester tester) async {
     Finder save = find.text("Save Changes");
     await tester.ensureVisible(save);
@@ -123,7 +126,7 @@ void main() {
     expect(find.byKey(const ValueKey("labels-row-tag")), findsOneWidget);
     expect(find.byKey(const ValueKey("labels-row-person")), findsOneWidget);
     expect(find.byKey(const ValueKey("browse-box")), findsNWidgets(2));
-    expect(inRow(LabelKind.tag, "#pebble burger"), findsWidgets);
+    expect(inRow(LabelKind.tag, "#pebble_burger"), findsWidgets);
     expect(inRow(LabelKind.person, "@dan"), findsWidgets);
     expect(tester.takeException(), isNull);
   });
@@ -155,7 +158,7 @@ void main() {
     FinanceDatabase db = await openTestDatabase(tester);
     await seedLabels(db, tester);
     await openLunch(tester, db);
-    await tester.enterText(noteField(), "Lunch #pebble burger @maria ");
+    await tester.enterText(noteField(), "Lunch #pebble_burger @maria ");
     await settle(tester);
     NoteLabels labels = labelsOfPage(tester);
     expect(labels.selectedPks(LabelKind.tag), ["t-pebble"]);
@@ -166,32 +169,58 @@ void main() {
       await dbRun(tester, () => db.getPersonPksOfTransactions(["lunch"])),
       {"lunch": ["p-maria"]},
     );
-    expect((await lunch(db, tester)).note, "Lunch #pebble burger @maria");
+    expect((await lunch(db, tester)).note, "Lunch #pebble_burger @maria");
   });
 
-  testWidgets('unselecting a tag from the text keeps the text, stores the dismissal and survives a reopen',
-      (tester) async {
+  // The names on the chips of a row. The list behind it can build a chip twice while it scrolls.
+  List<String> chipsOfRow(WidgetTester tester, LabelKind kind) => [
+        for (Label label in tester
+            .widget<BrowsableChips<Label>>(find.descendant(
+              of: find.byKey(ValueKey("labels-row-${kind.name}")),
+              matching: find.byWidgetPredicate((w) => w is BrowsableChips<Label>),
+            ))
+            .items)
+          label.name,
+      ];
+
+  Finder chipOf(LabelKind kind, String text) =>
+      find.ancestor(of: inRow(kind, text), matching: find.byType(ChoiceChip)).first;
+
+  testWidgets('a tag that was typed goes off with its text, also after a reopen', (tester) async {
     FinanceDatabase db = await openTestDatabase(tester);
     await seedLabels(db, tester);
     await openLunch(tester, db);
-    await tester.enterText(noteField(), "Lunch #pebble burger ");
+    await tester.enterText(noteField(), "Lunch #pebble_burger ");
     await settle(tester);
-    await tester.tap(inRow(LabelKind.tag, "#pebble burger").last);
+    await tester.tap(inRow(LabelKind.tag, "#pebble_burger").last);
     await settle(tester);
     expect(labelsOfPage(tester).selectedPks(LabelKind.tag), isEmpty);
-    expect(find.byKey(const ValueKey("off-chip-tag-pebble burger")), findsOneWidget);
+    // The chip of the word that is off comes before the suggested tags.
+    expect(inRow(LabelKind.tag, "#pebble_burger"), findsWidgets);
+    expect(
+      tester.getRect(chipOf(LabelKind.tag, "#pebble_burger")).left,
+      lessThan(tester.getRect(chipOf(LabelKind.tag, "#road_trip")).left),
+    );
     await saveChanges(tester);
     expect(await dbRun(tester, () => db.getTagPksOfTransaction("lunch")), isEmpty);
     expect(
       await dbRun(tester, () => db.getDismissedTokens("lunch", HashtagKind.tag)),
-      {"pebble burger"},
+      {"pebble_burger"},
     );
     // Reopened, the note still names the tag and the tag stays off, also after another edit.
     await tester.pumpWidget(Container());
     await openLunch(tester, db);
-    await tester.enterText(noteField(), "Lunch #pebble burger with fries");
+    await tester.enterText(noteField(), "Lunch #pebble_burger with fries");
     await settle(tester);
     expect(labelsOfPage(tester).selectedPks(LabelKind.tag), isEmpty);
+    // A tap turns the word on, and the next one takes it out, because it wasn't typed since the page opened.
+    await tester.tap(inRow(LabelKind.tag, "#pebble_burger").last);
+    await settle(tester);
+    expect(labelsOfPage(tester).selectedPks(LabelKind.tag), ["t-pebble"]);
+    expect(tester.widget<TextField>(noteField()).controller!.text, "Lunch #pebble_burger with fries");
+    await tester.tap(inRow(LabelKind.tag, "#pebble_burger").last);
+    await settle(tester);
+    expect(tester.widget<TextField>(noteField()).controller!.text, "Lunch with fries");
     expect(tester.takeException(), isNull);
   });
 
@@ -209,45 +238,52 @@ void main() {
     double notesToTags = boxes[0].top - notes.bottom;
     double tagsToPeople = boxes[1].top - boxes[0].bottom;
     expect(notesToTags, greaterThanOrEqualTo(tagsToPeople));
-    // A chip of the note between them takes the room instead, and the rows move closer to the note.
+    // A new tag stands in the row, so nothing moves.
     await tester.enterText(noteField(), "Snack #kfc ");
     await settle(tester);
-    Rect chip = tester.getRect(find.byKey(const ValueKey("create-chip-tag-kfc")));
-    Rect tagsBox = tester
-        .getRect(find.byKey(const ValueKey("browse-box")).first);
-    expect(tagsBox.top - chip.bottom, lessThan(notesToTags));
+    Rect tagsBox = tester.getRect(find.byKey(const ValueKey("browse-box")).first);
+    expect(tagsBox, boxes[0]);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a create chip selects the tag, and saving creates it', (tester) async {
+  testWidgets('a typed word makes a tag on the page, and saving creates it', (tester) async {
     FinanceDatabase db = await openTestDatabase(tester);
     await seedLabels(db, tester);
     await openLunch(tester, db);
     await tester.enterText(noteField(), "Snack #kfc ");
     await settle(tester);
-    Finder chip = find.byKey(const ValueKey("create-chip-tag-kfc"));
-    expect(chip, findsOneWidget);
-    expect(find.text("+ #kfc"), findsOneWidget);
-    // The chip is as tall as the chips of the rows and sits at the left of the box.
-    expect(tester.getSize(chip).height, 28);
-    expect(tester.getTopLeft(chip).dx, lessThan(40));
-    // The chip sits below the attachment row, not between it and the notes box.
-    expect(
-      tester.getTopLeft(chip).dy,
-      greaterThanOrEqualTo(tester.getBottomLeft(find.text("Add attachment")).dy),
-    );
-    expect(await dbRun(tester, () => db.select(db.tags).get()), hasLength(3));
-    await tester.tap(find.descendant(of: chip, matching: find.text("+ #kfc")));
-    await settle(tester);
-    expect(chip, findsNothing);
+    expect(find.text("+ #kfc"), findsNothing);
     expect(inRow(LabelKind.tag, "#kfc"), findsWidgets);
     String pk = labelsOfPage(tester).selectedPks(LabelKind.tag).single;
     // The tag is on the page only.
     expect(await dbRun(tester, () => db.select(db.tags).get()), hasLength(3));
+    // Unselected, its chip stays, and a tap on it selects it again.
+    await tester.tap(inRow(LabelKind.tag, "#kfc").last);
+    await settle(tester);
+    expect(labelsOfPage(tester).selectedPks(LabelKind.tag), isEmpty);
+    expect(tester.widget<TextField>(noteField()).controller!.text, "Snack #kfc ");
+    await tester.tap(inRow(LabelKind.tag, "#kfc").last);
+    await settle(tester);
+    expect(labelsOfPage(tester).selectedPks(LabelKind.tag), [pk]);
     await saveChanges(tester);
     List<Tag> tags = await dbRun(tester, () => db.select(db.tags).get());
     expect(tags.firstWhere((t) => t.name == "kfc").tagPk, pk);
     expect(await dbRun(tester, () => db.getTagPksOfTransaction("lunch")), [pk]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a new tag that is turned off is not created', (tester) async {
+    FinanceDatabase db = await openTestDatabase(tester);
+    await seedLabels(db, tester);
+    await openLunch(tester, db);
+    await tester.enterText(noteField(), "We are #winning ");
+    await settle(tester);
+    await tester.tap(inRow(LabelKind.tag, "#winning").last);
+    await settle(tester);
+    await saveChanges(tester);
+    expect(await dbRun(tester, () => db.select(db.tags).get()), hasLength(3));
+    expect((await lunch(db, tester)).note, "We are #winning");
+    expect(await dbRun(tester, () => db.getDismissedTokens("lunch", HashtagKind.tag)), {"winning"});
     expect(tester.takeException(), isNull);
   });
 
@@ -260,7 +296,9 @@ void main() {
           .write(const TransactionsCompanion(note: Value("Snack #kfc"))),
     );
     await openLunch(tester, db);
-    await tester.tap(find.text("+ #kfc"));
+    // The word makes no tag before the note is edited.
+    expect(labelsOfPage(tester).selectedPks(LabelKind.tag), isEmpty);
+    await tester.enterText(noteField(), "Snacks #kfc ");
     await settle(tester);
     expect(labelsOfPage(tester).selectedPks(LabelKind.tag), hasLength(1));
     await tester.binding.handlePopRoute();
@@ -281,17 +319,15 @@ void main() {
       await openLunch(tester, db);
       await tester.enterText(noteField(), "Lunch");
       await settle(tester);
-      await tester.tap(inRow(LabelKind.tag, "#pebble burger").last);
+      await tester.tap(inRow(LabelKind.tag, "#pebble_burger").last);
       await settle(tester);
-      expect(noteText(tester), "Lunch #pebble burger");
+      expect(noteText(tester), "Lunch #pebble_burger");
       expect(labelsOfPage(tester).selectedPks(LabelKind.tag), ["t-pebble"]);
-      await tester.tap(inRow(LabelKind.tag, "#pebble burger").last);
+      await tester.tap(inRow(LabelKind.tag, "#pebble_burger").last);
       await settle(tester);
       expect(noteText(tester), "Lunch");
       expect(labelsOfPage(tester).selectedPks(LabelKind.tag), isEmpty);
-      // The words were taken out, so nothing is dismissed and nothing waits as an "off" chip.
-      expect(find.byKey(const ValueKey("off-chip-tag-pebble burger")), findsNothing);
-      expect(labelsOfPage(tester).dismissedKeys(LabelKind.tag), isEmpty);
+      expect(labelsOfPage(tester).offWords, isEmpty);
     });
 
     testWidgets('a person is appended with an @ in an empty note', (tester) async {
@@ -306,67 +342,74 @@ void main() {
       expect(noteText(tester), "");
     });
 
-    testWidgets('the text stays when the note was edited in between', (tester) async {
+    testWidgets('a word that a tap wrote is taken out also after other text was typed', (tester) async {
       FinanceDatabase db = await openTestDatabase(tester);
       await seedLabels(db, tester);
       await openLunch(tester, db);
-      await tester.tap(inRow(LabelKind.tag, "#pebble burger").last);
+      await tester.tap(inRow(LabelKind.tag, "#pebble_burger").last);
       await settle(tester);
       await tester.enterText(noteField(), "${noteText(tester)} with fries");
       await settle(tester);
-      await tester.tap(inRow(LabelKind.tag, "#pebble burger").last);
+      await tester.tap(inRow(LabelKind.tag, "#pebble_burger").last);
       await settle(tester);
-      expect(noteText(tester), "#pebble burger with fries");
+      expect(noteText(tester), "with fries");
       expect(labelsOfPage(tester).selectedPks(LabelKind.tag), isEmpty);
     });
 
-    testWidgets('several taps are taken out from the end, and a label inside the note stays',
-        (tester) async {
+    testWidgets('a word is taken out from the middle of the note', (tester) async {
       FinanceDatabase db = await openTestDatabase(tester);
       await seedLabels(db, tester);
       await openLunch(tester, db);
-      await tester.tap(inRow(LabelKind.tag, "#pebble burger").last);
+      await tester.tap(inRow(LabelKind.tag, "#pebble_burger").last);
       await settle(tester);
       // The second chip can lie outside the test screen, so the tap is made on the labels.
-      labelsOfPage(tester).toggle(LabelKind.tag, "t-road");
+      NoteLabels labels = labelsOfPage(tester);
+      labels.toggle(LabelKind.tag, labels.labelOf(LabelKind.tag, "t-road")!);
       await settle(tester);
-      expect(noteText(tester), "#pebble burger #road trip");
-      // #pebble burger is not at the end, so its text stays.
-      await tester.tap(inRow(LabelKind.tag, "#pebble burger").last);
+      expect(noteText(tester), "#pebble_burger #road_trip");
+      await tester.tap(inRow(LabelKind.tag, "#pebble_burger").last);
       await settle(tester);
-      expect(noteText(tester), "#pebble burger #road trip");
-      labelsOfPage(tester).toggle(LabelKind.tag, "t-road");
-      await settle(tester);
-      expect(noteText(tester), "#pebble burger");
+      expect(noteText(tester), "#road_trip");
+      expect(labels.selectedPks(LabelKind.tag), ["t-road"]);
     });
 
-    testWidgets('a label that the note names already adds nothing', (tester) async {
+    testWidgets('a typed name is not repeated', (tester) async {
       FinanceDatabase db = await openTestDatabase(tester);
       await seedLabels(db, tester);
       await openLunch(tester, db);
-      await tester.enterText(noteField(), "Lunch #pebble burger ");
+      await tester.enterText(noteField(), "Lunch #pebble_burger ");
       await settle(tester);
-      // The words selected it, so the tap unselects it and leaves the words.
-      await tester.tap(inRow(LabelKind.tag, "#pebble burger").last);
+      // The user typed the words, so the tap unselects the tag and leaves them.
+      await tester.tap(inRow(LabelKind.tag, "#pebble_burger").last);
       await settle(tester);
-      expect(noteText(tester), "Lunch #pebble burger ");
-      expect(find.byKey(const ValueKey("off-chip-tag-pebble burger")), findsOneWidget);
-      // Selecting it again does not repeat the words.
-      await tester.tap(inRow(LabelKind.tag, "#pebble burger").last);
+      expect(noteText(tester), "Lunch #pebble_burger ");
+      expect(labelsOfPage(tester).offWords, {"#pebble_burger"});
+      // Selecting it again does not repeat them.
+      await tester.tap(inRow(LabelKind.tag, "#pebble_burger").last);
       await settle(tester);
-      expect(noteText(tester), "Lunch #pebble burger ");
+      expect(noteText(tester), "Lunch #pebble_burger ");
       expect(labelsOfPage(tester).selectedPks(LabelKind.tag), ["t-pebble"]);
     });
 
-    testWidgets('the setting turns it off', (tester) async {
+    testWidgets('a full note takes no name, and a message says so', (tester) async {
       FinanceDatabase db = await openTestDatabase(tester);
       await seedLabels(db, tester);
       await openLunch(tester, db);
-      appStateSettings["appendLabelToNote"] = false;
-      await tester.tap(inRow(LabelKind.tag, "#pebble burger").last);
+      String full = "x" * (NOTE_LIMIT - 3);
+      await tester.enterText(noteField(), full);
       await settle(tester);
-      expect(noteText(tester), "");
-      expect(labelsOfPage(tester).selectedPks(LabelKind.tag), ["t-pebble"]);
+      await tester.ensureVisible(inRow(LabelKind.tag, "#pebble_burger").last);
+      await settle(tester);
+      await tester.tap(inRow(LabelKind.tag, "#pebble_burger").last);
+      await settle(tester);
+      expect(noteText(tester), full);
+      expect(labelsOfPage(tester).selectedPks(LabelKind.tag), isEmpty);
+      expect(find.text("Note is full"), findsOneWidget);
+      await dismissSnackbars(tester);
+      // The box takes the text up to the limit.
+      await tester.enterText(noteField(), "${full}abcdef");
+      await settle(tester);
+      expect(noteText(tester), "${full}abc");
     });
   });
 
@@ -400,7 +443,7 @@ void main() {
         matching: find.byWidgetPredicate((w) => w is BrowsableChips<Label>),
       ),
     );
-    expect(chips.items.map((l) => l.name), ["road trip", "fuel", "pebble burger"]);
+    expect(chips.items.map((l) => l.name), ["road_trip", "fuel", "pebble_burger"]);
     Finder chip = find.descendant(
       of: find.byKey(const ValueKey("labels-row-tag")),
       matching: find.byType(ChoiceChip),
@@ -434,7 +477,7 @@ void main() {
     await settle(tester);
     expect(
       tester.widget<TextField>(noteField()).controller!.text,
-      "Lunch #pebble burger ",
+      "Lunch #pebble_burger ",
     );
     expect(labelsOfPage(tester).selectedPks(LabelKind.tag), ["t-pebble"]);
     expect(find.byKey(const ValueKey("hashtag-suggestion-bar")), findsNothing);
@@ -479,7 +522,11 @@ void main() {
   }
 
   group('a long press on a chip', () {
-    // "lunch" and "taxi" have the tag "fuel", and "lunch" has "road trip" and Dan too.
+    Future<void> setNote(FinanceDatabase db, String pk, String note) =>
+        (db.update(db.transactions)..where((t) => t.transactionPk.equals(pk)))
+            .write(TransactionsCompanion(note: Value(note)));
+
+    // "lunch" and "taxi" have the tag "fuel", and "lunch" has "road_trip" and Dan too.
     Future<void> seedUse(FinanceDatabase db, WidgetTester tester) async {
       await seedLabels(db, tester);
       await dbRun(tester, () async {
@@ -488,11 +535,12 @@ void main() {
                 transactionPk: Value("taxi"),
                 name: "Taxi",
                 amount: -9,
-                note: "",
+                note: "#fuel",
                 categoryFk: "food",
                 walletFk: Value("card"),
               ),
             );
+        await setNote(db, "lunch", "#fuel #road_trip @dan");
         await db.setTransactionTags("lunch", ["t-fuel", "t-road"]);
         await db.setTransactionTags("taxi", ["t-fuel"]);
         await db.setTransactionPeople("lunch", ["p-dan"]);
@@ -519,13 +567,16 @@ void main() {
         FinanceDatabase db = await openTestDatabase(tester);
         await seedUse(db, tester);
         // Leaves room for the chip in the row.
-        await dbRun(tester, () => db.setTransactionTags("lunch", ["t-fuel"]));
+        await dbRun(tester, () async {
+          await setNote(db, "lunch", "#fuel @dan");
+          await db.setTransactionTags("lunch", ["t-fuel"]);
+        });
         await openLunch(tester, db, textScale: scale, width: 360);
         // The tag is selected here and the transaction is not saved.
-        await tester.tap(inRow(LabelKind.tag, "#pebble burger").last);
+        await tester.tap(inRow(LabelKind.tag, "#pebble_burger").last);
         await settle(tester);
-        expect(noteText(tester), "#pebble burger");
-        await hold(tester, inRow(LabelKind.tag, "#pebble burger").last);
+        expect(noteText(tester), "#fuel @dan #pebble_burger");
+        await hold(tester, inRow(LabelKind.tag, "#pebble_burger").last);
         expect(tester.getRect(deleteButton).right, lessThanOrEqualTo(360));
         await tester.tap(deleteButton);
         await settle(tester);
@@ -534,17 +585,18 @@ void main() {
         await tester.tap(find.text("Delete"));
         await settle(tester);
         expect(find.byType(EditLabelPopup), findsNothing);
-        expect(inRow(LabelKind.tag, "#pebble burger"), findsNothing);
-        expect(noteText(tester), "");
+        // The word stays in the note that is open, as plain text.
+        expect(noteText(tester), "#fuel @dan #pebble_burger");
         expect(labelsOfPage(tester).selectedPks(LabelKind.tag), ["t-fuel"]);
+        expect(labelsOfPage(tester).offWords, {"#pebble_burger"});
         expect(
           (await dbRun(tester, () => db.select(db.tags).get())).map((t) => t.tagPk),
           isNot(contains("t-pebble")),
         );
-        // The deletion is saved already, so leaving asks nothing.
-        await tester.binding.handlePopRoute();
-        await settle(tester);
-        expect(find.byType(AddTransactionPage), findsNothing);
+        // A save makes no new tag of it.
+        await saveChanges(tester);
+        expect(await dbRun(tester, () => db.select(db.tags).get()), hasLength(2));
+        expect(await dbRun(tester, () => db.getTagPksOfTransaction("lunch")), ["t-fuel"]);
         expect(tester.takeException(), isNull);
       });
     }
@@ -561,20 +613,56 @@ void main() {
           of: find.byType(EditLabelPopup), matching: find.text("Save Changes")));
       await settle(tester);
       expect(inRow(LabelKind.tag, "#petrol"), findsWidgets);
+      expect(noteText(tester), "Snack #petrol ");
       expect(labelsOfPage(tester).selectedPks(LabelKind.tag), ["t-fuel"]);
       await saveChanges(tester);
       expect(await dbRun(tester, () => db.getTagPksOfTransaction("lunch")), ["t-fuel"]);
       expect(tester.takeException(), isNull);
     });
 
+    for (bool edit in [true, false]) {
+      testWidgets('renames a tag that saved notes have, and asks what to do with them (${edit ? "edit" : "unlink"})',
+          (tester) async {
+        FinanceDatabase db = await openTestDatabase(tester);
+        await seedUse(db, tester);
+        await openLunch(tester, db, width: 360);
+        await hold(tester, inRow(LabelKind.tag, "#fuel").last);
+        await typeIn(tester, find.byKey(const ValueKey("label-name")), "petrol");
+        Finder save = find.descendant(
+            of: find.byType(EditLabelPopup), matching: find.text("Save Changes"));
+        await tester.tap(save);
+        await settle(tester);
+        expect(find.text("Rename tag?"), findsOneWidget);
+        expect(find.text("#fuel → #petrol"), findsOneWidget);
+        await tester.tap(find.text("Cancel"));
+        await settle(tester);
+        // Nothing is saved, and the editor is still open.
+        expect(await nameOf(db, tester, "t-fuel"), "fuel");
+        expect(save, findsOneWidget);
+        await tester.tap(save);
+        await settle(tester);
+        await tester.tap(find.text(edit ? "Edit Notes" : "Unlink"));
+        await settle(tester);
+        expect(find.byType(EditLabelPopup), findsNothing);
+        expect(await nameOf(db, tester, "t-fuel"), "petrol");
+        expect(noteText(tester), edit ? "#petrol #road_trip @dan" : "#fuel #road_trip @dan");
+        expect(labelsOfPage(tester).selectedPks(LabelKind.tag), edit ? ["t-fuel", "t-road"] : ["t-road"]);
+        expect((await dbRun(tester, () => db.getTransactionFromPk("taxi"))).note, edit ? "#petrol" : "#fuel");
+        expect(await dbRun(tester, () => db.getTagPksOfTransaction("taxi")), edit ? ["t-fuel"] : isEmpty);
+        // The saved note changed the same way, so leaving asks nothing.
+        await tester.binding.handlePopRoute();
+        await settle(tester);
+        expect(find.byType(AddTransactionPage), findsNothing);
+        expect(await dbRun(tester, () => db.select(db.tags).get()), hasLength(3));
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     testWidgets('on a new tag edits it on the page, and deletes it without a question', (tester) async {
       FinanceDatabase db = await openTestDatabase(tester);
       await seedUse(db, tester);
       await openLunch(tester, db);
       await typeIn(tester, noteField(), "Snack @zoe ");
-      Finder create = find.text("+ @zoe");
-      await tester.tap(create);
-      await settle(tester);
       await hold(tester, inRow(LabelKind.person, "@zoe").last);
       expect(find.text("It is created when you save the transaction."), findsOneWidget);
       // A name that another person has is refused.
@@ -592,7 +680,8 @@ void main() {
       await settle(tester);
       expect(find.byType(EditLabelPopup), findsNothing);
       expect(inRow(LabelKind.person, "@Zoe"), findsNothing);
-      expect(create, findsOneWidget);
+      expect(noteText(tester), startsWith("Snack"));
+      expect(noteText(tester), isNot(contains("zoe")));
       expect(tester.takeException(), isNull);
     });
 
@@ -607,7 +696,7 @@ void main() {
         ),
       );
       await settle(tester);
-      Finder row = find.byKey(const ValueKey("picker-row-#pebble burger"));
+      Finder row = find.byKey(const ValueKey("picker-row-#pebble_burger"));
       await tester.longPress(row);
       await settle(tester);
       await tester.tap(deleteButton);
@@ -626,7 +715,7 @@ void main() {
         await dbRun(tester, () async {
           for (int i = 10; i < 50; i++) {
             await db.into(db.tags).insert(
-                  TagsCompanion.insert(tagPk: Value("t-$i"), name: "thing $i", order: i),
+                  TagsCompanion.insert(tagPk: Value("t-$i"), name: "thing_$i", order: i),
                 );
           }
         });
@@ -646,31 +735,31 @@ void main() {
         // the first one in it.
         await tester.dragFrom(Offset(5, tester.getRect(list).top - 12), const Offset(0, -150));
         await settle(tester);
-        await tester.dragUntilVisible(row("thing 32"), list, const Offset(0, -120));
+        await tester.dragUntilVisible(row("thing_32"), list, const Offset(0, -120));
         await settle(tester);
         double listTop = tester.getRect(list).top;
-        double before = top("thing 33");
-        double held = top("thing 34");
+        double before = top("thing_33");
+        double held = top("thing_34");
 
-        await tester.longPress(row("thing 34"));
+        await tester.longPress(row("thing_34"));
         await settle(tester);
         if (delete) {
           await tester.tap(deleteButton);
           await settle(tester);
           await tester.tap(find.text("Delete"));
         } else {
-          await typeIn(tester, find.byKey(const ValueKey("label-name")), "thing 34b");
+          await typeIn(tester, find.byKey(const ValueKey("label-name")), "thing_34b");
           await tester.tap(find.descendant(
               of: find.byType(EditLabelPopup), matching: find.text("Save Changes")));
         }
         await settle(tester);
         await settle(tester);
-        expect(row("thing 34"), findsNothing);
+        expect(row("thing_34"), findsNothing);
         expect(find.text(delete ? "All tags (42)" : "All tags (43)"), findsOneWidget);
         expect(tester.getRect(list).top, closeTo(listTop, 0.1));
-        expect(top("thing 33"), closeTo(before, 0.1));
+        expect(top("thing_33"), closeTo(before, 0.1));
         // The next tag moves up, or the new name takes the place of the old one.
-        expect(top(delete ? "thing 35" : "thing 34b"), closeTo(held, 0.1));
+        expect(top(delete ? "thing_35" : "thing_34b"), closeTo(held, 0.1));
         expect(tester.takeException(), isNull);
       });
     }
@@ -687,7 +776,7 @@ void main() {
       await settle(tester);
       await tester.tap(box);
       await settle(tester);
-      Finder row = find.byKey(const ValueKey("picker-row-#pebble burger"));
+      Finder row = find.byKey(const ValueKey("picker-row-#pebble_burger"));
       double gap = 800 - tester.getRect(find.byKey(const ValueKey("picker-list"))).bottom;
       await tester.tap(row);
       await settle(tester);
@@ -739,13 +828,13 @@ void main() {
       await openLunch(tester, db);
       await tester.showKeyboard(noteField());
       await showKeyboard(tester, true);
-      await typeIn(tester, noteField(), "Lunch #road trip");
+      await typeIn(tester, noteField(), "Lunch #road_trip");
       TextEditingController note = tester.widget<TextField>(noteField()).controller!;
       TextSelection caret = note.selection;
       expect(labelsOfPage(tester).selectedPks(LabelKind.tag), isEmpty);
       await showKeyboard(tester, false);
       expect(labelsOfPage(tester).selectedPks(LabelKind.tag), ["t-road"]);
-      expect(note.text, "Lunch #road trip");
+      expect(note.text, "Lunch #road_trip");
       expect(note.selection, caret);
       expect(tester.widget<EditableText>(
         find.descendant(of: noteField(), matching: find.byType(EditableText)),
@@ -754,24 +843,24 @@ void main() {
     });
 
     for (double scale in [1.0, 1.3]) {
-      testWidgets('offers the create chip, and typing on takes it back (scale $scale)', (tester) async {
+      testWidgets('makes a new person, and typing on takes them back (scale $scale)', (tester) async {
         FinanceDatabase db = await openTestDatabase(tester);
         await seedLabels(db, tester);
         await openLunch(tester, db, textScale: scale, width: 360);
         await tester.showKeyboard(noteField());
         await showKeyboard(tester, true);
         await typeIn(tester, noteField(), "Snack @zoe");
-        Finder chip = find.byKey(const ValueKey("create-chip-person-zoe"));
-        expect(chip, findsNothing);
+        expect(inRow(LabelKind.person, "@zoe"), findsNothing);
         await showKeyboard(tester, false);
-        expect(chip, findsOneWidget);
-        expect(tester.getRect(chip).right, lessThanOrEqualTo(360));
+        expect(inRow(LabelKind.person, "@zoe"), findsWidgets);
+        expect(tester.getRect(chipOf(LabelKind.person, "@zoe")).right, lessThanOrEqualTo(360));
         await showKeyboard(tester, true);
         await typeIn(tester, noteField(), "Snack @zoey");
-        expect(find.byType(NoteHashtagChips), findsOneWidget);
-        expect(find.textContaining("+ @"), findsNothing);
+        expect(inRow(LabelKind.person, "@zoe"), findsNothing);
+        expect(labelsOfPage(tester).unsaved.of(LabelKind.person), isEmpty);
         await showKeyboard(tester, false);
-        expect(find.text("+ @zoey"), findsOneWidget);
+        expect(inRow(LabelKind.person, "@zoey"), findsWidgets);
+        expect(labelsOfPage(tester).unsaved.of(LabelKind.person), hasLength(1));
         expect(tester.takeException(), isNull);
       });
     }
@@ -820,10 +909,15 @@ void main() {
         await db.into(db.tags).insert(
               TagsCompanion.insert(
                 tagPk: Value("t-long"),
-                name: "a very long tag name that goes on and on and on past the row",
+                name: "a_very_long_tag_name_that_goes_on_and_on_and_on_past_the_row",
                 order: 9,
               ),
             );
+        await (db.update(db.transactions)..where((t) => t.transactionPk.equals("lunch"))).write(
+          const TransactionsCompanion(
+            note: Value("#a_very_long_tag_name_that_goes_on_and_on_and_on_past_the_row"),
+          ),
+        );
         await db.setTransactionTags("lunch", ["t-long"]);
       });
       await openLunch(tester, db, textScale: scale, width: 360);
@@ -862,7 +956,7 @@ void main() {
           return (await loadCompositeDraft(db, draft.compositePk!))!;
         });
 
-    testWidgets('the shared tags and people come from the note and go on every item', (tester) async {
+    testWidgets('the tags and people of the note go on every item', (tester) async {
       FinanceDatabase db = await openTestDatabase(tester);
       await seedLabels(db, tester);
       CompositeDraft draft = await twoItems(db, tester);
@@ -878,16 +972,11 @@ void main() {
       );
       await tester.ensureVisible(note);
       await settle(tester);
-      await tester.enterText(note, "Mall run #road trip with @dan ");
+      await tester.enterText(note, "Mall run #road_trip with @dan ");
       await settle(tester);
-      expect(draft.items.map((i) => i.tagPks), [
-        ["t-road"],
-        ["t-road"],
-      ]);
-      expect(draft.items.map((i) => i.personPks), [
-        ["p-dan"],
-        ["p-dan"],
-      ]);
+      expect([draft.tagPks, draft.personPks], [["t-road"], ["p-dan"]]);
+      // The notes of the items don't have the words.
+      expect(draft.items.map((i) => [...i.tagPks, ...i.personPks]), [isEmpty, isEmpty]);
       Finder save = find.byKey(const ValueKey("save-transaction"));
       await tester.ensureVisible(save);
       await settle(tester);
@@ -907,7 +996,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('a tag removed from one item stays off it while the shared note names the tag', (tester) async {
+    testWidgets('a tag of the whole receipt stands first in the sheet of an item, and stays on', (tester) async {
       FinanceDatabase db = await openTestDatabase(tester);
       await seedLabels(db, tester);
       CompositeDraft draft = await twoItems(db, tester);
@@ -922,7 +1011,7 @@ void main() {
         matching: find.byType(TextField),
       );
       await tester.ensureVisible(note);
-      await tester.enterText(note, "Mall run #road trip ");
+      await tester.enterText(note, "Mall run #road_trip ");
       await settle(tester);
 
       Finder snack = find.text("Snack");
@@ -931,32 +1020,43 @@ void main() {
       await tester.tap(snack);
       await settle(tester);
       Finder sheet = find.byType(CompositeItemSheet);
-      Finder chip = find.descendant(of: sheet, matching: find.text("#road trip"));
+      Finder tagsOfItem = find.descendant(of: sheet, matching: find.byKey(const ValueKey("labels-row-tag")));
+      Finder chips = find.descendant(of: tagsOfItem, matching: find.byType(ChoiceChip));
+      expect(tester.widget<ChoiceChip>(chips.first).selected, isTrue);
+      expect(find.descendant(of: chips.first, matching: find.byIcon(Icons.receipt_long_rounded)), findsOneWidget);
+      Finder chip = find.descendant(of: sheet, matching: find.text("#road_trip"));
       await tester.ensureVisible(chip.last);
       await settle(tester);
       await tester.tap(chip.last);
       await settle(tester);
+      expect(tester.widget<ChoiceChip>(chips.first).selected, isTrue);
+      expect(find.text("In the receipt's note"), findsOneWidget);
+      await dismissSnackbars(tester);
       Finder done = find.descendant(of: sheet, matching: find.text("Done"));
       await tester.ensureVisible(done);
       await settle(tester);
       await tester.tap(done);
       await settle(tester);
       expect(sheet, findsNothing);
-      expect(draft.items.map((i) => i.tagPks), [
-        ["t-road"],
-        <String>[],
-      ]);
+      expect(draft.tagPks, ["t-road"]);
+      expect(draft.items.map((i) => (i.note, i.tagPks.length)), [("", 0), ("", 0)]);
       expect(tester.takeException(), isNull);
     });
 
-    // Opens the editor of a composite whose first item has the tags "fuel" and "road trip" and whose
+    // Opens the editor of a composite whose first item has the tags "fuel" and "road_trip" and whose
     // second has "fuel", with the sheet of the first item when `sheet` is set.
     Future<CompositeDraft> openTagged(FinanceDatabase db, WidgetTester tester, {bool sheet = false}) async {
       await seedLabels(db, tester);
       CompositeDraft draft = await twoItems(db, tester);
       await dbRun(tester, () async {
-        await db.setTransactionTags(draft.items.first.transactionPk!, ["t-fuel", "t-road"]);
-        await db.setTransactionTags(draft.items.last.transactionPk!, ["t-fuel"]);
+        for (var (CompositeItemDraft item, String note, List<String> tags) in [
+          (draft.items.first, "#fuel #road_trip", ["t-fuel", "t-road"]),
+          (draft.items.last, "#fuel", ["t-fuel"]),
+        ]) {
+          await (db.update(db.transactions)..where((t) => t.transactionPk.equals(item.transactionPk!)))
+              .write(TransactionsCompanion(note: Value(note)));
+          await db.setTransactionTags(item.transactionPk!, tags);
+        }
       });
       draft = await dbRun(tester, () async => (await loadCompositeDraft(db, draft.compositePk!))!);
       phoneScreen(tester, height: 2400);
@@ -968,19 +1068,66 @@ void main() {
       return draft;
     }
 
-    testWidgets('a tag deleted elsewhere leaves every item, also one that alone has it', (tester) async {
+    for (NotesChoice choice in NotesChoice.values) {
+      testWidgets('a tag deleted elsewhere leaves every item, and a save does not make it again (${choice.name})',
+          (tester) async {
+        FinanceDatabase db = await openTestDatabase(tester);
+        CompositeDraft draft = await openTagged(db, tester);
+        List<Label> tags = await dbRun(tester, tagStore.getAll);
+        Label tag(String pk) => tags.firstWhere((label) => label.pk == pk);
+        // Runs in the page's own zone, as a delete from another page does.
+        unawaited(deleteLabel(db, LabelKind.tag, tag("t-fuel"), choice: choice)
+            .then((_) => deleteLabel(db, LabelKind.tag, tag("t-road"), choice: choice)));
+        await settle(tester);
+        await settle(tester);
+        expect(draft.items.map((i) => i.tagPks), [<String>[], <String>[]]);
+        expect(draft.items.map((i) => i.offWords), [
+          {"#fuel", "#road_trip"},
+          {"#fuel"},
+        ]);
+        expect(inRow(LabelKind.tag, "#fuel"), findsNothing);
+        await typeIn(
+          tester,
+          find.descendant(of: find.byType(TransactionNotesTextInput), matching: find.byType(TextField)),
+          "Mall run",
+        );
+        Finder save = find.byKey(const ValueKey("save-transaction"));
+        await tester.ensureVisible(save);
+        await settle(tester);
+        await tester.tap(save);
+        await settle(tester);
+        expect(find.byType(AddTransactionPage), findsNothing);
+        expect((await dbRun(tester, () => db.select(db.tags).get())).map((t) => t.tagPk), ["t-pebble"]);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('a tag deleted elsewhere is no change to ask about', (tester) async {
       FinanceDatabase db = await openTestDatabase(tester);
-      CompositeDraft draft = await openTagged(db, tester);
-      // Runs in the page's own zone, as a delete from another page does.
-      unawaited(tagStore.delete("t-fuel").then((_) => tagStore.delete("t-road")));
+      await openTagged(db, tester);
+      List<Label> tags = await dbRun(tester, tagStore.getAll);
+      unawaited(deleteLabel(db, LabelKind.tag, tags.firstWhere((label) => label.pk == "t-fuel")));
       await settle(tester);
       await settle(tester);
-      expect(draft.items.map((i) => i.tagPks), [<String>[], <String>[]]);
-      expect(inRow(LabelKind.tag, "#fuel"), findsNothing);
-      // The deletion is saved already, so leaving asks nothing.
       await tester.binding.handlePopRoute();
       await settle(tester);
       expect(find.byType(AddTransactionPage), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a tag renamed elsewhere is renamed in the notes of the open items', (tester) async {
+      FinanceDatabase db = await openTestDatabase(tester);
+      CompositeDraft draft = await openTagged(db, tester);
+      List<Label> tags = await dbRun(tester, tagStore.getAll);
+      unawaited(updateLabel(db, LabelKind.tag, tags.firstWhere((label) => label.pk == "t-fuel"),
+          const LabelChanges(name: "petrol")));
+      await settle(tester);
+      await settle(tester);
+      expect(draft.items.map((i) => i.note), ["#petrol #road_trip", "#petrol"]);
+      expect(draft.items.map((i) => i.tagPks), [
+        ["t-fuel", "t-road"],
+        ["t-fuel"],
+      ]);
       expect(tester.takeException(), isNull);
     });
 
@@ -993,15 +1140,13 @@ void main() {
       );
       await tester.ensureVisible(shared);
       await typeIn(tester, shared, "Mall run #kfc ");
-      await tester.tap(find.text("+ #kfc"));
-      await settle(tester);
-      String pk = draft.items.first.tagPks.last;
+      String pk = draft.tagPks.single;
       expect(draft.items.map((i) => i.tagPks), [
-        ["t-fuel", "t-road", pk],
-        ["t-fuel", pk],
+        ["t-fuel", "t-road"],
+        ["t-fuel"],
       ]);
       // What every item has shows on the page, and not on the rows of the items.
-      expect(inRow(LabelKind.tag, "#kfc"), findsOneWidget);
+      expect(chipsOfRow(tester, LabelKind.tag).where((name) => name == "kfc"), hasLength(1));
       expect(find.descendant(of: find.byType(UserTagChip), matching: find.text("#kfc")), findsNothing);
       expect(await dbRun(tester, () => db.select(db.tags).get()), hasLength(3));
       Finder save = find.byKey(const ValueKey("save-transaction"));
@@ -1026,9 +1171,7 @@ void main() {
       );
       await tester.ensureVisible(shared);
       await typeIn(tester, shared, "Mall run #kfc ");
-      await tester.tap(find.text("+ #kfc"));
-      await settle(tester);
-      String pk = draft.items.first.tagPks.last;
+      String pk = draft.tagPks.single;
       Future<Iterable<String>> stored() async => (await dbRun(tester, () => db.select(db.tags).get()))
           .where((t) => t.name == "kfc")
           .map((t) => t.tagPk);
@@ -1065,10 +1208,8 @@ void main() {
       );
       await tester.ensureVisible(shared);
       await typeIn(tester, shared, "Mall run #kfc ");
-      await tester.tap(find.text("+ #kfc"));
-      await settle(tester);
       late Label synced;
-      unawaited(tagStore.create("KFC").then((label) => synced = label));
+      unawaited(insertLabel(db, LabelKind.tag, tagStore.draft("KFC")).then((label) => synced = label));
       await settle(tester);
       Finder save = find.byKey(const ValueKey("save-transaction"));
       await tester.ensureVisible(save);
@@ -1101,7 +1242,7 @@ void main() {
       await tester.tap(done);
       await settle(tester);
       expect(draft.items.first.personPks, ["p-maria"]);
-      expect(draft.items.first.note, "@maria");
+      expect(draft.items.first.note, "#fuel #road_trip @maria");
       expect(tester.takeException(), isNull);
     });
 
@@ -1116,8 +1257,6 @@ void main() {
       Future<void> makeTag() async {
         await tester.ensureVisible(note);
         await typeIn(tester, note, "Zip broke #kfc ");
-        await tester.tap(find.descendant(of: sheet, matching: find.text("+ #kfc")));
-        await settle(tester);
         expect(find.descendant(of: sheet, matching: find.text("#kfc")), findsWidgets);
       }
 
@@ -1150,7 +1289,7 @@ void main() {
       await settle(tester);
       expect(
         await dbRun(tester, () => db.getTagPksOfTransaction(draft.items.first.transactionPk!)),
-        unorderedEquals(["t-fuel", "t-road", pk]),
+        [pk],
       );
       expect(await dbRun(tester, () => db.select(db.tags).get()), hasLength(4));
       expect(tester.takeException(), isNull);
@@ -1167,12 +1306,9 @@ void main() {
       await tester.showKeyboard(shared);
       await showKeyboard(tester, true);
       await typeIn(tester, shared, "Mall run @dan");
-      expect(draft.items.map((i) => i.personPks), [<String>[], <String>[]]);
+      expect(draft.personPks, isEmpty);
       await showKeyboard(tester, false);
-      expect(draft.items.map((i) => i.personPks), [
-        ["p-dan"],
-        ["p-dan"],
-      ]);
+      expect(draft.personPks, ["p-dan"]);
 
       await tester.ensureVisible(find.text("Jacket"));
       await settle(tester);
@@ -1190,9 +1326,10 @@ void main() {
       NoteLabels labels = tester
           .widget<NoteLabelRow>(find.descendant(of: sheet, matching: find.byType(NoteLabelRow)).first)
           .labels;
-      expect(labels.selectedPks(LabelKind.person), ["p-dan"]);
+      expect(labels.fixedPks(LabelKind.person), ["p-dan"]);
+      expect(labels.selectedPks(LabelKind.person), isEmpty);
       await showKeyboard(tester, false);
-      expect(labels.selectedPks(LabelKind.person), ["p-dan", "p-maria"]);
+      expect(labels.selectedPks(LabelKind.person), ["p-maria"]);
       expect(tester.takeException(), isNull);
     });
 

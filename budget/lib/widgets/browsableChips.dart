@@ -28,6 +28,7 @@ class BrowsableChips<T> extends StatefulWidget {
     this.getCustomBorderColor,
     this.getCustomSelectedColor,
     this.getAvatar,
+    this.getLabelIcon,
     this.getEndInfo,
     this.getSearchText,
     this.getGroup,
@@ -67,6 +68,8 @@ class BrowsableChips<T> extends StatefulWidget {
   final Color? Function(T item)? getCustomBorderColor;
   final Color? Function(T item)? getCustomSelectedColor;
   final Widget Function(T item)? getAvatar;
+  // A small icon before the text of a chip.
+  final IconData? Function(T item)? getLabelIcon;
   final String? Function(T item)? getEndInfo;
   final String Function(T item)? getSearchText;
   final String? Function(T item)? getGroup;
@@ -152,6 +155,7 @@ class _BrowsableChipsState<T> extends State<BrowsableChips<T>> {
       getCustomBorderColor: widget.getCustomBorderColor,
       getCustomSelectedColor: widget.getCustomSelectedColor,
       getAvatar: widget.getAvatar,
+      getLabelIcon: widget.getLabelIcon,
       onLongPress: widget.onLongPress,
       wrapped: widget.wrapped,
       padding: widget.padding,

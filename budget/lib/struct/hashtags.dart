@@ -1,24 +1,13 @@
-import 'package:budget/struct/merchantNames.dart';
 import 'package:budget/struct/textSearch.dart';
 
-// Reads `#tags` and `@people` from a transaction's note, matches them against the user's own tags
-// and people, keeps the selection and the dismissals of one transaction in step with the text, and
-// searches lists of names (docs/features/tags-and-people.md §6.1 to §6.3 and §6.6). Pure Dart.
-//
-// Every function takes the sigil (`#` or `@`) as an argument, and the matcher and the draft hold
-// the labels of one kind, so tags and people share all of it.
+// Reads the `#tags` and `@people` of a note, writes them into it, takes them out and renames them
+// (docs/features/tags-and-people.md §6.1 to §6.3), and searches lists of names (§6.6). Pure Dart.
 
 const String tagSigil = '#';
 const String personSigil = '@';
 
-// The most distinct tags or people one note can select. Later ones stay plain text.
-const int maxHashtagsPerNote = 20;
-
-// A token longer than this many characters is never offered for creation.
-const int maxCreatableTokenLength = 50;
-
-// The longest name `isValidLabelName` accepts. It equals NAME_LIMIT in `database/tables.dart`.
-const int labelNameLimit = 250;
+// The longest name that a new tag or person can have. A longer word in a note makes none.
+const int maxNewNameLength = 50;
 
 final RegExp _letterPattern = RegExp(r'^\p{L}$', unicode: true);
 final RegExp _markPattern = RegExp(r'^\p{M}$', unicode: true);
@@ -27,12 +16,12 @@ final RegExp _linkPattern = RegExp(
   r'(?:https?:\/\/|www\.)\S*',
   caseSensitive: false,
 );
-final RegExp _whitespaceRun = RegExp(r'\s+');
+final RegExp _possessive = RegExp("['’][sS]\$");
 
 // Characters that may stand right before a sigil. Whitespace and the start of the text count too.
 const String _sigilLeaders = '([{"\'“„«,;:';
 
-// Characters that join two word characters into one word: "e-mail", "don't".
+// Characters that join two word characters into one word: "e-mail", "O'Neil".
 const String _wordConnectors = "-'’";
 
 int _codePointAt(String text, int index) {
@@ -102,114 +91,16 @@ bool _isWhitespace(int codePoint) {
       codePoint == 0x3000;
 }
 
-// Returns the key of a name or a word (§6.2): lower case, `_` read as a space, runs of white space
-// collapsed and trimmed. A key has no sigil. Text that is already composed and text that is decomposed
-// differ here, and meet in the matcher's pass without diacritics.
-String foldKey(String text) {
-  return text
-      .toLowerCase()
-      .replaceAll('_', ' ')
-      .replaceAll(_whitespaceRun, ' ')
-      .trim();
-}
+// Returns the key of a name: two names are the same when their keys are equal (§6.2). It ignores case and
+// accents.
+String labelKey(String name) => foldForSearch(name).replaceAll('’', "'");
 
-// Returns the key without diacritics: "café" gives "cafe".
-String foldKeyWithoutDiacritics(String text) =>
-    foldDiacritics(foldKey(text)).toLowerCase();
-
-// Returns whether `name` can be the name of a tag or a person (§6.1): not empty after trimming, no
-// longer than `labelNameLimit`, and starting with a letter or a number of any script.
-bool isValidLabelName(String name) {
-  String trimmed = name.trim();
-  if (trimmed.isEmpty || trimmed.length > labelNameLimit) return false;
-  return _isLetterOrDigit(_codePointAt(trimmed, 0));
-}
-
-// Returns the name a word of a note gives: `_` read as a space, white space collapsed. The
-// spelling of the word is kept.
-String nameFromWord(String word) =>
-    word.replaceAll('_', ' ').replaceAll(_whitespaceRun, ' ').trim();
-
-// A `#word` or `@word` found in a note. `start` is the index of the sigil and `end` is the index
-// after the word, so `text.substring(start, end)` is the whole token.
-class HashtagToken {
-  const HashtagToken({
-    required this.start,
-    required this.end,
-    required this.sigil,
-    required this.word,
-  });
-
-  final int start;
-  final int end;
-  final String sigil;
-  final String word;
-
-  String get key => foldKey(word);
-
-  // The name a new tag or person made from this token would get.
-  String get name => nameFromWord(word);
-
-  // Whether the token may be offered as a new tag or person (§6.1). It needs a letter, so `#123`
-  // and `#2026` give none. A person's first character must be a letter too, so `@5pm` gives none.
-  bool get isCandidate {
-    if (word.length > maxCreatableTokenLength) return false;
-    if (!isValidLabelName(name)) return false;
-    bool hasLetter = false;
-    for (int i = 0; i < word.length;) {
-      int codePoint = _codePointAt(word, i);
-      if (_isLetter(codePoint)) {
-        hasLetter = true;
-        break;
-      }
-      i += _codePointLength(codePoint);
-    }
-    if (!hasLetter) return false;
-    if (sigil == personSigil && !_isLetter(_codePointAt(word, 0))) return false;
-    return true;
+// Returns the index after the characters of a word that starts at `start`, or `start` when none does.
+int _wordEnd(String text, int start) {
+  if (start >= text.length || !_isLetterOrDigit(_codePointAt(text, start))) {
+    return start;
   }
-
-  @override
-  String toString() => 'HashtagToken($start-$end $sigil$word)';
-}
-
-// Returns the tokens of `text` that begin with `sigil`, in order (§6.1).
-List<HashtagToken> findHashtags(String text, String sigil) {
-  List<HashtagToken> tokens = [];
-  if (!text.contains(sigil)) return tokens;
-  List<RegExpMatch> links = _linkPattern.allMatches(text).toList();
-  int index = text.indexOf(sigil);
-  while (index != -1) {
-    HashtagToken? token = _tokenAt(text, sigil, index, links);
-    if (token != null) {
-      tokens.add(token);
-      index = text.indexOf(sigil, token.end);
-    } else {
-      index = text.indexOf(sigil, index + sigil.length);
-    }
-  }
-  return tokens;
-}
-
-HashtagToken? _tokenAt(
-  String text,
-  String sigil,
-  int index,
-  List<RegExpMatch> links,
-) {
-  int? before = _codePointBefore(text, index);
-  if (before != null &&
-      !_isWhitespace(before) &&
-      !_sigilLeaders.contains(String.fromCharCode(before))) {
-    return null;
-  }
-  for (RegExpMatch link in links) {
-    if (index >= link.start && index < link.end) return null;
-  }
-  int wordStart = index + sigil.length;
-  if (wordStart >= text.length) return null;
-  if (!_isLetterOrDigit(_codePointAt(text, wordStart))) return null;
-  int end = wordStart;
+  int end = start;
   while (end < text.length) {
     int codePoint = _codePointAt(text, end);
     int length = _codePointLength(codePoint);
@@ -223,440 +114,245 @@ HashtagToken? _tokenAt(
       break;
     }
   }
-  return HashtagToken(
-    start: index,
-    end: end,
-    sigil: sigil,
-    word: text.substring(wordStart, end),
-  );
+  return end;
 }
 
-// A tag or a person as the matcher and the draft see it. `id` is the key of the row in the
-// database.
-class HashtagLabel {
-  const HashtagLabel({
-    required this.id,
-    required this.name,
-    this.archived = false,
-    this.order = 0,
-  });
-
-  final String id;
-  final String name;
-  final bool archived;
-  final int order;
-
-  String get key => foldKey(name);
-
-  @override
-  String toString() => 'HashtagLabel($id, $name)';
-}
-
-// A token that names an existing label. `start` and `end` span the whole match in the text, sigil
-// included, which is longer than the token when the name has spaces. `key` is the folded text of
-// the span without the sigil, and it is what dismissals store.
-class HashtagMatch {
-  const HashtagMatch({
-    required this.label,
+// A `#word` or `@word` of a note. `text.substring(start, end)` is the word with its sigil.
+class NoteWord {
+  const NoteWord({
     required this.start,
     required this.end,
-    required this.key,
+    required this.sigil,
+    required this.name,
   });
 
-  final HashtagLabel label;
   final int start;
   final int end;
-  final String key;
-}
+  final String sigil;
+  // The word as it is spelled, without the sigil.
+  final String name;
 
-int _byOrderThenId(HashtagLabel a, HashtagLabel b) {
-  int byOrder = a.order.compareTo(b.order);
-  if (byOrder != 0) return byOrder;
-  return a.id.compareTo(b.id);
-}
+  String get key => labelKey(name);
 
-// Returns the leading run of letters, marks and digits of `text` from `index`.
-String _firstRun(String text, int index) {
-  int end = index;
-  while (end < text.length) {
-    int codePoint = _codePointAt(text, end);
-    if (!(_isLetter(codePoint) || _isMark(codePoint) || _isDigit(codePoint))) {
-      break;
-    }
-    end += _codePointLength(codePoint);
-  }
-  return text.substring(index, end);
-}
+  bool names(String sigil, String key) => this.sigil == sigil && this.key == key;
 
-// Matches tokens against the labels of one kind (§6.2). Build one per change of the label list.
-class HashtagMatcher {
-  HashtagMatcher(Iterable<HashtagLabel> labels) {
-    for (HashtagLabel label in labels) {
-      String key = label.key;
-      if (key.isEmpty) continue;
-      _byKey.putIfAbsent(key, () => []).add(label);
-      _byStrippedKey
-          .putIfAbsent(foldKeyWithoutDiacritics(label.name), () => [])
-          .add(label);
-      int firstCodePoint = _codePointAt(key, 0);
-      if (_isLetterOrDigit(firstCodePoint)) {
-        _byFirstRun.putIfAbsent(_firstRun(key, 0), () => []).add(label);
-      }
-    }
-    for (List<HashtagLabel> group in _byKey.values) {
-      group.sort(_byOrderThenId);
-    }
-    for (List<HashtagLabel> group in _byFirstRun.values) {
-      group.sort((a, b) {
-        int byLength = b.key.length.compareTo(a.key.length);
-        if (byLength != 0) return byLength;
-        return _byOrderThenId(a, b);
-      });
-    }
-  }
-
-  final Map<String, List<HashtagLabel>> _byKey = {};
-  final Map<String, List<HashtagLabel>> _byStrippedKey = {};
-  final Map<String, List<HashtagLabel>> _byFirstRun = {};
-
-  bool get isEmpty => _byKey.isEmpty;
-
-  // Returns the label that `token` names in `text`, or null.
-  HashtagMatch? match(String text, HashtagToken token) {
-    int after = token.start + token.sigil.length;
-
-    // 1. Names with spaces: the longest key that the text spells, followed by the end of a word.
-    List<HashtagLabel>? bucket = _byFirstRun[foldKey(_firstRun(text, after))];
-    if (bucket != null) {
-      for (HashtagLabel label in bucket) {
-        int? end = _spellEnd(text, after, label.key);
-        if (end != null && !_continuesWord(text, end)) {
-          return HashtagMatch(
-            label: label,
-            start: token.start,
-            end: end,
-            key: foldKey(text.substring(after, end)),
-          );
-        }
-      }
-    }
-
-    // 2. The single word.
-    List<HashtagLabel>? exact = _byKey[token.key];
-    if (exact != null) {
-      return HashtagMatch(
-        label: exact.first,
-        start: token.start,
-        end: token.end,
-        key: token.key,
-      );
-    }
-
-    // 3. The word without diacritics, only when one label fits.
-    List<HashtagLabel>? stripped =
-        _byStrippedKey[foldKeyWithoutDiacritics(token.word)];
-    if (stripped != null && stripped.length == 1) {
-      return HashtagMatch(
-        label: stripped.first,
-        start: token.start,
-        end: token.end,
-        key: token.key,
-      );
-    }
-    return null;
-  }
-
-  // Returns the index after the text that spells `key` from `index`, or null when it does not. Words
-  // of the key are separated by a run of spaces or tabs, or by one `_`, in the text.
-  int? _spellEnd(String text, int index, String key) {
-    int position = index;
-    List<String> words = key.split(' ');
-    for (int w = 0; w < words.length; w++) {
-      if (w > 0) {
-        if (position >= text.length) return null;
-        int separator = _codePointAt(text, position);
-        if (separator == 0x5F) {
-          position += 1;
-        } else if (separator == 0x20 ||
-            separator == 0x09 ||
-            separator == 0xA0) {
-          while (position < text.length) {
-            int next = _codePointAt(text, position);
-            if (next != 0x20 && next != 0x09 && next != 0xA0) break;
-            position += 1;
-          }
-        } else {
-          return null;
-        }
-      }
-      String word = words[w];
-      StringBuffer folded = StringBuffer();
-      while (folded.length < word.length && position < text.length) {
-        int codePoint = _codePointAt(text, position);
-        folded.write(String.fromCharCode(codePoint).toLowerCase());
-        position += _codePointLength(codePoint);
-        if (!word.startsWith(folded.toString())) return null;
-      }
-      if (folded.toString() != word) return null;
-    }
-    return position;
-  }
-
-  // Whether the character at `index` goes on with the word that ends there.
-  bool _continuesWord(String text, int index) {
-    if (index >= text.length) return false;
-    int codePoint = _codePointAt(text, index);
-    if (_isWordCharacter(codePoint)) return true;
-    if (_wordConnectors.contains(String.fromCharCode(codePoint))) {
-      int next = index + _codePointLength(codePoint);
-      return next < text.length && _isWordCharacter(_codePointAt(text, next));
+  // Whether a new tag or person can be made from the word. It needs a letter, so `#123` and `#2026` make none. A
+  // person's first character must be a letter, so `@5pm` makes nobody.
+  bool get makesLabel {
+    if (name.length > maxNewNameLength) return false;
+    if (sigil == personSigil) return _isLetter(_codePointAt(name, 0));
+    for (int i = 0; i < name.length;) {
+      int codePoint = _codePointAt(name, i);
+      if (_isLetter(codePoint)) return true;
+      i += _codePointLength(codePoint);
     }
     return false;
   }
+
+  @override
+  String toString() => 'NoteWord($start-$end $sigil$name)';
 }
 
-enum HashtagSource { manual, text }
+bool startsWithLetterOrDigit(String text) => text.isNotEmpty && _isLetterOrDigit(_codePointAt(text, 0));
 
-// What a token in the note means right now.
-enum HashtagState {
-  // It names a label that is selected.
-  selected,
-  // It names a label that the user unselected on this transaction, and the text stays.
-  dismissed,
-  // It names an archived label. Nothing is selected until the user taps its chip.
-  archived,
-  // It names nothing, and a new label can be made from it.
-  create,
-  // Plain text: a number, a dismissed or over-the-cap word, or a word that cannot be a name.
-  plain,
+// Whether a sigil at `index` can start a word, going by the character before it.
+bool _followsLeader(String text, int index) {
+  int? before = _codePointBefore(text, index);
+  return before == null ||
+      _isWhitespace(before) ||
+      _sigilLeaders.contains(String.fromCharCode(before));
 }
 
-// One token of the note with what the draft made of it.
-class HashtagHit {
-  const HashtagHit({
-    required this.token,
-    required this.state,
-    required this.start,
-    required this.end,
-    required this.key,
-    this.label,
-  });
+bool _isInLink(List<RegExpMatch> links, int index) =>
+    links.any((link) => index >= link.start && index < link.end);
 
-  final HashtagToken token;
-  final HashtagState state;
+// Whether a sigil at `index` can start a word on its own: not inside a link, and not in the middle of another word.
+bool canStartNoteWord(String text, int index) =>
+    _followsLeader(text, index) && !_isInLink(_linkPattern.allMatches(text).toList(), index);
 
-  // The span to draw: the matched span when a label matched, else the token.
-  final int start;
-  final int end;
-  final String key;
-  final HashtagLabel? label;
+// Whether a text has a sigil. Without one it has no words, which costs less to find out than reading them.
+bool canHaveNoteWords(String text) => text.contains(tagSigil) || text.contains(personSigil);
+
+// Returns the words of `text` that begin with a sigil, in order (§6.1).
+List<NoteWord> findNoteWords(String text) {
+  List<NoteWord> words = [];
+  if (!canHaveNoteWords(text)) return words;
+  List<RegExpMatch> links = _linkPattern.allMatches(text).toList();
+  // The end of the last word. A sigil that follows directly starts a word too.
+  int last = -1;
+  for (int i = 0; i < text.length; i++) {
+    String sigil = text[i];
+    if (sigil != tagSigil && sigil != personSigil) continue;
+    if (i != last && !_followsLeader(text, i)) continue;
+    if (_isInLink(links, i)) continue;
+    int end = _wordEnd(text, i + 1);
+    if (end == i + 1) continue;
+    String name = text.substring(i + 1, end).replaceFirst(_possessive, '');
+    words.add(
+      NoteWord(start: i, end: i + 1 + name.length, sigil: sigil, name: name),
+    );
+    last = end;
+    i = end - 1;
+  }
+  return words;
 }
 
-// The state of the note after `HashtagDraft.reconcile`.
-class HashtagReadout {
-  const HashtagReadout(this.hits);
-
-  final List<HashtagHit> hits;
-
-  // The hits that the note offers as chips under it, one per key.
-  List<HashtagHit> get createChips => _distinct(HashtagState.create);
-  List<HashtagHit> get archivedChips => _distinct(HashtagState.archived);
-  List<HashtagHit> get dismissedChips => _distinct(HashtagState.dismissed);
-
-  List<HashtagHit> _distinct(HashtagState state) {
-    Set<String> seen = {};
-    List<HashtagHit> out = [];
-    for (HashtagHit hit in hits) {
-      if (hit.state == state && seen.add(hit.key)) out.add(hit);
-    }
-    return out;
-  }
+// Whether `name` can be typed after a sigil and is read back whole.
+bool isTypableName(String name) {
+  List<NoteWord> words = findNoteWords(tagSigil + name);
+  return words.length == 1 && words.single.start == 0 && words.single.name == name;
 }
 
-// The selection of one kind on one transaction, kept in step with the note (§6.3).
-class HashtagDraft {
-  HashtagDraft({
-    required this.sigil,
-    required HashtagMatcher matcher,
-    Iterable<String> selectedIds = const [],
-    Iterable<String> dismissedKeys = const [],
-  }) : _matcher = matcher,
-       _dismissed = {...dismissedKeys} {
-    for (String id in selectedIds) {
-      _selected.add(id);
-      _source[id] = HashtagSource.manual;
+// Returns the spelling that a name from old data gets when it can't be typed: a `_` for each run of characters that
+// a name can't have. Returns an empty text when nothing of the name is left.
+String typableName(String name) {
+  if (isTypableName(name)) return name;
+  String source = name.trim();
+  StringBuffer out = StringBuffer();
+  bool gap = false;
+  for (int i = 0; i < source.length;) {
+    int codePoint = _codePointAt(source, i);
+    int length = _codePointLength(codePoint);
+    int next = i + length;
+    bool joins = _wordConnectors.contains(String.fromCharCode(codePoint)) &&
+        i > 0 &&
+        _isWordCharacter(_codePointBefore(source, i)!) &&
+        next < source.length &&
+        _isWordCharacter(_codePointAt(source, next));
+    if (out.isEmpty ? _isLetterOrDigit(codePoint) : _isWordCharacter(codePoint) || joins) {
+      if (gap && out.isNotEmpty && !out.toString().endsWith('_') && codePoint != 0x5F) out.write('_');
+      gap = false;
+      out.write(source.substring(i, next));
+    } else {
+      gap = true;
     }
+    i = next;
   }
-
-  final String sigil;
-  HashtagMatcher _matcher;
-  final List<String> _selected = [];
-  final Map<String, HashtagSource> _source = {};
-  final Set<String> _dismissed;
-  HashtagReadout _readout = const HashtagReadout([]);
-
-  // The selected ids in the order they were selected.
-  List<String> get selectedIds => List.unmodifiable(_selected);
-
-  // The folded token keys the user dismissed on this transaction.
-  Set<String> get dismissedKeys => Set.unmodifiable(_dismissed);
-
-  HashtagReadout get readout => _readout;
-
-  HashtagSource? sourceOf(String id) => _source[id];
-
-  bool isSelected(String id) => _selected.contains(id);
-
-  // Replaces the matcher after the list of labels changed.
-  void updateMatcher(HashtagMatcher matcher) {
-    _matcher = matcher;
+  String typable = out.toString();
+  // A `'s` at the end is no part of a word, so it loses its apostrophe.
+  while (_possessive.hasMatch(typable)) {
+    typable = typable.replaceRange(typable.length - 2, typable.length - 1, '');
   }
-
-  // Reads `text`, selects and unselects labels from the tokens, and returns what each token means.
-  // The token under `caret` is not applied, so `#k` on the way to `#kfc` selects nothing. With
-  // `applyText` false it only reads, which opening a saved transaction uses.
-  HashtagReadout reconcile(String text, {int? caret, bool applyText = true}) {
-    List<_Resolved> resolved = [];
-    for (HashtagToken token in findHashtags(text, sigil)) {
-      HashtagMatch? match = _matcher.match(text, token);
-      int start = match?.start ?? token.start;
-      int end = match?.end ?? token.end;
-      bool underCaret = caret != null && caret >= start && caret <= end;
-      resolved.add(
-        _Resolved(token, match, match?.key ?? token.key, underCaret),
-      );
-    }
-
-    // A dismissal ends with the text it belongs to.
-    _dismissed.retainAll(resolved.map((r) => r.key).toSet());
-
-    Set<String> applied = {};
-    Set<String> present = {};
-    List<HashtagHit> hits = [];
-    for (_Resolved r in resolved) {
-      HashtagLabel? label = r.match?.label;
-      int start = r.match?.start ?? r.token.start;
-      int end = r.match?.end ?? r.token.end;
-      HashtagState state;
-      if (label != null) {
-        present.add(label.id);
-        if (_dismissed.contains(r.key)) {
-          state = label.archived ? HashtagState.plain : HashtagState.dismissed;
-        } else if (_selected.contains(label.id)) {
-          state = HashtagState.selected;
-          if (!r.underCaret) applied.add(label.id);
-        } else if (r.underCaret) {
-          state = HashtagState.plain;
-        } else if (label.archived) {
-          state = HashtagState.archived;
-        } else if (applyText && applied.length < maxHashtagsPerNote) {
-          _selected.add(label.id);
-          _source[label.id] = HashtagSource.text;
-          applied.add(label.id);
-          state = HashtagState.selected;
-        } else {
-          state = HashtagState.plain;
-        }
-      } else if (!r.underCaret &&
-          r.token.isCandidate &&
-          !_dismissed.contains(r.key)) {
-        state = HashtagState.create;
-      } else {
-        state = HashtagState.plain;
-      }
-      hits.add(
-        HashtagHit(
-          token: r.token,
-          state: state,
-          start: start,
-          end: end,
-          key: r.key,
-          label: label,
-        ),
-      );
-    }
-
-    // A label that the text selected leaves when its words are gone.
-    if (applyText) {
-      for (String id in List<String>.of(_selected)) {
-        if (_source[id] == HashtagSource.text && !present.contains(id)) {
-          _selected.remove(id);
-          _source.remove(id);
-        }
-      }
-    }
-    _readout = HashtagReadout(hits);
-    return _readout;
-  }
-
-  // Selects `id` by a tap. It overrides a dismissal of the words that name it.
-  void select(String id) {
-    if (!_selected.contains(id)) _selected.add(id);
-    _source[id] = HashtagSource.manual;
-    for (HashtagHit hit in _readout.hits) {
-      if (hit.label?.id == id) _dismissed.remove(hit.key);
-    }
-  }
-
-  // Unselects `id` by a tap. When the note has words that name it, they are dismissed so the
-  // text does not select it again.
-  void unselect(String id) {
-    for (HashtagHit hit in _readout.hits) {
-      if (hit.label?.id == id && !hit.label!.archived) _dismissed.add(hit.key);
-    }
-    _selected.remove(id);
-    _source.remove(id);
-  }
-
-  // Unselects everything, dismissing the words of the note that named a label.
-  void clear() {
-    for (String id in List<String>.of(_selected)) {
-      unselect(id);
-    }
-  }
-
-  // Selects the label made from the words of a create chip. It leaves the selection with them.
-  void selectFromText(String id) {
-    select(id);
-    _source[id] = HashtagSource.text;
-  }
-
-  // Takes `id` out of the selection without dismissing the words that name it.
-  void drop(String id) {
-    _selected.remove(id);
-    _source.remove(id);
-  }
-
-  // Dismisses the words of `text` that name the deleted labels `ids`, so they neither offer to create the
-  // label again nor select one with a shorter name, as "#road trip" would select "road". `matcher` is
-  // the one without those labels, and replaces the old one.
-  void dismissDeleted(Set<String> ids, HashtagMatcher matcher, String text) {
-    Set<int> starts = {
-      for (HashtagHit hit in reconcile(text, applyText: false).hits)
-        if (ids.contains(hit.label?.id)) hit.start,
-    };
-    _matcher = matcher;
-    for (HashtagHit hit in reconcile(text, applyText: false).hits) {
-      bool offers = hit.label == null
-          ? hit.token.isCandidate
-          : !_selected.contains(hit.label!.id);
-      if (starts.contains(hit.start) && offers) _dismissed.add(hit.key);
-    }
-  }
-
-  // Dismisses a create chip: the words stay and no label is offered for them.
-  void dismissKey(String key) {
-    _dismissed.add(key);
-  }
+  return typable;
 }
 
-class _Resolved {
-  const _Resolved(this.token, this.match, this.key, this.underCaret);
+// Returns `note` with the word at its end, or null when that makes it longer than `limit`. A note that has the word
+// already stays as it is.
+String? withNoteWord(String note, String sigil, String name, {required int limit}) {
+  String key = labelKey(name);
+  if (findNoteWords(note).any((word) => word.names(sigil, key))) return note;
+  bool separated = note.isEmpty || _isWhitespace(_codePointBefore(note, note.length)!);
+  String next = "$note${separated ? "" : " "}$sigil$name";
+  return next.length > limit ? null : next;
+}
 
-  final HashtagToken token;
-  final HashtagMatch? match;
-  final String key;
-  final bool underCaret;
+// Returns `note` with `name` in place of every word with the key `key`. Nothing around the words changes.
+String withNoteWordRenamed(String note, String sigil, String key, String name) {
+  for (NoteWord word in findNoteWords(note).reversed) {
+    if (word.names(sigil, key)) note = note.replaceRange(word.start + 1, word.end, name);
+  }
+  return note;
+}
+
+const String _openers = '([{"“„«\'';
+const String _closers = ')]}"””»\'';
+const String _spacedSeparators = '-–—/|·+&';
+final RegExp _content = RegExp(r'[\p{L}\p{N}\p{S}\p{M}#@]', unicode: true);
+
+bool _isBlank(String char) => char == ' ' || char == '\t' || char == '\u00A0';
+
+// Returns `text` without the word from `start` to `end`, and without what only the word held together (§6.3): brackets
+// around it, its separator in a list, its line, and the space beside it.
+String _withoutSpan(String text, int start, int end) {
+  // Outside the text and at the end of a line this gives a newline.
+  String at(int i) => i < 0 || i >= text.length ? '\n' : text[i];
+  if (_possessive.hasMatch(at(end) + at(end + 1)) &&
+      (end + 2 >= text.length || !_isWordCharacter(_codePointAt(text, end + 2)))) {
+    end += 2;
+  }
+  for (int pair = _openers.indexOf(at(start - 1));
+      pair >= 0 && at(end) == _closers[pair];
+      pair = _openers.indexOf(at(start - 1))) {
+    start--;
+    end++;
+  }
+  int left = start;
+  int right = end;
+  while (_isBlank(at(left - 1))) left--;
+  while (_isBlank(at(right))) right++;
+
+  int lineStart = left == 0 ? 0 : text.lastIndexOf('\n', left - 1) + 1;
+  int lineEnd = text.indexOf('\n', right);
+  if (lineEnd < 0) lineEnd = text.length;
+  if (!_content.hasMatch(text.substring(lineStart, start)) &&
+      !_content.hasMatch(text.substring(end, lineEnd))) {
+    // Nothing but punctuation is left on the line.
+    return lineStart > 0
+        ? text.replaceRange(lineStart - 1, lineEnd, '')
+        : text.replaceRange(0, lineEnd < text.length ? lineEnd + 1 : lineEnd, '');
+  }
+
+  String before = at(left - 1);
+  String after = at(right);
+  // A comma or a semicolon separates. A dash, a slash, a dot or a bar does when it has spaces around it.
+  bool separatorBefore = ',;'.contains(before) ||
+      left < start && _spacedSeparators.contains(before) && _isBlank(at(left - 2));
+  bool separatorAfter = ',;'.contains(after) ||
+      right > end && _spacedSeparators.contains(after) && _isBlank(at(right + 1));
+  bool isFirst = before == '\n' || before == ':' || _openers.contains(before);
+  bool isLast = after == '\n' || '.!?'.contains(after) || _closers.contains(after);
+  if ((separatorAfter && (isFirst || separatorBefore)) ||
+      (after == ':' && isFirst && before != ':')) {
+    int next = right + 1;
+    while (_isBlank(at(next))) next++;
+    return text.replaceRange(start, next, '');
+  }
+  if (separatorBefore && isLast) {
+    int cut = left - 1;
+    while (_isBlank(at(cut - 1))) cut--;
+    return text.replaceRange(cut, right, '');
+  }
+  // The space before the word stays when something else follows directly.
+  bool endsThere = _isBlank(at(end)) ||
+      at(end) == '\n' ||
+      ',;:.!?'.contains(at(end)) ||
+      _closers.contains(at(end));
+  if (!endsThere) return text.replaceRange(start, end, '');
+  // At the start of a line or of a bracket, the space after the word goes.
+  if (before == '\n' || _openers.contains(before)) return text.replaceRange(start, right, '');
+  return text.replaceRange(left, end, '');
+}
+
+String _wordsKey(Iterable<NoteWord> words) =>
+    ([for (NoteWord word in words) word.sigil + word.key]..sort()).join(' ');
+
+// Returns `note` without the words that have the key `key`, except the ones that `keep` returns true for. The other
+// words of the note stay the same words. A word that can't go without changing another one stays.
+String withoutNoteWord(
+  String note,
+  String sigil,
+  String key, {
+  bool Function(NoteWord word)? keep,
+}) {
+  List<NoteWord> words = findNoteWords(note);
+  // From the end, so that the positions of the words before stay right.
+  for (NoteWord word in words.reversed.toList()) {
+    if (!word.names(sigil, key) || keep?.call(word) == true) continue;
+    String wanted = _wordsKey([for (NoteWord other in words) if (other != word) other]);
+    String? next = [
+      _withoutSpan(note, word.start, word.end),
+      // Tidying up can bring two texts together that then read as another word. The word goes alone in that case.
+      note.replaceRange(word.start, word.end, ''),
+      note.replaceRange(word.start, word.end, ' '),
+      // The word begins a link, as in "#www.shop.example". The link stays whole.
+      note.replaceRange(word.start, word.start + 1, ''),
+      note.replaceRange(word.start, word.start + 1, ' '),
+    ].where((text) => _wordsKey(findNoteWords(text)) == wanted).firstOrNull;
+    if (next == null) continue;
+    words.remove(word);
+    note = next;
+  }
+  return note;
 }
 
 // One result of `searchItems`: the item, its score, and the span of the item's text to highlight.

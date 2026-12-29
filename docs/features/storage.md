@@ -144,7 +144,7 @@ class RowVersions extends Table {
   they don't replace the ones that the user renamed. Such a write doesn't bring back a deleted row either.
 - **Deletions** come from `delete_logs`. A row that goes without a log, with its parent, gets its tombstone from a
   trigger on the deletion. A duplicate title, which each device removes by itself, gets none.
-- **Tags, people and dismissed hashtags** travel with their transaction. The app saves the transaction with
+- **Links to tags and people and turned-off words** travel with their transaction. The app saves the transaction with
   them.
 - **Merging** turns the triggers off inside its transaction and stores the version that it received. A
   merged row is no change of this device.
@@ -561,7 +561,7 @@ class NamedFiles extends Table {
 - **A row stays** when its links, its import or its external account are deleted, because another note or a restored backup
   can name it. Only the reset of a damaged database removes the rows, and it leaves the files in the storage.
 - **The note** holds `https://cashcaval.cvjd.me/file#<filePk>`, 57 characters. The part after `#` never
-  reaches a server. A note holds at most 500 characters, and a Drive link takes 83. The app shows the file's name from the
+  reaches a server. A note holds at most 2,000 characters, and a Drive link takes 83. The app shows the file's name from the
   row, in the note's field, the rows below it and the note of a list. The link also opens the file from another app or a
   browser, in the Android app or in the web app.
 - **Adding a file** needs a storage. Without one, the app asks for it first (ST-13). The import of a statement doesn't ask:

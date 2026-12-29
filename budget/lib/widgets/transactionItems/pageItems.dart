@@ -4,6 +4,7 @@ import 'package:budget/pages/sharedFiles/filesToAttach.dart';
 import 'package:budget/struct/ai/aiSettings.dart' show AiFeature, showsAiFeature;
 import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
+import 'package:budget/struct/labelNotes.dart' show machineWordsOf;
 import 'package:budget/struct/labels.dart';
 import 'package:budget/struct/noteLabels.dart';
 import 'package:budget/struct/receiptPhotos.dart';
@@ -56,7 +57,6 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
   bool get receiptScanned => _receipt != null;
   // While a scan runs, the draft waits for the receipt and doesn't follow the page.
   bool _scanning = false;
-  bool _labelsFromNote = false;
   final GlobalKey _boxKey = GlobalKey();
 
   // The state of the items as the page opened with them, for telling whether there is anything to discard. Null when the
@@ -85,37 +85,39 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
   TransactionCategory? get shownCategory;
   TransactionCategory? get shownSubCategory;
   TextEditingController get noteController;
-  // Takes the fields of the transaction that the items leave when they are merged, but for the note.
+  // Takes the fields of the transaction that the items leave when they are merged, but for the note and its labels.
   void showMerged(MergedItems merged);
 
-  // The items have the labels of the note, as long as there is a box.
+  // The items hold the labels of their own notes, as long as there is a box.
   late final LabelHolder itemLabels = LabelHolder(
-    has: (pk) => items != null && draftHasLabel(items!.draft, pk),
-    drop: (pk) {
-      if (items == null || !mounted) return;
-      // A deletion already took it off the saved items, so leaving doesn't ask about it.
+    has: (pk) => items != null && itemsHaveLabel(items!.draft, pk),
+    replace: (old, now) {
+      if (!mounted) return;
+      if (_merged?.items.draft case CompositeDraft merged) replaceLabel(merged, old, now);
+      if (items == null) return;
+      // The saved notes changed with it already, so leaving doesn't ask about it.
       bool unchanged = draftSignature(items!.draft) == _openedItems;
-      setState(() => dropDeletedLabel(items!.draft, pk));
+      setState(() => replaceLabel(items!.draft, old, now));
       if (unchanged) _openedItems = draftSignature(items!.draft);
     },
   );
 
-  // Puts the tags and people of the page on every item, after a tap or a word of the note changed them.
+  // Gives the whole transaction the tags and people that the note of the page names, after a tap or a word changed them.
   void labelsChanged() {
     if (items == null || !mounted) return;
-    _labelsFromNote = true;
-    items!.setLabels(
-      tagPks: noteLabels.selectedPks(LabelKind.tag),
-      personPks: noteLabels.selectedPks(LabelKind.person),
-    );
-    _labelsFromNote = false;
+    _setLabels(items!);
+    items!.labelsChanged();
   }
+
+  void _setLabels(TransactionItems items) => items.setLabels(
+        tagPks: noteLabels.selectedPks(LabelKind.tag),
+        personPks: noteLabels.selectedPks(LabelKind.person),
+        offWords: noteLabels.offWords,
+      );
 
   void _itemsChanged() {
     if (items == null || !mounted) return;
     showItems(items!);
-    if (_labelsFromNote) return;
-    noteLabels.showSelection(tagPks: items!.tagPks, personPks: items!.personPks);
     noteLabels.unsaved.dropUnheld();
   }
 
@@ -137,11 +139,14 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
     if (items != null && !_scanning) _pageTo(items!);
   }
 
-  void _pageTo(TransactionItems items) => items.takePage(
-        createTransaction(),
-        category: chosenCategory,
-        currency: selectedCurrency,
-      );
+  void _pageTo(TransactionItems items) {
+    items.takePage(
+      createTransaction(),
+      category: chosenCategory,
+      currency: selectedCurrency,
+    );
+    if (noteLabels.loaded) _setLabels(items);
+  }
 
   TransactionItems _split() {
     TransactionItems split = TransactionItems.split(
@@ -188,7 +193,9 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
       return;
     }
     _merged = null;
-    if (noteController.text == merged.noteAfter) noteController.text = merged.noteBefore;
+    if (noteController.text == merged.noteAfter) {
+      noteLabels.replaceNote(merged.noteBefore, offWords: merged.items.draft.offWords);
+    }
     _open(merged.items);
     _itemsChanged();
   }
@@ -205,16 +212,28 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
     TransactionItems merging = items!;
     String note = noteController.text;
     MergeChoice? choice = await openMergeItemsSheet(context, merging,
-        category: shownCategory, subCategory: shownSubCategory, note: note);
+        category: shownCategory,
+        subCategory: shownSubCategory,
+        note: note,
+        roomForWords: noteLabels.lengthOfWords(merging.merged.tagPks, merging.merged.personPks));
     if (choice == null || !mounted) return;
     MergedItems merged = merging.merged;
     merging.removeListener(_itemsChanged);
     setState(() => items = null);
     setCategory(choice.category, choice.subCategory);
     showMerged(merged);
-    noteController.text = choice.note;
-    noteLabels.showSelection(tagPks: merged.tagPks, personPks: merged.personPks);
-    _merged = (items: merging, noteBefore: note, noteAfter: choice.note);
+    // The words that count in the notes of the items count on, and the ones in the names of the items make no tags.
+    noteLabels.replaceNote(
+      choice.note,
+      offWords: machineWordsOf(choice.note).difference({
+        ...machineWordsOf(note).difference(merging.draft.offWords),
+        for (CompositeItemDraft item in merging.draft.items)
+          ...machineWordsOf(item.note).difference(item.offWords),
+      }),
+      tagPks: merged.tagPks,
+      personPks: merged.personPks,
+    );
+    _merged = (items: merging, noteBefore: note, noteAfter: noteController.text);
   }
 
   // The items of a saved transaction that has none on the page anymore. The next save turns their rows into a plain one.

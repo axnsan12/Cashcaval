@@ -81,6 +81,15 @@ final SyncChoice _compositeCategoryChoice = SyncChoice(
   appliesTo: (newer, _) => newer["category_fk"] == null,
 );
 
+// The words of a receipt's note that are turned off. A version with the column stores a list, also an empty one, so null
+// comes from an older version, which doesn't say that a word counts again. Words that are gone from the note are
+// forgotten by tidyLabels, which runs after every merge.
+final SyncChoice _dismissedWordsChoice = SyncChoice(
+  const ["dismissed_hashtags"],
+  isMade: (row) => (row["dismissed_hashtags"] ?? "[]") != "[]",
+  appliesTo: (newer, _) => newer["dismissed_hashtags"] == null,
+);
+
 // The original amount of a transaction in another currency. The app writes the amount and its rate together, and
 // takes both off together, so a newer row that still has the user's rate in the original currency comes from a
 // version without the columns. repairTransactionCurrencies, which runs after every merge, brings them in line
@@ -225,7 +234,7 @@ final List<SyncedTable> syncedTables = [
     "composite_transactions",
     "composite_pk",
     DeleteLogType.CompositeTransaction.index,
-    choices: [_compositeCategoryChoice],
+    choices: [_compositeCategoryChoice, _dismissedWordsChoice],
   ),
   // External accounts. Unlinking an account or removing a source writes one delete log; the rows below
   // go with it through their parents.

@@ -40,7 +40,7 @@ Cashcaval asks for it.
 | `currency` | The currency that `amount` was paid in, such as `EUR`, when it isn't the account's. A code that Cashcaval doesn't have is an error |
 | `accountAmount` | What the account was charged for a payment in another currency. Without it, the account's amount is an estimate at the rate of the day |
 | `title` or `name` | Title |
-| `note` or `notes` | Note |
+| `note` or `notes` | Note. Its `#words` and `@words` are the transaction's tags and people, and make new ones. `#` is `%23` in a link |
 | `date` or `dateCreated` | Date and time |
 | `category` or `categoryPk` | Main category, by name or key |
 | `subcategory` or `subcategoryPk` | Subcategory; alone, it also picks its main category. `none` or `-` means no subcategory |

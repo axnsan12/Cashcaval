@@ -1,10 +1,8 @@
 # Tags and People
 
 How Cashcaval's tags and people work: they stand in the notes of the transactions as `#tag` and `@person`, and they
-are picked from long lists or typed. Status: the browsable lists (§4.8), the pages, the filters and the chips in lists
-(§4.6) are built. **Designed, not built yet:** everything that follows from "the note is the truth" (§1), which are §4.1 to
-§4.5, §4.7, §4.9, §5, §6.1 to §6.4 and §7. Version 7.3.0 still works as §3 describes. Not planned for now: a setting that
-hides People (§12, question 8), and subcategories nested under their category in the category sheet (TP-36, §4.8).
+are picked from long lists or typed. Status: built. Not planned for now: a setting that hides People (§12, question 8), and
+subcategories nested under their category in the category sheet (TP-36, §4.8).
 
 - Mockups: [mockups/tags-and-people.html](mockups/tags-and-people.html). Screens are cited as
   **TP-nn**.
@@ -52,7 +50,7 @@ From that follow:
 5. The user taps the chip "#lisbon" off that a tap had put there. The word leaves the note.
 6. A user updates the app. Home shows a card: 14 tags and 6 people created, 231 transactions tagged. They tap OK.
 7. A user reinstalls the app, connects their storage and imports the same old backup again. Every tag is there once.
-8. A user renames the tag "lisbon" to "portugal". The app says that 31 transactions have `#lisbon` in their notes. With
+8. A user renames the tag "lisbon" to "portugal". The app says that `#lisbon` is in 31 notes. With
    Edit Notes, the notes say `#portugal`. With Unlink, they keep `#lisbon` as plain text and lose the tag. With Cancel,
    the tag keeps its name.
 9. A user selects 12 transactions, opens Edit › Tags, ticks "work" and applies. `#work` stands in the 12 notes.
@@ -63,6 +61,9 @@ From that follow:
 12. A user who exports to Cashew finds the `#` and `@` words in the notes.
 
 ## 3. Version 7.3.0 and older
+
+Databases, backups and devices from these versions keep arriving, so the rules for reading old notes (§6.4) and the sync
+(§7) start from how they worked:
 
 - A link between a transaction and a tag stood on its own. The note could name the tag or not, and a setting, "Tags and
   people in the note", decided whether a tap wrote the name.
@@ -296,8 +297,8 @@ People behave as tags do, with `@`:
   and - only", and a first character that isn't a letter or a number with "A name starts with a letter or a number".
 - A name that another tag has (§6.2) is refused with "A tag with this name already exists".
 
-**Renaming** (TP-46). When notes have the word, saving a new name asks "Rename #lisbon to #portugal?" and says how many
-transactions have it:
+**Renaming** (TP-46). When notes have the word, saving a new name asks "Rename tag?" and says how many notes have it.
+The note of a receipt counts once, while "Used by" in the editor counts the items:
 
 - **Edit Notes** writes the new word in place of every word of the tag, in all of these notes.
 - **Unlink** leaves the notes alone. The old words are turned off there (§4.3), and the renamed tag starts without these
@@ -308,7 +309,7 @@ A change of only the case or the accents of a name asks nothing and leaves the n
 the tag. Neither does the first name of a tag that no note has. From a transaction page, the answer counts for the note
 that is open there too.
 
-**Deleting** (TP-47) asks "Delete #lisbon?" in the same way:
+**Deleting** (TP-47) asks "Delete tag?" in the same way:
 
 - **Edit Notes** takes the word out of the notes, as turning its chip off does.
 - **Unlink** leaves the notes alone and turns the words off there.
@@ -358,13 +359,13 @@ reviewed. §6.4 has the steps. In short:
 - Every `#word` and `@word` that counts (§6.1) becomes a tag or a person, also one that is used once, and its transactions
   get it. Words that a user had declined stay off.
 - Tags that a transaction has without the word get the word, at the end of the note.
-- Names with spaces or other characters that a name can't have get a spelling that can be typed: "road trip" becomes
-  "road_trip", in the notes too.
+- Names with spaces, emojis or other characters that a name can't have get a spelling that can be typed: "road trip"
+  becomes "road_trip" and "Beach 🏖" becomes "Beach", in the notes too.
 - Tags that have the same name become one.
 
 **The card** (TP-42) then stands on top of Home, in the look of "Rates by Date", until OK is tapped. It has one line for
 each thing that happened, a label and a number: tags created, people created, transactions tagged, notes that got a missing
-word, duplicates merged. A line without a number is left out, and so is the card when nothing happened. "Tags" and "People"
+word, names changed, duplicates merged. A line without a number is left out, and so is the card when nothing happened. "Tags" and "People"
 in its text open the two pages.
 
 **When it runs:**
@@ -593,22 +594,29 @@ counts, deletions and filters cheap. `DeleteLogType.Person` is 26. No hit counte
 
 ### 5.3 One place that writes
 
-`struct/labelNotes.dart` holds the two functions that every path goes through, so that no path can break the rule of §1:
+`struct/labelNotes.dart` holds the functions that every path goes through, so that no path can break the rule of §1. Each
+reads notes as `EntryNotes`: one transaction, or a receipt with all of its items.
 
-- `writeNote(db, transactionPk, note, off)` stores a note, reads its words, creates what is missing, and writes the links
-  and the turned-off words, in one database transaction.
-- `noteWithLabels(note, labels)` returns the note with the words of the labels that it lacks at its end, and the labels
-  that there was no room for.
+- `linkNotes` reads the notes of transactions that were just saved, creates the tags and people that they name, and writes
+  the links.
+- `linkPageNote` writes the links for a page that knows the tags of its note (§6.3).
+- `settleSavedNotes` does the same as `linkNotes` for a caller that also knows which tags the transactions are to have: their words go
+  into the notes first.
+- `keepLinksInNotes` writes the words of the tags that transactions have, for items that leave a receipt.
+- `turnOffNotes` turns off every word of a text from a machine.
+- `updateLabel`, `deleteLabel` and `changeLabelsOf` change the notes of §4.5 and §4.9.
 
-`AllTags` and `AllPeople` stay the providers of the lists (`WatchAllTags`, `WatchAllPeople`). `setTransactionTags` and
-`setTransactionPeople` become private to the database layer.
+The add and edit page saves through `NoteLabels` (§6.3). `test/label_notes_test.dart` checks that nothing else in the source
+writes the links or the turned-off words. `AllTags` and `AllPeople` are the providers of the lists (`WatchAllTags`,
+`WatchAllPeople`).
 
 | Path | What it does |
 |---|---|
 | Add and edit page, item sheet | saves the note of the page |
 | Splitting a transaction into items | the note becomes the receipt's note, so its tags count for every item |
 | Merging items, or a receipt of which one item is left | the merged note gets the words of all items that it lacks |
-| Duplicate, and the next date of a repeating transaction | copies the note and what is turned off (`copyTransactionLabels`) |
+| Duplicate, and the next date of a repeating transaction | copies the note and what is turned off (`copyTransactionLabels`), for a receipt with those of the receipt and of each item |
+| Restoring a deleted transaction | its note comes back, with the words that were turned off in it. A word that names nothing is turned off too. An item whose receipt is gone gets the words of the tags that it had by the receipt's note |
 | A refund or another entry made from a purchase with its tags | starts with an empty note and gets the words |
 | Set Note, Tags and People of a selection | §4.9 |
 | CSV import, links that add a transaction | the words of the note, by the switch of the import |
@@ -620,13 +628,12 @@ counts, deletions and filters cheap. `DeleteLogType.Person` is 26. No hit counte
 
 ## 6. Algorithms
 
-Pure Dart in `lib/struct/hashtags.dart` (words, names, search, the draft) and `lib/struct/labelNotes.dart` (writing notes,
-reading old ones). Written for both kinds.
+Pure Dart in `struct/hashtags.dart` (words, names, search). The draft of a page is in `struct/noteLabels.dart`, writing saved
+notes in `struct/labelNotes.dart`, and reading old ones in `struct/tidyLabels.dart`. All of it is written for both kinds.
 
 ### 6.1 Finding words, and names
 
-`findHashtags(String text, String sigil)` returns the words in order, each with its start, its end and the text after the
-sigil.
+`findNoteWords(text)` returns the words in order, each with its sigil, its start, its end and its name.
 
 A sigil at position `i` starts a word when:
 
@@ -642,16 +649,17 @@ while `@O'Neil` names "O'Neil".
 
 **A name follows the same rule**: a letter or digit first, then the characters of a word, at most 50 of them, and no
 `'s` at the end. So every name
-can be typed, and reading `#name` always gives back the name. `isValidLabelName` is the single check of every way a name is
+can be typed, and reading `#name` always gives back the name. `labelNameProblem` is the single check of every way a name is
 made or changed. Existing names of up to 250 characters stay valid.
 
 **What makes a new tag** needs at least one letter and at most 50 characters, and for `@` the first character must be a
 letter: `#123`, `#2026` and `@5pm` make nothing. A word of digits still names an existing tag of exactly that name.
 
 **Respelling a name** that breaks the rule (`typableName`), for old data and for spaces typed in the editor: every run of
-characters that a name can't have becomes one `_`, and a `_` at the start or the end goes. "road trip" gives "road_trip",
-"Mom & Dad" gives "Mom_Dad", "@dan" gives "dan". A name without any letter or digit, such as "🍕", gives "tag_" or
-"person_" with the first four characters of its key.
+characters that a name can't have becomes one `_`, and a `_` at the start or the end goes. A `'s` that is then at the end
+loses its apostrophe. "road trip" gives "road_trip", "Mom & Dad" gives "Mom_Dad", "@dan" gives "dan", and "McDonald's 🍔"
+gives "McDonalds". A name without any letter or digit, such as "🍕", gives "tag_" or "person_" with the first four
+characters of its key, or with eight when another such name has the same four.
 
 ### 6.2 The same name
 
@@ -671,7 +679,7 @@ word in the note keeps the spelling that the user typed.
 | An update, a Cashew file, a restored backup | the pass of §6.4 merges duplicates |
 | A sync | duplicates are merged after every merge that changed a tag (§7) |
 
-**Merging duplicates** (`mergeSameNames`) gives the same result on every device, in whatever order the tags arrive:
+**Merging duplicates** gives the same result on every device, in whatever order the tags arrive:
 
 - **The key that stays** is the smallest one in text order.
 - **The name's spelling** comes from the tag that was changed last. **The colour** comes from the one that was changed last
@@ -686,31 +694,34 @@ word in the note keeps the spelling that the user typed.
 
 ### 6.3 The draft of a page
 
-The add and edit pages keep, per kind: the note; `off`, the keys that are turned off; and `typed`, the spans of the note
-that the user typed since the page was opened. Nothing else is kept: **the selected tags are the tags that the words of the
-note name, without those in `off`.**
+The add and edit pages, the sheet of an item and Set Note keep a `NoteLabels`: the note; the words that are turned off; and
+the words that the user didn't type since the page was opened. Nothing else is kept: **the selected tags are the tags that
+the words of the note name, without those that are turned off.**
 
-On every change of the note, `read(text, caret)`:
+Every change of the note is read:
 
 1. Finds the words, without the one under the caret while the notes box has the focus and its keyboard is open. The word
    under the caret keeps the state it had.
-2. Drops from `off` every key whose word is gone.
-3. Each other word that is not in `off` names its tag, or a new tag of the page when there is none (§4.1).
+2. A turned-off word that is gone is forgotten.
+3. Each other word names its tag, or a new tag of the page when there is none (§4.1).
 4. A new tag of the page whose word is gone is dropped.
 
-`typed` follows the text: the common start and end of the old and the new text say what was inserted. Writes that come from
-a chip don't add to it. A word counts as typed when one of its characters is in `typed`. A pasted word and one from the
-suggestion bar count as typed.
+What was typed follows from the text: the common start and end of the old and the new text say what was inserted. A word
+with an inserted character counts as typed, and so do a pasted word and one from the suggestion bar. What a tap on a chip
+writes doesn't.
 
 On a tap on a chip or a row of the list:
 
-- **On**: when the note has the word, its key leaves `off`. Otherwise the word goes to the end of the note, after a space
-  unless the note is empty or ends in white space.
-- **Off**: every word of the tag that isn't typed is taken out. When typed ones are left, the key goes into `off`.
+- **On**: when the note has the word, it is turned on. Otherwise the word goes to the end of the note, after a space unless
+  the note is empty or ends in white space.
+- **Off**: every word of the tag that isn't typed is taken out. When typed ones are left, the word is turned off.
 
 A second tap on the same chip, with nothing changed in between, puts the note back exactly as it was before the first one.
 
-**Taking a word out** (`withoutWord`) also tidies up around it. The same function serves a chip, the list, deleting a tag and
+A tag that is renamed or deleted while the page is open changes in every note of the page, also in the items of a receipt that
+aren't saved yet (`LabelHolder`).
+
+**Taking a word out** (`withoutNoteWord`) also tidies up around it. The same function serves a chip, the list, deleting a tag and
 the bulk edit. The first rule that fits counts:
 
 1. Brackets or quotes around nothing but the word go with it, and so does a `'s`.
@@ -720,7 +731,8 @@ the bulk edit. The first rule that fits counts:
 4. The space before the word goes, or the one after it at the start of a line or a bracket.
 
 Everything else stays as it is, also double spaces and words such as "and". Taking a word out never changes which other
-words the note has. Where rules 1 to 4 would do that, only the word itself goes.
+words the note has. Where rules 1 to 4 would do that, only the word itself goes, or only its sigil when the word begins a
+link: `#www.shop.example` without `#www` is `www.shop.example`.
 
 | Note | Without `#kfc` | |
 |---|---|---|
@@ -744,7 +756,7 @@ words the note has. Where rules 1 to 4 would do that, only the word itself goes.
 | `#kfcdrive #kfc-ul #kfc_2 kfc x#kfc` | the same | other words, or no word at all |
 | `https://a.example/#kfc` | the same | inside a link |
 
-**Renaming** (`withWordRenamed`) replaces only the words of the tag, and nothing around them:
+**Renaming** (`withNoteWordRenamed`) replaces only the words of the tag, and nothing around them:
 
 | Note | `#lisbon` renamed to `#portugal` |
 |---|---|
@@ -753,7 +765,7 @@ words the note has. Where rules 1 to 4 would do that, only the word itself goes.
 | `#lisbon's trams` | `#portugal's trams` |
 | `#lisbon_2025 #lisbon-trip lisbon` | the same |
 
-**Adding** (`noteWithLabels`) writes the word at the end:
+**Adding** (`withNoteWord`) writes the word at the end:
 
 | Note | With `#kfc` |
 |---|---|
@@ -764,37 +776,47 @@ words the note has. Where rules 1 to 4 would do that, only the word itself goes.
 | `Lunch #KFC` | the same: it has the word |
 
 On save, the note, the links, the turned-off words and the new tags are written in one database transaction. A new tag
-whose name a stored tag has by then, such as one from a sync, is not created: the stored one is linked.
+whose name a stored tag has by then, such as one from a sync, is not created: the stored one is linked. A save that waits
+for a merge to end can find that the merge changed a tag of the page. It does what an open page does then: a tag that was
+merged into another one is linked there, a new name replaces the old one in the note, and the word of a deleted tag is
+turned off. `storedLabel` finds the tag as the database has it, also for a tag that the user edits, deletes or adds to
+several transactions at that moment.
 
 ### 6.4 Reading old notes
 
-`tidyLabels(db, scope)` brings notes and tags together. The first start after an update runs it over everything (§4.7), and
-a sync over what it brought (§7). For the old spellings it uses the matcher of 7.3.0, in which a name with spaces matches
-as a whole and a `_` stands for a space.
+`tidyLabels` brings notes and tags together. The first start after an update runs it over everything (§4.7), and
+a sync over what it brought (§7). For the old spellings it uses the rules of 7.3.0 (`struct/oldNoteNames.dart`), in which a
+name with spaces matches as a whole and a `_` stands for a space.
 
 1. **Plan**, in memory: each tag's new spelling (`typableName`), which tags then have the same name and the one that stays
-   (§6.2), and the new tags that the notes need. "road trip" and "road_trip" become one, and so do "Mom & Dad" and "Mom
-   Dad".
-2. **Create** the new tags. A new tag's spelling is the one used most often, ties broken by the lower code point order. Its
-   key follows from its name (a name-based UUID, as people from notes have since schema 1005) and its time is 2000-01-01
-   UTC, so two devices that read the same notes make the same row, and any change that a user made wins over it. A person
-   that a user deleted after an earlier run is not made again: its words are turned off.
-3. **Per page of 500 transactions and receipts**, in one database transaction, for each note:
+   (§6.2). "road trip" and "road_trip" become one, and so do "Mom & Dad" and "Mom Dad".
+2. **Per page of 500 transactions and receipts**, in one database transaction that also reads them, for each note:
    - words of a tag whose spelling changes get the new one;
    - a word that was declined before stays off, under its new key;
    - a word that the note of the linked bank row has too is turned off, unless the transaction has that tag;
    - every other word links its tag, archived ones too;
    - every linked tag that the note doesn't name gets its word at the end, or loses the link when the note
      is full (§4.10).
-4. **Finish**, in one database transaction: write the new spellings, merge the duplicates, and clear the flag.
+
+   A transaction or receipt with a word that no tag has waits for step 3.
+3. **Create** the new tags, and go through the pages of what waits. A new tag's spelling is the one used most often, ties
+   broken by the lower code point order. Its key follows from its name (a name-based UUID, as people from notes have since
+   schema 1005) and its time is 2000-01-01 UTC, so two devices that read the same notes make the same row, and any change
+   that a user made wins over it. A person that a user deleted after an earlier run is not made again: its words are turned
+   off.
+4. **Finish**, in one database transaction: read the tags again, write the new spellings and merge the duplicates. Then
+   the flag is cleared.
 
 **Receipts.** A word in the receipt's note counts for all of its items. A tag that all items have, and that no note names,
 goes into the receipt's note; one that some items have goes into theirs. When the receipt's note names a tag that some of
 its items lack, because the user took it off them, the word is turned off in the receipt's note and written into the notes
-of the items that have the tag. No item gains or loses a tag that way.
+of the items that have the tag. No item gains or loses a tag that way. 7.3.0 left the words that were declined in a
+transaction with one of its items when the transaction was split, so they turn off the same words in the receipt's note.
 
 **It can stop anywhere.** Until step 4, tags keep their old names, and both spellings of a word name them. A pass that
-starts again finds the finished pages in order and goes on. Running it twice changes nothing the second time.
+starts again finds the finished pages in order and goes on. Running it twice changes nothing the second time. A second
+flag, `labelsFromNotesWritten`, says that all pages are done. A start that finds it runs step 4 alone, because by then
+"Mom & Dad" can be "Mom_Dad", and the old rules would read a plain "#mom dad" as that name.
 
 **It is a cleanup that every device makes by itself** ([storage.md](storage.md) §5.1). It leaves `date_time_modified` alone,
 so the rows get only the next version, and a change that a user made on another device wins over it. Two devices with the
@@ -879,27 +901,40 @@ both.
 | Turned-off words | with the transaction or the receipt | in the file | not exported | dropped |
 | The pass's flag and the card's counts | device-local | not in a backup | — | — |
 
-**After a merge** that changed tags, people, transactions or receipts, the device runs these repairs, limited to what the
-merge took. Each device does the same, and writes them as the cleanup of §6.4:
+**A merge** that changes tags, people, transactions or receipts also runs these repairs, limited to what it took and in
+the same database transaction. A sync that is cut off therefore leaves neither rows that aren't tidied nor a note that it
+read before the user changed it. The open pages wait for the database while the merge writes, so it reads only the notes
+that have a `#`, an `@` or a link, and most of them once. Each device does the same, and writes them as the cleanup of §6.4:
 
 1. Duplicates are merged (§6.2).
-2. The links of each transaction are read from its note again, because the links that came along can name a key that was
-   merged away.
-3. Where two devices changed the same thing, the note decides, with these exceptions:
+2. The links of each transaction are read from its notes again, because the links that came along can name a key that was
+   merged away. A link without a word goes, also when only one of the two devices took the word off the receipt. An item
+   whose receipt is gone here, because this device made one payment of it, had the link by the note of the receipt, so its
+   own note gets the word.
+3. Where two devices changed the same thing, the note decides, with these exceptions. For them, the merge compares the
+   names that both devices had before it with the ones after it:
 
 | One device | The other, before it knew | After the sync |
 |---|---|---|
 | renames "lisbon" to "portugal" with Edit Notes | adds a transaction with `#lisbon` | its note says `#portugal`: the link names the renamed tag, and the note has one word that names nothing |
 | renames it with Unlink | adds a transaction with `#lisbon` | the same: the new transaction wasn't among those that were unlinked |
 | deletes "lisbon" | adds a transaction with `#lisbon` | the word is turned off: a deleted tag doesn't come back by itself |
+| renames or deletes "lisbon" | attaches a file to a receipt with `#lisbon` | the same as for an added transaction: the note of the receipt is the newer one |
+| takes `#lisbon` off a receipt | changes the amount of an item | the receipt and all of its items are without the tag |
 | creates "ski" | creates "ski" | one tag (example 9) |
 | edits the note of a transaction | edits it too | the newer version of the row wins, with its words, links and turned-off words as one |
 
 **A device that still has 7.3.0** skips the files of a device with schema 1018 and says so in its sync sheet, until it is
 updated. The updated device goes on reading the files of the old one. What such a file brings can have links without words,
-spaces in names and duplicates, so the transactions and tags that the merge took go through `tidyLabels`. A receipt that
-the old version changed keeps its turned-off words (§5.1). When the old device is updated, it runs its own pass and comes to
-the same result.
+spaces in names and duplicates, so the transactions and tags that the merge took go through `tidyLabels` with its rules for
+old data. The old device never learns the new names, so its notes are read with the names in its own file: "Gift #Mom & Dad"
+becomes "Gift #Mom_Dad", and a link to a tag that was merged away here goes to the tag with that name. A receipt that the old
+version changed keeps its turned-off words (§5.1). When the old device is updated, it runs its own pass and comes to the
+same result.
+
+**A sync waits for the pass.** The other devices take data of schema 1018 for tidied. When an error left the pass of §4.7
+undone, a sync runs it first. When it can't, the sync fails with a message that says where to report it, and the daily
+backup is still made.
 
 **Backups.** Both backup formats are the database, so everything round-trips. Restoring a backup from before schema 1018
 runs the upgrade and the pass (§4.7).
@@ -944,28 +979,24 @@ abstract class Label {
 // What differs between the kinds: the sigil ('#', '@'), the icons and the translation keys.
 class LabelKindSpec { … }
 
-// The store of one kind. TagStore and PersonStore implement it over their tables.
+// Reads one kind. TagStore and PersonStore implement it over their tables.
 abstract class LabelStore {
   Stream<List<Label>> watchAll();
   Future<List<Label>> getAll();
-  Label draft(String name);
-  Future<Label> insert(Label label);
-  Future<Label> create(String name);
+  Label draft(String name, {String? pk});
   Label changed(Label label, LabelChanges changes);
-  Future<void> update(Label label, LabelChanges changes);
-  Future<void> delete(String pk);
   Future<Map<String, List<String>>> pksOfTransactions(Iterable<String> transactionPks);
-  Future<void> setTransactionLinks(String transactionPk, Iterable<String> pks);
   Future<Map<String, int>> usageCounts();
   Future<List<String>> suggestedPks();
 }
 ```
 
-The code is in `struct/labels.dart`. `UnsavedLabels` there holds the new tags and people of a page (§4.1).
+The code is in `struct/labels.dart`, and what changes a tag together with the notes is in `struct/labelNotes.dart` (§5.3).
+`UnsavedLabels` there holds the new tags and people of a page (§4.1).
 `NoteLabels` has one, and `CompositeDraft.unsavedLabels` is the one that a composite's page, its item
 sheets and the receipt review share. A new label lives as long as a note of the page has its word. The
 widgets take a `LabelKind`: `NoteLabelRow`, `LabelFilterRow`, `EditLabelsPage`, `EditLabelPopup`, and the entry chips (`UserTagChip` for tags, the same drawing with `@`
-for people). The parser (§6) and the bulk scan (§6.4) take a sigil and a list of labels.
+for people). The reading of notes (§6) works on words of both kinds.
 
 A person later becoming different (a phone number, an avatar photo, a default account, what is owed to them)
 adds columns to `People` and widgets that read `Person`; `Label` and `LabelStore` stay what they are, so
@@ -976,23 +1007,22 @@ nothing for tags moves. Where a kind does not use the shared widget, it replaces
 
 ## 9. Code and tests
 
-Code paths are relative to `budget/lib/` and tests to `budget/`. TP3, TP4 and TP7 are built.
+Code paths are relative to `budget/lib/` and tests to `budget/`.
 
 | Part | Code | Tests |
 |---|---|---|
-| TP1 Words, names, search and the draft | `struct/hashtags.dart` | `test/hashtags_test.dart` |
-| TP2 Tables, migration, sync, export | `database/tables.dart`, `struct/sharedSync.dart`, `struct/cashewExport.dart` | `test/migration_test.dart`, `test/people_sync_test.dart`, `test/copied_labels_test.dart`, `test/cashew_export_test.dart` |
+| TP1 Words, names and search | `struct/hashtags.dart` | `test/hashtags_test.dart` |
+| TP2 Tables, migration, saved notes, sync, export | `database/tables.dart`, `struct/labelNotes.dart`, `struct/sharedSync.dart`, `struct/cashewExport.dart` | `test/migration_test.dart`, `test/label_notes_test.dart`, `test/people_sync_test.dart`, `test/copied_labels_test.dart`, `test/cashew_export_test.dart` |
 | TP3 Shared label layer, the tags and people pages | `struct/labels.dart`, `pages/editLabelsPage.dart`, `pages/editTagsPage.dart`, `pages/editPeoplePage.dart` | `test/labels_pages_test.dart`, `test/tags_test.dart` |
 | TP4 Browsable lists | `widgets/browsableChips.dart`, `widgets/itemPickerSheet.dart`, `widgets/accountPicker.dart`, `widgets/selectCategory.dart`, `widgets/selectChips.dart` | `test/browsable_chips_test.dart`, `test/account_picker_test.dart`, `test/chip_highlight_test.dart` |
 | TP5 Transaction page | `struct/noteLabels.dart`, `widgets/noteLabelWidgets.dart`, `pages/addTransactionPage.dart` | `test/note_labels_test.dart`, `test/note_labels_pages_test.dart`, `test/receipt_review_labels_test.dart` |
-| TP6 Reading old notes, the card, the CSV switch | `struct/labelNotes.dart`, `pages/homePage/homePageLabelsFromNotesCard.dart`, `struct/csvNoteLabels.dart`, `widgets/importCSVNoteLabels.dart` | `test/tidy_labels_test.dart`, `test/labels_from_notes_card_test.dart` |
+| TP6 Reading old notes, the card, the CSV switch | `struct/tidyLabels.dart`, `struct/oldNoteNames.dart`, `pages/homePage/homePageLabelsFromNotesCard.dart`, `struct/csvNoteLabels.dart`, `widgets/importCSVNoteLabels.dart`, `widgets/startProgress.dart` | `test/tidy_labels_test.dart`, `test/labels_from_notes_card_test.dart`, `test/csv_import_widgets_test.dart`, `test/start_progress_test.dart` |
 | TP7 Filters, chips in lists | `pages/transactionFilters.dart`, `widgets/transactionEntry/transactionEntryTag.dart`, `widgets/transactionEntry/chipLine.dart`, `widgets/transactionsListLayoutSheet.dart` | `test/people_filters_test.dart`, `test/chip_line_test.dart`, `test/label_line_test.dart` |
-| TP8 Renaming and deleting with the notes | `struct/labelNotes.dart`, `pages/editLabelsPage.dart` | `test/rename_labels_test.dart` |
-| TP9 Several transactions at once | `widgets/selectedTransactionsAppBar.dart`, `pages/bulkLabelsSheet.dart` | `test/bulk_labels_test.dart` |
+| TP8 Renaming and deleting with the notes | `struct/labelNotes.dart`, `pages/editLabelsPage.dart` | `test/label_notes_test.dart`, `test/labels_pages_test.dart` |
+| TP9 Several transactions at once | `widgets/selectedTransactionsAppBar.dart`, `widgets/bulkLabelsSheet.dart`, `widgets/setNoteSheet.dart` | `test/bulk_labels_test.dart`, `test/label_notes_test.dart` |
 
-**One pull request** brings TP1, TP2, TP5, TP6, TP8 and TP9, with a commit for each. They can't be released apart: the page
-relies on names and notes that the pass has put in order, and the pass relies on the page not to undo it. `main` stays
-ready for a release before and after it.
+The page (TP5), the pass (TP6) and the questions (TP8) can't be released apart: the page relies on names and notes that the
+pass has put in order, and the pass relies on the page not to undo it.
 
 The tests cover, besides the rules above:
 
@@ -1000,12 +1030,14 @@ The tests cover, besides the rules above:
 - **The reinstall of §3**, in both orders: the sync before the pass, and after it.
 - **Two devices** that create, rename, merge, delete and turn off while they are offline, and the table of §7 row by row.
   Syncing once more changes nothing.
-- **A device on 7.3.0** whose file has links without words, duplicates and names with spaces.
-- **A pass that is cut off** after each page and before the last step, then runs again, and a pass that runs twice.
+- **A device on 7.3.0** whose file has links without words, duplicates and names with spaces, also after its tags were
+  merged and renamed here.
+- **A pass that is cut off** after each page, before the last step and right after it, then runs again, and a pass that
+  runs twice. **A merge that is cut off** while it tidies.
+- **A user who saves a note** while a sync or the pass runs.
 - **The round trip** of a backup, a Cashew file, a CSV file and Export to Cashew, with a note of more than 2,000 characters.
 - **Full notes**: each row of §4.10, and a longer old note that is opened, edited and saved.
 - **The page** at text scale 1.0 and 1.5 on a 360 dp wide screen.
-- **A large database** of 100,000 transactions, for the time of the pass. The numbers go into the pull request.
 
 ---
 
@@ -1061,7 +1093,8 @@ the notes, and nowhere else. Nothing here uses a network service or AI.
     them, and typing must not create a second tag.
 12. **Characters of a name [TP1].** **Decision:** letters, digits, `_`, and `-` or `'` inside: what can be typed after a
     `#`. So no spaces, none of `# @ [ ] { }`, and no other punctuation either. With "B&B" or "food/drink" as names, the
-    reading would have to run up to the next space, and "#lunch,with Dan" would make the tag "lunch,with".
+    reading would have to run up to the next space, and "#lunch,with Dan" would make the tag "lunch,with". No emojis either:
+    a tag can have one as its icon. The card of §4.7 counts the old names that changed.
 13. **Imports [TP6].** **Decision:** a CSV switch, on by default, that also creates; external accounts, notifications and
     receipt scans never make tags, and their words are turned off.
 14. **Archived tags in notes [TP1].** **Decision:** typing the word selects the tag, and it stays archived. The word would

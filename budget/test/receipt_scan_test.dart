@@ -599,7 +599,7 @@ void main() {
 
     test('a new composite takes the merchant, the date and the receipt total', () {
       CompositeDraft draft = CompositeDraft(
-          walletPk: "card", date: DateTime(2026, 3, 4, 9), newItemTagPks: ["shared"]);
+          walletPk: "card", date: DateTime(2026, 3, 4, 9), tagPks: ["shared"]);
       applyReceiptToDraft(draft, items(),
           result: r,
           date: r.dateTime(draft.date),
@@ -613,31 +613,25 @@ void main() {
       expect(draft.categoryPk, "food");
       expect(draft.restCategoryPk, isNull);
       expect(draft.restCategory?.categoryPk, "food");
-      expect(draft.items.every((i) => i.tagPks.contains("shared")), isTrue);
+      expect([draft.tagPks, draft.items.expand((i) => i.tagPks)], [["shared"], isEmpty]);
       expect(saveBlocker(draft), isNull);
     });
 
-    test('the items get the shared tags and people, next to their own', () {
+    test('the tags and people of the receipt stay apart from the ones of its items', () {
       CompositeDraft draft = CompositeDraft(
         walletPk: "card",
         date: DateTime(2026, 3, 4, 9),
-        newItemTagPks: ["trip"],
-        newItemPersonPks: ["dan"],
+        tagPks: ["trip"],
+        personPks: ["dan"],
       );
       List<CompositeItemDraft> read = items();
-      read.first.personPks = ["maria", "dan"];
-      applyReceiptToDraft(draft, read, result: r);
-      expect(draft.items.first.personPks, ["maria", "dan"]);
-      expect(draft.items.skip(1).map((i) => i.personPks), everyElement(["dan"]));
-      expect(draft.items.map((i) => i.tagPks), everyElement(["trip"]));
-
-      // A second scan finds them on the items that it replaces.
-      draft
-        ..newItemTagPks = []
-        ..newItemPersonPks = [];
-      applyReceiptToDraft(draft, items(), result: r);
-      expect(draft.items.map((i) => i.personPks), everyElement(["dan"]));
-      expect(draft.items.map((i) => i.tagPks), everyElement(["trip"]));
+      read.first.personPks = ["maria"];
+      for (int scan = 0; scan < 2; scan++) {
+        applyReceiptToDraft(draft, scan == 0 ? read : items(), result: r);
+        expect([draft.tagPks, draft.personPks], [["trip"], ["dan"]]);
+        expect(draft.items.first.personPks, scan == 0 ? ["maria"] : isEmpty);
+        expect(draft.items.expand((i) => i.tagPks), isEmpty);
+      }
     });
 
     group('an amount that the user typed', () {

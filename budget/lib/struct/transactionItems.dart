@@ -163,8 +163,8 @@ class TransactionItems extends ChangeNotifier {
   bool get canRefundItems =>
       _flows.any((item) => item.transactionPk != null && item.amount < 0 && !item.isLinked);
 
-  // Returns the item that "Add" starts with. It isn't in the list yet. It has the category of the whole transaction, what
-  // every item shares, and the amount that the total lacks. Its kind follows that amount, or else the transaction.
+  // Returns the item that "Add" starts with. It isn't in the list yet. It has the category of the whole transaction, the
+  // goal and budgets that every item shares, and the amount that the total lacks. Its kind follows that amount, or else the transaction.
   CompositeItemDraft newItem() {
     CategoryChoice? root = draft.rootCategory;
     bool itemIncome = draft.notItemized != 0 ? draft.notItemized > 0 : income;
@@ -173,8 +173,6 @@ class TransactionItems extends ChangeNotifier {
       kind: itemIncome ? CompositeItemKind.income : CompositeItemKind.expense,
       categoryPk: root?.categoryPk,
       subCategoryPk: root?.subCategoryPk,
-      tagPks: tagPks,
-      personPks: personPks,
     )..takeGoalAndBudgets(_shown);
   }
 
@@ -229,18 +227,28 @@ class TransactionItems extends ChangeNotifier {
     notifyListeners();
   }
 
-  // What the page shows for all items: the tags, people, goal and budgets that every item has. The Not itemized amount
-  // counts like an item. Transfers have no goal and no budget. Setting one of them sets it on every item, and what only
-  // some items have stays, except that an item has one goal and one budget at most.
+  // The tags and people of the whole transaction, which its note names. Every item has them, and an item's own note can
+  // name others.
+  List<String> get tagPks => draft.tagPks;
+  List<String> get personPks => draft.personPks;
 
-  List<String> get tagPks => sharedTagsOf(draft);
-  List<String> get personPks => sharedPeopleOf(draft);
-
-  void setLabels({required List<String> tagPks, required List<String> personPks}) {
-    setSharedTagsOf(draft, tagPks);
-    setSharedPeopleOf(draft, personPks);
-    notifyListeners();
+  // Takes over what the note of the page names, and its words that are turned off. The page rebuilds its items with
+  // `labelsChanged`, but not while it builds.
+  void setLabels({
+    required List<String> tagPks,
+    required List<String> personPks,
+    required Set<String> offWords,
+  }) {
+    draft
+      ..tagPks = tagPks
+      ..personPks = personPks
+      ..offWords = offWords;
   }
+
+  void labelsChanged() => notifyListeners();
+
+  // What the page shows for all items: the goal and budgets that every item has. The Not itemized amount counts like an
+  // item. Transfers have no goal and no budget. Setting one of them sets it on every item.
 
   // What the Not itemized amount has.
   GoalAndBudgets get openGoalAndBudgets => goalAndBudgetsOfNewItem(draft);
@@ -313,8 +321,6 @@ class TransactionItems extends ChangeNotifier {
   void _shareWithOpenAmount() {
     if (hasOpenAmount(draft)) return;
     draft.newItemGoalAndBudgets = _shown;
-    draft.newItemTagPks = tagPks;
-    draft.newItemPersonPks = personPks;
   }
 
   // The key of the main transaction that the Not itemized amount is linked to, or null.
@@ -360,10 +366,12 @@ class TransactionItems extends ChangeNotifier {
       amount: sumOf([total, for (CompositeItemDraft item in transfers) -item.amount]),
       transfers: transfers,
       tagPks: {
+        ...draft.tagPks,
         for (CompositeItemDraft item in _flows) ...item.tagPks,
         if (open) ...draft.newItemTagPks,
       }.toList(),
       personPks: {
+        ...draft.personPks,
         for (CompositeItemDraft item in _flows) ...item.personPks,
         if (open) ...draft.newItemPersonPks,
       }.toList(),

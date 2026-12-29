@@ -1,4 +1,5 @@
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/labelNotes.dart';
 import 'package:budget/struct/balanceTransfer.dart' show roundToDecimals;
 import 'package:budget/struct/compositeCategory.dart' show existingCategory;
 import 'package:budget/struct/compositePayments.dart' show applyPaidTotal;
@@ -773,6 +774,7 @@ Future<(String, String)> _writeTransfer(
       sourceCurrency,
     ),
   );
+  if (note.trim() != "") await turnOffNotes(db, [sourcePk, destinationPk]);
   return (sourcePk, destinationPk);
 }
 

@@ -19,6 +19,7 @@ import 'package:budget/struct/sync/sharedDatabaseFolder.dart' show SyncRemote;
 import 'package:budget/struct/sync/syncLock.dart';
 import 'package:budget/struct/sync/syncStorage.dart';
 import 'package:budget/struct/syncClient.dart';
+import 'package:budget/struct/tidyLabels.dart' show OldNotesUnreadException;
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:flutter/foundation.dart';
@@ -244,6 +245,7 @@ Future<bool> syncInBackground() async {
   String? device = sharedPreferences.getString("clientID");
   if (device == null) return false;
   clientID = device;
+  settingsAreReadOnly = true;
   appStateSettings = await getUserSettings();
   loadStorageConnection();
   StorageConnection? connection = storageConnection;
@@ -328,7 +330,17 @@ Future<void> uploadFilesInBackground(
 // Syncs the open database with a storage, and makes the daily backup when it is due. The caller holds the syncLock. The
 // settings stay as they are, because the app may start meanwhile and change them.
 Future<void> syncStorageInBackground(JobStorage storage, {required bool Function() shouldStop}) async {
-  await syncWithStorage(storage.sync, sharedFolder: storage.sharedFolder, shouldCancel: shouldStop);
+  try {
+    await syncWithStorage(storage.sync, sharedFolder: storage.sharedFolder, shouldCancel: shouldStop);
+  } on OldNotesUnreadException {
+    // Only a new version of the app may help, so the data goes at least into a backup until then.
+    await _backUpWhenDue(storage, shouldStop);
+    rethrow;
+  }
+  await _backUpWhenDue(storage, shouldStop);
+}
+
+Future<void> _backUpWhenDue(JobStorage storage, bool Function() shouldStop) async {
   DateTime now = DateTime.now();
   if (shouldStop() || appStateSettings["autoBackups"] != true || !automaticBackupIsDue(lastCloudBackup(), now)) return;
   CloudBackups backups;

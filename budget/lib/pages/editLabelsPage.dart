@@ -3,10 +3,14 @@ import 'dart:async';
 import 'package:budget/colors.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addCategoryPage.dart' show IconPreview;
+import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/hashtags.dart';
+import 'package:budget/struct/labelNotes.dart';
 import 'package:budget/struct/labels.dart';
 import 'package:budget/struct/noteLabels.dart';
+import 'package:budget/struct/localBackups.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/tidyLabels.dart' show followInStoredFilters;
 import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/fab.dart';
 import 'package:budget/widgets/button.dart';
@@ -21,21 +25,22 @@ import 'package:budget/widgets/selectCategoryImage.dart';
 import 'package:budget/widgets/selectColor.dart';
 import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/util/savesOnce.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:sliding_sheet/sliding_sheet.dart' show SheetController;
+import 'package:flutter/services.dart' show TextEditingValue, TextInputFormatter;
 
 enum LabelSort { order, name, used }
 
 // The page of one kind of label, tags or people: a search field, a count, one row per label with the number of
-// transactions that use it, and a menu. `extraMenuItems` adds the entries that only one kind has.
+// transactions that use it, and a menu.
 class EditLabelsPage extends StatefulWidget {
   const EditLabelsPage({
     required this.kind,
-    this.extraMenuItems,
     super.key,
   });
   final LabelKind kind;
-  final List<DropdownItemMenu> Function(BuildContext context)? extraMenuItems;
 
   @override
   State<EditLabelsPage> createState() => _EditLabelsPageState();
@@ -75,7 +80,7 @@ class _EditLabelsPageState extends State<EditLabelsPage> {
         if (!(hideArchived && label.archived)) label,
     ];
     if (sort == LabelSort.name) {
-      all.sort((a, b) => foldKey(a.name).compareTo(foldKey(b.name)));
+      all.sort((a, b) => labelKey(a.name).compareTo(labelKey(b.name)));
     } else if (sort == LabelSort.used) {
       // Equal counts keep the order of the list.
       all.sort((a, b) => (usage[b.pk] ?? 0).compareTo(usage[a.pk] ?? 0));
@@ -123,13 +128,16 @@ class _EditLabelsPageState extends State<EditLabelsPage> {
                   : Icons.add_rounded,
               action: () => openEditLabelPopup(context, widget.kind),
             ),
-            ...?widget.extraMenuItems?.call(context),
             DropdownItemMenu(
               id: "hide-archived",
               label: (hideArchived ? "labels-show-archived" : "labels-hide-archived").tr(),
-              icon: appStateSettings["outlinedIcons"]
-                  ? Icons.archive_outlined
-                  : Icons.archive_rounded,
+              icon: hideArchived
+                  ? (appStateSettings["outlinedIcons"]
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_rounded)
+                  : (appStateSettings["outlinedIcons"]
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_off_rounded),
               action: () => setState(() => hideArchived = !hideArchived),
             ),
             for ((LabelSort, String) option in [
@@ -206,7 +214,7 @@ class _EditLabelsPageState extends State<EditLabelsPage> {
                   hideReorder: true,
                   currentReorder: false,
                   archived: label.archived,
-                  onToggleArchived: () => spec.store.update(
+                  onToggleArchived: () => updateLabel(database, widget.kind,
                       label, LabelChanges(archived: !label.archived)),
                   opacity: label.archived ? 0.5 : 1,
                   onTap: () => openEditLabelPopup(context, widget.kind, label: label),
@@ -239,9 +247,7 @@ class _EditLabelsPageState extends State<EditLabelsPage> {
                     ),
                   ),
                   onDelete: () async {
-                    return (await deleteLabelPopup(context, widget.kind, label,
-                            usage[label.pk] ?? 0)) ==
-                        DeletePopupAction.Delete;
+                    return deleteLabelPopup(context, widget.kind, label);
                   },
                 );
               },
@@ -254,37 +260,65 @@ class _EditLabelsPageState extends State<EditLabelsPage> {
   }
 }
 
-// Asks before deleting a label, and says how many transactions lose it.
-Future<DeletePopupAction?> deleteLabelPopup(
-  BuildContext context,
-  LabelKind kind,
-  Label label,
-  int usageCount,
-) async {
-  LabelKindSpec spec = labelSpecOf(kind);
-  DeletePopupAction? action = await openDeletePopup(
-    context,
-    title: spec.deleteQuestionKey.tr(),
-    subtitle: spec.sigil + label.name,
-    description: labelDeleteEffect(kind, usageCount),
-  );
-  if (action == DeletePopupAction.Delete) {
-    await spec.store.delete(label.pk);
+// Asks what happens to the notes that have the word of a label, before it gets another name or is deleted (§4.5). Returns
+// null when the user cancels.
+Future<NotesChoice?> _askAboutNotes(
+  BuildContext context, {
+  required String title,
+  required String subtitle,
+  required String description,
+  IconData? icon,
+}) async => await openPopup(
+  context,
+  title: title,
+  subtitle: subtitle,
+  description: description,
+  icon: icon,
+  onCancelLabel: "unlink-notes".tr(),
+  onCancel: () => popRoute(context, NotesChoice.unlink),
+  onSubmitLabel: "edit-notes".tr(),
+  onSubmit: () => popRoute(context, NotesChoice.edit),
+  onExtraLabel2: "cancel".tr(),
+  onExtra2: () => popRoute(context),
+) as NotesChoice?;
+
+// Copies the database before many notes change at once.
+Future<void> _secureNotes(LabelUse use) async {
+  if (use.count >= safetySnapshotDeleteThreshold) {
+    await createSafetySnapshot(SafetySnapshotReason.tags);
   }
-  return action;
 }
 
-// What deleting a label that `usageCount` saved transactions use does to them.
-String labelDeleteEffect(LabelKind kind, int usageCount) {
-  bool tag = kind == LabelKind.tag;
-  if (usageCount == 0) {
-    return (tag ? "label-delete-unused-tag" : "label-delete-unused-person").tr();
+// Asks before deleting a label, and deletes it. Returns whether it did.
+Future<bool> deleteLabelPopup(BuildContext context, LabelKind kind, Label label) async {
+  LabelKindSpec spec = labelSpecOf(kind);
+  LabelUse use = await useOfLabel(database, kind, label);
+  if (!context.mounted) return false;
+  NotesChoice? choice;
+  if (use.count == 0) {
+    DeletePopupAction? action = await openDeletePopup(
+      context,
+      title: spec.deleteQuestionKey.tr(),
+      subtitle: spec.sigil + label.name,
+      description: (kind == LabelKind.tag ? "label-delete-unused-tag" : "label-delete-unused-person").tr(),
+    );
+    if (action == DeletePopupAction.Delete) choice = NotesChoice.edit;
+  } else {
+    choice = await _askAboutNotes(
+      context,
+      title: spec.deleteQuestionKey.tr(),
+      subtitle: spec.sigil + label.name,
+      description: use.count == 1
+          ? "label-delete-in-note".tr()
+          : "label-delete-in-notes".tr(args: [use.count.toString()]),
+      icon: appStateSettings["outlinedIcons"] ? Icons.delete_outlined : Icons.delete_rounded,
+    );
   }
-  if (usageCount == 1) {
-    return (tag ? "label-delete-usage-tag-one" : "label-delete-usage-person-one").tr();
-  }
-  return (tag ? "label-delete-usage-tags" : "label-delete-usage-people")
-      .tr(args: [usageCount.toString()]);
+  if (choice == null) return false;
+  await _secureNotes(use);
+  await deleteLabel(database, kind, label, choice: choice);
+  await followInStoredFilters({linkId(kind, label.pk): ""});
+  return true;
 }
 
 // Opens the editor of a label, or of a new one. Returns the saved label, or null when the user closed
@@ -309,8 +343,17 @@ Future<Label?> openEditLabelPopup(
   ) as Label?;
 }
 
+// Writes a `_` for each space in the field of a name.
+class LabelNameFormatter extends TextInputFormatter {
+  const LabelNameFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) =>
+      newValue.copyWith(text: newValue.text.replaceAll(RegExp(r'\s'), '_'));
+}
+
 // The editor of a label: name, colour, icon or emoji, and how many transactions use it. It refuses a name that
-// does not start with a letter or a number and a name that another label of the kind has, ignoring case.
+// can't be typed in a note and one that another label of the kind has, ignoring case and accents.
 class EditLabelPopup extends StatefulWidget {
   const EditLabelPopup({
     required this.kind,
@@ -330,9 +373,9 @@ class EditLabelPopup extends StatefulWidget {
   State<EditLabelPopup> createState() => _EditLabelPopupState();
 }
 
-class _EditLabelPopupState extends State<EditLabelPopup> {
+class _EditLabelPopupState extends State<EditLabelPopup> with SavesOnce {
   late final LabelKindSpec spec = labelSpecOf(widget.kind);
-  late String name = widget.label?.name ?? widget.initialName ?? "";
+  late String name = widget.label?.name ?? nameFromInput(widget.initialName ?? "");
   late Color? colour =
       widget.label?.colour == null ? null : HexColor(widget.label!.colour);
   late String? iconName = widget.label?.iconName;
@@ -340,7 +383,6 @@ class _EditLabelPopupState extends State<EditLabelPopup> {
   late List<Label> others = widget.page?.labelsOf(widget.kind) ?? [];
   // Null until the transactions are counted.
   int? usageCount;
-  bool submitted = false;
 
   // Whether the label is only on the transaction page, or will be once it is added.
   late final bool unsaved = widget.page != null &&
@@ -368,34 +410,55 @@ class _EditLabelPopupState extends State<EditLabelPopup> {
     }();
   }
 
+  // Lets the sheet take up its new height once the line about the name came or went.
+  void fitSheet() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        SheetController.of(context)?.snapToExtent(0, duration: const Duration(milliseconds: 300));
+      });
+
   LabelNameProblem? get problem => labelNameProblem(
         name,
         others,
         exceptPk: widget.label?.pk,
-        nameChanged: widget.label == null || name.trim() != widget.label!.name,
+        nameChanged: widget.label == null || name != widget.label!.name,
       );
 
   String? get problemText {
-    // An empty name shows no message until the user tries to save.
-    if (problem == null || (problem == LabelNameProblem.empty && !submitted)) {
-      return null;
-    }
-    switch (problem!) {
-      case LabelNameProblem.empty:
-        return null;
-      case LabelNameProblem.startsWithSymbol:
-        return "label-name-needs-letter".tr();
-      case LabelNameProblem.duplicate:
-        return (widget.kind == LabelKind.tag ? "tag-name-exists" : "person-name-exists").tr();
-    }
+    LabelNameProblem? found = problem;
+    return found == null ? null : labelNameProblemKey(widget.kind, found)?.tr();
   }
 
-  Future save() async {
-    setState(() => submitted = true);
+  // Asks what happens to the notes when they have the old name. Returns null when the user cancels, and
+  // `NotesChoice.edit` when there is nothing to ask.
+  Future<NotesChoice?> chooseForNotes(Label label) async {
+    if (labelKey(name) == labelKey(label.name)) return NotesChoice.edit;
+    LabelUse use = await useOfLabel(database, widget.kind, label);
+    if (use.count == 0) return NotesChoice.edit;
+    if (!mounted) return null;
+    String old = spec.sigil + label.name;
+    int full = use.fullFor(name);
+    NotesChoice? choice = await _askAboutNotes(
+      context,
+      title: (widget.kind == LabelKind.tag ? "rename-tag-question" : "rename-person-question").tr(),
+      subtitle: old + " → " + spec.sigil + name,
+      description: [
+        use.count == 1
+            ? "label-rename-in-note".tr(args: [old])
+            : "label-rename-in-notes".tr(args: [old, use.count.toString()]),
+        if (full == 1) "label-rename-note-full".tr(),
+        if (full > 1) "label-rename-notes-full".tr(args: [full.toString()]),
+      ].join("\n"),
+    );
+    if (choice != null) await _secureNotes(use);
+    return choice;
+  }
+
+  Future<void> save() => saveOnce(_save);
+
+  Future<void> _save() async {
     if (problem != null) return;
-    String trimmed = name.trim();
     LabelChanges changes = LabelChanges(
-      name: trimmed,
+      name: name,
       colour: colour == null ? null : toHexString(colour),
       clearColour: colour == null,
       iconName: iconName ?? (emojiIconName == null ? "" : null),
@@ -404,38 +467,39 @@ class _EditLabelPopupState extends State<EditLabelPopup> {
     if (unsaved) {
       popRoute(
         context,
-        spec.store.changed(widget.label ?? spec.store.draft(trimmed), changes),
+        spec.store.changed(widget.label ?? spec.store.draft(name), changes),
       );
       return;
     }
     String pk;
-    if (widget.label == null) {
-      Label created = await spec.store.create(trimmed);
-      pk = created.pk;
-      await spec.store.update(created, changes);
+    if (widget.label case Label label) {
+      NotesChoice? choice = await chooseForNotes(label);
+      if (choice == null) return;
+      pk = label.pk;
+      // The note of the page that the editor was opened from isn't saved yet, so the page changes it by itself.
+      if (choice == NotesChoice.unlink) widget.page?.turnOff(widget.kind, pk);
+      await updateLabel(database, widget.kind, label, changes, choice: choice);
     } else {
-      pk = widget.label!.pk;
-      await spec.store.update(widget.label!, changes);
+      pk = (await insertLabel(database, widget.kind, spec.store.changed(spec.store.draft(name), changes))).pk;
     }
     Label saved = (await spec.store.getAll()).firstWhere((l) => l.pk == pk);
-    if (!mounted) return;
-    popRoute(context, saved);
+    if (mounted) popPage(context, saved);
   }
 
   // Deletes the label. An unsaved one leaves the page without a question, because nothing was created.
-  Future<void> deleteLabel() async {
+  Future<void> deleteLabel() => saveOnce(_deleteLabel);
+
+  Future<void> _deleteLabel() async {
     Label label = widget.label!;
     if (!unsaved) {
       int count = (await spec.store.usageCounts())[label.pk] ?? 0;
       if (!mounted) return;
       setState(() => usageCount = count);
       if (!canDelete) return;
-      DeletePopupAction? action =
-          await deleteLabelPopup(context, widget.kind, label, count);
-      if (action != DeletePopupAction.Delete || !mounted) return;
+      if (!await deleteLabelPopup(context, widget.kind, label) || !mounted) return;
     }
     widget.page?.removeLabel(widget.kind, label.pk);
-    popRoute(context);
+    if (mounted) popPage(context);
   }
 
   // The lines about where the label is used, and why it can't be deleted here.
@@ -478,6 +542,10 @@ class _EditLabelPopupState extends State<EditLabelPopup> {
 
   @override
   Widget build(BuildContext context) {
+    return withoutTapsWhileSaving(buildSheet(context));
+  }
+
+  Widget buildSheet(BuildContext context) {
     String? error = problemText;
     bool canSave = problem == null;
     return PopupFramework(
@@ -500,7 +568,12 @@ class _EditLabelPopupState extends State<EditLabelPopup> {
             bubbly: false,
             initialValue: name,
             autoFocus: true,
-            onChanged: (text) => setState(() => name = text),
+            inputFormatters: const [LabelNameFormatter()],
+            onChanged: (text) {
+              bool hadProblem = problemText != null;
+              setState(() => name = nameFromInput(text));
+              if (hadProblem != (problemText != null)) fitSheet();
+            },
             onSubmitted: (_) => save(),
             padding: const EdgeInsetsDirectional.symmetric(horizontal: 7),
             fontSize: 23,

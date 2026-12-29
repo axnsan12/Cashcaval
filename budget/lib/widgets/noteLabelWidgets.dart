@@ -1,12 +1,14 @@
 import 'dart:ui' show FlutterView;
 
 import 'package:budget/colors.dart';
+import 'package:budget/database/tables.dart' show NOTE_LIMIT;
 import 'package:budget/pages/editLabelsPage.dart';
-import 'package:budget/struct/hashtags.dart';
 import 'package:budget/struct/labels.dart';
 import 'package:budget/struct/noteLabels.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/browsableChips.dart';
+import 'package:budget/widgets/globalSnackbar.dart';
+import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -18,49 +20,47 @@ import 'package:flutter/rendering.dart' show RenderEditable;
 List<Label> alphabetical(Iterable<Label> labels) => [...labels]
   ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
-// The header a label is listed under in the sheet: its first letter, "0–9" for numbers, and "#" for
-// an old name that starts with a symbol.
-String labelGroupOf(Label label) {
-  String name = label.name.trim();
-  if (name.isEmpty) return "#";
-  String first = name.substring(0, 1);
-  if (RegExp(r'^\d').hasMatch(first)) return "0–9";
-  if (!isValidLabelName(name)) return "#";
-  return first.toUpperCase();
-}
+// The header a label is listed under in the sheet: its first letter, or "0–9" for numbers.
+String labelGroupOf(Label label) => RegExp(r'^\d').hasMatch(label.name)
+    ? "0–9"
+    : label.name.isEmpty
+        ? ""
+        : String.fromCharCode(label.name.runes.first).toUpperCase();
 
-// The row of the tags or of the people of a transaction (§4.1): the selected labels, then the suggested
-// ones, then a chip that makes a new label. The box at its left opens the list of every label.
+// Tells that a note has no room for a word.
+void showNoteFull() => openSnackbar(
+  SnackbarMessage(
+    title: "note-full".tr(),
+    description: "note-full-description".tr(args: [NOTE_LIMIT.toString()]),
+    icon: appStateSettings["outlinedIcons"] == true
+        ? Icons.warning_amber_outlined
+        : Icons.warning_amber_rounded,
+  ),
+);
+
+// The row of the tags or of the people of a note (§4.1): the ones of the whole receipt when the note is an item's, the
+// ones that the note names, the words that are turned off, then the suggested ones, and a chip that makes a new one.
+// The box at its left opens the list of all of them.
 class NoteLabelRow extends StatelessWidget {
   const NoteLabelRow({required this.labels, required this.kind, super.key});
 
   final NoteLabels labels;
   final LabelKind kind;
 
-  // The chips the row shows: the selected labels in the order they were selected, then up to
-  // `maxSuggestedLabels` that are not selected, the most recently used first. Labels that no
-  // transaction uses follow in their own order.
-  List<Label> chipsOf(List<Label> active, List<String> selected) {
-    Map<String, Label> byPk = {for (Label label in active) label.pk: label};
-    List<Label> chips = [
-      for (String pk in selected)
-        if (byPk[pk] != null) byPk[pk]!,
-    ];
+  // The chips the row shows. Up to `maxSuggestedLabels` suggestions follow the ones of the note: the ones that another
+  // note of the page just made, then the most recently used, then the ones that no transaction uses in their own order.
+  List<Label> chipsOf(List<Label> own, List<Label> off) {
+    Set<String> shown = {for (Label label in [...own, ...off]) label.pk};
     List<Label> others = [];
-    for (String pk in labels.suggestedOf(kind)) {
-      Label? label = byPk[pk];
-      if (label != null && !label.archived && !selected.contains(pk)) {
-        others.add(label);
-      }
+    for (Label? label in [
+      ...labels.unsaved.of(kind),
+      for (String pk in labels.suggestedOf(kind)) labels.labelOf(kind, pk),
+      ...labels.labelsOf(kind),
+    ]) {
+      if (label == null || label.archived) continue;
+      if (shown.add(label.pk)) others.add(label);
     }
-    for (Label label in active) {
-      if (!label.archived &&
-          !selected.contains(label.pk) &&
-          !others.contains(label)) {
-        others.add(label);
-      }
-    }
-    return [...chips, ...others.take(maxSuggestedLabels)];
+    return [...own, ...off, ...others.take(maxSuggestedLabels)];
   }
 
   @override
@@ -70,18 +70,22 @@ class NoteLabelRow extends StatelessWidget {
       listenable: labels,
       builder: (context, _) {
         if (!labels.loaded) return const SizedBox.shrink();
-        List<String> selected = labels.selectedPks(kind);
         List<Label> all = labels.labelsOf(kind);
-        List<Label> active = [
+        List<Label> own = [
+          for (String pk in {...labels.fixedPks(kind), ...labels.selectedPks(kind)})
+            ?labels.labelOf(kind, pk),
+        ];
+        bool isOn(Label label) =>
+            labels.isSelected(kind, label.pk) || labels.isFixed(kind, label.pk);
+        List<Label> off = labels.offLabelsOf(kind);
+        // A new label that is turned off is on no list, because saving doesn't make it.
+        List<Label> listed = [
           for (Label label in all)
-            if (!label.archived || selected.contains(label.pk)) label,
+            if (!labels.isUnsaved(kind, label.pk) || !off.contains(label)) label,
         ];
         List<Label> sheet = [
-          ...alphabetical(active),
-          ...alphabetical([
-            for (Label label in all)
-              if (label.archived && !selected.contains(label.pk)) label,
-          ]),
+          ...alphabetical([for (Label label in listed) if (!label.archived || isOn(label)) label]),
+          ...alphabetical([for (Label label in listed) if (label.archived && !isOn(label)) label]),
         ];
         List<Label> suggested = [
           for (String pk in labels.suggestedOf(kind))
@@ -91,12 +95,12 @@ class NoteLabelRow extends StatelessWidget {
         ].take(maxSuggestedLabels).toList();
         Map<String, int> usage = labels.usageOf(kind);
         bool outlined = appStateSettings["outlinedIcons"] == true;
-        bool isEmpty = all.isEmpty && selected.isEmpty;
+        bool isEmpty = all.isEmpty;
         return KeyedSubtree(
           key: ValueKey("labels-row-${kind.name}"),
           child: BrowsableChips<Label>(
             title: spec.titleKey.tr(),
-            items: chipsOf(active, selected),
+            items: chipsOf(own, off),
             sheetItems: sheet,
             alwaysBrowse: true,
             leadingIcon: outlined ? spec.outlinedIcon : spec.icon,
@@ -106,16 +110,26 @@ class NoteLabelRow extends StatelessWidget {
             getSearchText: (label) => label.name,
             getGroup: labelGroupOf,
             isArchived: (label) => label.archived,
-            getSelected: (label) => labels.isSelected(kind, label.pk),
-            onSelected: (label) => labels.toggle(kind, label.pk),
-            onLongPress: (label) => _openEditor(context, label: label),
+            getSelected: isOn,
+            getLabelIcon: (label) => labels.isFixed(kind, label.pk)
+                ? (outlined ? Icons.receipt_long_outlined : Icons.receipt_long_rounded)
+                : null,
+            onSelected: (label) => labels.isFixed(kind, label.pk)
+                ? openSnackbar(SnackbarMessage(
+                    title: "label-in-receipt-note".tr(),
+                    description: spec.sigil + label.name,
+                    icon: outlined ? Icons.receipt_long_outlined : Icons.receipt_long_rounded,
+                  ))
+                : labels.toggle(kind, label),
+            onLongPress: (label) =>
+                labels.labelOf(kind, label.pk) == null ? null : _openEditor(context, label: label),
             getEndInfo: (label) =>
                 usage[label.pk] == null ? null : usage[label.pk].toString(),
-            onCreate: (text) async => labels.createAndSelect(kind, text),
+            onCreate: (text) async => labels.createAndSelect(kind, nameFromSearch(kind, text)),
             createLabel: (text) => "create-label-named".tr(
-              args: [spec.sigil + text],
+              args: [spec.sigil + nameFromSearch(kind, text)],
             ),
-            getCreateProblem: (text) => _createProblem(kind, text, all),
+            getCreateProblem: (text) => createProblemOf(kind, text, listed),
             onClear: () => labels.clear(kind),
             suggested: suggested,
             suggestedTitle: "picker-suggested".tr(),
@@ -144,20 +158,19 @@ class NoteLabelRow extends StatelessWidget {
       labels.unsaved.put(kind, saved);
     }
   }
+}
 
-  String? _createProblem(LabelKind kind, String text, List<Label> all) {
-    switch (labelNameProblem(text, all)) {
-      case null:
-        return null;
-      case LabelNameProblem.empty:
-        return "";
-      case LabelNameProblem.startsWithSymbol:
-        return "label-name-needs-letter".tr();
-      case LabelNameProblem.duplicate:
-        return (kind == LabelKind.tag ? "tag-name-exists" : "person-name-exists")
-            .tr();
-    }
-  }
+// The name that a text in the search field of a list stands for. A sigil before it doesn't count.
+String nameFromSearch(LabelKind kind, String text) {
+  String name = nameFromInput(text);
+  return name.startsWith(labelSpecOf(kind).sigil) ? nameFromInput(name.substring(1)) : name;
+}
+
+// Why a list can't make a label of a text, or null when it can.
+String? createProblemOf(LabelKind kind, String text, Iterable<Label> all) {
+  LabelNameProblem? problem = labelNameProblem(nameFromSearch(kind, text), all);
+  if (problem == null) return null;
+  return labelNameProblemKey(kind, problem)?.tr() ?? "";
 }
 
 // The row of the tags or of the people in the filter sheet. It looks like the row of a transaction
@@ -332,188 +345,6 @@ class _NoteLabelsFocusState extends State<NoteLabelsFocus>
     },
     child: widget.child,
   );
-}
-
-// The chips under the note (§4.3): a dashed one for a word that can become a new tag or person, an
-// outlined one for a label that was unselected here, and one for an archived label. Nothing shows
-// when the note has none.
-class NoteHashtagChips extends StatelessWidget {
-  const NoteHashtagChips({required this.labels, super.key});
-
-  final NoteLabels labels;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: labels,
-      builder: (context, _) {
-        List<Widget> chips = [];
-        for (LabelKind kind in LabelKind.values) {
-          LabelKindSpec spec = labelSpecOf(kind);
-          HashtagReadout readout = labels.readoutOf(kind);
-          for (HashtagHit hit in readout.createChips) {
-            chips.add(
-              _HashtagChip(
-                key: ValueKey("create-chip-${kind.name}-${hit.key}"),
-                text: "+ ${spec.sigil}${hit.token.name}",
-                dashed: true,
-                onTap: () =>
-                    labels.createAndSelect(kind, hit.token.name, fromNote: true),
-                onDismiss: () => labels.dismiss(kind, hit.key),
-              ),
-            );
-          }
-          for (HashtagHit hit in readout.archivedChips) {
-            chips.add(
-              _HashtagChip(
-                key: ValueKey("archived-chip-${kind.name}-${hit.key}"),
-                text:
-                    "${spec.sigil}${hit.label!.name} (${"picker-archived-label".tr()})",
-                onTap: () => labels.select(kind, hit.label!.id),
-              ),
-            );
-          }
-          for (HashtagHit hit in readout.dismissedChips) {
-            chips.add(
-              _HashtagChip(
-                key: ValueKey("off-chip-${kind.name}-${hit.key}"),
-                text:
-                    "${spec.sigil}${hit.label!.name} · ${"label-chip-off".tr()}",
-                onTap: () => labels.select(kind, hit.label!.id),
-              ),
-            );
-          }
-        }
-        if (chips.isEmpty) return const SizedBox.shrink();
-        return Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.only(
-              start: 2,
-              end: 12,
-              top: 8,
-              bottom: 4,
-            ),
-            child: Wrap(spacing: 6, runSpacing: 6, children: chips),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _HashtagChip extends StatelessWidget {
-  const _HashtagChip({
-    required this.text,
-    required this.onTap,
-    this.dashed = false,
-    this.onDismiss,
-    super.key,
-  });
-
-  final String text;
-  final bool dashed;
-  final VoidCallback onTap;
-  final VoidCallback? onDismiss;
-
-  @override
-  Widget build(BuildContext context) {
-    Color color = Theme.of(context).colorScheme.primary;
-    double maxWidth = MediaQuery.sizeOf(context).width * 0.8;
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: maxWidth),
-      child: CustomPaint(
-        painter: _ChipBorderPainter(color: color, dashed: dashed),
-        child: SizedBox(
-          height: compactChipRowHeight,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: Tappable(
-                  color: Colors.transparent,
-                  borderRadius: 10,
-                  onTap: onTap,
-                  child: Padding(
-                    padding: EdgeInsetsDirectional.only(
-                      start: 10,
-                      end: onDismiss == null ? 10 : 4,
-                    ),
-                    child: TextFont(
-                      text: text,
-                      fontSize: 13,
-                      textColor: color,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-              ),
-              if (onDismiss != null)
-                Tappable(
-                  key: const ValueKey("dismiss-chip"),
-                  color: Colors.transparent,
-                  borderRadius: 10,
-                  onTap: onDismiss,
-                  child: const Padding(
-                    padding: EdgeInsetsDirectional.only(start: 2, end: 8),
-                    child: _CloseIcon(),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _CloseIcon extends StatelessWidget {
-  const _CloseIcon();
-
-  @override
-  Widget build(BuildContext context) => Icon(
-    Icons.close_rounded,
-    size: 16,
-    color: Theme.of(context).colorScheme.primary,
-  );
-}
-
-class _ChipBorderPainter extends CustomPainter {
-  _ChipBorderPainter({required this.color, required this.dashed});
-
-  final Color color;
-  final bool dashed;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    Paint paint = Paint()
-      ..color = color.withOpacity(0.7)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2;
-    Path path = Path()
-      ..addRRect(
-        RRect.fromRectAndRadius(
-          (Offset.zero & size).deflate(0.6),
-          const Radius.circular(10),
-        ),
-      );
-    if (!dashed) {
-      canvas.drawPath(path, paint);
-      return;
-    }
-    for (var metric in path.computeMetrics()) {
-      double distance = 0;
-      while (distance < metric.length) {
-        canvas.drawPath(metric.extractPath(distance, distance + 4), paint);
-        distance += 7;
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_ChipBorderPainter old) =>
-      old.color != color || old.dashed != dashed;
 }
 
 // The bar of the labels that match the word after a `#` or `@` under the caret (§4.3). A tap puts the name in

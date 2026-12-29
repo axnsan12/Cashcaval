@@ -17,6 +17,7 @@ import 'package:budget/pages/transactionsSearchPage.dart';
 import 'package:budget/pages/transferBalancePage.dart';
 import 'package:budget/pages/upcomingOverdueTransactionsPage.dart';
 import 'package:budget/pages/walletDetailsPage.dart';
+import 'package:budget/struct/labelNotes.dart';
 import 'package:budget/struct/appLinkRoutes.dart';
 import 'package:budget/struct/automationReceiver.dart';
 import 'package:budget/struct/balanceTransfer.dart';
@@ -757,7 +758,10 @@ Future<Transaction?> saveLinkTransaction(
     await addAssociatedTitles(title, resolved.category.main!);
   }
   if (rowId == null) return null;
-  return database.getTransactionFromRowId(rowId);
+  Transaction saved = await database.getTransactionFromRowId(rowId);
+  // Cashcaval: the `#words` and `@words` of the note make tags and people.
+  await database.transaction(() => linkNotes(database, [saved.transactionPk]));
+  return saved;
 }
 
 // Supported parameters, in lower case (links may use any case): amount

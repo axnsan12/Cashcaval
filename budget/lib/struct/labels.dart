@@ -11,6 +11,7 @@ enum LabelKind { tag, person }
 
 // What a tag and a person have in common.
 abstract class Label {
+  LabelKind get kind;
   String get pk;
   String get name;
   String? get colour;
@@ -19,11 +20,14 @@ abstract class Label {
   bool get archived;
   int get order;
   DateTime get dateCreated;
+  DateTime? get dateTimeModified;
 }
 
 class TagLabel implements Label {
   const TagLabel(this.tag);
   final Tag tag;
+  @override
+  LabelKind get kind => LabelKind.tag;
   @override
   String get pk => tag.tagPk;
   @override
@@ -40,11 +44,15 @@ class TagLabel implements Label {
   int get order => tag.order;
   @override
   DateTime get dateCreated => tag.dateCreated;
+  @override
+  DateTime? get dateTimeModified => tag.dateTimeModified;
 }
 
 class PersonLabel implements Label {
   const PersonLabel(this.person);
   final Person person;
+  @override
+  LabelKind get kind => LabelKind.person;
   @override
   String get pk => person.personPk;
   @override
@@ -61,6 +69,8 @@ class PersonLabel implements Label {
   int get order => person.order;
   @override
   DateTime get dateCreated => person.dateCreated;
+  @override
+  DateTime? get dateTimeModified => person.dateTimeModified;
 }
 
 // The changes of a label that the editors make. A null field stays as it is; `clearIcon` and
@@ -83,26 +93,75 @@ class LabelChanges {
   final bool? archived;
 }
 
-// The store of one kind: reads, writes and the links to transactions.
+// The store of one kind: reads and the links to transactions. `struct/labelNotes.dart` changes names and links, because
+// they go with the notes.
 abstract class LabelStore {
   Stream<List<Label>> watchAll();
   Future<List<Label>> getAll();
-  // Returns a new label named `name` that is not in the database yet.
-  Label draft(String name);
-  // Writes a label that `draft` made after the last one, and returns it.
-  Future<Label> insert(Label label);
-  // Creates a label named `name` after the last one, and returns it.
-  Future<Label> create(String name);
+  // Returns a new label named `name` that is not in the database yet, with a random key unless `pk` is given.
+  Label draft(String name, {String? pk});
   // Returns the label with the changes, without writing it.
   Label changed(Label label, LabelChanges changes);
-  Future<void> update(Label label, LabelChanges changes);
-  Future<void> delete(String pk);
   Future<Map<String, List<String>>> pksOfTransactions(Iterable<String> transactionPks);
-  Future<void> setTransactionLinks(String transactionPk, Iterable<String> pks);
   // The number of transactions that use each label.
   Future<Map<String, int>> usageCounts();
   // The keys of the labels to suggest on a transaction (§6.5), the most recently used first.
   Future<List<String>> suggestedPks();
+}
+
+// Writes a label that `draft` made after the last one, and returns it. `modifiedAt` replaces the current time.
+Future<Label> insertLabel(FinanceDatabase db, LabelKind kind, Label label, {DateTime? modifiedAt}) async {
+  if (kind == LabelKind.tag) {
+    await db.createOrUpdateTag((label as TagLabel).tag, insert: true, customDateTimeModified: modifiedAt);
+    return TagLabel(await (db.select(db.tags)..where((t) => t.tagPk.equals(label.pk))).getSingle());
+  }
+  await db.createOrUpdatePerson((label as PersonLabel).person, insert: true, customDateTimeModified: modifiedAt);
+  return PersonLabel(await (db.select(db.people)..where((t) => t.personPk.equals(label.pk))).getSingle());
+}
+
+// Writes a label that is in the database. A new name has to go through `updateLabel`, which knows what happens to the
+// notes.
+Future<void> saveLabel(FinanceDatabase db, LabelKind kind, Label label, {DateTime? modifiedAt}) => kind == LabelKind.tag
+    ? db.createOrUpdateTag((label as TagLabel).tag, customDateTimeModified: modifiedAt)
+    : db.createOrUpdatePerson((label as PersonLabel).person, customDateTimeModified: modifiedAt);
+
+// Whether two labels hold the same values.
+bool sameLabel(Label a, Label b) => a is TagLabel && b is TagLabel
+    ? a.tag == b.tag
+    : a is PersonLabel && b is PersonLabel && a.person == b.person;
+
+// Returns `label` with the values that it settles on when others with the same name go into it.
+Label settledLabel(
+  Label label, {
+  required String name,
+  required String? colour,
+  required String? iconName,
+  required String? emojiIconName,
+  required bool archived,
+  required int order,
+  required DateTime modifiedAt,
+}) {
+  DateTime? modified = label.dateTimeModified == null && modifiedAt.millisecondsSinceEpoch == 0 ? null : modifiedAt;
+  if (label is TagLabel) {
+    return TagLabel(label.tag.copyWith(
+      name: name,
+      colour: Value(colour),
+      iconName: Value(iconName),
+      emojiIconName: Value(emojiIconName),
+      archived: archived,
+      order: order,
+      dateTimeModified: Value(modified),
+    ));
+  }
+  return PersonLabel((label as PersonLabel).person.copyWith(
+    name: name,
+    colour: Value(colour),
+    iconName: Value(iconName),
+    emojiIconName: Value(emojiIconName),
+    archived: archived,
+    order: order,
+    dateTimeModified: Value(modified),
+  ));
 }
 
 // The most labels the suggestions of a row show.
@@ -195,11 +254,10 @@ const LabelKindSpec personSpec = LabelKindSpec(
 LabelKindSpec labelSpecOf(LabelKind kind) =>
     kind == LabelKind.tag ? tagSpec : personSpec;
 
-// The reason a name cannot be saved, or null when it can. `others` are the labels of the same kind. A
-// name must start with a letter or a number, and must differ from every other name ignoring case. The
-// first-character rule is checked only when `nameChanged`, so a label from old data that starts with
-// a symbol can still change its colour or icon.
-enum LabelNameProblem { empty, startsWithSymbol, duplicate }
+// The reason a name cannot be saved, or null when it can. `others` are the labels of the same kind. A name has to be one
+// that can be typed after the sigil, and no other label may have it, whatever its case and accents. A name that isn't
+// changed is checked for neither.
+enum LabelNameProblem { empty, start, characters, tooLong, duplicate }
 
 LabelNameProblem? labelNameProblem(
   String name,
@@ -207,18 +265,30 @@ LabelNameProblem? labelNameProblem(
   String? exceptPk,
   bool nameChanged = true,
 }) {
-  String trimmed = name.trim();
-  if (trimmed.isEmpty) return LabelNameProblem.empty;
+  if (name.isEmpty) return LabelNameProblem.empty;
   if (!nameChanged) return null;
-  if (!isValidLabelName(trimmed)) return LabelNameProblem.startsWithSymbol;
-  String key = foldKey(trimmed);
-  for (Label other in others) {
-    if (other.pk != exceptPk && foldKey(other.name) == key) {
-      return LabelNameProblem.duplicate;
-    }
-  }
-  return null;
+  if (!startsWithLetterOrDigit(name)) return LabelNameProblem.start;
+  if (!isTypableName(name)) return LabelNameProblem.characters;
+  if (name.length > maxNewNameLength) return LabelNameProblem.tooLong;
+  String key = labelKey(name);
+  return others.any((other) => other.pk != exceptPk && labelKey(other.name) == key)
+      ? LabelNameProblem.duplicate
+      : null;
 }
+
+// Returns the name that a text in a name field stands for: a `_` for each run of spaces. The field shows a space at the
+// end as a `_` too, which doesn't count.
+String nameFromInput(String text) =>
+    text.trim().replaceAll(RegExp(r'\s+'), '_').replaceAll(RegExp(r'_+$'), '');
+
+// The translation key of what is wrong with a name, or null for an empty one, which needs no message.
+String? labelNameProblemKey(LabelKind kind, LabelNameProblem problem) => switch (problem) {
+  LabelNameProblem.empty => null,
+  LabelNameProblem.start => "label-name-needs-letter",
+  LabelNameProblem.characters => "label-name-characters",
+  LabelNameProblem.tooLong => "label-name-too-long",
+  LabelNameProblem.duplicate => kind == LabelKind.tag ? "tag-name-exists" : "person-name-exists",
+};
 
 // The order of a label that is not in the database yet, past the ones that are. Writing it gives it the
 // order after the last one.
@@ -259,33 +329,15 @@ class TagStore implements LabelStore {
   ];
 
   @override
-  Label draft(String name) => TagLabel(
+  Label draft(String name, {String? pk}) => TagLabel(
     Tag(
-      tagPk: uuid.v4(),
+      tagPk: pk ?? uuid.v4(),
       name: name,
       dateCreated: DateTime.now(),
       order: _afterStored,
       archived: false,
     ),
   );
-
-  @override
-  Future<Label> create(String name) => insert(draft(name));
-
-  @override
-  Future<Label> insert(Label label) async {
-    Tag tag = (label as TagLabel).tag;
-    await database.createOrUpdateTag(tag, insert: true);
-    return TagLabel(
-      await (database.select(database.tags)
-            ..where((t) => t.tagPk.equals(tag.tagPk)))
-          .getSingle(),
-    );
-  }
-
-  @override
-  Future<void> update(Label label, LabelChanges changes) =>
-      database.createOrUpdateTag((changed(label, changes) as TagLabel).tag);
 
   @override
   Label changed(Label label, LabelChanges changes) {
@@ -303,16 +355,9 @@ class TagStore implements LabelStore {
   }
 
   @override
-  Future<void> delete(String pk) => database.deleteTag(pk);
-
-  @override
   Future<Map<String, List<String>>> pksOfTransactions(
     Iterable<String> transactionPks,
   ) => database.getTagPksOfTransactions(transactionPks);
-
-  @override
-  Future<void> setTransactionLinks(String transactionPk, Iterable<String> pks) =>
-      database.setTransactionTags(transactionPk, pks);
 
   @override
   Future<Map<String, int>> usageCounts() async => {
@@ -351,33 +396,15 @@ class PersonStore implements LabelStore {
   ];
 
   @override
-  Label draft(String name) => PersonLabel(
+  Label draft(String name, {String? pk}) => PersonLabel(
     Person(
-      personPk: uuid.v4(),
+      personPk: pk ?? uuid.v4(),
       name: name,
       dateCreated: DateTime.now(),
       order: _afterStored,
       archived: false,
     ),
   );
-
-  @override
-  Future<Label> create(String name) => insert(draft(name));
-
-  @override
-  Future<Label> insert(Label label) async {
-    Person person = (label as PersonLabel).person;
-    await database.createOrUpdatePerson(person, insert: true);
-    return PersonLabel(
-      await (database.select(database.people)
-            ..where((t) => t.personPk.equals(person.personPk)))
-          .getSingle(),
-    );
-  }
-
-  @override
-  Future<void> update(Label label, LabelChanges changes) =>
-      database.createOrUpdatePerson((changed(label, changes) as PersonLabel).person);
 
   @override
   Label changed(Label label, LabelChanges changes) {
@@ -396,16 +423,9 @@ class PersonStore implements LabelStore {
   }
 
   @override
-  Future<void> delete(String pk) => database.deletePerson(pk);
-
-  @override
   Future<Map<String, List<String>>> pksOfTransactions(
     Iterable<String> transactionPks,
   ) => database.getPersonPksOfTransactions(transactionPks);
-
-  @override
-  Future<void> setTransactionLinks(String transactionPk, Iterable<String> pks) =>
-      database.setTransactionPeople(transactionPk, pks);
 
   @override
   Future<Map<String, int>> usageCounts() async => {
@@ -427,13 +447,14 @@ class PersonStore implements LabelStore {
   );
 }
 
-// A place that has labels while they can still go, apart from the selection of a note: the items of a
-// composite, or the lines of a receipt under review.
+// A place that has labels while they can still change: a note that is being edited, the items of a composite, or the
+// lines of a receipt under review.
 class LabelHolder {
-  const LabelHolder({required this.has, required this.drop});
+  const LabelHolder({required this.has, required this.replace});
   final bool Function(String pk) has;
-  // Takes a label that is gone off everything here.
-  final void Function(String pk) drop;
+  // Puts `now` in the place of `old` everywhere here: the same label with another name, or another one with the same
+  // name. Null means that the notes here lose `old` and keep its word as plain text.
+  final void Function(Label old, Label? now) replace;
 }
 
 // The tags and people that the user made on a page and that are not in the database yet. Saving a
@@ -450,10 +471,10 @@ class UnsavedLabels extends ChangeNotifier {
   bool isHeld(String pk, {LabelHolder? except}) =>
       _holders.any((holder) => holder != except && holder.has(pk));
 
-  // Takes a label that is gone off every holder. It can be a stored one that was deleted.
-  void dropFromHolders(String pk) {
+  // Tells every holder about a label that changed or that is gone. It can be a stored one.
+  void replaceInHolders(Label old, Label? now) {
     for (LabelHolder holder in [..._holders]) {
-      holder.drop(pk);
+      holder.replace(old, now);
     }
   }
 
@@ -463,7 +484,14 @@ class UnsavedLabels extends ChangeNotifier {
 
   List<Label> of(LabelKind kind) => _labels[kind]!.values.toList();
 
-  bool contains(String pk) => _labels.values.any((labels) => labels.containsKey(pk));
+  Label? operator [](String pk) {
+    for (Map<String, Label> labels in _labels.values) {
+      if (labels[pk] case Label label) return label;
+    }
+    return null;
+  }
+
+  bool contains(String pk) => this[pk] != null;
 
   // Adds a label, or replaces the one with its key.
   void put(LabelKind kind, Label label) {
@@ -500,12 +528,12 @@ class UnsavedLabels extends ChangeNotifier {
       LabelStore store = labelSpecOf(kind).store;
       List<Label> stored = await store.getAll();
       for (Label label in wanted) {
-        String key = foldKey(label.name);
+        String key = labelKey(label.name);
         Label? same;
         for (Label other in stored) {
-          if (other.pk == label.pk || foldKey(other.name) == key) same = other;
+          if (other.pk == label.pk || labelKey(other.name) == key) same = other;
         }
-        written[label.pk] = (same ?? await store.insert(label)).pk;
+        written[label.pk] = (same ?? await insertLabel(database, kind, label)).pk;
       }
     }
     return written;

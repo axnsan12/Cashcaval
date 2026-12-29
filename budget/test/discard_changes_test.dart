@@ -30,10 +30,7 @@ void main() {
     await EasyLocalization.ensureInitialized();
   });
 
-  // A tap on a chip can also write the label's name in the note. The tests turn that off, so that only the
-  // selection changes.
-  setUp(() => loadTestSettings(
-      {"selectedWalletPk": "card", "appendLabelToNote": false}));
+  setUp(() => loadTestSettings({"selectedWalletPk": "card"}));
 
   // Two tags, two people, two budgets, and "Lunch" with the tag "work" and the person "dan", excluded from the
   // budget "Trip".
@@ -63,7 +60,7 @@ void main() {
             transactionPk: Value("lunch"),
             name: "Lunch",
             amount: -25,
-            note: "",
+            note: "#work @dan",
             categoryFk: "food",
             walletFk: Value("card"),
             dateCreated: Value(DateTime(2026, 3, 1, 12)),
@@ -206,24 +203,15 @@ void main() {
     testWidgets('unselecting one of two saved tags and selecting it again closes',
         (tester) async {
       FinanceDatabase db = await seed(tester);
-      await dbRun(
-          tester, () => db.setTransactionTags("lunch", ["t-work", "t-fuel"]));
+      await dbRun(tester, () async {
+        await (db.update(db.transactions)..where((t) => t.transactionPk.equals("lunch")))
+            .write(const TransactionsCompanion(note: Value("#work, #fuel @dan")));
+        await db.setTransactionTags("lunch", ["t-work", "t-fuel"]);
+      });
       await openLunch(tester, db);
       await tapAll(tester, [
         labelChip(LabelKind.tag, "#work"),
         labelChip(LabelKind.tag, "#work"),
-      ]);
-      await expectLeaving(tester, AddTransactionPage, asks: false);
-    });
-
-    testWidgets('a tag that also goes in the note and out again closes',
-        (tester) async {
-      await loadTestSettings(
-          {"selectedWalletPk": "card", "appendLabelToNote": true});
-      await openLunch(tester, await seed(tester));
-      await tapAll(tester, [
-        labelChip(LabelKind.tag, "#fuel"),
-        labelChip(LabelKind.tag, "#fuel"),
       ]);
       await expectLeaving(tester, AddTransactionPage, asks: false);
     });
@@ -295,8 +283,7 @@ void main() {
           amount: -5,
           kind: CompositeItemKind.expense,
           categoryPk: "food",
-          tagPks: ["t-work", "t-fuel"],
-          personPks: ["p-dan"],
+          tagPks: ["t-fuel"],
         );
 
     Future<FinanceDatabase> openEditor(WidgetTester tester,
@@ -310,6 +297,9 @@ void main() {
         name: "Mall ",
         walletPk: "card",
         date: DateTime(2026, 3, 2, 12),
+        note: "#work @dan",
+        tagPks: ["t-work"],
+        personPks: ["p-dan"],
         items: withItems ? [item("Jacket"), item("Snack")] : [],
         categoryPk: categoryPk,
       );

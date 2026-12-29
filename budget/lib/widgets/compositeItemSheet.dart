@@ -121,17 +121,26 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
   late TextEditingController noteController = LinkHighlighter(
     initialText: item.note,
   );
-  // The tags and people of this item and the words of its note that name them. The note belongs to
-  // the item alone, so the words select for the item alone.
+  // The sheet's route, which says whether it is still open while it slides out.
+  ModalRoute<dynamic>? route;
+  // The tags and people that the note of this item names. The ones of the whole composite stand before them and can't be
+  // taken off here.
   late NoteLabels noteLabels = NoteLabels(
     noteController: noteController,
     tagPks: item.tagPks,
     personPks: item.personPks,
-    onSelectionChanged: () {
-      item.tagPks = noteLabels.selectedPks(LabelKind.tag);
-      item.personPks = noteLabels.selectedPks(LabelKind.person);
+    offWords: item.offWords,
+    fixedTagPks: widget.draft.tagPks,
+    fixedPersonPks: widget.draft.personPks,
+    onChanged: () {
+      item
+        ..tagPks = noteLabels.selectedPks(LabelKind.tag)
+        ..personPks = noteLabels.selectedPks(LabelKind.person)
+        ..offWords = noteLabels.offWords;
       checkForChanges();
     },
+    onFull: showNoteFull,
+    isOpen: () => route?.isActive != false,
     unsaved: widget.draft.unsavedLabels,
   );
   late TransactionCategory? category = widget.category;
@@ -169,6 +178,12 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
   void setState(VoidCallback fn) {
     super.setState(fn);
     checkForChanges();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    route = ModalRoute.of(context);
   }
 
   @override
@@ -564,6 +579,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
               padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
               minLines: 1,
               maxLines: 4,
+              inputFormatters: const [NoteLimitFormatter()],
               onChanged: (text) => item.note = text,
             ),
           ),
@@ -571,12 +587,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
             labels: noteLabels,
             onReplaced: (text) => item.note = text,
           ),
-          NoteHashtagChips(labels: noteLabels),
-          ListenableBuilder(
-            listenable: noteLabels,
-            builder: (context, _) =>
-                SizedBox(height: noteLabels.hasHashtagChips ? 10 : 16),
-          ),
+          SizedBox(height: 16),
           NoteLabelRow(labels: noteLabels, kind: LabelKind.tag),
           SizedBox(height: 4),
           NoteLabelRow(labels: noteLabels, kind: LabelKind.person),
@@ -659,6 +670,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
                       }
                       item.name = nameController.text.trim();
                       // A tap on a chip writes in the note without `onChanged`.
+                      noteLabels.finishWord();
                       item.note = noteController.text;
                       popRoute(context, CompositeItemSheetResult.saved(item));
                     },

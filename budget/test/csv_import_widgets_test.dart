@@ -1,10 +1,14 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/csvDateFormat.dart';
+import 'package:budget/struct/csvNoteLabels.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/labelNotes.dart';
+import 'package:budget/struct/labels.dart';
 import 'package:budget/widgets/exportExternalTools.dart';
 import 'package:budget/widgets/importCSV.dart';
 import 'package:budget/widgets/importCSVDateFormat.dart';
+import 'package:budget/widgets/importCSVNoteLabels.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions, Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -75,6 +79,7 @@ void main() {
       List<List<String>> rows = templateRows,
       Map<String, Map<String, dynamic>>? columns,
       AllWallets? wallets,
+      bool readsNotes = true,
     }) async {
       int? errors;
       CsvDateFormatGuess? guess = guessCsvDateFormat([
@@ -90,6 +95,7 @@ void main() {
               dateGuess: guess,
               dateLocale: "en",
               fileContents: rows,
+              readsNotes: readsNotes,
               next: (numberOfErrors) => errors = numberOfErrors,
             ),
           ),
@@ -120,6 +126,39 @@ void main() {
       await tester.pumpWidget(Container());
       await tester.pump(const Duration(seconds: 1));
     });
+
+    for (bool reads in [true, false]) {
+      testWidgets('the words of the notes ${reads ? "make tags and people" : "stay text with the switch off"}', (
+        tester,
+      ) async {
+        await db.into(db.tags).insert(TagsCompanion.insert(tagPk: Value("g1"), name: "work", order: 0));
+        expect(
+          await runImport(
+            tester,
+            userPattern: "dd/MM/yyyy",
+            readsNotes: reads,
+            rows: [
+              templateRows.first,
+              ["13/12/2026", "-12.50", "Dining", "Sample Cafe", "with @dan for #work", ""],
+              ["14/12/2026", "-3.20", "Transit", "Sample Bus", "#spring, see https://a.example/#top", ""],
+              ["15/12/2026", "-3.20", "Transit", "Sample Bus", "stop #4", ""],
+            ],
+          ),
+          0,
+        );
+        List<Transaction> rows = await db.select(db.transactions).get();
+        String pkOf(String start) => rows.firstWhere((t) => t.note.startsWith(start)).transactionPk;
+        Map<String, String> tags = {for (Tag tag in await db.select(db.tags).get()) tag.tagPk: tag.name};
+        List<Person> people = await db.select(db.people).get();
+        expect(tags.values, reads ? ["work", "spring"] : ["work"]);
+        expect(people.map((p) => p.name), reads ? ["dan"] : isEmpty);
+        expect(await db.getTagPksOfTransaction(pkOf("with")), reads ? ["g1"] : isEmpty);
+        expect((await db.getTagPksOfTransaction(pkOf("#spring"))).map((pk) => tags[pk]), reads ? ["spring"] : isEmpty);
+        expect(await db.getTagPksOfTransaction(pkOf("stop")), isEmpty);
+        // Off, no later edit of the note makes a tag of its words.
+        expect(await offWordsOfRow(db, pkOf("with")), reads ? isEmpty : {"#work", "@dan"});
+      });
+    }
 
     testWidgets('links the two sides of a transfer, and no other corrections', (
       tester,
@@ -444,5 +483,57 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text("budget-names-info"), findsNothing);
     });
+  });
+
+  group('the switch for tags and people from notes (TP-31)', () {
+    const List<String> notes = [
+      "lunch with @Dan at #WORK",
+      "#spring #Spring trip",
+      "order #4821",
+      "#spring again",
+      "rent",
+      "@maria's birthday",
+      "#home",
+    ];
+    LabelNames names() => LabelNames({
+          LabelKind.tag: [tagStore.draft("work", pk: "g1")],
+          LabelKind.person: [personStore.draft("dan", pk: "p1")],
+        });
+
+    test('counts the rows, and the tags and people that are new', () {
+      CsvNotePlan plan = planCsvNotes(notes, names());
+      expect((plan.rowCount, plan.tags, plan.newTags, plan.people, plan.newPeople), (5, 3, 2, 2, 1));
+      expect(plan.rows.map((row) => row.words), [
+        ["@dan", "#work"],
+        ["#spring"],
+        ["#spring"],
+      ]);
+      expect(planCsvNotes(["rent", "order #12"], names()).isEmpty, isTrue);
+    });
+
+    for (double scale in [1.0, 1.5]) {
+      testWidgets('shows only when a note has a word, and starts on (scale $scale)', (tester) async {
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        CsvNoteLabelsController controller = CsvNoteLabelsController(names: names(), notes: ["rent"]);
+        await tester.pumpWidget(cashcavalTestApp(MediaQuery(
+          data: MediaQueryData(size: const Size(360, 800), textScaler: TextScaler.linear(scale)),
+          child: SingleChildScrollView(child: CsvNoteLabelsCard(controller: controller, color: Colors.white)),
+        )));
+        Finder card = find.byKey(const ValueKey("csv-note-labels"));
+        expect(card, findsNothing);
+        controller.setNotes(notes);
+        await tester.pumpAndSettle();
+        expect(card, findsOneWidget);
+        expect(find.byType(CsvNotePreviewRow), findsNWidgets(csvNotePreviewRows));
+        expect(find.text("→ @dan, #work"), findsOneWidget);
+        expect(controller.on, isTrue);
+        await tester.tap(find.byType(Switch));
+        await tester.pumpAndSettle();
+        expect(controller.on, isFalse);
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 }

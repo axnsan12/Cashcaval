@@ -18,6 +18,7 @@ import 'package:budget/struct/storage/storageConnection.dart';
 import 'package:budget/struct/sync/folderSyncStorage.dart';
 import 'package:budget/struct/sync/syncTriggers.dart';
 import 'package:budget/struct/syncClient.dart';
+import 'package:budget/struct/tidyLabels.dart';
 import 'package:budget/widgets/accountAndBackup.dart'
     show DriveFileAccessMissing, googleBaseScopes, googleUser, lastCloudBackup;
 import 'package:budget/widgets/navigationFramework.dart';
@@ -327,6 +328,29 @@ void main() {
     expect(syncFiles(), hasLength(1));
     expect(await global.database.tryGetTransactionFromPk(correctionKey(slate)), isNull);
     expect([for (var deleted in recentlyDeletedTransactions) deleted.key], ["fee", correctionKey(slate)]);
+  });
+
+  test('nothing is sent before the tags of the old notes are read', () async {
+    FinanceDatabase db = global.database;
+    await db.into(db.transactions).insert(
+      TransactionsCompanion.insert(name: "Lunch", amount: -1, note: "#kfc", categoryFk: "0"),
+    );
+    await markLabelsFromNotesPending();
+    await db.customStatement(
+      "CREATE TEMP TRIGGER broken BEFORE INSERT ON main.tags BEGIN SELECT RAISE(ABORT, 'broken'); END",
+    );
+    Future<void> sync() => syncStorageInBackground(JobStorage.folder(storage), shouldStop: () => false);
+    appStateSettings["autoBackups"] = true;
+    await expectLater(sync(), throwsA(isA<OldNotesUnreadException>()));
+    expect(syncFiles(), isEmpty);
+    expect(storage.files.keys.where((path) => path.startsWith("Backups/")), hasLength(1));
+
+    // The next sync reads them first.
+    await db.customStatement("DROP TRIGGER broken");
+    await sync();
+    expect(syncFiles(), hasLength(1));
+    expect((await db.select(db.tags).getSingle()).name, "kfc");
+    expect(labelsFromNotesPending, isFalse);
   });
 
   test('the job is there for files that wait, also while sync is off', () async {

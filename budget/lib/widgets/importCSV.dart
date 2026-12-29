@@ -5,6 +5,8 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/database/transferLinks.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/struct/hashtags.dart' show findNoteWords;
+import 'package:budget/struct/labelNotes.dart';
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/struct/csvDateFormat.dart';
@@ -42,7 +44,6 @@ import 'package:budget/struct/compositeExport.dart';
 import 'package:budget/struct/csvRenameRules.dart';
 import 'package:budget/struct/renameRules.dart' show RenameRule;
 import 'package:budget/widgets/importCSVRenameRules.dart';
-import 'package:budget/struct/csvNoteLabels.dart';
 import 'package:budget/widgets/importCSVNoteLabels.dart';
 
 /// The answers of the popup shown before a CSV import.
@@ -462,7 +463,7 @@ class _ImportCSVState extends State<ImportCSV> {
                                 dateGuess: dateFormatController.guess,
                                 // Cashcaval: the rules the switch applies.
                                 renameRules: renameRules.rulesForImport,
-                                noteLabels: noteLabels.matcherForImport);
+                                readsNotes: noteLabels.on);
                           } catch (e) {
                             openPopup(
                               context,
@@ -525,8 +526,8 @@ class _ImportCSVState extends State<ImportCSV> {
       bool noPop = false,
       // Cashcaval: the rename rules that name the rows (RR-10).
       List<RenameRule>? renameRules,
-      // Cashcaval: links the tags and people the notes name (TP-31).
-      CsvNoteLabelMatcher? noteLabels}) async {
+      // Cashcaval: whether the words of the notes make tags and people (TP-31).
+      bool readsNotes = true}) async {
     try {
       //Check to see if all the required parameters have been set
       for (dynamic key in assignedColumns.keys) {
@@ -555,7 +556,7 @@ class _ImportCSVState extends State<ImportCSV> {
         assignedColumns: assignedColumns,
         fileContents: fileContents,
         renameRules: renameRules,
-        noteLabels: noteLabels,
+        readsNotes: readsNotes,
         next: (numberOfErrors) {
           popRoute(context);
           openPopup(
@@ -818,7 +819,7 @@ class ImportingEntriesPopup extends StatefulWidget {
     this.dateGuess,
     this.dateLocale,
     this.renameRules,
-    this.noteLabels,
+    this.readsNotes = true,
     Key? key,
   }) : super(key: key);
 
@@ -833,8 +834,8 @@ class ImportingEntriesPopup extends StatefulWidget {
   final Function(int numberOfErrors) next;
   // Cashcaval: the rename rules that name each row, or null to keep the titles (RR-10).
   final List<RenameRule>? renameRules;
-  // Cashcaval: links each row to the tags and people its note names, or null to link nothing.
-  final CsvNoteLabelMatcher? noteLabels;
+  // Cashcaval: whether the words of the notes make tags and people. Otherwise they are turned off.
+  final bool readsNotes;
 
   @override
   State<ImportingEntriesPopup> createState() => _ImportingEntriesPopupState();
@@ -1100,8 +1101,9 @@ class _ImportingEntriesPopupState extends State<ImportingEntriesPopup> {
       // the insert.
       List<(String, CompositeCsvCells)> compositeRows = [];
       List<(String, LinkCsvCells)> linkRows = [];
-      // Cashcaval: the key and note of each row that names a tag or a person (TP-31).
-      List<(String, String)> noteRows = [];
+      // Cashcaval: the keys of the rows whose notes, or the notes of their composites, can name a tag or a person
+      // (TP-31).
+      List<String> noteRows = [];
       // Cashcaval: the keys of the balance corrections. The file holds no link between the two sides of a
       // transfer, so their times pair them after the insert.
       Set<String> correctionRows = {};
@@ -1153,16 +1155,15 @@ class _ImportingEntriesPopupState extends State<ImportingEntriesPopup> {
             compositeFromCsv(fileContents[headersIndex], row);
         LinkCsvCells? linkCells = linkFromCsv(fileContents[headersIndex], row);
         String importedNote = transactionAndTitle.transaction.note;
-        bool linksNote = widget.noteLabels != null &&
-            widget.noteLabels!.labelsIn(importedNote).isNotEmpty;
+        bool hasWords = compositeCells != null || findNoteWords(importedNote).isNotEmpty;
         bool isCorrection = transactionAndTitle.transaction.categoryFk == "0";
         if (compositeCells != null ||
             linkCells != null ||
-            linksNote ||
+            hasWords ||
             isCorrection) {
           String pk = uuid.v4();
           if (isCorrection) correctionRows.add(pk);
-          if (linksNote) noteRows.add((pk, importedNote));
+          if (hasWords) noteRows.add(pk);
           if (compositeCells != null) compositeRows.add((pk, compositeCells));
           if (linkCells != null) linkRows.add((pk, linkCells));
           companionTransactionToInsert =
@@ -1203,7 +1204,9 @@ class _ImportingEntriesPopupState extends State<ImportingEntriesPopup> {
             composites: await importedComposites(database, compositeRows));
       }
       if (noteRows.isNotEmpty) {
-        await linkImportedNotes(database, widget.noteLabels!, noteRows);
+        await database.transaction(() => widget.readsNotes
+            ? linkNotes(database, noteRows)
+            : turnOffNotes(database, noteRows));
       }
       await database.createBatchAssociatedTitlesOnly(filteredList);
       await database.fixOrderAssociatedTitles();

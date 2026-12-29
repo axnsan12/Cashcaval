@@ -214,17 +214,16 @@ that splits one through `openSplitEditor`. All three are in `pages/openTransacti
 
 One rule holds for all of them: **the page sets every item, and an item's sheet sets that item alone.**
 
-- Each item has a budget, a goal, tags and people of its own, which its sheet changes for that item alone.
+- Each item has a budget and a goal of its own, which its sheet changes for that item alone.
 - Choosing a budget on the page gives it to every expense and income item, and "No Budget" takes it off all of them,
   also off items that had another one.
 - The row on the page shows the budget that all of them have. When they differ, no chip is selected, and each item shows
   its own (TE-09).
-- Of tags, people and excluded budgets an item can have several, so the page sets them one by one. Ticking a tag on the
-  page gives it to every item, and unticking takes it off every item. The other tags of an item stay.
-- The page shows a tag as ticked when every item has it. One that only some items have is not ticked, and those items
-  show it. A tap then gives it to all.
-- A tag that is read from the note of the page goes on every item, as a ticked one. One from the note of an item goes on
-  that item.
+- Of excluded budgets an item can have several, so the page sets them one by one. Ticking one on the page gives it to
+  every item, and unticking takes it off every item. The others of an item stay.
+- Tags and people follow the notes ([tags-and-people.md](tags-and-people.md) §4.1). The words of the page's note count for
+  every item, and the words of an item's note for that item. The sheet of an item shows the page's tags first, and they
+  can't be taken off there.
 - A new item starts with what the page shows.
 - Transfer items have tags and people, but no budget and no goal.
 - "Linked To" on the page is the link that all of them share, what is not itemized included. When their links differ,
@@ -256,8 +255,8 @@ One rule holds for all of them: **the page sets every item, and an item's sheet 
 
 - The box starts from what the page shows, saved or not. A saved transaction becomes what is not itemized and
   keeps its key.
-- Every new item starts with the page's category, budget, goal, excluded budgets, tags and people. The totals of a
-  budget and a goal don't change by a split.
+- Every new item starts with the page's category, budget, goal and excluded budgets, and has the tags and people of the
+  page's note. The totals of a budget and a goal don't change by a split.
 - With one item left and nothing "Not itemized", saving gives a plain transaction in that item's category. It keeps the
   page's title, and the item's name goes to the note.
 
@@ -268,11 +267,13 @@ The merged transaction is the page with one amount:
 - **Amount**: the total. A saved transfer item stays a transfer of its own, so its amount comes off the total. One that
   was never saved has moved no money, and its amount goes back into the transaction.
 - **Category**: the one picked in the sheet.
-- **Title, date, type, repetition, account, currency and note**: the page's. Tags and people of all items stay.
+- **Title, date, type, repetition, account, currency and note**: the page's. Tags and people of all items stay: the note
+  gets the words that it lacks.
 - **Budget and goal**: the one that all items share. When they differ, none.
 - **Links**: refunds and fees of the items belong to the transaction. A link that the items share stays. When
   items are linked to different purchases, no link stays, and the sheet says so.
-- **The list in the note** stops where the note is full, at 500 characters. The sheet then says how many items don't fit.
+- **The list in the note** stops where the note is full, at 2,000 characters, less the room for the tags and people of the
+  items. The sheet then says how many items don't fit.
 
 | Bill | Items | Merged |
 |---|---|---|
@@ -337,7 +338,7 @@ a plain transaction, so they need no second version.
 
 An itemized transaction already has the shape of a plain one: `wholeComposite` returns it as one `Transaction`, with its
 total, category, date, schedule and rate. The page opens on that row, and its `initState` fills the fields as for any
-other. Only budget, goal, tags and people come from the items.
+other. Only budget and goal come from the items.
 
 What `addTransactionPage.dart` has for the items:
 
@@ -391,9 +392,8 @@ What `addTransactionPage.dart` has for the items:
 3. **"Add Refund", "Add Fee" and "Duplicate and Edit" are in the ⋮ menu**, for plain and itemized transactions alike.
    A refund can be for a whole itemized transaction, so both kinds have the same menu.
 4. **The amount step has "Split"** (TE-02). Without it, the usual way of adding saves before the page shows.
-5. **Budget, goal, tags and people on the page change all items**, and each item can change its own (§5.1). One rule for
-   all of them is easier to learn than two. The tags of a transaction with items stay on its items, where every filter
-   and total reads them.
+5. **Budget, goal, tags and people on the page count for all items**, and each item can have its own (§5.1). The links to
+   the tags of a transaction with items stay on its items, where every filter and total reads them.
 6. **"List Items in the Note" starts switched on.** Without the list, names and categories of the items are gone after
    the save.
 7. **The other tab of Expense and Income turns every item around** (§5.2).

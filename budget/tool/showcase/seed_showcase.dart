@@ -9,6 +9,7 @@ import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/matchRunner.dart';
 import 'package:budget/struct/external/statementImport.dart';
+import 'package:budget/struct/labelNotes.dart';
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
@@ -359,22 +360,13 @@ class Seed {
   }
 
   Future<void> label(String transactionPk, Json row) async {
-    for (String tag in (row["tags"] as List? ?? const []).cast<String>()) {
-      await db.into(db.transactionToTagLinks).insert(
-        TransactionToTagLinksCompanion.insert(
-          transactionPk: Value(transactionPk),
-          tagPk: Value(tag),
-        ),
-      );
-    }
-    for (String person in (row["people"] as List? ?? const []).cast<String>()) {
-      await db.into(db.transactionToPersonLinks).insert(
-        TransactionToPersonLinksCompanion.insert(
-          transactionPk: Value(transactionPk),
-          personPk: Value(person),
-        ),
-      );
-    }
+    // Writes the words into the note where it lacks them.
+    await settleSavedNotes(db, own: {
+      transactionPk: linksOfPks(
+        (row["tags"] as List? ?? const []).cast<String>(),
+        (row["people"] as List? ?? const []).cast<String>(),
+      ),
+    });
   }
 
   Future<TransactionWallet> account(String key) =>
@@ -402,7 +394,6 @@ class Seed {
   }
 
   Future<void> composite(Json row) async {
-    List<String> tags = (row["tags"] as List).cast<String>();
     await saveComposite(
       db,
       CompositeDraft(
@@ -412,6 +403,7 @@ class Seed {
         date: DateTime.parse(row["when"]),
         total: (row["total"] as num).toDouble(),
         categoryPk: row["category"],
+        tagPks: (row["tags"] as List).cast<String>(),
         items: [
           for (Json item in (row["items"] as List).cast<Json>())
             CompositeItemDraft(
@@ -422,7 +414,6 @@ class Seed {
                   : CompositeItemKind.transfer,
               categoryPk: item["category"],
               transferWalletPk: item["transfer"],
-              tagPks: tags,
               personPks: (item["people"] as List? ?? row["people"] as List).cast<String>(),
             ),
         ],

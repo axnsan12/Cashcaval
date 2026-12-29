@@ -1,6 +1,7 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/transactionFilters.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/labelNotes.dart';
 import 'package:budget/struct/labels.dart';
 import 'package:budget/struct/syncClient.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
@@ -90,12 +91,14 @@ void main() {
   });
 
   test('a new tag or person comes back as itself after a deletion left a gap in the order', () async {
-    for (LabelStore store in [tagStore, personStore]) {
-      Label a = await store.create("A");
-      await store.create("B");
-      await store.create("C");
-      await store.delete(a.pk);
-      Label d = await store.create("D");
+    for (LabelKind kind in LabelKind.values) {
+      LabelStore store = labelSpecOf(kind).store;
+      Future<Label> create(String name) => insertLabel(db, kind, store.draft(name));
+      Label a = await create("A");
+      await create("B");
+      await create("C");
+      await deleteLabel(db, kind, a);
+      Label d = await create("D");
       expect(d.name, "D");
       expect((await store.getAll()).map((l) => (l.name, l.order)), [("B", 1), ("C", 2), ("D", 3)]);
       expect((await store.getAll()).last.pk, d.pk);

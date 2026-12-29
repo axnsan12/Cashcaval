@@ -24,7 +24,6 @@ import 'package:budget/pages/objectivesListPage.dart';
 import 'package:budget/pages/pastBudgetsPage.dart';
 import 'package:budget/pages/pinnedTransactionsPage.dart';
 import 'package:budget/pages/subscriptionsPage.dart';
-import 'package:budget/pages/tagsFromNotesPage.dart';
 import 'package:budget/pages/transactionsListPage.dart';
 import 'package:budget/pages/transactionsSearchPage.dart';
 import 'package:budget/pages/transferBalancePage.dart';
@@ -80,7 +79,6 @@ void main() {
     // "1 RON = 0.2 EUR", in parts.
     limits: ScreenLimits(visibleInPrivateMode: RegExp(r"^(?:1| = [\d.]+) [A-Z]{3}$")),
   );
-  largePage("Tags from notes", (_) => const TagsFromNotesPage());
   largePage("New transaction", (_) => AddTransactionPage(routesToPopAfterDelete: _none));
   largePage(
     "Transaction",

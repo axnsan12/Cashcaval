@@ -710,6 +710,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
 
   Future<bool> addTransaction() async {
     bool? result = await saveOnce(() async {
+      noteLabels.finishWord();
       bool added = await addTransactionLocked();
       if (added) suggestedCategorySaved(selectedCategory, selectedSubCategory);
       //Wait for the UI frame to finish updating to allow smooth animation afterwards
@@ -1608,16 +1609,17 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   // The transaction as this page saved it last.
   Transaction? lastSaved;
 
-  // Whether leaving the page would lose a change. The tags and people are not part of the
+  // Whether leaving the page would lose a change. The words of the note that are turned off are not part of the
   // transaction, so they are compared on their own.
   Future<bool> hasUnsavedChanges() async {
     if (openedItemsChanged case bool changed) return changed;
-    if (noteLabels.selectionChanged || hasItems) return true;
+    if (noteLabels.offWordsChanged || hasItems) return true;
     Transaction? before = widget.transaction == null
         ? transactionInitial
         : await addDefaultMissingValues(widget.transaction!);
     return before == null ||
-        comparedText(before) != comparedText(createTransaction());
+        comparedText(before.copyWith(note: noteLabels.withOwnChanges(before.note))) !=
+            comparedText(createTransaction());
   }
 
   // The transaction as text, without the time of the last save, the order of the excluded budgets, and the
@@ -1724,9 +1726,11 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       loaded: labelSourcePk == null,
       tagPks: items?.tagPks ?? const [],
       personPks: items?.personPks ?? const [],
+      offWords: openedDraft?.offWords ?? const {},
       unsaved: openedDraft?.unsavedLabels,
-      onSelectionChanged: labelsChanged,
-      follower: itemLabels,
+      onChanged: labelsChanged,
+      onFull: showNoteFull,
+      entered: labelSourcePk == null && openedDraft == null,
     );
     noteLabels.unsaved.addHolder(itemLabels);
     Future<void> labelsLoaded = labelSourcePk == null
@@ -2441,15 +2445,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                   ),
           ),
         ),
-        // The row sits closer to the note while chips of the note are between them.
-        ListenableBuilder(
-          listenable: noteLabels,
-          builder: (context, child) => Padding(
-            padding: EdgeInsetsDirectional.only(
-              top: noteLabels.hasHashtagChips ? 10 : 16,
-            ),
-            child: child,
-          ),
+        Padding(
+          padding: const EdgeInsetsDirectional.only(top: 16),
           child: NoteLabelRow(labels: noteLabels, kind: LabelKind.tag),
         ),
         Padding(
@@ -5933,8 +5930,8 @@ class TransactionNotesTextInput extends StatefulWidget {
     super.key,
   });
   final TextEditingController noteInputController;
-  // The tags and people that the note names. When set, the box shows the bar of suggestions while a
-  // `#` or `@` is typed, and the chips of the words that can be made into tags or people.
+  // The tags and people that the note names. When set, the box shows the bar of suggestions while a `#` or `@` is
+  // typed.
   final NoteLabels? labels;
   final Function(bool) setNotesInputFocused;
   final Function(String note, {bool setInput}) setSelectedNoteController;
@@ -6040,6 +6037,7 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
               keyboardType: TextInputType.multiline,
               maxLines: null,
               minLines: 3,
+              inputFormatters: const [NoteLimitFormatter()],
               onChanged: (text) async {
                 widget.setSelectedNoteController(text, setInput: false);
                 updateExtractedLinks(text);
@@ -6250,8 +6248,7 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
         ],
       ),
     );
-    // The suggestions and the create, archived and unselected chips sit under the rounded box, so the note and its
-    // attachments stay one block.
+    // The suggestions sit under the rounded box, so the note and its attachments stay one block.
     return Column(
       children: [
         noteBox,
@@ -6264,7 +6261,6 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
               widget.setSelectedNoteController(text, setInput: false);
             },
           ),
-        if (widget.labels != null) NoteHashtagChips(labels: widget.labels!),
       ],
     );
   }

@@ -212,15 +212,6 @@ void main() {
       expect(folded.last.isTransfer, isTrue);
     });
 
-    test('shared tags are the tags of every item', () {
-      expect(
-          sharedTags([
-            item("a", -1, "groceries")..tagPks = ["t1", "t2"],
-            item("b", -1, "groceries")..tagPks = ["t2", "t1", "t3"],
-          ]),
-          ["t1", "t2"]);
-    });
-
     test('legs convert at the transfer rate', () {
       expect(legAmount(-135, 1 / 4.97, 2), 27.16);
       expect(legAmount(135, 1 / 4.97, 2), -27.16);
@@ -285,7 +276,7 @@ void main() {
       expect(canSplit(original), isTrue);
       CompositeDraft draft = draftFromTransaction(original, tagPks: ["trip"]);
       expect(draft.notItemized, closeTo(-84.20, 1e-9));
-      draft.items.add(item("Dish soap", -6.90, "household")..tagPks = ["trip"]);
+      draft.items.add(item("Dish soap", -6.90, "household"));
       expect(draft.notItemized, closeTo(-77.30, 1e-9));
       String? pk = await saveComposite(db, draft);
       List<Transaction> items = await itemsOf(db, pk!);
@@ -298,7 +289,7 @@ void main() {
       CompositeTransaction header =
           await (db.select(db.compositeTransactions)).getSingle();
       expect([header.name, header.note, header.source],
-          ["Supermarket", "weekly shop", CompositeSource.split]);
+          ["Supermarket", "weekly shop #Trip", CompositeSource.split]);
     });
 
     test('creates the new tags and people that its items have, each of them once', () async {
@@ -318,6 +309,8 @@ void main() {
       expect((await db.select(db.tags).get()).map((t) => t.name), isNot(contains("unused")));
       expect((await tagStore.usageCounts())[picnic.pk], 2);
       expect((await personStore.usageCounts())[zoe.pk], 1);
+      // Each item has the words of its own.
+      expect((await itemsOf(db, draft.compositePk!)).map((t) => t.note), ["#picnic @zoe", "#picnic"]);
     });
 
     test('links a stored tag or person that got the name of a new one', () async {
@@ -332,8 +325,8 @@ void main() {
           ..tagPks = [tag.pk]
           ..personPks = [person.pk];
       }
-      Label storedTag = await tagStore.create("Picnic");
-      Label storedPerson = await personStore.create("Zoe");
+      Label storedTag = await insertLabel(db, LabelKind.tag, tagStore.draft("Picnic"));
+      Label storedPerson = await insertLabel(db, LabelKind.person, personStore.draft("Zoe"));
       await saveComposite(db, draft);
       for (CompositeItemDraft item in draft.items) {
         expect(await db.getTagPksOfTransaction(item.transactionPk!), [storedTag.pk]);
@@ -440,6 +433,7 @@ void main() {
       expect([rows.single.amount, rows.single.name, rows.single.compositeFk],
           [closeTo(-84.20, 1e-9), "Supermarket", null]);
       expect((await db.getTagPksOfTransactions([restPk]))[restPk], ["a"]);
+      expect(rows.single.note, endsWith("#A"));
       expect(await db.select(db.compositeTransactions).get(), isEmpty);
       expect(
           (await db.select(db.deleteLogs).get())
