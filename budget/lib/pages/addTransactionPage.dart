@@ -79,6 +79,10 @@ import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/linkPickerSheet.dart';
 import 'package:budget/widgets/transactionLinksSection.dart';
 import 'package:budget/struct/transactionLinks.dart';
+import 'package:budget/struct/ai/categoryQuestion.dart';
+import 'package:budget/struct/ai/categorySuggester.dart';
+import 'package:budget/struct/ai/suggestsCategory.dart';
+import 'package:budget/widgets/categorySuggestion.dart';
 import 'package:budget/struct/depositWords.dart';
 import 'package:budget/struct/depositsCategory.dart';
 import 'package:budget/widgets/incomeExpenseTabSelector.dart';
@@ -240,7 +244,7 @@ class _AmountNotSaved implements Exception {
 }
 
 class _AddTransactionPageState extends State<AddTransactionPage>
-    with SingleTickerProviderStateMixin, SavesOnce, PageItems {
+    with SingleTickerProviderStateMixin, SavesOnce, PageItems, SuggestsCategory {
   TransactionCategory? selectedCategory;
   TransactionCategory? selectedSubCategory;
   double? selectedAmount;
@@ -334,8 +338,63 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     });
   }
 
+  @override
+  bool get canSuggestCategory =>
+      widget.transaction == null &&
+      (widget.templateTransaction == null ||
+          widget.fromExternalTransaction != null) &&
+      !hasItems &&
+      !isAddedToLoanObjective &&
+      selectedObjectiveLoanPk == null &&
+      selectedLinkTargetPk == null &&
+      selectedType != TransactionSpecialType.credit &&
+      selectedType != TransactionSpecialType.debt;
+
+  @override
+  CategoryAsk get categoryAsk => CategoryAsk(
+        title: selectedTitle ?? "",
+        amount: selectedAmount,
+        currency: selectedCurrency?.originalCurrency ??
+            getSelectedWallet(listen: false)?.currency,
+        // A new transaction is an expense until the user says so, which is no choice yet.
+        income: selectedIncome ||
+                initiallySettingSelectedIncome ||
+                widget.fromExternalTransaction != null
+            ? selectedIncome
+            : null,
+      );
+
+  @override
+  TransactionCategory? get suggestedOver => selectedCategory;
+
+  @override
+  void showSuggestedCategory(CategoryOption option) {
+    setSelectedCategory(option.main,
+        setIncome: !initiallySettingSelectedIncome &&
+            widget.fromExternalTransaction == null);
+    setSelectedSubCategory(option.sub);
+  }
+
+  // The picked category, for the grid. A suggested one isn't picked.
+  TransactionCategory? get pickedCategory =>
+      shownSuggestion == null ? selectedCategory : null;
+  TransactionCategory? get pickedSubCategory =>
+      shownSuggestion == null ? selectedSubCategory : null;
+
+  // Whether the line under the amount names the category. It shows another amount for an account in another currency.
+  bool headerNamesCategory(BuildContext context) =>
+      selectedCurrency == null &&
+      (Provider.of<AllWallets>(context).activeWith(selectedWalletPk).length <=
+              1 ||
+          selectedWalletPk == appStateSettings["selectedWalletPk"] ||
+          getSelectedWallet(listen: true)?.currency ==
+              Provider.of<AllWallets>(context)
+                  .indexedByPk[appStateSettings["selectedWalletPk"]]
+                  ?.currency);
+
   void setSelectedCategory(TransactionCategory category,
       {bool setIncome = true}) {
+    categoryWasSet();
     if (isAddedToLoanObjective == false &&
         setIncome &&
         !signLocked &&
@@ -356,6 +415,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   }
 
   void setSelectedSubCategory(TransactionCategory? category, {toggle = false}) {
+    categoryWasSet();
     setState(() {
       if (category == null) {
         selectedSubCategory = null;
@@ -447,12 +507,14 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   void setSelectedTitle(String title, {bool setInput = true}) {
     if (setInput) setTextInput(_titleInputController, title);
     selectedTitle = title.trim();
+    titleChanged();
     return;
   }
 
   void setSelectedTitleController(String title, {bool setInput = true}) {
     if (setInput) setTextInput(_titleInputController, title);
     selectedTitle = title;
+    titleChanged();
     return;
   }
 
@@ -649,6 +711,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   Future<bool> addTransaction() async {
     bool? result = await saveOnce(() async {
       bool added = await addTransactionLocked();
+      if (added) suggestedCategorySaved(selectedCategory, selectedSubCategory);
       //Wait for the UI frame to finish updating to allow smooth animation afterwards
       await SchedulerBinding.instance.endOfFrame;
       return added;
@@ -1755,6 +1818,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     if (widget.transaction == null) {
       Future.delayed(Duration.zero, () {
         transactionInitial = createTransaction();
+        // A bank row asks once its category is read (fillFromTemplate).
+        if (widget.templateTransaction == null) titleFinished();
       });
     }
 
@@ -1848,6 +1913,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         selectedBudgetIsShared = budget?.sharedKey != null;
       });
       transactionInitial = createTransaction();
+      titleFinished();
     });
   }
 
@@ -1898,7 +1964,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       walletCount: Provider.of<AllWallets>(context, listen: false).list.length,
       dateGiven: widget.selectedDate != null,
     );
-    bool saveAtEnd = appStateSettings["addTransactionAfterPrompts"] != false;
+    bool saveAtEnd = appStateSettings["addTransactionAfterPrompts"] == true;
     for (int i = 0; i < steps.length; i++) {
       if (!mounted) return;
       String nextLabel = nextStepLabelKey(
@@ -1907,13 +1973,19 @@ class _AddTransactionPageState extends State<AddTransactionPage>
           .tr();
       bool completed = await runPromptStep(steps[i], nextLabel,
           saves: saveAtEnd && i + 1 == steps.length);
-      if (!completed) return;
+      if (!completed) {
+        titleFinished();
+        return;
+      }
       // A deposit word in the title picks the Deposits category, and the category step then asks
       // only for its subcategory.
       if (steps[i] == promptTitle) await maybePickDeposits(selectedTitle ?? "");
+      // The amount helps to suggest a category, so the request waits for it when its step is still to come.
+      if (selectedAmount != null || !amountComesNext(steps, i)) titleFinished();
     }
     if (!mounted || steps.isEmpty) return;
-    if (saveAtEnd && selectedCategory != null && selectedAmount != null) {
+    // A category that is only suggested waits for the user to save.
+    if (saveAtEnd && pickedCategory != null && selectedAmount != null) {
       bool result = await addTransaction();
       if (result && mounted) popPage(context);
     }
@@ -1955,21 +2027,23 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         );
         return advanced;
       case promptCategory:
-        MainAndSubcategory mainAndSubcategory = await selectCategorySequence(
+        MainAndSubcategory mainAndSubcategory =
+            await pickingCategory(() => selectCategorySequence(
           context,
-          selectedCategory: selectedCategory,
+          suggester: categorySuggester,
+          selectedCategory: pickedCategory,
           setSelectedCategory: (TransactionCategory category) {
             setSelectedCategory(category,
                 setIncome: initiallySettingSelectedIncome == false);
           },
-          selectedSubCategory: selectedSubCategory,
+          selectedSubCategory: pickedSubCategory,
           setSelectedSubCategory: setSelectedSubCategory,
           setSelectedIncome: (value) {
             setSelectedIncome(value == true, initiallySetting: value != null);
           },
           skipIfSet: true,
           selectedIncomeInitial: null,
-        );
+        ));
         return mainAndSubcategory.main != null &&
             mainAndSubcategory.ignoredSubcategorySelection == false;
       case promptAmount:
@@ -2190,6 +2264,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     if (typed case (double amount, String calculation) when mounted) {
       setSelectedAmount(amount, calculation);
     }
+    // In the steps, the next one decides when to ask.
+    if (next == null) titleFinished();
   }
 
   // void initializeBalanceTransfer() async {
@@ -2340,6 +2416,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
           titleInputController: _titleInputController,
           setSelectedCategory: setSelectedCategory,
           setSelectedSubCategory: setSelectedSubCategory,
+          onUnfocused: titleFinished,
         ),
         if (items != null) itemsBox(),
         Container(height: 14),
@@ -2924,17 +3001,18 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                 },
                 onTap: () async {
                   //resetInitializeBalanceTransfer();
-                  await selectCategorySequence(
+                  await pickingCategory(() => selectCategorySequence(
                     context,
-                    selectedCategory: selectedCategory,
+                    suggester: categorySuggester,
+                    selectedCategory: pickedCategory,
                     setSelectedCategory: setSelectedCategory,
-                    selectedSubCategory: selectedSubCategory,
+                    selectedSubCategory: pickedSubCategory,
                     setSelectedSubCategory: setSelectedSubCategory,
                     skipIfSet: false,
                     selectedIncomeInitial: selectedIncome,
                     // Items make no transfer.
                     hideCategoryFks: items == null ? null : const ["0"],
-                  );
+                  ));
                 },
                 color: Colors.transparent,
                 child: Container(
@@ -2945,7 +3023,21 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                     children: [
                       AnimatedSwitcher(
                         duration: Duration(milliseconds: 300),
-                        child: CategoryIcon(
+                        child: shownSuggestion != null && !shownSuggestion!.known
+                            ? SuggestedHeaderIcon(
+                                key: ValueKey("suggested-" +
+                                    shownSuggestion!.option.pk),
+                                suggestion: shownSuggestion!,
+                                child: CategoryIcon(
+                                  tintEnabled: false,
+                                  canEditByLongPress: false,
+                                  noBackground: true,
+                                  margin: EdgeInsetsDirectional.zero,
+                                  category: shownCategory,
+                                  size: 60,
+                                ),
+                              )
+                            : CategoryIcon(
                           tintEnabled: false,
                           canEditByLongPress: false,
                           noBackground: true,
@@ -3070,12 +3162,12 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                                     switcherDuration:
                                         Duration(milliseconds: 350),
                                     child: Container(
-                                      key: ValueKey(shownCategory?.name ?? ""),
+                                      key: ValueKey(shownSuggestion?.option.name ?? shownCategory?.name ?? ""),
                                       width: double.infinity,
                                       child: TextFont(
                                         textAlign: TextAlign.end,
                                         fontSize: 18,
-                                        text: shownCategory?.name ?? "",
+                                        text: shownSuggestion?.option.name ?? shownCategory?.name ?? "",
                                         maxLines: 2,
                                       ),
                                     ),
@@ -3110,7 +3202,9 @@ class _AddTransactionPageState extends State<AddTransactionPage>
               ),
             ],
           ),
-          if (shownCategory != null)
+          // The row would move the page while the user looks at a suggestion, which names its subcategory itself.
+          if (shownCategory != null &&
+              (shownSuggestion == null || !headerNamesCategory(context)))
             SelectSubcategoryChips(
               setSelectedSubCategory: (category) {
                 // A subcategory chooses its category too, when that one follows the items.
@@ -3240,15 +3334,16 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                         Theme.of(context).colorScheme.onTertiaryContainer,
                     label: "select-category".tr(),
                     onTap: () {
-                      selectCategorySequence(
+                      pickingCategory(() => selectCategorySequence(
                         context,
+                        suggester: categorySuggester,
                         selectedCategory: selectedCategory,
                         setSelectedCategory: setSelectedCategory,
                         selectedSubCategory: selectedSubCategory,
                         setSelectedSubCategory: setSelectedSubCategory,
                         skipIfSet: false,
                         selectedIncomeInitial: selectedIncome,
-                      );
+                      ));
                     },
                   )
                 : selectedAmount == null
@@ -3267,6 +3362,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                             ? "save-changes".tr()
                             : textAddTransaction ?? "",
                         onTap: () async {
+                          if (isJustSuggested) return;
                           bool result = await addTransaction();
                           if (result && context.mounted) popPage(context);
                         },
@@ -5338,11 +5434,15 @@ Future<MainAndSubcategory> selectCategorySequence(
   String? subtitle,
   bool allowReorder = true,
   List<String>? hideCategoryFks,
+  // Cashcaval: suggests a category at the end of the grid. The sheet then opens as high as it needs to show it.
+  CategorySuggester? suggester,
 }) async {
   MainAndSubcategory mainAndSubcategory = MainAndSubcategory();
   dynamic result = await openBottomSheet(
     context,
+    fullSnap: suggester?.hasPlace ?? false,
     SelectCategoryWithIncomeExpenseSelector(
+      suggester: suggester,
       subtitle: subtitle,
       extraWidgetAfter: extraWidgetAfter,
       extraWidgetBefore: extraWidgetBefore,
@@ -5357,6 +5457,11 @@ Future<MainAndSubcategory> selectCategorySequence(
       hideCategoryFks: hideCategoryFks,
     ),
   );
+  if (result is CategorySuggestion) {
+    setSelectedCategory?.call(result.option.main);
+    setSelectedSubCategory?.call(result.option.sub);
+    return MainAndSubcategory(main: result.option.main, sub: result.option.sub);
+  }
   if (result != null && result is TransactionCategory) {
     mainAndSubcategory.main = result;
     int subCategoriesOfMain = await database
@@ -5447,9 +5552,11 @@ class SelectCategoryWithIncomeExpenseSelector extends StatefulWidget {
     this.allowReorder = true,
     this.subtitle,
     this.hideCategoryFks,
+    this.suggester,
     super.key,
   });
 
+  final CategorySuggester? suggester;
   final Widget? extraWidgetAfter;
   final Widget? extraWidgetBefore;
   final bool? skipIfSet;
@@ -5563,6 +5670,7 @@ class _SelectCategoryWithIncomeExpenseSelectorState
               setSelectedCategory: widget.setSelectedCategory,
               selectedIncome: selectedIncome,
               hideCategoryFks: widget.hideCategoryFks,
+              suggester: widget.suggester,
               allowRearrange: false,
               // selectedIncome == null && widget.selectedIncomeInitial == null,
             ),
@@ -6454,8 +6562,11 @@ class TitleInput extends StatefulWidget {
     this.focusNode,
     this.clearWhenUnfocused = false,
     this.maxLines,
+    this.onUnfocused,
     super.key,
   });
+  // Called when the user leaves the field.
+  final VoidCallback? onUnfocused;
   final Function(String title) setSelectedTitle;
   final TextEditingController? titleInputController;
   final ScrollController? titleInputScrollController;
@@ -6518,6 +6629,7 @@ class _TitleInputState extends State<TitleInput> {
           children: [
             Focus(
               onFocusChange: (value) {
+                if (value == false) widget.onUnfocused?.call();
                 if (value == false && widget.clearWhenUnfocused == true)
                   setState(() {
                     foundAssociatedTitles = [];

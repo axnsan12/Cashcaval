@@ -663,7 +663,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 Rules, their examples and the declined list live in the database and sync to the user's own Drive
 like other Cashcaval data. Examples hold merchant text; the person check keeps people's names out of
 learned rules, though a user can still type one into a manual rule. Rules use no network service.
-Gemini, which Cashcaval calls only when the user asks (external plan §7.8), plays no part in them. The
+AI plays no part in them. It can only suggest a category in a rule's editor ([ai-categories.md](ai-categories.md)). The
 "Just this one" list stays on the device.
 
 ## 9. Risks

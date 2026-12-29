@@ -28,8 +28,7 @@ const Set<String> _blockedCodes = {
 };
 
 // Sends Gemini requests with the user's own key. GeminiClient.encodeBody is the only code that turns
-// an AiRequest into an HTTP body. The client sends nothing by itself: each call comes from a
-// button the user pressed.
+// an AiRequest into an HTTP body. The client sends nothing by itself (AiClient).
 class GeminiClient implements AiClient {
   GeminiClient({
     http.Client Function()? httpClient,
@@ -67,12 +66,13 @@ class GeminiClient implements AiClient {
         "questions": {
           for (AiQuestion question in questions)
             question.id: {
-              "type": "noul",
+              "type": question.options == null ? "noul" : "choice",
               "instructions": question.text,
-              "criteria": {
-                "true_description": question.yes,
-                "false_description": question.no,
-              },
+              "criteria": question.options ??
+                  {
+                    "true_description": question.yes,
+                    "false_description": question.no,
+                  },
             },
         },
       };
@@ -290,8 +290,15 @@ class GeminiClient implements AiClient {
     }
     Object? answers = decoded is Map ? decoded["answers"] : null;
     Map<String, double> yes = {};
+    Map<String, Map<String, double>> picks = {};
     for (AiQuestion question in questions) {
       Object? answer = answers is Map ? answers[question.id] : null;
+      if (question.options != null) {
+        picks[question.id] = readAiChoice(question, answer) ??
+            (throw AiException(AiErrorKind.malformedAnswer,
+                detail: "no answer to question " + question.id, answer: body));
+        continue;
+      }
       Object? value = answer is Map ? answer["noul"] : null;
       if (value is! num || value < 0 || value > 1) {
         throw AiException(AiErrorKind.malformedAnswer,
@@ -299,7 +306,7 @@ class GeminiClient implements AiClient {
       }
       yes[question.id] = value.toDouble();
     }
-    return AiDecisions(text: body, yes: yes);
+    return AiDecisions(text: body, yes: yes, picks: picks);
   }
 
   // Lists the models the saved key can use to generate content or to answer questions.

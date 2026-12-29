@@ -191,7 +191,7 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "askForTransactionGoal": false,
     "askForTransactionLoan": false,
     "askForOptionalParams": false,
-    "addTransactionAfterPrompts": true,
+    "addTransactionAfterPrompts": false,
     "askForDateTimeWithTitle": true,
     // 0 shows one title suggestion, 1 shows up to three (Cashew's key).
     "initialPromptRecommendedTitles": 0,

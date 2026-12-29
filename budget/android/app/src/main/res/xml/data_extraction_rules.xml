@@ -9,6 +9,7 @@
         <exclude domain="file" path="scan_diagnostics/" />
         <exclude domain="file" path="diagnostics/" />
         <exclude domain="file" path="externalGeminiSuggestions.json" />
+        <exclude domain="file" path="aiCategoryRequests.json" />
         <exclude domain="file" path="externalNotificationFailures.json" />
         <exclude domain="sharedpref" path="CashcavalNotificationQueue.xml" />
         <exclude domain="file" path="file_uploads/" />
@@ -17,6 +18,7 @@
         <exclude domain="file" path="scan_diagnostics/" />
         <exclude domain="file" path="diagnostics/" />
         <exclude domain="file" path="externalGeminiSuggestions.json" />
+        <exclude domain="file" path="aiCategoryRequests.json" />
         <exclude domain="file" path="externalNotificationFailures.json" />
         <exclude domain="sharedpref" path="CashcavalNotificationQueue.xml" />
     </device-transfer>

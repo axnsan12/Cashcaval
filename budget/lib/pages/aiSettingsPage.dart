@@ -7,6 +7,9 @@ import 'package:budget/struct/ai/geminiClient.dart';
 import 'package:budget/struct/ai/aiModels.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/ai/aiSettings.dart';
+import 'package:budget/struct/ai/categoryRequestLimits.dart';
+import 'package:budget/pages/categoryRequestsPage.dart';
+import 'package:budget/widgets/categoryConsentSheet.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/pages/aiPromptsPage.dart';
 import 'package:budget/pages/aiProviderPage.dart';
@@ -55,11 +58,46 @@ class AiSettings extends StatefulWidget {
 class _AiSettingsState extends State<AiSettings> {
   // The saved key of each linked provider, or null until they are read.
   Map<AiProvider, String>? keys;
+  // Why the category suggestions pause, as it was when the page opened. Opening it ends a pause that waits for the user.
+  CategoryPause? categoryPause;
 
   @override
   void initState() {
     super.initState();
-    reload();
+    reload().then((_) async {
+      if (!categorySuggestionsAllowed) return;
+      CategoryPause? pause = categoryRequestLimits.pauseOf(currentModelOf(AiModelKind.decision));
+      await categoryRequestLimits.tryAgain();
+      if (mounted) setState(() => categoryPause = pause);
+    });
+  }
+
+  // The switch of the category suggestions, which asks for consent (CS-01).
+  Widget categorySuggestionsRow() {
+    AiFeature feature = AiFeature.categorySuggestions;
+    bool agreed = categorySuggestionsAllowed;
+    // The switch was on for another provider.
+    bool asksAgain = isAiFeatureOn(feature) && !agreed;
+    return SettingsContainerSwitch(
+      key: ValueKey("ai-feature-" + feature.name),
+      title: feature.titleKey.tr(),
+      description: asksAgain
+          ? "category-suggestions-agree".tr(args: [categorySuggestionProvider.label])
+          : !agreed || categoryPause == null
+              ? feature.descriptionKey.tr()
+              : ("category-suggestions-pause-" + categoryPause!.name).tr(args: [categorySuggestionProvider.label]),
+      descriptionColor: asksAgain || agreed && categoryPause != null ? getColor(context, "warningOrange") : null,
+      initialValue: isAiFeatureOn(feature) && agreed,
+      icon: _icon(Icons.category_outlined, Icons.category_rounded),
+      onSwitched: (value) async {
+        if (!value) {
+          await setCategorySuggestions(false);
+        } else if (!await askForCategoryConsent(context)) {
+          return false;
+        }
+        if (mounted) setState(() {});
+      },
+    );
   }
 
   Future<void> reload() async {
@@ -150,7 +188,7 @@ class _AiSettingsState extends State<AiSettings> {
             ignoring: linkedAiProviders.isEmpty,
             child: Opacity(
               opacity: linkedAiProviders.isEmpty ? 0.5 : 1,
-              child: SettingsContainerSwitch(
+              child: feature == AiFeature.categorySuggestions ? categorySuggestionsRow() : SettingsContainerSwitch(
                 key: ValueKey("ai-feature-" + feature.name),
                 title: feature.titleKey.tr(),
                 description: feature.descriptionKey.tr(),
@@ -161,11 +199,19 @@ class _AiSettingsState extends State<AiSettings> {
                   AiFeature.statementScan => _icon(Icons.description_outlined, Icons.description_rounded),
                   AiFeature.appScan => _icon(Icons.phone_android_outlined, Icons.phone_android_rounded),
                   AiFeature.reconcile => _icon(Icons.balance_outlined, Icons.balance_rounded),
+                  AiFeature.categorySuggestions => _icon(Icons.category_outlined, Icons.category_rounded),
                 },
                 onSwitched: (value) => setAiFeature(feature, value),
               ),
             ),
           ),
+        SettingsContainerOpenPage(
+          key: const ValueKey("category-requests-row"),
+          openPage: const CategoryRequestsPage(),
+          title: "category-requests".tr(),
+          description: "category-requests-description".tr(),
+          icon: _icon(Icons.history_outlined, Icons.history_rounded),
+        ),
         SettingsHeader(title: "ai-models".tr()),
         if (keys != null && aiModelNeedsTraining(currentModelOf(AiModelKind.text)))
           Padding(
@@ -235,7 +281,11 @@ class _AiSettingsState extends State<AiSettings> {
               padding: const EdgeInsetsDirectional.symmetric(
                   horizontal: 14, vertical: 10),
               onTap: () async {
-                await setAiConsent(purpose, false, provider: provider);
+                if (purpose == AiPurpose.categorySuggestion) {
+                  await setCategorySuggestions(false);
+                } else {
+                  await setAiConsent(purpose, false, provider: provider);
+                }
                 await setAiSheetSkipped(purpose, false, provider: provider);
                 if (mounted) setState(() {});
               },

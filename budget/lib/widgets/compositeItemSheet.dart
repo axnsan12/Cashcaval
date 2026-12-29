@@ -35,6 +35,8 @@ import 'package:budget/struct/transactionLinks.dart'
 import 'package:budget/widgets/linkPickerSheet.dart' show LinkPick, openLinkPicker;
 import 'package:budget/widgets/transactionLinksSection.dart'
     show describeLink, openAddFee, openAddRefund;
+import 'package:budget/struct/ai/categoryQuestion.dart' show CategoryAsk;
+import 'package:budget/widgets/pickWithSuggestion.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -276,8 +278,16 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
   }
 
   // Opens the category picker of the add page, with the subcategories after it.
-  Future<void> pickCategory() => selectCategorySequence(
+  Future<void> pickCategory() => pickWithSuggestion(
+    CategoryAsk(
+      title: item.name,
+      amount: item.amount,
+      currency: currency,
+      income: item.kind == CompositeItemKind.income,
+    ),
+    (suggester) => selectCategorySequence(
     context,
+    suggester: suggester,
     selectedCategory: category,
     setSelectedCategory: (c) {
       categoryPicked = true;
@@ -290,7 +300,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
     selectedIncomeInitial:
         category?.income ?? item.kind == CompositeItemKind.income,
     hideCategoryFks: const [balanceCorrectionCategoryPk],
-  );
+  ));
 
   // Opens the link picker for this item alone. Done saves the choice with the item.
   Future<void> pickLink(Transaction stored) async {

@@ -45,6 +45,8 @@ import 'package:budget/struct/external/notificationRuntime.dart' show newRowAsks
 import 'package:budget/struct/external/openAmount.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/ai/aiSettings.dart' show AiFeature, showsAiFeature;
+import 'package:budget/struct/ai/categoryQuestion.dart' show CategoryAsk;
+import 'package:budget/struct/ai/categorySuggester.dart' show CategorySuggester;
 import 'package:budget/struct/merchantNames.dart' show textSimilarity;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionCurrency.dart';
@@ -58,6 +60,7 @@ import 'package:budget/widgets/linkPickerSheet.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/openSnackbar.dart';
+import 'package:budget/widgets/pickWithSuggestion.dart';
 import 'package:budget/widgets/selectAmount.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textInput.dart';
@@ -187,14 +190,23 @@ Future<MainAndSubcategory> pickReviewCategory(
   BuildContext context,
   ExternalTransaction x,
   ExternalAccount account,
-) => selectCategorySequence(
-  context,
-  selectedCategory: null,
-  setSelectedCategory: (_) {},
-  selectedSubCategory: null,
-  setSelectedSubCategory: (_) {},
-  selectedIncomeInitial: cameIn([x]) ?? false,
-  subtitle: reviewRowTitle(context, x, account),
+) => pickWithSuggestion(
+  CategoryAsk(
+    title: externalTransactionName(x),
+    amount: x.originalAmount ?? x.amount,
+    currency: x.originalAmount == null ? account.currency : x.originalCurrency,
+    income: cameIn([x]),
+  ),
+  (suggester) => selectCategorySequence(
+    context,
+    suggester: suggester,
+    selectedCategory: null,
+    setSelectedCategory: (_) {},
+    selectedSubCategory: null,
+    setSelectedSubCategory: (_) {},
+    selectedIncomeInitial: cameIn([x]) ?? false,
+    subtitle: reviewRowTitle(context, x, account),
+  ),
 );
 
 // Asks for an amount in the currency of `walletPk`. Returns null when the user closes the sheet.
@@ -369,6 +381,10 @@ Future<int> reviewAddSeveral(
       added++;
     }
   }
+  // One request for all the rows, before the first sheet.
+  List<CategorySuggester> suggesters = CategorySuggester.together([
+    for (NewRowAsk ask in unknown) categoryAskOfRow(ask),
+  ]);
   for (int i = 0; i < unknown.length; i++) {
     // Another page is in front when the sheet closed for it, such as Edit Categories from its menu.
     if (!context.mounted || ModalRoute.of(context)?.isCurrent == false) break;
@@ -380,6 +396,7 @@ Future<int> reviewAddSeveral(
       ask,
       position: i + 1,
       count: unknown.length,
+      suggester: suggesters[i],
     );
     // Whatever the answer, the home screen doesn't ask about the row again.
     await newRowAsks.answered(ask.pk);
@@ -399,6 +416,9 @@ Future<int> reviewAddSeveral(
     if (pk == null) continue;
     added++;
     await addAssociatedTitles(externalTransactionName(ask.row), category);
+  }
+  for (CategorySuggester suggester in suggesters) {
+    suggester.dispose();
   }
   if (added > 0) {
     reviewSnackbar(

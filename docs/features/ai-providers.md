@@ -253,7 +253,7 @@ read in the end. Cashcaval therefore repeats a request that was refused before a
 
 This replaces the rule of the receipt scan that a failed request is not repeated
 ([composite-transactions.md](composite-transactions.md)). The rule that nothing runs without the user's tap
-stays.
+stays, except for the category suggestions, which never try again ([ai-categories.md](ai-categories.md) §5.3).
 
 ### 5.4 Privacy and consent
 
@@ -328,7 +328,9 @@ the code, one entry per model with its kind, its certainty limit and whether it 
 | `google/gemini-decision-2` | Decision | The same, through Gemini directly | 50 % |
 
 - The certainty limit is how sure a decision model must be for a yes. An untested one gets 50 % too. AP-05 marks the tested models. An untested one can be less sure of itself than the
-  tested ones, and then it suggests less.
+  tested ones, and then it suggests less. The category suggestions have limits of their own
+  ([ai-categories.md](ai-categories.md) §5.5).
+- Span takes no questions with a choice of answers, only yes/no questions. The list says so.
 - The list says nothing about uses that a model wasn't tested for. The user's confirmation and the local checks are
   the same for every model.
 - A model that OpenRouter no longer lists leaves the sheet once the list is loaded. A pick of it fails with
@@ -420,6 +422,7 @@ A user picks what AI does in Cashcaval. Each feature has a switch in the AI sett
 | Bank Statement Scanning | `statementScan` | "Ask AI" for a PDF statement that nothing reads, and "Ask AI for a New Format" |
 | Bank App Scanning | `appScan` | "Ask AI for a template" on the scan preview |
 | Balance Reconciliation | `reconcile` | "Ask AI" in the review queue, on a bank row and in the balance check, and the card with the suggestions |
+| Category Suggestions | `categorySuggestions` | None. It runs by itself, and its switch asks for consent ([ai-categories.md](ai-categories.md)) |
 
 - **Not decided yet:** the buttons are there, so that a user finds out what AI can do. A tap opens a dialog that says what
   the feature does and that it is off, with "Open AI Settings" and "Don't show again". When the user comes back from the

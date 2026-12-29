@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 /// Describes one step that can be asked for when a transaction is added.
@@ -175,6 +176,44 @@ List<String> orderAfterMove(Map<String, dynamic> settings, int from, int to) {
     for (String key in order)
       if (isPromptEnabled(settings, key)) enabled[next++] else key
   ];
+}
+
+/// The steps that are on by default, in their order.
+const List<String> defaultEnabledPrompts = [
+  promptTitle,
+  promptCategory,
+  promptAmount,
+];
+
+/// The same steps with the amount before the category, so that the amount can
+/// help to suggest one.
+const List<String> amountFirstPrompts = [
+  promptTitle,
+  promptAmount,
+  promptCategory,
+];
+
+/// Returns the order that runs [to] when [settings] run exactly the steps
+/// [from] now, or null when the user chose other steps.
+List<String>? orderInstead(Map<String, dynamic> settings,
+    {required List<String> from, required List<String> to}) {
+  if (!listEquals(enabledPrompts(settings), from)) return null;
+  // Refill the enabled slots of the full order with the new sequence.
+  int next = 0;
+  return [
+    for (String key in fixOrderList(
+        settings["addTransactionOrder"] ?? [], defaultAddTransactionOrder))
+      if (isPromptEnabled(settings, key)) to[next++] else key
+  ];
+}
+
+/// Whether the amount is still asked for after step [index] of [steps], before
+/// the category.
+bool amountComesNext(List<String> steps, int index) {
+  List<String> left = steps.sublist(index + 1);
+  int amount = left.indexOf(promptAmount);
+  int category = left.indexOf(promptCategory);
+  return amount != -1 && (category == -1 || amount < category);
 }
 
 /// Returns the steps to run for a new transaction. Account is skipped with a

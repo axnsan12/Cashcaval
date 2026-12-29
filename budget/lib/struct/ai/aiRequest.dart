@@ -8,6 +8,8 @@ enum AiPurpose {
   scanTemplate,
   // A conversation about unmatched rows, with their dates and amounts.
   reconcileRows,
+  // Which of the user's categories fits a new title. It runs by itself once the user turned it on.
+  categorySuggestion,
 }
 
 // A file sent with a request, as it is sent: after any resizing and with its metadata removed.
@@ -35,25 +37,35 @@ class AiAttachment {
 // is cut off, which a long pattern invites.
 const double geminiDefaultTemperature = 1;
 
-// The two kinds of model. A text model writes an answer. A decision model answers yes/no questions with
-// a probability, and writes nothing.
+// The two kinds of model. A text model writes an answer. A decision model answers yes/no questions, or picks one of the
+// given answers, with a probability, and writes nothing.
 enum AiModelKind { text, decision }
 
-// A yes/no question for a decision model. The model sees everything but the ID.
+// A question for a decision model: a yes/no question, or one that picks from `options`. The model sees everything but
+// the ID.
 class AiQuestion {
   const AiQuestion({
     required this.id,
     required this.text,
     required this.yes,
     required this.no,
-  });
+  }) : options = null;
+
+  const AiQuestion.choice({
+    required this.id,
+    required this.text,
+    required Map<String, String> this.options,
+  })  : yes = "",
+        no = "";
 
   // Names the answer. Letters, digits, "_" and "-".
   final String id;
   final String text;
-  // What a yes and a no mean.
+  // What a yes and a no mean. Empty for a choice.
   final String yes;
   final String no;
+  // What each answer of a choice means, by its key: 2 to 255 of them. Null for a yes/no question.
+  final Map<String, String>? options;
 }
 
 // A function that a text model can call in a conversation. The app runs it and sends the result back.

@@ -47,6 +47,8 @@ import 'package:flutter/material.dart';
 import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:budget/widgets/tableEntry.dart';
+import 'package:budget/struct/ai/categoryQuestion.dart' show CategoryAsk;
+import 'package:budget/widgets/pickWithSuggestion.dart';
 import 'package:provider/provider.dart';
 
 /// The address with which the web app was opened. Flutter takes the part after
@@ -882,8 +884,15 @@ Future<MainAndSubcategory> _pickCategoryForLink(
   Future.delayed(Duration(milliseconds: 100), () {
     bottomSheetControllerGlobal.snapToExtent(0);
   });
-  return selectCategorySequence(
+  // Cashcaval: suggests a category for the link's title.
+  CategoryAsk ask = CategoryAsk(
+    title: title,
+    amount: fields.amount,
+    currency: fields.currency ?? allWallets.indexedByPk[walletPk]?.currency,
+  );
+  return pickWithSuggestion(ask, (suggester) => selectCategorySequence(
     context,
+    suggester: suggester,
     selectedCategory: null,
     setSelectedCategory: (_) {},
     selectedSubCategory: null,
@@ -923,7 +932,7 @@ Future<MainAndSubcategory> _pickCategoryForLink(
         ],
       ),
     ),
-  );
+  ));
 }
 
 Future<void> _openAddTransactionPage(

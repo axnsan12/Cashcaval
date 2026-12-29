@@ -12,15 +12,19 @@ import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
+import 'package:budget/struct/ai/categoryQuestion.dart';
+import 'package:budget/struct/ai/categorySuggester.dart';
 import 'package:budget/struct/labels.dart' show LabelHolder;
 import 'package:budget/struct/receiptScan.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/bottomButtonBar.dart';
 import 'package:budget/widgets/categoryHeading.dart';
 import 'package:budget/widgets/categoryIcon.dart';
+import 'package:budget/widgets/categorySuggestion.dart';
 import 'package:budget/widgets/compositeItemSheet.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
+import 'package:budget/widgets/pickWithSuggestion.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -156,10 +160,78 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
     },
   );
 
+  // The suggested categories of the lines that have none of their own, by printed line.
+  Map<int, CategorySuggester> suggesters = {};
+
   @override
   void initState() {
     super.initState();
     widget.draft.unsavedLabels.addHolder(labelHolder);
+    // The amounts and their currency need the accounts, which the first build reads.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) suggestCategories(Provider.of<AllWallets>(context, listen: false));
+    });
+  }
+
+  // Asks for the categories of the lines whose category is only a guess, or that were hard to read.
+  void suggestCategories(AllWallets wallets) {
+    List<ReceiptItemLine> open = [
+      for (ReceiptItemLine row in lineRows(wallets))
+        if (row.sourceIndex >= 0 &&
+            needsCategory(widget.result.lines[row.sourceIndex]))
+          row,
+    ];
+    List<CategorySuggester> asked = CategorySuggester.together([
+      for (ReceiptItemLine row in open)
+        CategoryAsk(
+          title: row.item.name,
+          amount: row.item.amount,
+          currency: currency(wallets),
+          income: row.item.kind == CompositeItemKind.income,
+        ),
+    ]);
+    suggesters = {
+      for (int i = 0; i < open.length; i++) open[i].sourceIndex: asked[i],
+    };
+    for (CategorySuggester suggester in asked) {
+      suggester.addListener(suggestionChanged);
+    }
+  }
+
+  void suggestionChanged() {
+    if (mounted) setState(() {});
+  }
+
+  ResolvedReceiptCategory resolveCategory(ReceiptLine line) =>
+      resolveReceiptCategory(line,
+          keys: widget.keys, rules: widget.rules, fallback: widget.fallback);
+
+  bool needsCategory(ReceiptLine line) =>
+      (line.kind == ReceiptLineKind.item || line.kind == ReceiptLineKind.fee) &&
+      categoryFromTitles(line.text, widget.rules) == null &&
+      (line.lowConfidence || resolveCategory(line).guessed);
+
+  // The suggestion that `line` takes its category from while the user hasn't picked one, or null. One that isn't sure
+  // is still a better guess than the category of the whole receipt.
+  CategorySuggestion? suggestionOf(ReceiptLine line) {
+    CategorySuggestion? found =
+        suggesters[widget.result.lines.indexOf(line)]?.suggestion;
+    return found != null && (found.sure || resolveCategory(line).guessed)
+        ? found
+        : null;
+  }
+
+  // The suggestion that `row` shows, which is the category it has.
+  CategorySuggestion? shownSuggestion(ReceiptItemLine row) {
+    if (detail != ReceiptDetail.lines || row.sourceIndex < 0) return null;
+    CategorySuggestion? found =
+        suggestionOf(widget.result.lines[row.sourceIndex]);
+    return found != null &&
+            categoryOverrides[row.sourceIndex] == null &&
+            found.option.main.categoryPk == row.item.categoryPk &&
+            found.option.sub?.categoryPk == row.item.subCategoryPk
+        ? found
+        : null;
   }
 
   @override
@@ -170,6 +242,9 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
 
   @override
   void dispose() {
+    for (CategorySuggester suggester in suggesters.values) {
+      suggester.dispose();
+    }
     widget.draft.unsavedLabels.removeHolder(labelHolder);
     super.dispose();
   }
@@ -209,8 +284,14 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
   List<ReceiptItemLine> lineRows(AllWallets wallets) {
     List<ReceiptItemLine> rows = receiptItemLines(
       widget.result,
-      categoryFor: (line) => resolveReceiptCategory(line,
-          keys: widget.keys, rules: widget.rules, fallback: widget.fallback),
+      categoryFor: (line) => switch (suggestionOf(line)) {
+        CategorySuggestion(:CategoryOption option, :bool sure) =>
+          ResolvedReceiptCategory(
+              ReceiptCategoryChoice(
+                  option.main.categoryPk, option.sub?.categoryPk),
+              guessed: !sure),
+        null => resolveCategory(line),
+      },
       mergeDiscounts: mergeDiscounts,
       receiptDiscounts: receiptDiscounts,
       decimals: decimals(wallets),
@@ -464,6 +545,7 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
               _ReviewRow(
                 key: ValueKey("receipt-line-${row.sourceIndex}"),
                 row: row,
+                suggestion: shownSuggestion(row),
                 category: categories[row.item.categoryPk],
                 subCategory: categories[row.item.subCategoryPk],
                 folded: detail == ReceiptDetail.categories,
@@ -550,8 +632,16 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
   Future<void> pickCategory(CategoryChoice? shown,
       Map<String, TransactionCategory> categories) async {
     TransactionCategory? main = categories[shown?.categoryPk];
-    await selectCategorySequence(
+    AllWallets wallets = Provider.of<AllWallets>(context, listen: false);
+    CategoryAsk ask = CategoryAsk(
+      title: widget.result.merchant ?? "",
+      amount: target(wallets),
+      currency: currency(wallets),
+      income: main?.income,
+    );
+    await pickWithSuggestion(ask, (suggester) => selectCategorySequence(
       context,
+      suggester: suggester,
       selectedCategory: main,
       setSelectedCategory: (c) => setState(() => pickedCategory = (
             categoryPk: c.categoryPk,
@@ -567,7 +657,7 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
       skipIfSet: false,
       selectedIncomeInitial: main?.income ?? false,
       hideCategoryFks: const [balanceCorrectionCategoryPk],
-    );
+    ));
   }
 
   Widget headerCard(AllWallets wallets, List<CompositeItemDraft> items,
@@ -891,9 +981,12 @@ class _ReviewRow extends StatelessWidget {
     required this.currencyKey,
     required this.decimals,
     required this.onTap,
+    this.suggestion,
     super.key,
   });
 
+  // The suggestion that the category comes from.
+  final CategorySuggestion? suggestion;
   final ReceiptItemLine row;
   final TransactionCategory? category;
   final TransactionCategory? subCategory;
@@ -943,7 +1036,10 @@ class _ReviewRow extends StatelessWidget {
               ? getColor(context, "warningOrange")
               : HexColor(category!.colour,
                   defaultColor: Theme.of(context).colorScheme.primary),
-          name: categoryLabel + (row.flagged && category != null ? "?" : ""),
+          name: categoryLabel +
+              (row.flagged && category != null && suggestion?.sure != true
+                  ? "?"
+                  : ""),
         ),
         if (item.quantity != null && item.unitPrice != null)
           TransactionTag(
@@ -969,6 +1065,15 @@ class _ReviewRow extends StatelessWidget {
           ),
       ],
     ];
+    Widget icon = CategoryIcon(
+      categoryPk: item.categoryPk ?? "-1",
+      category: category,
+      size: 22,
+      sizePadding: 14,
+      margin: EdgeInsetsDirectional.zero,
+      borderRadius: 100,
+      canEditByLongPress: false,
+    );
     return Tappable(
       color: Colors.transparent,
       onTap: folded ? null : onTap,
@@ -976,15 +1081,14 @@ class _ReviewRow extends StatelessWidget {
         padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 6),
         child: Row(
           children: [
-            CategoryIcon(
-              categoryPk: item.categoryPk ?? "-1",
-              category: category,
-              size: 22,
-              sizePadding: 14,
-              margin: EdgeInsetsDirectional.zero,
-              borderRadius: 100,
-              canEditByLongPress: false,
-            ),
+            suggestion == null || suggestion!.known
+                ? icon
+                : SuggestedRowIcon(
+                    key: ValueKey("receipt-suggestion-${row.sourceIndex}"),
+                    suggestion: suggestion!,
+                    size: 36,
+                    child: icon,
+                  ),
             SizedBox(width: 9),
             Expanded(
               child: Column(

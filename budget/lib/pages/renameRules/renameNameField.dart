@@ -17,6 +17,7 @@ class RenameNameField extends StatefulWidget {
     this.onPicked,
     this.onSubmitted,
     this.onListChanged,
+    this.onUnfocused,
     this.icon,
     this.autoFocus = false,
     this.padding = const EdgeInsetsDirectional.symmetric(horizontal: 18),
@@ -36,6 +37,8 @@ class RenameNameField extends StatefulWidget {
   final VoidCallback? onSubmitted;
   // Called after a frame in which the number of suggestions changed, so that a sheet can take up its new height.
   final VoidCallback? onListChanged;
+  // Called when the user leaves the field.
+  final VoidCallback? onUnfocused;
   final IconData? icon;
   final bool autoFocus;
   final EdgeInsetsDirectional padding;
@@ -70,7 +73,10 @@ class _RenameNameFieldState extends State<RenameNameField> {
     super.dispose();
   }
 
-  void refresh() => setState(() {});
+  void refresh() {
+    if (!focus.hasFocus) widget.onUnfocused?.call();
+    setState(() {});
+  }
 
   void onText() {
     if (widget.controller.text != lastText) {

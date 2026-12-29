@@ -24,6 +24,7 @@ code comments also call them plans, as in "rename plan §6.1".
 | Gemini prompts (one page to edit the system prompt of each kind of Gemini request) | [gemini-prompts.md](gemini-prompts.md) | — |
 | Private mode (hides all amounts, or the large ones, while the app is shown to somebody) | [private-mode.md](private-mode.md) | — |
 | AI providers (OpenRouter beside Gemini; Ollama and vLLM are designed, not built) | [ai-providers.md](ai-providers.md) | 15 screens |
+| AI category suggestions (a category for a new title, asked by itself) | [ai-categories.md](ai-categories.md) | 9 screens |
 | Sharing files to Cashcaval (statements and receipts from Android's share menu) | [share-target.md](share-target.md) | 5 screens |
 
 The mockups are built on [mockups/kit.css](mockups/kit.css). Open [mockups/index.html](mockups/index.html)
@@ -94,8 +95,9 @@ finished to the standard of the rest of the app:
   `PageBottomPadding`.
 - A feature that only the Android app can have shows in the web app too, greyed and with the label "Android app only"
   (`AndroidAppOnlySetting`).
-- Every Gemini request goes through an "Ask AI" sheet that lists what is sent, with a "See prompt"
-  link to the exact request (Prompt Preview), built from the same object that is sent.
+- Every AI request goes through an "Ask AI" sheet that lists what is sent, with a "See prompt"
+  link to the exact request (Prompt Preview), built from the same object that is sent. The category suggestions run by
+  themselves, so they have a consent sheet and a list of what was sent instead ([ai-categories.md](ai-categories.md)).
 - Each screen is checked on a phone at 360 dp width and at text scale 1.3 before its pull request is
   opened.
 
@@ -138,6 +140,7 @@ The main decisions behind these features. Each document records its own in full.
   are offered only for transactions linked to an external row; account rules become global when the
   account is unlinked.
 - **AI (Gemini and OpenRouter):** only on request, never in the background, always through the Ask AI sheet with
-  Prompt Preview. The system prompt of each kind of request is editable on one page (AI settings ›
+  Prompt Preview. The exception is the category suggestions, which ask by themselves once the user turned them
+  on. The system prompt of each kind of request is editable on one page (AI settings ›
   Prompts); the response schema stays Cashcaval's. AI settings hold the default model, and the sheet
   can pick another for one request.

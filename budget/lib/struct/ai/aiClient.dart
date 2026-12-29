@@ -10,7 +10,8 @@ import 'package:http/http.dart' as http;
 // What every client of a provider shares: its errors, its answers and the way to cancel a request.
 
 // Sends requests to one provider with the user's own key. It sends nothing by itself: each call comes from
-// a button the user pressed.
+// a button the user pressed, or from the category suggestions, which the user turned on for that
+// (docs/features/ai-categories.md).
 abstract class AiClient {
   // Sends `request` to a text model and returns the answer. Throws an AiException for a missing key, a
   // refusal, a network failure or an answer that can't be read, and an AiCancelledException once
@@ -318,10 +319,33 @@ class AiModelInfo {
 
 // A decision model's answers.
 class AiDecisions {
-  const AiDecisions({required this.text, required this.yes});
+  const AiDecisions({required this.text, required this.yes, this.picks = const {}});
 
   // The answer as the model returned it.
   final String text;
   // How likely a yes is, from 0 to 1, by the question's ID.
   final Map<String, double> yes;
+  // How likely each answer of a choice is, from 0 to 1, by the question's ID and the answer's key.
+  final Map<String, Map<String, double>> picks;
+}
+
+// Returns how likely each answer of the choice `question` is, from the provider's `answer` to it. Null when it can't be
+// read. The picked answer is always in it.
+Map<String, double>? readAiChoice(AiQuestion question, Object? answer) {
+  if (answer is! Map) return null;
+  Object? picked = answer["choice"];
+  if (picked is! String || !question.options!.containsKey(picked)) return null;
+  Object? likely = answer["probabilities"];
+  Map<String, double> read = {
+    if (likely is Map)
+      for (MapEntry entry in likely.entries)
+        if (entry.value case num value when question.options!.containsKey(entry.key) && value >= 0 && value <= 1)
+          entry.key as String: value.toDouble(),
+  };
+  if (!read.containsKey(picked)) {
+    Object? confidence = answer["confidence"];
+    if (confidence is! num || confidence < 0 || confidence > 1) return null;
+    read[picked] = confidence.toDouble();
+  }
+  return read;
 }

@@ -525,7 +525,8 @@
     <li>reading the items from a photo of a receipt;</li>
     <li>working out the format of a PDF statement or of a bank app's list that Cashcaval doesn't know;</li>
     <li>comparing the bank rows that don't match with your transactions, to find what belongs together and what's
-      wrong.</li>
+      wrong;</li>
+    <li>suggesting a category for a new title, a line of a receipt or a rename rule.</li>
   </ul>
 
   <h4 id="ai-key-get">Get a key and add it</h4>
@@ -535,18 +536,23 @@
       per day.</li>
     <li>Paste it into Cashcaval. Test Key says whether it works.</li>
     <li>Back on the AI page, turn on what you want to use under Features: Receipt Scanning, Bank Statement Scanning,
-      Bank App Scanning or Balance Reconciliation. All four start off.</li>
+      Bank App Scanning, Balance Reconciliation or Category Suggestions. All of them start off.</li>
   </ol>
   <p>The key stays on this device. It isn't synced, backed up or exported, so you add it on each device where you want
     it. Don't share it: whoever has it can use your quota.</p>
 
   <h4 id="ai-key-sent">What gets sent</h4>
-  <p>Nothing, until you ask for it. Before a request, the Ask AI sheet lists what goes out, and "See prompt" shows the
-    exact request. For receipts you can tick "Don't ask again", and later photos go out as soon as you've picked them.
-    Photos are made smaller, without their location. The digits of statements and scans are changed first, unless you
-    turn that off.</p>
+  <p>Nothing, until you ask for it or turn on Category Suggestions. Before a request, the Ask AI sheet lists what goes
+    out, and "See prompt" shows the exact request. For receipts you can tick "Don't ask again", and later photos go out
+    as soon as you've picked them. Photos are made smaller, without their location. The digits of statements and scans
+    are changed first, unless you turn that off.</p>
   <p>Comparing rows can take more than one request, because the model may ask to see more of your transactions before it
     answers. The sheet says how many at most, and for which accounts and months.</p>
+  <p>Category Suggestions is the one feature that asks by itself, while you add or edit a transaction, review a receipt
+    or edit a rename rule. When Cashcaval doesn't know the category for sure, it sends the title, the amount rounded,
+    the names of your categories and a few past titles with their categories, and shows the answer where you pick the
+    category. For a rename rule, the title is the rule's name. It tells you all that before you turn it on, and Sent
+    Requests in the AI settings shows what went out.</p>
   <p>Read this before you pick a free key: with Gemini's free tier, Google may use what you send to improve its
     products, and people there may read it. Some free models on OpenRouter train on what they get as well, so Cashcaval
     blocks those until you allow them. With a paid key you get stricter terms. The

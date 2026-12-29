@@ -17,6 +17,7 @@ import 'package:budget/pages/external/externalAccountPage.dart';
 import 'package:budget/pages/external/externalAccountsPage.dart';
 import 'package:budget/pages/exchangeRatesPage.dart';
 import 'package:budget/pages/aiPromptsPage.dart';
+import 'package:budget/pages/categoryRequestsPage.dart';
 import 'package:budget/pages/aiProviderPage.dart';
 import 'package:budget/pages/aiSettingsPage.dart';
 import 'package:budget/pages/homePage/homePageWalletSwitcher.dart';
@@ -855,6 +856,11 @@ List<SettingsEntry> _importAndExport() => [
 List<SettingsEntry> _gemini() => [
       for (AiFeature feature in AiFeature.values)
         SettingsEntry(feature.titleKey, description: feature.descriptionKey),
+      SettingsPageEntry(
+        "category-requests",
+        description: "category-requests-description",
+        page: () => const CategoryRequestsPage(),
+      ),
       for (AiProvider provider in AiProvider.values)
         SettingsPageEntry(
           "ai-provider",

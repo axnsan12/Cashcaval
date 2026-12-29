@@ -3317,9 +3317,10 @@ Where this section says Gemini, a model of OpenRouter can answer in its place wh
 ([ai-providers.md](ai-providers.md)).
 
 Gemini is used in three places, each only when the user asks: a statement template (EA-10), a scan
-template (EA-44), and suggestions for unmatched rows (EA-46). Cashcaval never calls Gemini in the
+template (EA-44), and suggestions for unmatched rows (EA-46). For these, Cashcaval never calls Gemini in the
 background or on its own; every request starts from a button the user pressed in an "Ask AI"
-sheet. Each uses the user's own key and asks for consent before its first use of that
+sheet. The sheets that ask for the category of a bank row can also show a suggested one, which has rules of its own
+([ai-categories.md](ai-categories.md)). Each uses the user's own key and asks for consent before its first use of that
 kind (§11.2).
 
 **One request object.** For each use, one builder returns an `AiRequest`:
@@ -4205,6 +4206,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | A reconciliation request whose answer could not be read, as sent (pseudonymised, digits masked), with Gemini's answer and a report, encrypted to the developers' public key | The developers, by email or as a file, as above | Only through the same sheet, which says that people and automated tools may read it |
 | The log of the phone's notification sources: the full text of the chosen apps' notifications, what the app did with them, and the linked transactions, encrypted to the developers' public key | The developers, by email or as a file, as above | Only through the same sheet, from the source page |
 | A statement that did not parse, in plain text, with the extracted text, its layout and a report, encrypted to the developers' public key | The developers, by email (cashcaval@cvjd.me) or as a file the user passes on | Only when the user ticks the confirmation in the "Send to the Developers" sheet and taps Send or Save ([../diagnostics.md](../diagnostics.md)) |
+| The title of a bank row without a known category, its rounded amount, and what the user's categories are like ([ai-categories.md](ai-categories.md) §5.4) | The provider of the decision model, with the user's key | When a sheet asks for its category, only with Category Suggestions turned on |
 
 Nothing goes to a Cashcaval server, because there is none.
 
@@ -4224,7 +4226,9 @@ Requests can also go to OpenRouter, with the same rules and a consent of its own
   that the statement goes without its password and without protection of its content, that a person
   reads it, and that nothing is sent automatically.
 - Only on request: every call starts from the user's tap in an Ask AI sheet. Nothing runs in the
-  background, after a sync, or on a schedule (§7.8).
+  background, after a sync, or on a schedule (§7.8). The exception is a suggested category
+  ([ai-categories.md](ai-categories.md)), which is asked for while a sheet or a page waits for one, once the user turned
+  that on.
 - Consent per kind of use (statement template, statement rows, scan template, comparing unmatched rows), asked before the first call of that kind (EA-10, EA-44). The dialog says what is
   sent, and that on the unpaid tier Google may use inputs and outputs to improve its products, and
   Google's human reviewers may read them. Google's terms say "human reviewers";
@@ -4342,7 +4346,8 @@ sync like other Cashcaval data. The user grants notification access in Android's
    question that the user skips becomes Review later.
 8. **Automatic links by default [EA5].** **Decided:** on, with the conservative rule of §7.4.3.
 9. **Gemini [EA9].** **Decided:** only on request, everywhere: templates, reconciliation and any
-   later use. Never in the background (§7.8, §11.2).
+   later use. Never in the background (§7.8, §11.2). Suggested categories are the one later exception to the first
+   part ([ai-categories.md](ai-categories.md)).
 10. **Enable Banking key [EA8].** **Decided:** each user registers their own Enable Banking
     application, and Cashcaval never ships a private key, so nothing needs to be asked of Enable
     Banking. The key is 4096-bit RSA in the TEE (§5.4, §6.6).

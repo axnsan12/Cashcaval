@@ -1,5 +1,7 @@
 import 'dart:math';
 
+import 'package:budget/struct/ai/categorySuggester.dart';
+import 'package:budget/widgets/categorySuggestion.dart';
 import 'package:budget/widgets/linearGradientFadedEdges.dart';
 import 'package:budget/widgets/browsableChips.dart';
 import 'package:budget/widgets/itemPickerSheet.dart';
@@ -52,6 +54,7 @@ class SelectCategory extends StatefulWidget {
     this.forceSelectAllToFalse = false,
     this.listPadding = const EdgeInsetsDirectional.symmetric(horizontal: 20),
     this.selectedIncome,
+    this.suggester,
   }) : super(key: key);
   final Function(TransactionCategory)? setSelectedCategory;
   final Function(List<String>?)? setSelectedCategories;
@@ -77,6 +80,8 @@ class SelectCategory extends StatefulWidget {
   final bool forceSelectAllToFalse;
   final EdgeInsetsDirectional listPadding;
   final bool? selectedIncome;
+  // Cashcaval: suggests a category at the end of the grid. A tap on it closes the sheet with the CategorySuggestion.
+  final CategorySuggester? suggester;
 
   @override
   _SelectCategoryState createState() => _SelectCategoryState();
@@ -92,6 +97,21 @@ class _SelectCategoryState extends State<SelectCategory> {
   List<String> selectedCategories = [];
   bool updatedInitial = false;
   late ScrollController _scrollController;
+  // Cashcaval: whether the grid opened with a place for a suggestion. The grid then keeps its height without one.
+  late final bool _hadSuggestionPlace = widget.suggester?.hasPlace ?? false;
+
+  void _suggestionChanged() {
+    if (mounted) setState(() {});
+  }
+
+  // Whether the grid has a place for a suggestion now. One of the other direction than the listed categories has none.
+  bool get _hasSuggestionPlace {
+    CategorySuggester? suggester = widget.suggester;
+    if (suggester == null || !suggester.hasPlace) return false;
+    CategorySuggestion? found = suggester.suggestion;
+    return found == null || widget.selectedIncome == null || found.option.main.income == widget.selectedIncome;
+  }
+
 
   @override
   void initState() {
@@ -111,6 +131,13 @@ class _SelectCategoryState extends State<SelectCategory> {
     });
     setInitialCategories();
     _scrollController = ScrollController();
+    widget.suggester?.addListener(_suggestionChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.suggester?.removeListener(_suggestionChanged);
+    super.dispose();
   }
 
   void didUpdateWidget(oldWidget) {
@@ -381,6 +408,9 @@ class _SelectCategoryState extends State<SelectCategory> {
           double size = getWidthBottomSheet(context) <= 400
               ? (getWidthBottomSheet(context) - 20) / 4 - 50
               : 45;
+          int columns = getWidthBottomSheet(context) <= 400
+              ? 4
+              : ((getWidthBottomSheet(context)) ~/ size ~/ 2.1).toInt();
           // print(size);
           // print(snapshot.data);
           // print(size);
@@ -478,14 +508,24 @@ class _SelectCategoryState extends State<SelectCategory> {
                     controller: _scrollController,
                     crossAxisSpacing: 0,
                     mainAxisSpacing: 5,
-                    crossAxisCount: getWidthBottomSheet(context) <= 400
-                        ? 4
-                        : ((getWidthBottomSheet(context)) ~/ size ~/ 2.1)
-                            .toInt(),
+                    crossAxisCount: columns,
                     shrinkWrap: true,
                     children: categoryIcons,
                     header: widget.header ?? [],
                     footer: [
+                      if (_hasSuggestionPlace)
+                        Padding(
+                          padding: const EdgeInsetsDirectional.symmetric(horizontal: 5),
+                          // A grid that is longer than the screen opens at its end, where the suggestion is.
+                          child: ShownFromTheStart(
+                            child: SuggestedCategoryTile(
+                              suggestion: widget.suggester!.suggestion,
+                              size: size,
+                              sizePadding: 24,
+                              onTap: (suggestion) => popRoute(context, suggestion),
+                            ),
+                          ),
+                        ),
                       if (widget.addButton != false)
                         Padding(
                           padding: const EdgeInsetsDirectional.only(
@@ -516,6 +556,9 @@ class _SelectCategoryState extends State<SelectCategory> {
                             ],
                           ),
                         ),
+                      // Without a suggestion, the "+" goes back to its place and leaves its row.
+                      if (_hadSuggestionPlace && !_hasSuggestionPlace)
+                        const SizedBox.shrink(),
                     ],
                     onReorder: (_intPrevious, _intNew) async {
                       TransactionCategory oldCategory =
@@ -535,6 +578,16 @@ class _SelectCategoryState extends State<SelectCategory> {
                     },
                   ),
                 ),
+                // The name of a suggestion in the last row can reach below the grid. In the last column, the "+" has
+                // the last row to itself.
+                if (_hadSuggestionPlace && (categoryIcons.length + 1) % columns != 0)
+                  SizedBox(
+                    height: suggestedNameOverhang(
+                      context,
+                      cell: (getWidthBottomSheet(context) - 56) / columns / 0.96,
+                      side: size + 24,
+                    ),
+                  ),
                 // Center(
                 //   child: Wrap(
                 //     alignment: WrapAlignment.center,

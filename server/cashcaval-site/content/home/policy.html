@@ -110,7 +110,8 @@
 
   <h2 id="gemini">AI: Gemini and OpenRouter (optional)</h2>
   <p>Receipt scanning and the other AI features work only with an API key you enter, from Google's
-    Gemini or from OpenRouter, and run only when you ask. Before a request Cashcaval shows what it will
+    Gemini or from OpenRouter, and run only when you ask, with one exception that you turn on yourself:
+    <a href="#category-suggestions">Category Suggestions</a>. Before a request Cashcaval shows what it will
     send, such as a receipt photo or lines of a statement, and which of the two gets it. For receipts you can
     turn that off with "Don't ask again", and later photos are then sent as soon as you pick them. The request
     goes from your device to them under your key, and they handle it under the terms of your account
@@ -119,6 +120,17 @@
   <p>OpenRouter passes the request to a company that runs the model you picked. Cashcaval tells it to
     leave out companies that keep what you send or train on it, unless you allow that in the AI
     settings. That depends on what OpenRouter knows about those companies.</p>
+
+  <h3 id="category-suggestions">Category Suggestions</h3>
+  <p>This feature is off until you turn it on and agree. While you add or edit a transaction, review a scanned
+    receipt or edit a rename rule, it asks the model which of your categories fits, when Cashcaval doesn't know
+    the category for sure. It does this by itself, without showing you each request first. It sends the title (for a
+    receipt, the shop or the text of a line; for a rename rule, the rule's name), the amount rounded to one digit,
+    the names of your categories, and up to 13 past titles with their categories: similar ones, the last ones, and
+    those with the nearest amounts, which are rounded too. It never sends dates, notes, accounts, balances or
+    exact amounts, and it leaves out past titles with a name from People. Long numbers are changed first. The AI
+    settings list the requests of the last 30 days, with everything that was in them. That list stays on your
+    device.</p>
 
   <h2 id="notifications">Notifications (optional, Android)</h2>
   <p>If you give Cashcaval access to notifications, it reads the ones from the apps you choose, such as

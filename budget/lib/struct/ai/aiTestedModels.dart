@@ -12,6 +12,7 @@ class TestedAiModel {
     this.outputPrice = 0,
     this.needsTraining = false,
     this.oftenBusy = false,
+    this.takesChoices = true,
   });
 
   // OpenRouter's ID, without the prefix of the settings.
@@ -25,6 +26,8 @@ class TestedAiModel {
   // Whether its provider may train on what is sent, so that it answers only when the user allows that.
   final bool needsTraining;
   final bool oftenBusy;
+  // Whether a decision model picks one of several answers. One that doesn't gets a yes/no question for each.
+  final bool takesChoices;
 
   bool get free => inputPrice == 0 && outputPrice == 0;
 }
@@ -56,6 +59,7 @@ const List<TestedAiModel> testedAiModels = [
     id: "respan/span-01-lite:free",
     name: "Span-01 Lite",
     kind: AiModelKind.decision,
+    takesChoices: false,
   ),
   TestedAiModel(
     id: "google/gemini-decision-2",

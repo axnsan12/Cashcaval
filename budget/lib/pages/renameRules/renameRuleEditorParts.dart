@@ -2,14 +2,17 @@ import 'dart:math';
 
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
+import 'package:budget/functions.dart' show CapExtension;
 import 'package:budget/pages/addTransactionPage.dart'
     show SelectSubcategoryChips;
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/renameRules/renameRuleLabels.dart';
 import 'package:budget/pages/renameRules/renameRuleWidgets.dart';
+import 'package:budget/struct/ai/categorySuggester.dart' show CategorySuggestion;
 import 'package:budget/struct/merchantNames.dart';
 import 'package:budget/struct/renameRuleService.dart';
 import 'package:budget/struct/renameRules.dart';
+import 'package:budget/widgets/categorySuggestion.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/settingsContainers.dart';
@@ -442,9 +445,14 @@ class RenameRuleCategoryField extends StatelessWidget {
     required this.onPick,
     required this.onClear,
     required this.onSubCategory,
+    this.suggestion,
+    this.onSuggestion,
     super.key,
   });
 
+  // Offered at the end of the row while there is no category. A tap fills it in.
+  final CategorySuggestion? suggestion;
+  final ValueChanged<CategorySuggestion>? onSuggestion;
   final TransactionCategory? category;
   final TransactionCategory? subCategory;
   final VoidCallback onPick;
@@ -458,11 +466,17 @@ class RenameRuleCategoryField extends StatelessWidget {
       children: [
         SettingsContainer(
           key: const ValueKey("rename-rule-category"),
-          title: "rename-rule-category".tr(),
+          // The suggestion takes the space of "(Optional)".
+          title: category == null && suggestion != null ? "category".tr().capitalizeFirst : "rename-rule-category".tr(),
           description: category?.name ?? "none".tr(),
           icon: externalIcon(Icons.category_outlined, Icons.category_rounded),
           afterWidget: category == null
-              ? null
+              ? suggestion == null
+                  ? null
+                  : SuggestedCategoryChip(
+                      suggestion: suggestion!,
+                      onTap: () => onSuggestion?.call(suggestion!),
+                    )
               : IconButton(
                   key: const ValueKey("rename-rule-remove-category"),
                   tooltip: "rename-rule-remove-category".tr(),

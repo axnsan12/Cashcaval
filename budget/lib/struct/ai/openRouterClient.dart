@@ -85,9 +85,9 @@ class OpenRouterClient implements AiClient {
         "questions": {
           for (AiQuestion question in questions)
             question.id: {
-              "type": "noul",
+              "type": question.options == null ? "noul" : "choice",
               "instructions": question.text,
-              "criteria": {"true": question.yes, "false": question.no},
+              "criteria": question.options ?? {"true": question.yes, "false": question.no},
             },
         },
         if (!_allowTraining()) "provider": {"data_collection": "deny"},
@@ -401,10 +401,16 @@ class OpenRouterClient implements AiClient {
     if (decoded["error"] case Map error) throw _errorOf(error, answered: true);
     Object? answers = decoded["answers"];
     Map<String, double> yes = {};
+    Map<String, Map<String, double>> picks = {};
     for (AiQuestion question in questions) {
       Object? answer = answers is Map ? answers[question.id] : null;
       if (answer case {"type": "refusal"}) {
         throw const AiException(AiErrorKind.blocked, provider: AiProvider.openRouter);
+      }
+      if (question.options != null) {
+        picks[question.id] = readAiChoice(question, answer) ??
+            (throw _malformed("no answer to question " + question.id, answer: body));
+        continue;
       }
       Object? value = answer is Map ? answer["noul"] : null;
       if (value is! num || value < 0 || value > 1) {
@@ -412,7 +418,7 @@ class OpenRouterClient implements AiClient {
       }
       yes[question.id] = value.toDouble();
     }
-    return AiDecisions(text: body, yes: yes);
+    return AiDecisions(text: body, yes: yes, picks: picks);
   }
 
   // Returns the error for a response other than HTTP 200. `now` is for tests.

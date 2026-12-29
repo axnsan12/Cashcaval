@@ -607,7 +607,9 @@ Categories: with "Share Category Names" on (a switch on the Ask AI sheet), the p
 user's category names with short keys ("c1: Groceries", "c1.1: Groceries › Fruit"), and the model
 returns a key per line. Each line's category comes from, in order: an associated title equal to the line
 text; the model's key; an associated title found inside the line text; and else the transaction's or
-the last-used category, which the review marks as a guess. When the user corrects a line's category in
+the last-used category, which the review marks as a guess. With Category Suggestions on, the decision
+model is asked about the lines that are a guess or were hard to read ([ai-categories.md](ai-categories.md),
+CS-11). When the user corrects a line's category in
 review, Cashcaval adds an associated title for that line text (`addAssociatedTitles`), so the next scan gets
 it right without sending names. A correction survives "Keep Discounts as Separate Lines"; other edits
 to a line are read again from the scan when that setting changes.

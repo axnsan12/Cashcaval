@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:budget/struct/external/aiSuggestionStore.dart';
+import 'package:budget/struct/ai/categoryRequestStore.dart' show categoryRequestsFileName;
 import 'package:budget/struct/external/notificationFailures.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -12,7 +12,8 @@ const String _main = "android/app/src/main";
 const List<(String, String)> _private = [
   ("file", "scan_diagnostics/"),
   ("file", "diagnostics/"),
-  ("file", FileSuggestionStorage.fileName),
+  ("file", "externalGeminiSuggestions.json"),
+  ("file", categoryRequestsFileName),
   ("file", NotificationFailuresFile.fileName),
   ("sharedpref", "CashcavalNotificationQueue.xml"),
 ];
@@ -46,6 +47,8 @@ void main() {
         contains(r'"${support.path}/scan_diagnostics"'));
     expect(File("lib/struct/external/notificationDiagnostics.dart").readAsStringSync(),
         contains(r'getApplicationSupportDirectory()).path}/diagnostics"'));
+    expect(File("lib/struct/external/aiSuggestionStore.dart").readAsStringSync(),
+        contains('this.fileName = "externalGeminiSuggestions.json"'));
     for (String store in ["aiSuggestionStore", "notificationFailures"]) {
       expect(File("lib/struct/external/$store.dart").readAsStringSync(),
           contains(r'getApplicationSupportDirectory()).path}/$fileName"'));

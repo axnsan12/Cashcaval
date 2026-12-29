@@ -70,8 +70,8 @@ void main() {
     }
     await setAiFeature(AiFeature.appScan, true);
     await setAiFeature(AiFeature.reconcile, false);
-    expect([for (AiFeature f in AiFeature.values) isAiFeatureOn(f)], [false, false, true, false]);
-    expect([for (AiFeature f in AiFeature.values) showsAiFeature(f)], [true, true, true, false]);
+    expect([for (AiFeature f in AiFeature.values) isAiFeatureOn(f)], [false, false, true, false, false]);
+    expect([for (AiFeature f in AiFeature.values) showsAiFeature(f)], [true, true, true, false, true]);
   });
 
   test('without a key, a feature is off, and it is on again with one', () async {
@@ -94,7 +94,8 @@ void main() {
     expect(deviceSettingsKeys, contains(aiFeaturesSetting));
   });
 
-  for (AiFeature feature in AiFeature.values) {
+  // The category suggestions run by themselves and have no buttons.
+  for (AiFeature feature in AiFeature.values.where((f) => f != AiFeature.categorySuggestions)) {
     testWidgets('${feature.name}: a button explains the feature, and can hide itself', (tester) async {
       await tester.runAsync(loadAppFonts);
       List<bool> answers = await pumpButton(tester, feature);

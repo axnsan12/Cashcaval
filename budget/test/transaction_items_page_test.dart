@@ -552,6 +552,7 @@ void main() {
           "askForTransactionTitle": false,
           "askForTransactionCategory": false,
           "askForTransactionAmount": true,
+          "addTransactionAfterPrompts": true,
         });
     expect(find.byType(SelectAmount), findsOneWidget);
     await keypad(tester, "30");

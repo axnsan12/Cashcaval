@@ -1,4 +1,5 @@
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/addTransactionPrompts.dart';
 import 'package:budget/struct/ai/aiProvider.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/ai/aiTestedModels.dart';
@@ -41,7 +42,9 @@ enum AiFeature {
   receiptScan("ai-feature-receipt-scan"),
   statementScan("ai-feature-statement-scan"),
   appScan("ai-feature-app-scan"),
-  reconcile("ai-feature-reconcile");
+  reconcile("ai-feature-reconcile"),
+  // Runs by itself, so it has no buttons, and its switch asks for consent (docs/features/ai-categories.md).
+  categorySuggestions("ai-feature-category-suggestions");
 
   const AiFeature(this.titleKey);
   final String titleKey;
@@ -83,6 +86,8 @@ String aiPurposeName(AiPurpose purpose) {
       return "gemini-purpose-scan-template".tr();
     case AiPurpose.reconcileRows:
       return "gemini-purpose-reconcile-rows".tr();
+    case AiPurpose.categorySuggestion:
+      return "ai-purpose-category-suggestion".tr();
   }
 }
 
@@ -255,6 +260,50 @@ Future<void> setAiConsent(AiPurpose purpose, bool given,
     consents.remove(_useName(purpose, provider));
   }
   await updateSettings(geminiConsentSetting, consents, updateGlobalState: false);
+}
+
+// The provider that the category suggestions go to: the one of the decision model.
+AiProvider get categorySuggestionProvider => aiProviderOf(currentModelOf(AiModelKind.decision));
+
+// Whether Cashcaval may ask for a category by itself: the switch is on, and the user agreed to the provider that would
+// get the request. Whether that one has a key shows when a request is made.
+bool get categorySuggestionsAllowed =>
+    _aiFeature(AiFeature.categorySuggestions) == true &&
+    hasAiConsent(AiPurpose.categorySuggestion, provider: categorySuggestionProvider);
+
+// SharedPreferences key: whether the switch of the category suggestions put the amount before the category.
+const String _stepsMovedPreference = "aiCategoryStepsMoved";
+
+// Whether turning the category suggestions on puts the amount before the category in the steps of the add page. It does
+// for a user who has the steps of the app, because the amount helps to suggest a category.
+bool get categorySuggestionsMoveSteps =>
+    orderInstead(appStateSettings, from: defaultEnabledPrompts, to: amountFirstPrompts) != null;
+
+// Puts the amount before the category, or back after it when the switch had moved it and the user left it there.
+Future<void> _moveSteps(bool on) async {
+  if (!on && sharedPreferences.getBool(_stepsMovedPreference) != true) return;
+  List<String>? order = on
+      ? orderInstead(appStateSettings, from: defaultEnabledPrompts, to: amountFirstPrompts)
+      : orderInstead(appStateSettings, from: amountFirstPrompts, to: defaultEnabledPrompts);
+  // The switch can be turned on once more for another provider, with the steps moved already.
+  if (on && order == null) return;
+  await sharedPreferences.setBool(_stepsMovedPreference, on);
+  if (order != null) await updateSettings("addTransactionOrder", order, updateGlobalState: false);
+}
+
+// Turns the category suggestions on for `provider`, with the user's consent, or off for every provider.
+Future<void> setCategorySuggestions(bool on, {AiProvider? provider}) async {
+  if (on) {
+    await setAiConsent(AiPurpose.categorySuggestion, true, provider: provider ?? categorySuggestionProvider);
+  } else {
+    for (AiProvider provider in AiProvider.values) {
+      if (hasAiConsent(AiPurpose.categorySuggestion, provider: provider)) {
+        await setAiConsent(AiPurpose.categorySuggestion, false, provider: provider);
+      }
+    }
+  }
+  await _moveSteps(on);
+  await setAiFeature(AiFeature.categorySuggestions, on);
 }
 
 List<AiUse> aiConsentedUses() =>

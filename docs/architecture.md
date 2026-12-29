@@ -220,7 +220,7 @@ serves the same links under `/app/`.
 | `lib/struct/files/` | Attachments and statement files: their keys, links and paths, the files kept on the device, the uploads that wait, opening and copying them ([features/storage.md §8](features/storage.md#8-backups-and-files)) |
 | `lib/struct/sharedFiles/` | Files shared from other apps: what each one is, where it goes and when it opens |
 | `lib/struct/external/` | External accounts: statement import (CSV, XLSX, PDF), notification sources and templates, Enable Banking (`enableBanking/`), the app scan (`scan/`), per-bank statement parsers (`issuers/`), the merge and matching engine, the review queue |
-| `lib/struct/ai/` | The clients of Gemini and OpenRouter, requests, retries, settings and prompts (the built-in system prompts and the user's own), used only on request with the user's own key |
+| `lib/struct/ai/` | The clients of Gemini and OpenRouter, requests, retries, settings and prompts (the built-in system prompts and the user's own), used only on request with the user's own key, and by the category suggestions once they are turned on |
 | `lib/struct/diagnostics/` | The encrypted files a user can send to the developers ([diagnostics.md](diagnostics.md)) |
 | `lib/widgets/` | Reusable UI: page/popup frameworks, transaction rows, CSV and DB import/export, Export to Cashew, account and backup UI, app links, widget launch, notification settings, rating popup |
 | `lib/pages/` | Screens (below); `pages/external/` and `pages/renameRules/` hold the external-account and rename-rule screens, `pages/settingsSearch/` the search in the settings |

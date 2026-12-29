@@ -9,6 +9,8 @@ import 'package:budget/pages/external/externalTransactionsPage.dart' show extern
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/reviewActions.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart';
+import 'package:budget/struct/ai/categoryQuestion.dart';
+import 'package:budget/struct/ai/categorySuggester.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/newRowAsks.dart';
 import 'package:budget/struct/external/notificationRuntime.dart' show newRowAsks;
@@ -22,6 +24,7 @@ import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/navigationFramework.dart' show navigatorKey;
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
+import 'package:budget/widgets/pickWithSuggestion.dart';
 import 'package:budget/widgets/tableEntry.dart';
 import 'package:budget/widgets/util/onAppResume.dart' show appLifecycleState;
 import 'package:easy_localization/easy_localization.dart';
@@ -49,18 +52,28 @@ class NewRowChoice {
   final MainAndSubcategory category;
 }
 
+// What the category suggestions ask about a bank row.
+CategoryAsk categoryAskOfRow(NewRowAsk ask) => CategoryAsk(
+  title: ask.draft.title,
+  amount: ask.draft.payment?.originalAmount ?? ask.draft.amount,
+  currency: ask.draft.payment?.originalCurrency ?? ask.account.currency,
+  income: ask.draft.amount > 0,
+);
+
 // Opens the sheet for one row and returns what the user chose. `position` and `count` number the
 // rows that wait. The review queue opens it too, for the rows without a known category that the
-// user adds together (EA-25).
+// user adds together (EA-25), and gives each its `suggester`.
 Future<NewRowChoice> openNewRowSheet(
   BuildContext context,
   NewRowAsk ask, {
   int position = 1,
   int count = 1,
+  CategorySuggester? suggester,
 }) async {
   NewRowAnswer? tapped;
-  MainAndSubcategory category = await selectCategorySequence(
+  Future<MainAndSubcategory> pick(CategorySuggester? suggester) => selectCategorySequence(
     context,
+    suggester: suggester,
     selectedCategory: ask.category,
     setSelectedCategory: (_) {},
     selectedSubCategory: ask.subCategory,
@@ -76,6 +89,12 @@ Future<NewRowChoice> openNewRowSheet(
       },
     ),
   );
+  MainAndSubcategory category = suggester != null
+      ? await pickFrom(suggester, pick)
+      // A row with a known category offers it as a button of its own.
+      : ask.category != null
+      ? await pick(null)
+      : await pickWithSuggestion(categoryAskOfRow(ask), pick);
   return NewRowChoice(tapped: tapped, category: category);
 }
 

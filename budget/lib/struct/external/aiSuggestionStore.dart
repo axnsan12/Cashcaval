@@ -18,9 +18,11 @@ abstract class SuggestionStorage {
   Future<void> write(String json);
 }
 
-// The app-private file `externalGeminiSuggestions.json`.
+// An app-private file, `externalGeminiSuggestions.json` unless another one is named.
 class FileSuggestionStorage implements SuggestionStorage {
-  static const String fileName = "externalGeminiSuggestions.json";
+  FileSuggestionStorage([this.fileName = "externalGeminiSuggestions.json"]);
+
+  final String fileName;
 
   Future<File> _file() async =>
       File("${(await getApplicationSupportDirectory()).path}/$fileName");
@@ -41,7 +43,9 @@ class FileSuggestionStorage implements SuggestionStorage {
 
 // The web build has no app-private files, so the browser's local storage holds the same JSON.
 class PreferencesSuggestionStorage implements SuggestionStorage {
-  static const String key = "externalGeminiSuggestions";
+  PreferencesSuggestionStorage([this.key = "externalGeminiSuggestions"]);
+
+  final String key;
 
   @override
   Future<String?> read() async => (await SharedPreferences.getInstance()).getString(key);

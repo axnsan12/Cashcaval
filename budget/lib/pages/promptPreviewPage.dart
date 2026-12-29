@@ -53,21 +53,38 @@ String _modelLine(AiRequest request) =>
             request.temperature.toString(),
           ]);
 
-// The questions of a request that share what a yes and a no mean. Each question goes out with both.
+// The questions of a request that share what a yes and a no mean, or a choice alone. Each question goes out with its
+// answers.
 class _QuestionGroup {
-  _QuestionGroup(this.yes, this.no);
+  _QuestionGroup(this.yes, this.no, {this.options});
 
   final String yes;
   final String no;
+  // The answers of a choice, by key. Null for yes/no questions.
+  final Map<String, String>? options;
   final List<String> texts = [];
+
+  // The answers with their titles, as the page and the copied text show them.
+  List<(String, String)> get answers => options == null
+      ? [("gemini-question-yes".tr(), yes), ("gemini-question-no".tr(), no)]
+      : [
+          (
+            "gemini-question-answers".tr(),
+            [for (MapEntry<String, String> option in options!.entries) option.key + "  " + option.value].join("\n"),
+          ),
+        ];
 
   // What the request sends for the group: the questions, then the meaning of the answers.
   String get sent => texts.join("\n\n");
 }
 
 List<_QuestionGroup> _questionGroups(List<AiQuestion> questions) {
-  Map<(String, String), _QuestionGroup> groups = {};
+  Map<Object, _QuestionGroup> groups = {};
   for (AiQuestion question in questions) {
+    if (question.options != null) {
+      groups[question] = _QuestionGroup("", "", options: question.options)..texts.add(question.text);
+      continue;
+    }
     (groups[(question.yes, question.no)] ??= _QuestionGroup(question.yes, question.no))
         .texts
         .add(question.text);
@@ -100,8 +117,9 @@ String _previewText(AiRequest request) {
     for (_QuestionGroup group in _questionGroups(request.questions!)) {
       text.writeln(group.sent);
       text.writeln();
-      text.writeln("gemini-question-yes".tr() + " " + group.yes);
-      text.writeln("gemini-question-no".tr() + " " + group.no);
+      for (var (String title, String answer) in group.answers) {
+        text.writeln(title + (group.options == null ? " " : "\n") + answer);
+      }
       text.writeln();
     }
     text.writeln("gemini-response-format".tr());
@@ -233,10 +251,7 @@ class PromptPreviewContent extends StatelessWidget {
             ),
             for (_QuestionGroup group in _questionGroups(request.questions!)) ...[
               PromptSentText(text: group.sent),
-              for ((String, String) answer in [
-                ("gemini-question-yes".tr(), group.yes),
-                ("gemini-question-no".tr(), group.no),
-              ]) ...[
+              for ((String, String) answer in group.answers) ...[
                 Padding(
                   padding: const EdgeInsetsDirectional.only(bottom: 4, top: 6),
                   child: TextFont(

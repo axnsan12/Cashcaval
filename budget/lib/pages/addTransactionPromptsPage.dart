@@ -270,7 +270,7 @@ class _AddTransactionPromptsPageState extends State<AddTransactionPromptsPage> {
         SettingsContainerSwitch(
           title: "save-after-last-step".tr(),
           description: "save-after-last-step-description".tr(),
-          initialValue: appStateSettings["addTransactionAfterPrompts"] != false,
+          initialValue: appStateSettings["addTransactionAfterPrompts"] == true,
           onSwitched: (value) {
             updateSettings("addTransactionAfterPrompts", value,
                 updateGlobalState: false);

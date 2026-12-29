@@ -113,9 +113,10 @@ loan, and one that `canSplit` refuses.
 
 ### 3.2 The amount step of the "+" button (TE-02)
 
-By default the "+" button asks for title, category and amount, and "Add Transaction" on the last step saves at once. The
-page never shows. The amount step therefore has a second button beside "Add Transaction": "Split", the word of the swipe
-on a row. It ends the steps and opens the page with the box.
+By default the "+" button asks for title, category and amount, and then shows the page. With "Save After the Last Step"
+on, "Add Transaction" on the last step saves at once, and the page never shows. The amount step therefore has a second
+button beside "Add Transaction" then: "Split", the word of the swipe on a row. It ends the steps and opens the page with
+the box.
 
 It shows only on the step whose main button saves. On an earlier step the page still comes.
 

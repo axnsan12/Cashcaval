@@ -10,11 +10,14 @@ import 'package:budget/pages/renameRules/renameNameField.dart';
 import 'package:budget/pages/renameRules/renameRuleConflictPage.dart';
 import 'package:budget/pages/renameRules/renameRuleEditorParts.dart';
 import 'package:budget/pages/renameRules/renameRuleWidgets.dart';
+import 'package:budget/struct/ai/categoryQuestion.dart' show CategoryAsk;
+import 'package:budget/struct/ai/categorySuggester.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/externalImporter.dart' show renameRuleOf;
 import 'package:budget/struct/renameRuleService.dart';
 import 'package:budget/struct/merchantNames.dart' show merchantNameChoices;
 import 'package:budget/struct/renameRules.dart';
+import 'package:budget/struct/textSearch.dart' show foldForSearch;
 import 'package:budget/struct/titleSuggestions.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
@@ -150,14 +153,38 @@ class _EditRenameRulePageState extends State<EditRenameRulePage> {
   RenameRuleData? factsData;
   _DraftFacts? facts;
 
+  final CategorySuggester suggester = CategorySuggester();
+
+  // Asks for a category for the rule's name, which the user finished. The rule acts on every later payment, so a
+  // suggestion never fills the field by itself.
+  void nameFinished() {
+    if (mounted && filled && category == null) suggester.ask(CategoryAsk(title: name.text));
+  }
+
+  // Takes the suggested category when the user taps it.
+  void takeSuggestion(CategorySuggestion suggestion) => setState(() {
+    category = suggestion.option.main;
+    subCategory = suggestion.option.sub;
+    categoryFromName = false;
+  });
+
+  void suggestionChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
-    load();
+    suggester.addListener(suggestionChanged);
+    load().then((_) {
+      // A stored rule that the user only opens asks nothing until they leave its name or open the grid.
+      if (widget.rulePk == null) nameFinished();
+    });
   }
 
   @override
   void dispose() {
+    suggester.dispose();
     pattern.dispose();
     name.dispose();
     super.dispose();
@@ -414,6 +441,7 @@ class _EditRenameRulePageState extends State<EditRenameRulePage> {
       if (rule == null || !mounted) return;
       RenameRuleData before = screen!.data;
       if (!await commit(rule) || !mounted) return;
+      if (category != null) noteSavedCategory(suggester.suggestion, main: category!, sub: subCategory);
       popRoute(context, rule.pk);
       offerPastRename(renameRuleOf(stored!), before, onRenamed: widget.onPastRenamed);
     } finally {
@@ -458,8 +486,10 @@ class _EditRenameRulePageState extends State<EditRenameRulePage> {
   }
 
   Future<void> pickCategory() async {
+    nameFinished();
     MainAndSubcategory picked = await selectCategorySequence(
       context,
+      suggester: suggester,
       skipIfSet: false,
       selectedCategory: category,
       setSelectedCategory: (_) {},
@@ -572,10 +602,15 @@ class _EditRenameRulePageState extends State<EditRenameRulePage> {
           index: suggestions,
           merchantNames: merchantNamesOf(known.merchants, current.data),
           onPicked: fillCategoryOf,
-          onChanged: () => setState(() {}),
+          onUnfocused: nameFinished,
+          onChanged: () => setState(() {
+            if (suggester.askedTitle != foldForSearch(name.text).trim()) suggester.stop();
+          }),
         ),
         SizedBox(height: 8),
         RenameRuleCategoryField(
+          suggestion: suggester.suggestion,
+          onSuggestion: takeSuggestion,
           category: category,
           subCategory: subCategory,
           onPick: pickCategory,
