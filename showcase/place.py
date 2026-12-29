@@ -1,6 +1,10 @@
 # /// script
 # requires-python = ">=3.11"
 # dependencies = ["pillow"]
+#
+# [[tool.uv.index]]
+# url = "https://pypi.org/simple"
+# default = true
 # ///
 """Copies the output of record.py and graphics.py to where the site and the stores read it.
 

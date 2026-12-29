@@ -1,6 +1,10 @@
 # /// script
 # requires-python = ">=3.11"
 # dependencies = ["openpyxl", "pillow"]
+#
+# [[tool.uv.index]]
+# url = "https://pypi.org/simple"
+# default = true
 # ///
 """Writes the invented paperwork of the showcase: bank statements and receipts.
 

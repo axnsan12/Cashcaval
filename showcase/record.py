@@ -1,6 +1,10 @@
 # /// script
 # requires-python = ">=3.11"
 # dependencies = ["imageio-ffmpeg", "pillow"]
+#
+# [[tool.uv.index]]
+# url = "https://pypi.org/simple"
+# default = true
 # ///
 """Records the showcases of Cashcaval on an Android emulator (showcase/README.md).
 
