@@ -429,8 +429,8 @@ class BalanceNumbersCard extends StatelessWidget {
     }
   }
 
-  // The correction of the clean slate, and the part of it from before a start without a balance. Grey when it
-  // is 0, or when the transactions of the stretch can't explain more of it.
+  // The correction of the clean slate, or how far the account is from it, and the part of it from before a start without
+  // a balance. Grey when it is 0, or when nothing is left to explain.
   Widget _correction(
     BuildContext context,
     SlateStretch stretch,
@@ -441,12 +441,14 @@ class BalanceNumbersCard extends StatelessWidget {
   }) {
     String money(double amount) => externalAmountText(context, amount, account: data.account);
     bool none = data.reconciler.minorOf(stretch.correction) == 0;
-    bool open = !none && data.reconciler.minorOf(stretch.correction - stretch.beforeStart) != 0;
+    bool open = !none &&
+        (stretch.corrected || stretch.reported) &&
+        data.reconciler.minorOf(stretch.correction - stretch.beforeStart) != 0;
     Color color = open ? amber : grey;
     return _NumberRow(
       lines: [
         _NumberLine(
-          label: label("slate-correction-label".tr(), color),
+          label: label((none || stretch.corrected ? "slate-correction-label" : "balance-difference").tr(), color),
           value: TextFont(
             key: const ValueKey("balance-card-difference"),
             text: money(stretch.correction),

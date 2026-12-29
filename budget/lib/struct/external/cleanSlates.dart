@@ -59,9 +59,10 @@ Future<Set<String>> rowsBeforeSlate(
 }) async =>
     (await loadBalanceCheck(db, account, linkState: linkState)).reconciler.lines.beforeSlate;
 
-// Brings the balance corrections of an account's clean slates up to date (§7.9.5): one transaction for each
-// clean slate whose balance the Cashcaval account doesn't reach by itself. Writes only what changes, so a
-// second run finds nothing to do. Without `data`, for an account that has no clean slate with a balance, it only deletes
+// Brings the balance corrections of an account's clean slates up to date (§7.9.5). The stored ones follow what changes
+// before their clean slate, and go when nothing is left to correct. A new one comes only for the clean slates that `data`
+// is correcting the account to, because an edit never makes one. Writes only what changes, so a second run finds nothing
+// to do. Without `data`, for an account that has no clean slate with a balance, it only deletes
 // the corrections whose clean slate is gone. Returns how many corrections it wrote or deleted.
 Future<int> writeSlateCorrections(FinanceDatabase db, BalanceCheckData? data) async {
   Map<String, Transaction> stored = {
@@ -77,7 +78,7 @@ Future<int> writeSlateCorrections(FinanceDatabase db, BalanceCheckData? data) as
     Transaction? current = stored[pk];
     if (c.value == 0) {
       if (current == null) continue;
-      await db.deleteTransaction(pk, keepSlate: true);
+      await db.deleteTransaction(pk);
       writes++;
       continue;
     }
@@ -139,7 +140,7 @@ Future<int> _dropOrphans(FinanceDatabase db, Iterable<String> corrections) async
   int dropped = 0;
   for (MapEntry<String, String> c in bySlate.entries) {
     if (slates[c.key] ?? !deleted.contains(c.key)) continue;
-    await db.deleteTransaction(c.value, keepSlate: true);
+    await db.deleteTransaction(c.value);
     dropped++;
   }
   return dropped;
@@ -193,16 +194,37 @@ class SlateOutcome {
 }
 
 // Works out what saving `slate` would do. `editing` is the key of the clean slate that it replaces.
-SlateOutcome previewSlate(BalanceCheckData data, BalanceRowInput slate, {String? editing}) {
-  BalanceReconciler then = BalanceReconciler(
-    data.input.copyWith(balances: [
-      for (BalanceRowInput b in data.input.balances)
-        if (b.key != editing && b.key != slate.key && !(replacedBy(b, slate))) b,
-      slate,
-    ]),
-    now: data.now,
-  );
-  return _outcome(data, then, slate.key);
+SlateOutcome previewSlate(BalanceCheckData data, BalanceRowInput slate, {String? editing}) => _outcome(
+      data,
+      data.input.copyWith(
+        balances: [
+          for (BalanceRowInput b in data.input.balances)
+            if (b.key != editing && b.key != slate.key && !(replacedBy(b, slate))) b,
+          slate,
+        ],
+        // One that takes Cashcaval's balance again has nothing to correct.
+        cashcaval: slate.ofCashcaval && editing != null
+            ? [
+                for (CashcavalRowInput k in data.input.cashcaval)
+                  if (k.key != correctionKey(editing)) k,
+              ]
+            : null,
+        correcting: {if (hasBankBalance(slate)) slate.key, ...agreeingSlates(data).difference({editing})},
+      ),
+      slate.key,
+    );
+
+// What the clean slate `key` does as it is stored.
+SlateOutcome storedSlate(BalanceCheckData data, String key) => _outcome(data, data.input, key);
+
+// The clean slates with a balance of the bank's that Cashcaval's account agrees with. When the user sets or removes
+// another one, these are corrected with it, so that the account still agrees.
+Set<String> agreeingSlates(BalanceCheckData data) {
+  Map<String, double> differences = data.reconciler.slateDifferences();
+  return {
+    for (BalanceRowInput b in data.input.balances)
+      if (b.cleanSlate && hasBankBalance(b) && (differences[b.key] ?? 0) == 0) b.key,
+  };
 }
 
 // Whether setting `slate` removes the start `b`: one without a balance never stands in the way of a clean
@@ -211,16 +233,17 @@ bool replacedBy(BalanceRowInput b, BalanceRowInput slate) =>
     b.startOnly && !slate.startOnly && b.time.isAfter(slate.time);
 
 // Works out what deleting the clean slate `key` would do.
-SlateOutcome previewSlateDelete(BalanceCheckData data, String key) {
-  BalanceReconciler then = BalanceReconciler(
-    data.input.copyWith(balances: [
-      for (BalanceRowInput b in data.input.balances)
-        if (b.key != key) b,
-    ]),
-    now: data.now,
-  );
-  return _outcome(data, then, key);
-}
+SlateOutcome previewSlateDelete(BalanceCheckData data, String key) => _outcome(
+      data,
+      data.input.copyWith(
+        balances: [
+          for (BalanceRowInput b in data.input.balances)
+            if (b.key != key) b,
+        ],
+        correcting: agreeingSlates(data).difference({key}),
+      ),
+      key,
+    );
 
 // What a clean slate leaves behind when the user removes it and its balance stays: null when the balance that it
 // was made from is still there and shows again, and otherwise the same balance without the clean slate. It keeps
@@ -250,41 +273,47 @@ bool hasBankBalance(BalanceRowInput slate) => !slate.startOnly && !slate.ofCashc
 SlateOutcome previewSlateRemoval(BalanceCheckData data, String key) {
   BalanceRowInput slate = data.input.balances.firstWhere((b) => b.key == key);
   if (!hasBankBalance(slate)) return previewSlateDelete(data, key);
-  BalanceReconciler then = BalanceReconciler(
-    data.input.copyWith(balances: [
-      for (BalanceRowInput b in data.input.balances)
-        if (b.key != key) b,
-      ?_balanceLeft(data, slate),
-    ]),
-    now: data.now,
+  return _outcome(
+    data,
+    data.input.copyWith(
+      balances: [
+        for (BalanceRowInput b in data.input.balances)
+          if (b.key != key) b,
+        ?_balanceLeft(data, slate),
+      ],
+      correcting: agreeingSlates(data).difference({key}),
+    ),
+    key,
   );
-  return _outcome(data, then, key);
 }
 
 // Removes a clean slate with its balance correction. Its balance stays (§7.9.5): as the one that it was made
-// from, with the source that reported it, or else as one of the user's. With `keepCorrection`, the caller deletes the
-// correction.
-Future<void> removeSlate(FinanceDatabase db, BalanceCheckData data, String key, {bool keepCorrection = false}) async {
+// from, with the source that reported it, or else as one of the user's.
+Future<void> removeSlate(FinanceDatabase db, BalanceCheckData data, String key) async {
   ExternalBalance? stored = await db.externalAccountsDao.getBalance(key);
   if (stored == null || !stored.cleanSlate) return;
   BalanceRowInput slate = balanceRowOf(stored);
   if (hasBankBalance(slate) && _balanceLeft(data, slate) != null) {
-    await db.externalAccountsDao.slateToBalance(key, keepCorrection: keepCorrection);
+    await db.externalAccountsDao.slateToBalance(key);
   } else {
-    await db.externalAccountsDao.deleteSlate(key, keepCorrection: keepCorrection);
+    await db.externalAccountsDao.deleteSlate(key);
   }
 }
 
-SlateOutcome _outcome(BalanceCheckData data, BalanceReconciler then, String key) {
+// Works out what the account looks like with `input`, once the match run has written the corrections for it.
+SlateOutcome _outcome(BalanceCheckData data, BalanceCheckInput input, String key) {
   Map<String, double> before = data.reconciler.slateCorrections();
-  Map<String, double> after = then.slateCorrections();
-  double sum(Map<String, double> corrections) => corrections.values.fold(0, (sum, c) => sum + c);
-  double account = data.reconciler.cashcavalAt(data.now);
-  // The corrections that are stored now may lag behind a change that the match run hasn't seen yet.
-  double stored = 0;
-  for (CashcavalRowInput k in data.input.cashcaval) {
-    if (k.correction && before.containsKey(slateOfCorrection(k.key))) stored += k.amount;
-  }
+  Map<String, double> after = BalanceReconciler(input, now: data.now).slateCorrections();
+  Set<String> slates = {for (BalanceRowInput b in data.input.balances) if (b.cleanSlate) b.key};
+  BalanceReconciler then = BalanceReconciler(
+    input.copyWith(cashcaval: [
+      for (CashcavalRowInput k in input.cashcaval)
+        if (!k.correction || !slates.contains(slateOfCorrection(k.key))) k,
+      for (BalanceRowInput b in input.balances)
+        if (after[b.key] case double amount when amount != 0) correctionRow(b, amount),
+    ]),
+    now: data.now,
+  );
   BalanceLines now = data.reconciler.lines;
   // What only `after` leaves alone.
   SlateWork onlyLeftBy(BalanceLines after, {required BalanceLines before}) {
@@ -306,9 +335,9 @@ SlateOutcome _outcome(BalanceCheckData data, BalanceReconciler then, String key)
       .length;
   return SlateOutcome(
     slate: then.lines.slate,
-    correction: after[key] ?? before[key] ?? 0,
-    accountBefore: account,
-    accountAfter: account - stored + sum(after),
+    correction: (input.balances.any((b) => b.key == key && b.cleanSlate) ? after[key] : before[key]) ?? 0,
+    accountBefore: data.reconciler.cashcavalAt(data.now),
+    accountAfter: then.cashcavalAt(data.now),
     leftAlone: onlyLeftBy(then.lines, before: now),
     back: onlyLeftBy(now, before: then.lines),
     checkedRows: rows(then.lines),

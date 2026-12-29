@@ -261,7 +261,8 @@ void main() {
           accountPk: f.accountPk, amount: 985.88, referenceDate: at(4, 12));
       await (f.db.update(f.db.externalBalances)..where((b) => b.amount.equals(985.88)))
           .write(const ExternalBalancesCompanion(cleanSlate: Value(true)));
-      await f.run();
+      ExternalBalance slate = await (f.db.select(f.db.externalBalances)..where((b) => b.amount.equals(985.88))).getSingle();
+      await f.run(correcting: {slate.externalBalancePk});
       ReviewQueue q = await queue();
       expect(q.state.pairs, isEmpty);
       // The clean slate's balance holds the payment, and the refund is still to be added.

@@ -53,13 +53,19 @@ void main() {
         cleanSlate: true,
       );
 
-  // The check with the balance corrections written, as after a match run.
+  // The check with the balance corrections written, as after a match run. The user corrected the account to the clean
+  // slates in `correcting`, or else to every one with a balance of the bank's.
   BalanceReconciler settled(List<BalanceRowInput> balances, List<ExternalRowInput> externals,
       List<CashcavalRowInput> cashcaval,
-      {DateTime? now}) {
+      {DateTime? now, Set<String>? correcting}) {
     BalanceReconciler of(List<CashcavalRowInput> cashcaval) => BalanceReconciler(
           BalanceCheckInput(
-              shown: plain, balances: balances, externals: externals, cashcaval: cashcaval),
+            shown: plain,
+            balances: balances,
+            externals: externals,
+            cashcaval: cashcaval,
+            correcting: correcting ?? {for (BalanceRowInput b in balances) if (b.cleanSlate && !b.ofCashcaval) b.key},
+          ),
           now: now ?? dec(31, 12),
         );
     Map<String, double> corrections = of(cashcaval).slateCorrections();
@@ -241,7 +247,7 @@ void main() {
       // The bank lists the ride of Dec 12 two days later. It is in Cashcaval's balance of Dec 12 already.
       expect(r.lines.beforeSlate, {"ride"});
       expect(of(r), [("dec12", start, 0, 0), ("dec23", matches, 0, 4)]);
-      expect(r.slateCorrections(), {"dec12": 0});
+      expect(r.slateCorrections(), isEmpty);
       expectNumbers(r, 2049.80, 1830.80, 1830.80);
       BalanceCheck check = r.check();
       expect(check.unmatchedExternals, 2);
@@ -251,9 +257,15 @@ void main() {
       scan = reading("dec23", 1780.80, dec(23, 10), type: ExternalBalanceType.appScreen);
       r = settled([dec12(2145.30), scan], scanned(), cashew());
       expect(of(r).last, ("dec23", differs, 50, 4));
-      r = settled([dec12(2095.30), scan], scanned(), cashew());
+      r = settled([dec12(2095.30), scan], scanned(), cashew(), correcting: {"dec12"});
       expect(of(r).last, ("dec23", matches, 0, 4));
       expect(r.slateCorrections(), {"dec12": -50});
+
+      // Or the user finds the payment that was missing by then. The clean slate goes with the account.
+      r = settled([dec12(2145.30), scan], scanned(), [...cashew(), k("missing", -50, dec(3))]);
+      expect(r.lines.slate!.balance, closeTo(2095.30, 1e-9));
+      expect(of(r).last, ("dec23", matches, 0, 4));
+      expect(r.slateCorrections(), isEmpty);
     });
 
     test("Example 21: a balance from before the bank listed the ride matches too", () {
@@ -364,7 +376,47 @@ void main() {
     expect(check.unmatchedCashcaval, 1);
   });
 
-  test("on random data, nothing before the newest clean slate moves the account", () {
+  test("the user alone makes a correction: without one, an edit before a clean slate shows as a difference", () {
+    List<BalanceRowInput> balances = [slate("s", 100, dec(5, 12)), reading("r", 80, dec(12, 9))];
+    List<ExternalRowInput> bank = [x("a", -20, dec(8), link: "t:a")];
+    List<CashcavalRowInput> own = [k("before", 100, dec(1)), k("a", -20, dec(8, 10))];
+    BalanceReconciler r = settled(balances, bank, own, correcting: const {});
+    expect([r.slateCorrections(), r.slateDifferences()], [isEmpty, {"s": 0}]);
+    expect(r.check().kind, BalanceCheckKind.ok);
+
+    r = settled(balances, bank, [...own, k("fee", -2, dec(2))], correcting: const {});
+    expect(r.slateCorrections(), isEmpty);
+    expectNumbers(r, 78, 80, 80);
+    BalanceCheck check = r.check();
+    expect(check.kind, BalanceCheckKind.difference);
+    expect((check.earlier!.slate, check.earlier!.amount, check.earlier!.bank), ("s", 2, 100));
+    expect(r.minorOf(check.differenceSinceEarlier), 0);
+
+    // What came after the clean slate stays apart from it.
+    check = settled(balances, bank, [...own, k("fee", -2, dec(2)), k("twice", -20, dec(9))], correcting: const {})
+        .check();
+    expect((check.earlier!.amount, check.differenceSinceEarlier), (2, 20));
+    expect(check.explanations.single.single.entryKey, "t:twice");
+
+    // Two mistakes that cancel out leave the account right, and a correction would only move it away.
+    r = settled(balances, bank, [...own, k("fee", -2, dec(2)), k("found", 2, dec(9))], correcting: const {});
+    expect(r.slateDifferences(), {"s": 2});
+    expect([r.check().kind, r.check().earlier], [BalanceCheckKind.ok, null]);
+  });
+
+  test("a clean slate in Cashcaval's balance goes with the account, and a corrected one stays", () {
+    List<BalanceRowInput> balances = [slate("s", 100, dec(5, 12), type: ExternalBalanceType.cashcaval)];
+    List<CashcavalRowInput> own = [k("before", 100, dec(1)), k("fee", -2, dec(2))];
+    BalanceReconciler r = settled(balances, const [], own);
+    expect([r.lines.slate!.balance, r.slateCorrections(), r.slateDifferences()], [98, isEmpty, {"s": 0}]);
+    expectNumbers(r, 98, 98, 98);
+    expect(r.check().kind, BalanceCheckKind.ok);
+    r = settled(balances, const [], own, correcting: {"s"});
+    expect([r.lines.slate!.balance, r.slateCorrections()], [100, {"s": 2}]);
+    expectNumbers(r, 100, 100, 100);
+  });
+
+  test("on random data, nothing before the newest clean slate changes how far the account is from the bank", () {
     Random random = Random(7);
     for (int run = 0; run < 200; run++) {
       double money() => (random.nextInt(20000) - 12000) / 100;
@@ -390,7 +442,7 @@ void main() {
       BalanceReconciler r = settled(balances, bank, own);
       BalanceRowInput newest = r.lines.slate!.row;
       double account = r.cashcavalAt(r.now);
-      double transactions = r.lines.transactions;
+      double apart = account - r.lines.transactions;
       // An entry from before it that nothing links: added, changed or deleted.
       CashcavalRowInput? old = own
           .where((e) => newest.includes(e.date) && !bank.any((row) => row.linkKey == e.entryKey))
@@ -401,14 +453,20 @@ void main() {
         if (old != null) [for (CashcavalRowInput e in own) e == old ? k(e.key, 99, e.date) : e],
       ]) {
         BalanceReconciler then = settled(balances, bank, changed);
-        expect(then.cashcavalAt(then.now), closeTo(account, 0.005), reason: "run $run");
+        expect(then.cashcavalAt(then.now) - then.lines.transactions, closeTo(apart, 0.005), reason: "run $run");
+        // A correction takes up the change.
+        if (!newest.ofCashcaval) {
+          expect(then.cashcavalAt(then.now), closeTo(account, 0.005), reason: "run $run");
+        }
       }
-      // An older clean slate that goes changes neither side, unless it moved a row.
+      // An older clean slate that goes changes nothing about it either, unless it moved a row.
       BalanceRowInput oldest = balances.where((b) => b.cleanSlate).reduce((a, b) => compareSlates(a, b) < 0 ? a : b);
       BalanceReconciler without =
           settled([for (BalanceRowInput b in balances) if (b.key != oldest.key) b], bank, own);
-      expect(without.cashcavalAt(without.now), closeTo(account, 0.005), reason: "run $run");
-      expect(without.lines.transactions, closeTo(transactions, 0.005), reason: "run $run");
+      expect(without.cashcavalAt(without.now) - without.lines.transactions, closeTo(apart, 0.005), reason: "run $run");
+      if (!newest.ofCashcaval) {
+        expect(without.cashcavalAt(without.now), closeTo(account, 0.005), reason: "run $run");
+      }
     }
   });
 

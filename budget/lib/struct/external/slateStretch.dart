@@ -1,7 +1,6 @@
 import 'package:budget/database/tables.dart' show ExternalBalanceType;
 import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/reconcile.dart';
-import 'package:budget/struct/external/slateKeys.dart';
 
 // The stretch before a clean slate (docs/features/external-accounts.md §5.11 and §7.9.9): what lies between it
 // and the clean slate before it. The review of the older mismatches works on one stretch at a time, while the
@@ -16,6 +15,8 @@ class SlateStretch {
     required this.rows,
     required this.correction,
     required this.beforeStart,
+    this.corrected = true,
+    this.reported = false,
   });
 
   // The clean slate that ends the stretch.
@@ -28,8 +29,12 @@ class SlateStretch {
   final BalanceCheckData data;
   // The keys of the external transactions in the stretch.
   final Set<String> rows;
-  // The balance correction of `slate`: what no transaction explains.
+  // The balance correction of `slate`: what no transaction explains. Without one, how far Cashcaval's account is from it.
   final double correction;
+  // Whether the account has that correction.
+  final bool corrected;
+  // Whether the account differs from the bank now because it has none.
+  final bool reported;
   // The part of the correction that comes from before a start without a balance, whose value is worked back.
   // No transaction of the stretch can explain it.
   final double beforeStart;
@@ -43,10 +48,11 @@ class SlateStretch {
 
   // Whether the transactions of the stretch explain all that they can: nothing is left to correct, or only the
   // part from before the start. Cashcaval's own transactions can make up for that part, such as an opening balance
-  // dated after the start.
+  // dated after the start. A clean slate that is off while the account is right now needs no explanation.
   bool get explained =>
       check.transactionsMatch &&
       (data.reconciler.minorOf(correction) == 0 ||
+          (!corrected && !reported) ||
           data.reconciler.minorOf(correction) == data.reconciler.minorOf(beforeStart));
 }
 
@@ -64,9 +70,12 @@ SlateStretch? stretchBefore(BalanceCheckData data, String slateKey) {
   DateTime until(DateTime date) => date.isAfter(end) ? end : date;
   // The database keeps whole seconds.
   int moment(DateTime time) => time.millisecondsSinceEpoch ~/ 1000;
+  // The clean slates that follow Cashcaval's account come with the balance that they have in the check up to now.
+  BalanceRowInput settledRow(BalanceRowInput b) =>
+      reconciler.follows(b) ? b.withAmount(reconciler.balanceOf(b)) : b;
   List<BalanceRowInput> older = [
     for (BalanceRowInput b in data.input.balances)
-      if (b.cleanSlate ? compareSlates(b, slate.row) < 0 : moment(b.time) < moment(end)) b,
+      if (b.cleanSlate ? compareSlates(b, slate.row) < 0 : moment(b.time) < moment(end)) settledRow(b),
   ];
   Map<String, Set<String>> settled = {
     slateKey: held,
@@ -74,6 +83,10 @@ SlateStretch? stretchBefore(BalanceCheckData data, String slateKey) {
       if (b.cleanSlate) b.key: ?bySlate[b.key],
   };
   Map<String, double> corrections = reconciler.slateCorrections();
+  Map<String, List<CashcavalRowInput>> paid = {};
+  for (CashcavalRowInput k in data.input.cashcaval) {
+    if (k.paid && !k.correction) paid.putIfAbsent(k.entryKey, () => []).add(k);
+  }
   BalanceCheckInput input = BalanceCheckInput(
     shown: data.input.shown,
     decimals: data.input.decimals,
@@ -85,7 +98,7 @@ SlateStretch? stretchBefore(BalanceCheckData data, String slateKey) {
         type: slate.row.type == ExternalBalanceType.statementClosing
             ? ExternalBalanceType.closingBooked
             : slate.row.type,
-        amount: slate.row.amount,
+        amount: settledRow(slate.row).amount,
         referenceDate: slate.row.referenceDate,
         enteredByUser: true,
       ),
@@ -102,16 +115,17 @@ SlateStretch? stretchBefore(BalanceCheckData data, String slateKey) {
       // What the clean slate holds, and the pending entries, which may be paid by one of its rows. The older
       // corrections come as they should be: a stored one follows a change only after the next match run.
       for (CashcavalRowInput k in data.input.cashcaval)
-        if (!k.correction && (!k.paid || reconciler.slateHolds(slate, k.entryKey)))
-          k.paid ? k.on(until(k.date)) : k,
+        if (!k.correction && !k.paid) k,
+      for (MapEntry<String, List<CashcavalRowInput>> e in paid.entries)
+        if (reconciler.heldOf(slate, e.key) case double amount)
+          // An entry of which only a part was paid by then counts as one transaction with that part.
+          if (reconciler.agrees(amount, e.value.fold(0, (sum, k) => sum + k.amount)))
+            for (CashcavalRowInput k in e.value) k.on(until(k.date))
+          else
+            e.value.first.on(until(e.value.first.date), amount: amount),
       for (BalanceRowInput b in older)
         if (corrections[b.key] case double amount when amount != 0)
-          CashcavalRowInput(
-            key: correctionKey(b.key),
-            entryKey: "t:" + correctionKey(b.key),
-            amount: amount,
-            date: b.time,
-          ),
+          correctionRow(b, amount),
     ],
     periods: data.input.periods,
     postingDelay: data.input.postingDelay,
@@ -125,7 +139,9 @@ SlateStretch? stretchBefore(BalanceCheckData data, String slateKey) {
     start: start,
     data: then,
     rows: reconciler.lines.stretchOf(slateKey),
-    correction: corrections[slateKey]!,
+    correction: corrections[slateKey] ?? reconciler.slateDifferences()[slateKey]!,
+    corrected: corrections.containsKey(slateKey),
+    reported: data.offFromSlate(slateKey) != null,
     beforeStart: start != null && start.row.startOnly
         ? reconciler.ofMinor(reconciler.minorOf(start.balance) -
             reconciler.minorOf(then.reconciler.heldBySlate(start)) -

@@ -12,11 +12,12 @@ import 'package:budget/pages/external/slateIntroSheet.dart';
 import 'package:budget/pages/external/slateReview.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/cleanSlates.dart';
-import 'package:budget/struct/external/matchRunner.dart' show runMatchingForAccount;
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/reviewStore.dart';
+import 'package:budget/struct/external/slateActions.dart';
 import 'package:budget/struct/external/slateKeys.dart';
 import 'package:budget/widgets/balanceCheckCard.dart';
+import 'package:budget/widgets/balanceNumbersCard.dart' show balanceAmber;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -78,17 +79,16 @@ Future<bool> openCleanSlateSheet(
   if (result == CleanSlateSheet.delete && context.mounted) {
     return openDeleteCleanSlate(context, data, slate!);
   }
+  if (result == CleanSlateSheet.correct) {
+    await runReviewAction(() => correctToSlate(database, data, slate!.key));
+    return true;
+  }
+  if (result == CleanSlateSheet.takeBack) {
+    await runReviewAction(() => removeCorrection(database, data, slate!.key));
+    return true;
+  }
   if (result is! BalanceRowInput) return false;
-  await runReviewAction(() async {
-    await database.externalAccountsDao.saveSlate(
-      balancePk: slate?.key,
-      accountPk: current.externalAccountPk,
-      type: result.type,
-      amount: result.amount,
-      referenceDate: result.referenceDate,
-    );
-    await runMatchingForAccount(database, current.externalAccountPk);
-  });
+  await runReviewAction(() => setSlate(database, data, result, editing: slate?.key));
   return true;
 }
 
@@ -136,8 +136,7 @@ Future<bool> openDeleteCleanSlate(
   );
   if (confirmed != true) return false;
   await runReviewAction(() async {
-    await removeSlate(database, data, slate.key);
-    await runMatchingForAccount(database, data.account.externalAccountPk);
+    await removeSlateOf(database, data, slate.key);
     reviewSnackbar(
       (keeps ? "slate-removed" : "slate-deleted").tr(),
       description: slateWhenText(slate),
@@ -158,8 +157,8 @@ String externalDayAndTime(DateTime time) => balanceDayText(time) + ", " + getWor
 Future<String> _walletName(ExternalAccount account) async =>
     (await database.getWalletInstanceOrNull(account.walletFk))?.name ?? "";
 
-// Where the balance of a clean slate comes from.
-enum SlateBalance { typed, cashcaval, line, none }
+// Where the balance of a clean slate comes from. `corrected` is one of Cashcaval's own that the user corrected since.
+enum SlateBalance { typed, cashcaval, corrected, line, none }
 
 // The clean slate sheet. For now it asks for the value that the bank's app shows. For an earlier day it
 // offers what Cashcaval held then, or another amount. It says what follows before it saves: the balance
@@ -171,6 +170,8 @@ class CleanSlateSheet extends StatefulWidget {
   static const String delete = "delete";
   static const String review = "review";
   static const String goToCorrection = "goToCorrection";
+  static const String correct = "correct";
+  static const String takeBack = "takeBack";
 
   final BalanceCheckData data;
   // The clean slate to change. Null for a new one.
@@ -191,6 +192,8 @@ class _CleanSlateSheetState extends State<CleanSlateSheet> {
   late SlateBalance balance;
   // Whether a typed value is what the app shows, for an account whose app adds an amount to the balance.
   late bool asShown;
+  // Whether the user changed the form since it showed the stored clean slate.
+  bool edited = false;
   late final TextEditingController amount;
   late final Future<String> wallet = _walletName(account);
 
@@ -218,7 +221,8 @@ class _CleanSlateSheetState extends State<CleanSlateSheet> {
         ? SlateBalance.line
         : switch (known?.type) {
             ExternalBalanceType.other => SlateBalance.none,
-            ExternalBalanceType.cashcaval => SlateBalance.cashcaval,
+            ExternalBalanceType.cashcaval =>
+              data.corrections.containsKey(known!.key) ? SlateBalance.corrected : SlateBalance.cashcaval,
             ExternalBalanceType.reading || ExternalBalanceType.closingBooked => SlateBalance.typed,
             null => widget.startOf == null ? SlateBalance.typed : SlateBalance.none,
             _ => SlateBalance.line,
@@ -244,14 +248,21 @@ class _CleanSlateSheetState extends State<CleanSlateSheet> {
       balance != SlateBalance.line &&
       (!today || balance != SlateBalance.typed || widget.editing != null);
 
-  // What the Cashcaval account held at the time, without the correction that this clean slate wrote itself.
+  // What the Cashcaval account held at the time, without the stored correction of this clean slate.
   double get cashcavalThen {
-    double own = widget.editing == null ? 0 : data.corrections[widget.editing!.key] ?? 0;
-    return data.reconciler.cashcavalAt(time) - own;
+    CashcavalRowInput? own = widget.editing == null
+        ? null
+        : data.input.cashcaval.where((k) => k.key == correctionKey(widget.editing!.key)).firstOrNull;
+    double account = data.reconciler.cashcavalAt(time);
+    return own == null || own.date.isAfter(time) ? account : account - own.amount;
   }
+
+  // Whether the form still shows the stored clean slate.
+  bool get untouched => widget.editing != null && !edited;
 
   // The clean slate that the form describes, or null while its amount is missing.
   BalanceRowInput? get slate {
+    if (untouched) return widget.editing;
     BalanceRowInput row(ExternalBalanceType type, double amount, {DateTime? at}) => BalanceRowInput(
           key: widget.editing?.key ?? "new-slate",
           type: type,
@@ -265,6 +276,8 @@ class _CleanSlateSheetState extends State<CleanSlateSheet> {
         return row(ExternalBalanceType.other, 0, at: time.justDay());
       case SlateBalance.cashcaval:
         return row(ExternalBalanceType.cashcaval, cashcavalThen);
+      case SlateBalance.corrected:
+        return widget.editing;
       case SlateBalance.line:
         BalanceRowInput known = widget.from ?? widget.editing!;
         return row(known.type, known.amount);
@@ -280,10 +293,13 @@ class _CleanSlateSheetState extends State<CleanSlateSheet> {
     }
   }
 
-  // Whether `row` says something else than the stored clean slate.
+  // Whether `row` says something else than the stored clean slate. One that takes Cashcaval's balance is the stored one
+  // only while that has no correction.
   bool changed(BalanceRowInput row) {
     BalanceRowInput stored = widget.editing!;
-    return row.type != stored.type || row.amount != stored.amount || row.referenceDate != stored.referenceDate;
+    if (identical(row, stored)) return false;
+    if (row.type != stored.type || row.referenceDate != stored.referenceDate) return true;
+    return row.ofCashcaval ? data.corrections.containsKey(stored.key) : row.amount != stored.amount;
   }
 
   // Sets the time, no later than now. For another day than today the balance starts as Cashcaval's own.
@@ -291,7 +307,10 @@ class _CleanSlateSheetState extends State<CleanSlateSheet> {
     DateTime now = _thisMinute();
     bool sameDay = picked.justDay() == time.justDay();
     setState(() {
+      edited = true;
       time = picked.isAfter(now) ? now : picked;
+      // Cashcaval's balance is another one then.
+      if (balance == SlateBalance.corrected) balance = SlateBalance.cashcaval;
       if (sameDay || balance == SlateBalance.line || amount.text.trim().isNotEmpty) return;
       if (today) {
         balance = SlateBalance.typed;
@@ -322,6 +341,7 @@ class _CleanSlateSheetState extends State<CleanSlateSheet> {
 
   void choose(SlateBalance picked) {
     setState(() {
+      edited = true;
       balance = picked;
       if (picked != SlateBalance.none && time == time.justDay()) time = slateTimeOn(time);
       // An amount for an earlier day comes from a statement or a message, not from today's app.
@@ -335,8 +355,9 @@ class _CleanSlateSheetState extends State<CleanSlateSheet> {
         if (mounted) bottomSheetControllerGlobal.snapToExtent(0);
       });
 
+  // Without a change there is nothing to save.
   void save() {
-    if (slate case BalanceRowInput row) popRoute(context, row);
+    if (slate case BalanceRowInput row) popRoute(context, widget.editing != null && !changed(row) ? null : row);
   }
 
   @override
@@ -383,12 +404,29 @@ class _CleanSlateSheetState extends State<CleanSlateSheet> {
                       : shown.mode == ExternalShownBalanceMode.availableCredit
                           ? "balance-shown-as-available".tr()
                           : "balance-shown-as-plus".tr(),
-                  onTap: () => setState(() => asShown = !asShown),
+                  onTap: () => setState(() {
+                    edited = true;
+                    asShown = !asShown;
+                  }),
                 ),
             ],
           ),
           SizedBox(height: 10),
           if (choosable) ...[
+            if (widget.editing case BalanceRowInput stored
+                when stored.ofCashcaval && data.corrections.containsKey(stored.key))
+              SlateChoice(
+                key: const ValueKey("slate-corrected"),
+                selected: balance == SlateBalance.corrected,
+                text: balanceMoney(context, account, stored.amount),
+                detail: "slate-corrected".tr(),
+                onTap: () => setState(() {
+                  // Goes back to the clean slate as it is stored, with its time.
+                  edited = false;
+                  balance = SlateBalance.corrected;
+                  time = stored.referenceDate;
+                }),
+              ),
             SlateChoice(
               key: const ValueKey("slate-as-in-cashcaval"),
               selected: balance == SlateBalance.cashcaval,
@@ -424,7 +462,7 @@ class _CleanSlateSheetState extends State<CleanSlateSheet> {
               padding: EdgeInsetsDirectional.zero,
               keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
               onChanged: (_) {
-                setState(() {});
+                setState(() => edited = true);
                 _grow();
               },
               onSubmitted: (_) => save(),
@@ -441,12 +479,45 @@ class _CleanSlateSheetState extends State<CleanSlateSheet> {
                 slate: row,
                 editing: widget.editing?.key,
                 wallet: name.data ?? "",
+                stored: editing && !changed(row),
                 // With another day or amount in the form, the box tells of a correction that isn't there yet.
                 onTap: widget.correction == null || changed(row)
                     ? null
                     : () => popRoute(context, CleanSlateSheet.goToCorrection),
               ),
             ),
+            if (editing && !changed(row))
+              if (data.offFromSlate(widget.editing!.key) case double off) ...[
+                SizedBox(height: 6),
+                // In line with the text of the box above.
+                Padding(
+                  padding: const EdgeInsetsDirectional.symmetric(horizontal: 14),
+                  child: BalanceValueRow(
+                    key: const ValueKey("slate-difference"),
+                    label: "balance-difference".tr(),
+                    value: balanceDifferenceMoney(context, account, off),
+                    color: balanceAmber(context),
+                    bold: true,
+                  ),
+                ),
+                SizedBox(height: 4),
+                Button(
+                  key: const ValueKey("slate-correct"),
+                  label: "slate-correct".tr(),
+                  expandedLayout: true,
+                  onTap: () => popRoute(context, CleanSlateSheet.correct),
+                ),
+              ] else if ((data.corrections[widget.editing!.key] ?? 0) != 0) ...[
+                SizedBox(height: 6),
+                Button(
+                  key: const ValueKey("slate-remove-correction"),
+                  label: "slate-remove-correction".tr(),
+                  expandedLayout: true,
+                  color: Theme.of(context).colorScheme.secondaryContainer,
+                  textColor: Theme.of(context).colorScheme.onSecondaryContainer,
+                  onTap: () => popRoute(context, CleanSlateSheet.takeBack),
+                ),
+              ],
           ],
           if (editing && !widget.editing!.startOnly) ...[
             SizedBox(height: 6),
@@ -571,6 +642,7 @@ class SlateEffects extends StatelessWidget {
     required this.slate,
     this.editing,
     required this.wallet,
+    this.stored = false,
     this.onTap,
     super.key,
   });
@@ -580,13 +652,16 @@ class SlateEffects extends StatelessWidget {
   final String? editing;
   // The name of the Cashcaval account.
   final String wallet;
+  // Whether `slate` is the clean slate as it is stored.
+  final bool stored;
   // Opens the stored balance correction.
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     ExternalAccount account = data.account;
-    SlateOutcome outcome = previewSlate(data, slate, editing: editing);
+    SlateOutcome outcome =
+        stored ? storedSlate(data, slate.key) : previewSlate(data, slate, editing: editing);
     double balance = data.input.shown.balanceOf(slate);
     bool applies = outcome.slate?.row.key == slate.key;
     String money(double value) => balanceMoney(context, account, value);
@@ -711,7 +786,7 @@ class DeleteCleanSlateSheet extends StatelessWidget {
       title: (keepBalance ? "slate-remove-title" : "slate-delete-title").tr(),
       subtitle: [
         slateWhenText(slate),
-        if (!slate.startOnly) money(data.input.shown.balanceOf(slate)),
+        if (!slate.startOnly) money(data.reconciler.balanceOf(slate)),
       ].join(" · "),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

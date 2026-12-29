@@ -18,7 +18,7 @@ import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/slateHints.dart';
 import 'package:budget/struct/external/slateKeys.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/widgets/balanceCheckCard.dart' show balanceDayText;
+import 'package:budget/widgets/balanceCheckCard.dart' show balanceDayText, openBalanceCheckPage;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
@@ -192,7 +192,7 @@ void main() {
           amount: 3702.79,
           referenceDate: daysAgo(0),
         );
-        await runMatchingForAccount(db, account.externalAccountPk);
+        await runMatchingForAccount(db, account.externalAccountPk, correcting: {pk});
         return pk;
       });
       await openList(tester, textScale: scale);
@@ -232,7 +232,7 @@ void main() {
         amount: 3702.79,
         referenceDate: daysAgo(0),
       );
-      await runMatchingForAccount(db, account.externalAccountPk);
+      await runMatchingForAccount(db, account.externalAccountPk, correcting: {pk});
       return pk;
     });
     late BuildContext page;
@@ -365,7 +365,7 @@ void main() {
         amount: 3702.79,
         referenceDate: daysAgo(0),
       );
-      await runMatchingForAccount(db, account.externalAccountPk);
+      await runMatchingForAccount(db, account.externalAccountPk, correcting: {pk});
       return (await db.tryGetTransactionFromPk(correctionKey(pk)))!;
     });
     await pumpAndOpen(tester, (context) => openStoredTransaction(context, correction));
@@ -386,7 +386,7 @@ void main() {
           amount: 3702.79,
           referenceDate: daysAgo(0),
         );
-        await runMatchingForAccount(db, account.externalAccountPk);
+        await runMatchingForAccount(db, account.externalAccountPk, correcting: {pk});
         return pk;
       });
       await openList(tester, textScale: scale);
@@ -420,7 +420,7 @@ void main() {
         amount: 3702.79,
         referenceDate: daysAgo(0),
       );
-      await runMatchingForAccount(db, account.externalAccountPk);
+      await runMatchingForAccount(db, account.externalAccountPk, correcting: {pk});
       return pk;
     });
     await pumpAndOpen(
@@ -431,5 +431,150 @@ void main() {
     expect(inKey("balance-history-" + slate, "Correction −12.50"), findsOneWidget);
     await tapKey(tester, "balance-history-" + slate);
     expect(find.byType(CleanSlateSheet), findsOneWidget);
+  });
+
+  for (double scale in [1.0, 1.5]) {
+    testWidgets("an edit before it makes no correction: its line tells, and Correct It adds one, at text scale $scale",
+        (tester) async {
+      phoneScreen(tester, width: 360, height: 1900);
+      await seed(tester);
+      // What Cashcaval has, less the limit: −1,284.71. The user agrees with it, and later adds a fee that is older.
+      String slate = await run(tester, () async {
+        String pk = await db.externalAccountsDao.saveSlate(
+          accountPk: account.externalAccountPk,
+          type: ExternalBalanceType.reading,
+          amount: 3715.29,
+          referenceDate: daysAgo(0),
+        );
+        await runMatchingForAccount(db, account.externalAccountPk, correcting: {pk});
+        await db.into(db.transactions).insert(TransactionsCompanion.insert(
+              transactionPk: const Value("old-fee"),
+              name: "Old fee",
+              amount: -2,
+              note: "",
+              categoryFk: "food",
+              walletFk: const Value("card"),
+              dateCreated: Value(daysAgo(20, 9)),
+              paid: const Value(true),
+            ));
+        await runMatchingForAccount(db, account.externalAccountPk);
+        return pk;
+      });
+      expect(await correctionOf(tester, slate), isNull);
+
+      await openList(tester, textScale: scale);
+      expect(inKey("external-balance-" + slate, "Differs by 2.00"), findsOneWidget);
+      await tapKey(tester, "external-balance-" + slate);
+      expect(inKey("slate-effect-correction", "–"), findsOneWidget);
+      expect(inKey("slate-difference", "2.00"), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      // Save changes nothing while the form is as it was.
+      await tapKey(tester, "slate-save");
+      expect(await correctionOf(tester, slate), isNull);
+
+      await tapKey(tester, "external-balance-" + slate);
+      await tapKey(tester, "slate-correct");
+      expect((await correctionOf(tester, slate))!.amount, closeTo(2, 1e-9));
+      await settle(tester, rounds: 12);
+      expect(inKey("external-balance-" + slate, "Correction +2.00"), findsOneWidget);
+      expect((await check(tester)).check.kind, BalanceCheckKind.ok);
+
+      // The user can take it back, and the clean slate stays.
+      await tapKey(tester, "external-balance-" + slate);
+      expect(byKey("slate-correct"), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tapKey(tester, "slate-remove-correction");
+      expect(await correctionOf(tester, slate), isNull);
+      await settle(tester, rounds: 12);
+      expect(inKey("external-balance-" + slate, "Differs by 2.00"), findsOneWidget);
+    });
+
+    testWidgets("the balance check offers to correct the account to it, at text scale $scale", (tester) async {
+      phoneScreen(tester, width: 360, height: 1900);
+      await seed(tester);
+      String slate = await run(tester, () => db.externalAccountsDao.saveSlate(
+            accountPk: account.externalAccountPk,
+            type: ExternalBalanceType.reading,
+            amount: 3702.79,
+            referenceDate: daysAgo(0),
+          ));
+      await pumpAndOpen(tester, (context) => openBalanceCheckPage(context, account), textScale: scale);
+      expect(inKey("balance-earlier", "Before ${day(0)}"), findsOneWidget);
+      expect(inKey("balance-earlier", "Changed in Cashcaval since"), findsOneWidget);
+      expect(inKey("balance-earlier", "12.50"), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tapKey(tester, "balance-earlier-correct");
+      expect((await correctionOf(tester, slate))!.amount, closeTo(-12.50, 1e-9));
+      expect(byKey("balance-earlier"), findsNothing);
+    });
+  }
+
+  testWidgets("the sheet shows the stored one in Cashcaval's balance, and Save without a change keeps it",
+      (tester) async {
+    phoneScreen(tester, height: 1900);
+    await seed(tester);
+    String slate = await run(tester, () async {
+      String pk = await db.externalAccountsDao.saveSlate(
+        accountPk: account.externalAccountPk,
+        type: ExternalBalanceType.cashcaval,
+        amount: -1284.71,
+        referenceDate: daysAgo(0),
+      );
+      // A correction that nothing needs, which the match run hasn't deleted yet.
+      await db.into(db.transactions).insert(TransactionsCompanion.insert(
+            transactionPk: Value(correctionKey(pk)),
+            name: "Clean slate",
+            amount: 1,
+            note: "",
+            categoryFk: "0",
+            walletFk: const Value("card"),
+            dateCreated: Value(daysAgo(0)),
+            paid: const Value(true),
+          ));
+      return pk;
+    });
+    await openList(tester);
+    await tapKey(tester, "external-balance-" + slate);
+    expect(inKey("slate-corrected", "1,284.71"), findsOneWidget);
+    expect(inKey("slate-as-in-cashcaval", "1,284.71"), findsOneWidget);
+    expect(inKey("slate-effect-correction", "–"), findsOneWidget);
+    await tapKey(tester, "slate-save");
+    expect((await run(tester, () => db.externalAccountsDao.getBalance(slate)))!.amount, -1284.71);
+    // The box leads to the correction that is there.
+    await tapKey(tester, "external-balance-" + slate);
+    await tapKey(tester, "slate-effects");
+    await settle(tester, rounds: 12);
+    expect(find.byType(TransactionsSearchPage), findsOneWidget);
+    // The next match run takes it away. An open page would hold up its writes, because its own queries need frames.
+    await tester.pumpWidget(Container());
+    await settle(tester, rounds: 12);
+    await run(tester, () => runMatchingForAccount(db, account.externalAccountPk));
+    expect(await correctionOf(tester, slate), isNull);
+  });
+
+  testWidgets("a corrected one in Cashcaval's balance can take that balance again", (tester) async {
+    phoneScreen(tester, height: 1900);
+    await seed(tester);
+    String slate = await run(tester, () async {
+      String pk = await db.externalAccountsDao.saveSlate(
+        accountPk: account.externalAccountPk,
+        type: ExternalBalanceType.cashcaval,
+        amount: -1290,
+        referenceDate: daysAgo(0),
+      );
+      await runMatchingForAccount(db, account.externalAccountPk, correcting: {pk});
+      return pk;
+    });
+    await openList(tester);
+    await tapKey(tester, "external-balance-" + slate);
+    expect(inKey("slate-corrected", "1,290.00"), findsOneWidget);
+    expect(inKey("slate-effect-correction", "5.29"), findsOneWidget);
+    await tapKey(tester, "slate-as-in-cashcaval");
+    expect(inKey("slate-effect-correction", "–"), findsOneWidget);
+    expect(inKey("slate-effect-account", "1,284.71"), findsOneWidget);
+    await tapKey(tester, "slate-save");
+    expect(await correctionOf(tester, slate), isNull);
+    expect(inKey("external-balance-" + slate, "As in Cashcaval"), findsOneWidget);
+    expect(inKey("external-balance-" + slate, "1,284.71"), findsOneWidget);
   });
 }

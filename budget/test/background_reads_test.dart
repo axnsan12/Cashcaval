@@ -156,7 +156,8 @@ void main() {
 
       test("the correction of a clean slate goes once nothing is left to correct", () async {
         await f.cashcaval("fee", "Fee", -2, day(3), category: "fees");
-        await repairExternalAccounts(f.db);
+        // The user corrects the account to its clean slate.
+        await f.run(correcting: {slate});
         expect(await correction(), 2);
         await f.db.deleteTransaction("fee");
 
@@ -169,8 +170,11 @@ void main() {
 
       test("the correction of a clean slate that is gone goes too", () async {
         await f.cashcaval("fee", "Fee", -2, day(3), category: "fees");
-        await repairExternalAccounts(f.db);
-        await f.db.externalAccountsDao.deleteSlate(slate, keepCorrection: true);
+        // The user corrects the account to its clean slate.
+        await f.run(correcting: {slate});
+        // What a sync leaves when the other device deleted the clean slate and this one changed the correction since.
+        await f.db.createDeleteLog(DeleteLogType.ExternalBalance, slate);
+        await (f.db.delete(f.db.externalBalances)..where((b) => b.externalBalancePk.equals(slate))).go();
 
         expect(await repairExternalAccounts(f.db), true);
         expect(await correction(), isNull);

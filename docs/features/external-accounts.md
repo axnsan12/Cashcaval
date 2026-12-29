@@ -100,6 +100,8 @@ Cashcaval's accounts and transactions stay as they are.
 23. The bank connection lists a payment under a person's name, and the bank's app calls it "Card Refund". The user
     selects both rows, merges them, and picks the title that says more. The next scan and the next statement change
     nothing about it.
+24. A user returns something they bought before their clean slate, and the money comes back today. They link the refund to
+    the old purchase. It counts in the account from today on, and the clean slate stays as it was.
 
 ---
 
@@ -176,7 +178,7 @@ of a statement, a period or a balance.
 | Posting delay | Per account: how many days a payment usually takes to post. A statement lists payments by posting date, so the last days' payments may appear only on the next one (§7.7) |
 | Awaiting statement | A transaction from another source, made near the end of a statement's period, that the next statement should list (§7.7) |
 | Balance line | A balance in the list of external transactions, checked against the rows since the line before it (§5.11) |
-| Clean slate | A balance the user vouches for, with a balance correction that brings the Cashcaval account to it. The checks and the review queue start from the newest one: transactions before it are listed, but never queued for review or used for balance checks (§5.11) |
+| Clean slate | A balance the user vouches for. When they set it, a balance correction brings the Cashcaval account to it. The checks and the review queue start from the newest one: transactions before it are listed, but never queued for review or used for balance checks (§5.11) |
 | Prompt Preview | The page that shows exactly what a Gemini request sends, built from the same request object that is sent (§7.8) |
 
 ---
@@ -1287,6 +1289,8 @@ Both pages open with the balance card, which §5.11 describes. Below it:
 - **A difference from before the first statement**: a card "Before Dec 1 • 535.04" with "Set a Clean Slate", which
   opens the sheet with the bank's balance at the end of the day before. What the card doesn't account for is
   explained below it, as above.
+- **A difference from before the clean slate**: the same card, "Before Dec 14 • 2.00", "Changed in Cashcaval since", with
+  "Correct It" (§5.11).
 - **An old balance**: what the user entered since then doesn't count, because no balance could confirm it yet. The
   card names it, and the explanation and the amounts on the home page use the rest.
 - **No balance** (EA-32): nothing more than "Record balance" and "Upload a statement", because the card says
@@ -1493,6 +1497,7 @@ the status:
 | Doesn't match | Red, ✕ | "−9.50 • 2 transactions • since Dec 13" |
 | Nothing to check it against | Grey, – | "Not checked • 4 transactions" |
 | The clean slate that applies | Blue, flag | "Correction −12.50", "No correction", "As in Cashcaval" for one taken from Cashcaval's balance, or "Worked back • from Nov 30" for a start without a balance |
+| The clean slate that applies, once the account no longer agrees with it | Amber, flag | "Differs by 2.00" |
 | An older clean slate | Faint, flag | "Not in use • correction +40.00" |
 | Any other balance before the clean slate | Faint, no icon | "Before the clean slate" |
 
@@ -1584,6 +1589,10 @@ line, it takes over the line's balance. Before saving it says what follows:
   wouldn't match;
 - "Clean slate of Dec 14 stays in use", for one dated before the newest.
 
+For a clean slate that is there, the sheet shows what is stored, and Save without a change changes nothing. One in
+Cashcaval's balance that was corrected since has its own balance, "Corrected", above "as in Cashcaval", which takes the
+correction away.
+
 **How the amount is stored.** A value for now is a reading (§5.7), so the offset of its day applies. An amount for
 the end of an earlier day comes from the bank, such as from a statement, and is stored as a booked closing
 balance, which no offset applies to. Cashcaval's own balance has a type of its own (§6.8). One for today is always
@@ -1602,17 +1611,37 @@ taken at the current minute, so that a payment later in the day comes after it.
 category, named "Clean slate", at the clean slate's time. Like every balance correction it is neither income
 nor an expense. When the account agrees already, there is none.
 
-- **The two belong together.** A tap on the correction opens the clean slate's sheet, not the transaction
+- **The two lead to each other.** A tap on the correction opens the clean slate's sheet, not the transaction
   editor. A tap on the box in the sheet that names the correction opens the list of transactions at it. Changing the
-  clean slate changes the correction. Deleting the correction, or removing the clean slate, asks first. Either way the
-  correction goes, and the clean slate becomes an ordinary balance.
-- **It stays right.** When a transaction dated before the clean slate is added, changed or deleted, the
-  correction takes up the change, and the account's balance today stays as it is. So a user can work off the
-  backlog in small steps with the clean slate still in place.
+  clean slate changes the correction. Removing the clean slate asks first, and takes the correction with it.
+- **Only the user makes one**: by setting, changing or removing a clean slate, or with Correct It. Each of them shows the
+  amount first. Editing a transaction never makes one.
+- **The user can take it back**, with Remove Correction in the sheet or by deleting the transaction. The clean slate stays,
+  and shows how far the account is from it. One in Cashcaval's balance goes with the account again.
+- **It stays right.** When a transaction dated before the clean slate is added, changed or deleted, a correction that is
+  there takes up the change in either direction, and the account's balance today stays as it is. So a user can work off
+  the backlog in small steps with the clean slate still in place. Once nothing is left to correct, the correction goes,
+  and doesn't come back by itself.
+
+**When an edit moves the account away from the clean slate**, and there is no correction:
+
+- **"As in Cashcaval" goes with the account.** It says that Cashcaval was right then, and now Cashcaval has another
+  balance for that day. When the bank's next balance doesn't fit it any more, that line turns red. When the user fixes a
+  mistake of that time, the line turns green.
+- **One with the bank's balance stays.** Its line says "Differs by 2.00", and the balance card "Difference 2.00". The
+  sheet of the clean slate and the Balance check page, on a card "Before Dec 14 • 2.00", offer Correct It.
+- **Only while the balance now is wrong.** A clean slate can be off while the account is right today, such as when a fee
+  of today has the day of its old purchase and the bank's row isn't linked to it yet. A correction would then do harm, so
+  nothing is reported.
+
+**A fee or a refund of an old purchase** counts on the day its money moved, and the link to the purchase changes nothing
+about that. The day comes from the bank's row once one is linked, and from the transaction until then. A purchase that the
+user lowered by its refund, and linked to both rows of the bank, counts on both days.
 
 **Several.** An account can have any number of clean slates. Only the newest by date has an effect. An older
 one stays in the list, faint, with its correction, and is what Cashcaval falls back to: when the newer one is
-removed, the older one applies again.
+removed, the older one applies again. Setting or removing one also corrects the newer ones that the account agreed with,
+so that it still agrees with them.
 
 **Removing one** (EA-54) asks first and says what comes back:
 
@@ -1690,7 +1719,8 @@ clean slate. Above the segments it has:
   "Correction" the place of "Difference". Account leaves the correction out, so it shows what Cashcaval's
   transactions come to by themselves. A tap opens the external transactions at the clean slate, with the stretch below
   it. The Balance check page is about the account as it is now;
-- "Adding transactions here doesn't change today's balance.";
+- "Adding transactions here doesn't change today's balance.", while the clean slate has a correction. Without one,
+  "Difference" stands in place of "Correction" when the account isn't at the clean slate's balance;
 - "1 balance doesn't match", which opens the list of the stretch. The clean slate's own line is checked there
   like any other balance.
 
@@ -2444,7 +2474,9 @@ account stores the day of its first clean slate in it. Dropping it would rebuild
 **The balance correction** of a clean slate is a row of `transactions` with the key
 `correction-<externalBalancePk>`. The key is the whole link, so no table gets a column for it, and two
 devices that work out the same correction write the same row. The user writes the clean slate; only the match
-run writes the amount and the date of its correction (§6.1, principle 2).
+run writes the amount and the date of its correction (§6.1, principle 2). The row also says that the user corrected the
+account to this clean slate: without it, a match run writes none (§7.9.5). The stored amount of a clean slate that is as in
+Cashcaval counts only together with a correction.
 
 **Deleting an external transaction** stores nothing (§7.9.6), so it needs no schema change.
 
@@ -3518,7 +3550,7 @@ Every balance is carried forward to now, so what the user entered since then can
   x held by f and not by s`. Without such a line it is `K` at that time. It is computed on read, so rows
   that arrive late don't turn the first line red. It has no correction.
 - **In the future:** not possible. The time is capped at now.
-- **Removing it** (EA-54, EA-67), or deleting its correction, turns it back into the balance that it is. "Clean slate from
+- **Removing it** (EA-54, EA-67) turns it back into the balance that it is. "Clean slate from
   here" leaves the balance it starts from in place, so that one shows again, with its kind and its source. A
   clean slate whose amount the user typed keeps its row, its type and its amount, and only stops being a clean
   slate. The type tells which payments the amount holds, so the other lines stay as they are: one for the end of a
@@ -3529,17 +3561,28 @@ Every balance is carried forward to now, so what the user entered since then can
   the older clean slate (§7.9.2). Without it, a row without a time on that clean slate's day could go back before it and change the
   account, and a deletion (EA-54) says so when it does: "Card 930.00 → 950.00".
 
-**The correction.** `s` holds a Cashcaval entry `e` that is linked when it holds the entry's external
-transactions, and any other entry when it is dated up to `s` (for a clean slate at 00:00, before its day). A
-clean slate taken from Cashcaval's balance holds every entry dated up to it, linked or not. When
-the external transactions of one entry fall on both sides, the entry's own date decides. The corrections are
-worked out from the oldest clean slate with a balance to the newest:
+**What it holds of Cashcaval's entries.** The bank says when money moved, so for an entry `e` that is linked, `s` holds what
+its external transactions before `s` paid: all of `e` when they are all before `s`, nothing when they are all after it, and
+otherwise `e` without the amounts of the later ones. Any other entry counts by its own date, up to `s` (for a clean slate
+at 00:00, before its day). A clean slate taken from Cashcaval's balance also holds the external transactions of an entry
+dated up to it that the bank dates later, as long as that is no more than the posting delay `D` (§7.7) after the entry:
+Cashcaval's balance had the payment, and the bank listed it late.
+
+**The correction.** `s` has one when the user corrected the account to it. What the account lacks to be at `V(s)` is worked
+out from the oldest clean slate with a balance to the newest:
 
 ```
-c(s) = V(s) − Σ e held by s − Σ c(r) of every older clean slate r
+l(s) = V(s) − Σ e held by s − Σ c(r) of every older clean slate r with a correction
 ```
 
-With it, the account is `A = V(s) + Σ e not held by s`, which mirrors `T` above. Three things follow:
+- **With a correction**, `c(s) = l(s)`.
+- **Without one**, `l(s)` is how far the account is from `s`. The check reports it as a difference from before `s` when
+  the difference now, `E − A`, gets smaller without it, and proposes no other explanation for that part.
+- **As in Cashcaval and without a correction**, `V(s)` is what Cashcaval's account holds: `Σ e held by s + Σ c(r)`. So
+  `l(s)` is 0. Correct It on the line after it (EA-60) moves `V(s)` by that line's gap and makes the correction, and from
+  then on `V(s)` is the stored amount.
+
+With a correction, the account is `A = V(s) + Σ e not held by s`, which mirrors `T` above. Three things follow:
 
 - An entry that `s` holds can be added, changed or deleted, and an older clean slate can be deleted, without
   moving the account's balance today.
@@ -3549,8 +3592,11 @@ With it, the account is `A = V(s) + Σ e not held by s`, which mirrors `T` above
 
 **When it is written.** At the end of a match run (§7.4.5), which already follows every import, sync, decision
 and change of a transaction. The run writes a correction only when its amount changes by a minor unit or more,
-and deletes one that comes to 0. The run that this write starts finds nothing to change, and devices with the
-same data come to the same amounts.
+and deletes one that comes to 0. It makes a new one only for the clean slates that the caller names
+(`slateActions.dart`): the one that the user sets or corrects, and the others with a balance of the bank's that the account
+agreed with before. The run that this write starts finds nothing to change, and devices with the same data come to the same
+amounts. Cashcaval 7.3.0 made corrections after any edit. A device that still runs it can add one, which then counts as the
+user's.
 
 **What must know about it.** The engine leaves balance corrections out already, unless `paired_transaction_fk`
 links two of them as the legs of a transfer. The correction of a clean slate never has that link. Two clean
@@ -3702,7 +3748,8 @@ a balance of 1,830.80 and these rows since Dec 12: −60.00, ZipRide −18.40 (l
   Unmatched. Once both are added, the card is green.
 - Had Cashcaval been 50.00 too high on Dec 12, the scan would read 1,780.80 and the line would be red, "+50.00 •
   4 transactions • since Dec 12". When no row is missing, Correct it moves the clean slate to 2,095.30, with
-  a correction of −50.00, and the line is green.
+  a correction of −50.00, and the line is green. Or the user finds the payment of 50.00 that was missing on Dec 3 and adds
+  it: the clean slate goes to 2,095.30 with the account, without a correction, and the line is green too.
 - Had the user chosen "I'll set it later", the start would be on Nov 23 without a balance, and the line of Dec 23
   grey. Setting the clean slate on Dec 12 afterwards gives the same numbers as above. Had they linked the
   account so late that the start fell on Dec 15, setting it on Dec 12 would remove that start.
@@ -3718,6 +3765,16 @@ a balance of 1,830.80 and these rows since Dec 12: −60.00, ZipRide −18.40 (l
 - They delete the second Café Luna. All three numbers are −1,284.60, and the clean slate of Dec 14 can go without
   changing a balance.
 
+**Example 23: money that moves after the clean slate.** A purchase of −100.00 on Dec 3, linked, and a clean slate on Dec 5
+at 900.00, where the account is too. On Dec 28 the bank books a refund of 30.00.
+
+- The user adds the refund, dated Dec 28, with its link to the purchase: `A` = `T` = `E` = 930.00.
+- Had they dated it Dec 3, the clean slate would be off by 30.00 until the bank's row is linked. The row of Dec 28 says
+  when the money came, so with the link everything matches again.
+- Had they lowered the purchase to −70.00 instead and linked both rows to it, the clean slate would hold −100.00 of it.
+- A fee of −2.00 that they add on Dec 3, and that the bank has no row for, takes the account to 928.00. The line of the
+  clean slate says "Differs by 2.00". They delete the fee, and the line says "No correction".
+
 #### 7.9.9 The stretch before a clean slate
 
 For a clean slate `s` with a balance, and `r`, the clean slate before it by time, or none:
@@ -3729,11 +3786,13 @@ For a clean slate `s` with a balance, and `r`, the clean slate before it by time
   ordinary balance, the last one. Nothing comes after it, and nothing waits (`U` = `N` = 0). Which rows `s` and the
   older clean slates hold comes from the check up to now (§7.9.2), so the corrections and the stretches agree on
   it. With true balances, adding every row therefore brings each correction to 0.
-- **Its difference is the correction:** `E − A = V(s) − (Σ e held by s + Σ c(r))` = `c(s)`.
-- **From before the start.** When `r` has no balance, its value `V(r)` is worked back, and `c(s)` also covers
+- **Its difference is what the account lacks:** `E − A = V(s) − (Σ e held by s + Σ c(r))` = `l(s)`, which is the
+  correction when `s` has one.
+- **From before the start.** When `r` has no balance, its value `V(r)` is worked back, and `l(s)` also covers
   `V(r) − Σ e held by r − Σ c(q)` over the clean slates `q` before `r`: what Cashcaval was off by when the account
   started. That part shows apart.
-- **Explained** means that `T` = `E`, and that `c(s)` is 0 or exactly that part. It can be 0 while the part isn't:
+- **Explained** means that `T` = `E`, and that `l(s)` is 0 or exactly that part, or that `s` is off without a correction
+  while the account is right now. It can be 0 while the part isn't:
   Cashcaval's own entries after the start make up for it. That is so for a new account whose opening balance is
   dated after the start. The card then leaves the part out.
 - **The engine** looks at the rows of the stretch that nothing links when the page loads, with automatic links off

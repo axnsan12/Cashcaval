@@ -43,13 +43,23 @@ void main() {
         cleanSlate: slate,
       );
 
-  // The account's data with the balance corrections written, as after a match run.
+  // The account's data with the balance corrections written, as after a match run. The user corrected the account to every
+  // clean slate with a balance of the bank's, unless `corrected` is false.
   BalanceCheckData dataOf(List<BalanceRowInput> balances, List<ExternalRowInput> externals,
       List<CashcavalRowInput> cashcaval,
-      {DateTime? now}) {
+      {DateTime? now, bool corrected = true}) {
     BalanceCheckData of(List<CashcavalRowInput> cashcaval) => checkDataOf(
           BalanceCheckInput(
-              shown: plain, balances: balances, externals: externals, cashcaval: cashcaval),
+            shown: plain,
+            balances: balances,
+            externals: externals,
+            cashcaval: cashcaval,
+            correcting: {
+              if (corrected)
+                for (BalanceRowInput b in balances)
+                  if (b.cleanSlate && !b.ofCashcaval) b.key,
+            },
+          ),
           now: now ?? dec(20, 12),
         );
     Map<String, double> corrections = of(cashcaval).corrections;
@@ -146,6 +156,12 @@ void main() {
     expect(s.explained, true);
     expect(s.check.allMatch, true);
     expectNumbers(s, -1284.60, -1284.60, -1284.60);
+  });
+
+  test("without a correction, the stretch tells how far the account is from the clean slate", () {
+    SlateStretch s = newestStretch(dataOf(balances(), rows(), entries(), corrected: false))!;
+    expect([s.correction, s.corrected, s.reported, s.explained], [-12.5, false, true, false]);
+    expectNumbers(s, -1272.10, -1284.60, -1294.10);
   });
 
   test("an older pair of clean slates has a stretch of its own", () {

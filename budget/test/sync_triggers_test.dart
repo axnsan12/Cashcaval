@@ -7,7 +7,7 @@ import 'package:budget/pages/activityPage.dart';
 import 'package:budget/pages/storage/storageFlow.dart' show useWebDavStorage;
 import 'package:budget/struct/backgroundJobs.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
-import 'package:budget/struct/external/externalImporter.dart' show repairExternalAccounts;
+import 'package:budget/struct/external/matchRunner.dart' show runMatchingForAccount;
 import 'package:budget/struct/external/slateKeys.dart';
 import 'package:budget/struct/files/fileUploads.dart';
 import 'package:budget/struct/files/localFiles.dart';
@@ -307,7 +307,7 @@ void main() {
       amount: 500,
       referenceDate: day(5),
     );
-    await repairExternalAccounts(db);
+    await runMatchingForAccount(db, account.externalAccountPk, correcting: {slate});
     expect((await db.getTransactionFromPk(correctionKey(slate))).amount, 2);
     await db.deleteTransaction("fee");
 

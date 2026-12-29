@@ -123,9 +123,9 @@ void main() {
           type: ExternalBalanceType.reading,
           amount: amount,
           referenceDate: at);
-      await slate(-1096.40, daysAgo(15, 20));
+      String older = await slate(-1096.40, daysAgo(15, 20));
       newest = await slate(-1297.21, daysAgo(1, 9, 30));
-      await runMatchingForAccount(db, account.externalAccountPk);
+      await runMatchingForAccount(db, account.externalAccountPk, correcting: {older, newest});
     });
   }
 

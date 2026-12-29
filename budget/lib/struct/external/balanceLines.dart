@@ -297,12 +297,16 @@ class _LineBuilder {
     return (!x.eventDate.isAfter(line.time), false);
   }
 
-  // Whether a clean slate of Cashcaval's balance holds a linked row: Cashcaval had its entry by then. Null for
-  // any other line or row.
+  // Whether a clean slate of Cashcaval's balance holds a linked row: Cashcaval had its entry by then. A bank can list a
+  // payment some days late. What it lists later than that is money that moved later, such as a fee of today that the user
+  // entered on the day of its purchase. Null for any other line or row.
   bool? _byEntry(_Line line, ExternalRowInput x) {
     if (!line.row.ofCashcaval || x.linkKey == null) return null;
     DateTime? entered = reconciler.dateOfEntry(x.linkKey!);
-    return entered == null ? null : line.row.includes(entered);
+    if (entered == null) return null;
+    int day = dayNumber(x.eventDate);
+    if (day > line.day && day - dayNumber(entered) > input.postingDelay) return false;
+    return line.row.includes(entered);
   }
 
   bool _holds(int line, int row) =>
@@ -528,7 +532,11 @@ class _LineBuilder {
         lines.add(BalanceLine(
           row: b,
           // Without a balance after it, Cashcaval's own stands in for the one it lacks.
-          balance: b.startOnly ? _cashcavalAtStart(b) : input.shown.balanceOf(b),
+          balance: b.startOnly
+              ? _cashcavalAtStart(b)
+              : reconciler.follows(b)
+                  ? _cashcavalAt(at)
+                  : input.shown.balanceOf(b),
           status: c == newestSlate ? BalanceLineStatus.start : BalanceLineStatus.before,
         ));
         continue;
@@ -582,6 +590,12 @@ class _LineBuilder {
         },
     });
   }
+
+  // What Cashcaval's account holds at the clean slate at `at`, which follows it.
+  double _cashcavalAt(int at) => reconciler.followedBalance(kept[at].row, {
+        for (int i = 0; i < rows.length; i++)
+          if (rows[i].linkKey != null && _holds(at, i)) rows[i].key,
+      });
 
   double _cashcavalAtStart(BalanceRowInput b) => reconciler.cashcavalAt(
       b.startOfDay ? b.time.subtract(const Duration(milliseconds: 1)) : b.time);

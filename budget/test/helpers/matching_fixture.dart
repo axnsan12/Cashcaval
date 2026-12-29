@@ -149,7 +149,9 @@ class MatchingFixture {
     return pk;
   }
 
-  Future<MatchRunResult> run() => runMatchingForAccount(db, accountPk);
+  // Runs the matching, as after a change. `correcting` has the clean slates that the user has just set.
+  Future<MatchRunResult> run({Set<String> correcting = const {}}) =>
+      runMatchingForAccount(db, accountPk, correcting: correcting);
 
   // Returns the external transaction whose display name or counterparty contains `text`.
   Future<ExternalTransaction> external(String text) async {

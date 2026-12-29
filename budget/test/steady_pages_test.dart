@@ -50,13 +50,13 @@ void main() {
       MatchingFixture.row(daysAgo(2), -25, "BOOKNOOK"),
     ]);
     await f.statement([MatchingFixture.row(daysAgo(20), -40, "OLD PARKING")], daysAgo(25), daysAgo(15));
-    await f.db.externalAccountsDao.saveSlate(
+    String slate = await f.db.externalAccountsDao.saveSlate(
       accountPk: f.accountPk,
       type: ExternalBalanceType.reading,
       amount: 1200,
       referenceDate: daysAgo(10),
     );
-    await runMatchingForAccount(f.db, f.accountPk);
+    await runMatchingForAccount(f.db, f.accountPk, correcting: {slate});
   }
 
   testWidgets("the sections of an account's page show together, and stay where they are", (tester) async {

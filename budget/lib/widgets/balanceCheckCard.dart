@@ -14,7 +14,7 @@ import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/aiReconcileFlow.dart' show askAiToReconcile;
 import 'package:budget/pages/external/recordBalanceSheet.dart';
-import 'package:budget/pages/external/reviewActions.dart' show openReviewRowActions;
+import 'package:budget/pages/external/reviewActions.dart' show openReviewRowActions, runReviewAction;
 import 'package:budget/pages/external/reviewQueuePage.dart' show ReviewQueuePage;
 import 'package:budget/pages/external/shownBalancePage.dart';
 import 'package:budget/pages/external/slateReview.dart';
@@ -26,6 +26,7 @@ import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/struct/external/reviewQueue.dart' show ReviewSegment;
+import 'package:budget/struct/external/slateActions.dart' show correctToSlate;
 import 'package:budget/widgets/aiFeatureGate.dart';
 import 'package:budget/widgets/balanceNumbersCard.dart';
 import 'package:budget/widgets/button.dart';
@@ -807,7 +808,7 @@ class _BalanceCheckDetail extends StatelessWidget {
   }
 
   // The part of the difference from before the first statement, with the way out of it: a clean slate with what the
-  // bank had on the day before.
+  // bank had on the day before. Or the part from before the clean slate, which a correction takes away.
   Widget _earlierTile(BuildContext context, EarlierDifference earlier) => ExternalCard(
         key: const ValueKey("balance-earlier"),
         child: Column(
@@ -824,7 +825,7 @@ class _BalanceCheckDetail extends StatelessWidget {
                     maxLines: 3,
                   ),
                   TextFont(
-                    text: "balance-earlier-description".tr(),
+                    text: (earlier.slate == null ? "balance-earlier-description" : "balance-earlier-changed").tr(),
                     fontSize: 13,
                     maxLines: 4,
                     textColor: externalSecondaryText(context),
@@ -841,21 +842,29 @@ class _BalanceCheckDetail extends StatelessWidget {
               ),
             ),
             SizedBox(height: 8),
-            Button(
-              key: const ValueKey("balance-earlier-slate"),
-              label: "slate-set".tr(),
-              expandedLayout: true,
-              onTap: () => openCleanSlateSheet(
-                context,
-                account,
-                from: BalanceRowInput(
-                  key: "earlier",
-                  type: ExternalBalanceType.closingBooked,
-                  amount: earlier.bank,
-                  referenceDate: addDays(earlier.from, -1),
+            if (earlier.slate case String slate)
+              Button(
+                key: const ValueKey("balance-earlier-correct"),
+                label: "slate-correct".tr(),
+                expandedLayout: true,
+                onTap: () => runReviewAction(() => correctToSlate(database, data, slate)),
+              )
+            else
+              Button(
+                key: const ValueKey("balance-earlier-slate"),
+                label: "slate-set".tr(),
+                expandedLayout: true,
+                onTap: () => openCleanSlateSheet(
+                  context,
+                  account,
+                  from: BalanceRowInput(
+                    key: "earlier",
+                    type: ExternalBalanceType.closingBooked,
+                    amount: earlier.bank,
+                    referenceDate: addDays(earlier.from, -1),
+                  ),
                 ),
               ),
-            ),
           ],
         ),
       );

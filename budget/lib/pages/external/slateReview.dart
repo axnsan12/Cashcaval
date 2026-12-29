@@ -175,9 +175,11 @@ class _StretchRowState extends State<StretchRow> {
       if (queue!.badgeCount > 0) externalCount("review-count", queue!.badgeCount),
       if (stretch.differing > 0) externalCount("balance-lines-off", stretch.differing),
       // The amount stays on the line of its label.
-      if (stretch.correction != 0)
-        "slate-before-correction".tr(args: [
-          externalAmountText(context, stretch.correction, account: widget.account),
+      if (stretch.correction != 0 && (stretch.corrected || stretch.reported))
+        (stretch.corrected ? "slate-before-correction" : "slate-before-difference").tr(args: [
+          stretch.corrected
+              ? externalAmountText(context, stretch.correction, account: widget.account)
+              : balanceDifferenceMoney(context, widget.account, stretch.correction),
         ]).replaceAll(" ", "\u00a0"),
     ].join(" • ");
   }
@@ -278,7 +280,8 @@ class StretchHeader extends StatelessWidget {
           stretch: stretch,
           onTap: () => showInList(context),
         ),
-        if (!reviewed)
+        // Only a correction takes up what the user adds here.
+        if (!reviewed && stretch.corrected)
           Padding(
             padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 4),
             child: TextFont(

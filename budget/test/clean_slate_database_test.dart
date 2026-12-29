@@ -7,6 +7,8 @@ import 'package:budget/struct/external/cleanSlates.dart';
 import 'package:budget/struct/external/matchRunner.dart';
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
+import 'package:budget/struct/external/slateActions.dart' hide setSlate;
+import 'package:budget/struct/external/slateActions.dart' as actions show setSlate;
 import 'package:budget/struct/external/slateKeys.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
@@ -44,6 +46,14 @@ void main() {
             {String? pk, ExternalBalanceType type = ExternalBalanceType.reading}) =>
         f.db.externalAccountsDao.saveSlate(
             balancePk: pk, accountPk: f.accountPk, type: type, amount: amount, referenceDate: at);
+    BalanceRowInput typed(String key, double amount, DateTime at,
+            [ExternalBalanceType type = ExternalBalanceType.reading]) =>
+        BalanceRowInput(
+            key: key, type: type, amount: amount, referenceDate: at, enteredByUser: true, cleanSlate: true);
+    // Sets one as the user does.
+    Future<String> setSlateOf(BalanceCheckData data, double amount, DateTime at, ExternalBalanceType type,
+            {String? editing}) =>
+        actions.setSlate(f.db, data, typed("new", amount, at, type), editing: editing);
     Future<Transaction?> correction(String slate) =>
         f.db.tryGetTransactionFromPk(correctionKey(slate));
     Future<double> account() async => [
@@ -66,7 +76,9 @@ void main() {
     test("the match run writes the correction once, and it follows what changes before it", () async {
       await f.cashcaval("opening", "Opening", 500, dec(1));
       String slate = await setSlate(450, dec(5, 9));
-      expect((await f.run()).writes, 1);
+      // Only the user corrects the account, by setting the clean slate.
+      expect((await f.run()).writes, 0);
+      expect((await f.run(correcting: {slate})).writes, 1);
       Transaction c = (await correction(slate))!;
       // Without the app's texts loaded, the name is its key.
       expect([c.amount, c.income, c.categoryFk, c.walletFk, c.dateCreated, c.paid, c.name],
@@ -91,6 +103,59 @@ void main() {
       expect(await correction(slate), isNull);
       expect(await f.db.externalAccountsDao.getBalance(slate), isNotNull);
       expect(await account(), 445);
+      // From here on nothing brings it back, and the balance tells that the account no longer agrees.
+      await f.cashcaval("fee", "Fee", -2, dec(2));
+      expect((await f.run()).writes, 0);
+      expect([await correction(slate), await account()], [null, 443]);
+      BalanceCheckData data = await loadBalanceCheck(f.db, f.account, now: dec(20));
+      expect(data.offFromSlate(slate), 2);
+      await correctToSlate(f.db, data, slate);
+      expect([(await correction(slate))!.amount, await account()], [2, 445]);
+      // The way from the bug report: the fee goes again, and so does its correction.
+      await f.db.deleteTransaction("fee");
+      await f.run();
+      expect([await correction(slate), await account()], [null, 445]);
+    });
+
+    test("a clean slate in Cashcaval's balance goes with the account, until the next balance corrects it", () async {
+      await f.cashcaval("opening", "Opening", 500, dec(1));
+      BalanceCheckData load = await loadBalanceCheck(f.db, f.account, now: dec(20));
+      String slate = await setSlateOf(load, 500, dec(5, 9), ExternalBalanceType.cashcaval);
+      await f.cashcaval("fee", "Fee", -2, dec(2));
+      await f.run();
+      expect([await correction(slate), await account()], [null, 498]);
+      BalanceCheckData data = await loadBalanceCheck(f.db, f.account, now: dec(20));
+      expect([data.reconciler.lines.slate!.balance, data.check.kind], [498, BalanceCheckKind.ok]);
+
+      // The bank shows 10 less, and nothing is missing since.
+      await f.db.externalAccountsDao.saveReading(accountPk: f.accountPk, amount: 488, referenceDate: dec(10));
+      data = await loadBalanceCheck(f.db, f.account, now: dec(20));
+      expect(data.reconciler.lines.last!.gap, 10);
+      await moveSlateBalance(f.db, data, data.reconciler.lines.slate!, -10);
+      expect([(await correction(slate))!.amount, await account()], [-10, 488]);
+      data = await loadBalanceCheck(f.db, f.account, now: dec(20));
+      expect([data.reconciler.lines.slate!.balance, data.check.allMatch], [488, true]);
+
+      // Taking Cashcaval's balance again gives the correction up.
+      await setSlateOf(data, 498, dec(5, 9), ExternalBalanceType.cashcaval, editing: slate);
+      expect([await correction(slate), await account()], [null, 498]);
+    });
+
+    test("setting or removing a clean slate keeps the newer ones agreeing", () async {
+      await f.cashcaval("opening", "Opening", 500, dec(1));
+      Future<BalanceCheckData> load() => loadBalanceCheck(f.db, f.account, now: dec(20));
+      String newer = await setSlateOf(await load(), 500, dec(10, 9), ExternalBalanceType.reading);
+      expect(await correction(newer), isNull);
+      SlateOutcome outcome = previewSlate(await load(), typed("new", 460, dec(5, 9)));
+      expect([outcome.correction, outcome.accountAfter], [-40, 500]);
+      String older = await setSlateOf(await load(), 460, dec(5, 9), ExternalBalanceType.reading);
+      expect([(await correction(older))!.amount, (await correction(newer))!.amount], [-40, 40]);
+      expect([await account(), (await load()).check.kind], [500, BalanceCheckKind.ok]);
+
+      outcome = previewSlateRemoval(await load(), older);
+      expect([outcome.correction, outcome.accountAfter], [-40, 500]);
+      await removeSlateOf(f.db, await load(), older);
+      expect([await correction(older), await correction(newer), await account()], [null, null, 500]);
     });
 
     test("a clean slate with a balance removes the later starts without one, and keeps the earlier",
@@ -132,39 +197,33 @@ void main() {
       expect(await correction(slate), isNull);
     });
 
-    test("deleting the correction leaves the clean slate as an ordinary balance", () async {
+    test("the correction goes without its clean slate, from a list and from the sheet", () async {
       await f.cashcaval("opening", "Opening", 500, dec(1));
-      for (bool several in [false, true]) {
-        String slate = await setSlate(450, dec(5));
-        await f.run();
-        String key = correctionKey(slate);
-        await (several ? f.db.deleteTransactions([key]) : f.db.deleteTransaction(key));
-        ExternalBalance left = (await f.db.externalAccountsDao.getBalance(slate))!;
-        expect((left.type, left.amount, left.enteredByUser, left.cleanSlate),
-            (ExternalBalanceType.reading, 450, true, false));
-        expect(
-          [
-            for (DeleteLog l in await f.db.select(f.db.deleteLogs).get())
-              if (l.entryPk == key || l.entryPk == slate) l.type,
-          ],
-          [DeleteLogType.Transaction],
-        );
-        expect((await f.run()).writes, 0);
-        expect(await account(), 500);
-        await f.db.externalAccountsDao.deleteReading(slate);
+      Future<BalanceCheckData> load() => loadBalanceCheck(f.db, f.account, now: dec(20));
+      for (ExternalBalanceType type in [ExternalBalanceType.reading, ExternalBalanceType.cashcaval]) {
+        for (Future<Object?> Function(String slate) remove in [
+          (slate) => f.db.deleteTransaction(correctionKey(slate)),
+          (slate) => f.db.deleteTransactions([correctionKey(slate)]),
+          (slate) async => removeCorrection(f.db, await load(), slate),
+        ]) {
+          String slate = await setSlate(450, dec(5), type: type);
+          await f.run(correcting: {slate});
+          expect([(await correction(slate))!.amount, await account()], [-50, 450]);
+          await remove(slate);
+          await f.run();
+          expect([await correction(slate), await account()], [null, 500], reason: type.name);
+          ExternalBalance left = (await f.db.externalAccountsDao.getBalance(slate))!;
+          expect((left.type, left.amount, left.cleanSlate), (type, 450, true));
+          // The bank's balance tells what is off, and Cashcaval's own goes with the account.
+          BalanceCheckData data = await load();
+          expect(data.offFromSlate(slate), type == ExternalBalanceType.reading ? -50 : null);
+          expect(data.reconciler.lines.slate!.balance, type == ExternalBalanceType.reading ? 450 : 500);
+          await f.db.externalAccountsDao.deleteSlate(slate);
+        }
       }
-      // Cashcaval's own balance was never the bank's, so nothing of it stays.
-      await f.cashcaval("late", "Late", -20, dec(2));
-      String own = await setSlate(480, dec(5), type: ExternalBalanceType.cashcaval);
-      await f.cashcaval("later", "Later", -5, dec(3));
-      await f.run();
-      expect(await correction(own), isNotNull);
-      await f.db.deleteTransaction(correctionKey(own));
-      expect(await f.db.externalAccountsDao.getBalance(own), isNull);
-      for (String pk in ["late", "later"]) await f.db.deleteTransaction(pk);
 
       String slate = await setSlate(450, dec(5));
-      await f.run();
+      await f.run(correcting: {slate});
       await f.db.externalAccountsDao.deleteSlate(slate);
       expect(await correction(slate), isNull);
     });
@@ -194,7 +253,7 @@ void main() {
       test("a clean slate that the user typed becomes a reading of theirs", () async {
         await f.cashcaval("opening", "Opening", 500, dec(1));
         String slate = await setSlate(450, dec(5, 9));
-        await f.run();
+        await f.run(correcting: {slate});
         expect(await account(), 450);
         await remove(slate);
         expect(await stored(), [
@@ -284,7 +343,7 @@ void main() {
     test("one that loses its balance loses its correction", () async {
       await f.cashcaval("opening", "Opening", 500, dec(1));
       String slate = await setSlate(450, dec(5));
-      await f.run();
+      await f.run(correcting: {slate});
       await setSlate(0, dec(5), pk: slate, type: ExternalBalanceType.other);
       await f.run();
       expect(await correction(slate), isNull);
@@ -294,7 +353,7 @@ void main() {
     test("unlinking the account keeps its balance and the correction", () async {
       await f.cashcaval("opening", "Opening", 500, dec(1));
       String slate = await setSlate(450, dec(5));
-      await f.run();
+      await f.run(correcting: {slate});
       await f.db.externalAccountsDao.unlinkAccount(f.accountPk);
       expect(await account(), 450);
       expect(await correction(slate), isNotNull);
@@ -312,7 +371,7 @@ void main() {
     test("a correction that an unlinked account left behind counts like any other transaction", () async {
       await f.cashcaval("opening", "Opening", 500, dec(1));
       String old = await setSlate(450, dec(5));
-      await f.run();
+      await f.run(correcting: {old});
       await f.db.externalAccountsDao.unlinkAccount(f.accountPk);
       ExternalAccount again = await f.db.externalAccountsDao.createAccount(
           walletPk: "card",
@@ -325,7 +384,7 @@ void main() {
           type: ExternalBalanceType.reading,
           amount: 430,
           referenceDate: dec(10));
-      await runMatchingForAccount(f.db, again.externalAccountPk);
+      await runMatchingForAccount(f.db, again.externalAccountPk, correcting: {slate});
       expect((await correction(old))!.amount, -50);
       expect((await correction(slate))!.amount, -20);
       expect(await account(), 430);
@@ -341,13 +400,13 @@ void main() {
           kind: ExternalAccountKind.bankAccount,
           matchFrom: DateTime(2026, 11, 1));
       await f.cashcaval("opening", "Opening", 500, dec(1));
-      await setSlate(450, dec(4));
-      await f.db.externalAccountsDao.saveSlate(
+      await f.run(correcting: {await setSlate(450, dec(4))});
+      String savings = await f.db.externalAccountsDao.saveSlate(
           accountPk: other.externalAccountPk,
           type: ExternalBalanceType.reading,
           amount: 50,
           referenceDate: dec(4));
-      await runMatchingForAll(f.db);
+      await runMatchingForAccount(f.db, other.externalAccountPk, correcting: {savings});
       await runMatchingForAll(f.db);
       expect((await f.db.select(f.db.transactions).get()).where((t) => t.categoryFk == "0"),
           hasLength(2));
@@ -393,7 +452,7 @@ void main() {
       expect([outcome.leftAlone.toReview, outcome.checkedRows, outcome.slate!.row.key], [1, 0, "new"]);
 
       String slate = await setSlate(487.50, dec(5));
-      await f.run();
+      await f.run(correcting: {slate});
       outcome = previewSlateDelete(await load(), slate);
       expect([outcome.correction, outcome.accountBefore, outcome.accountAfter],
           [-12.50, 487.50, 500]);
@@ -485,7 +544,7 @@ void main() {
         type: ExternalBalanceType.reading,
         amount: 450,
         referenceDate: dec(5));
-    await runMatchingForAll(a.db);
+    await runMatchingForAccount(a.db, account.externalAccountPk, correcting: {slate});
     await sync(a);
     await sync(b);
     expect(await amounts(b), {"opening": 500, correctionKey(slate): -50});

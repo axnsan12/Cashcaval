@@ -14,10 +14,11 @@ import 'package:budget/struct/external/statementFiles.dart' show statementExtens
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/linkState.dart' show confirmedByCompleteSource;
-import 'package:budget/struct/external/matchRunner.dart' show runMatchingForAccount;
+import 'package:budget/struct/external/slateActions.dart' show moveSlateBalance;
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/typedRows.dart' show missingFrom;
 import 'package:budget/widgets/balanceCheckCard.dart';
+import 'package:budget/widgets/balanceNumbersCard.dart' show balanceAmber;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -44,8 +45,14 @@ Color slateBlue(BuildContext context) => Theme.of(context).brightness == Brightn
     ? const Color(0xFF7FB2F5)
     : const Color(0xFF2B6CC4);
 
-// "Correction −12.50", or "No correction" when Cashcaval was at the clean slate's balance by itself.
+// "Correction −12.50", "No correction" when Cashcaval was at the clean slate's balance by itself, or "Differs by 2.00"
+// when it no longer is and that shows in the balance now.
 String slateCorrectionText(BuildContext context, BalanceCheckData data, BalanceLine line) {
+  if (data.offFromSlate(line.row.key) case double off) {
+    return "slate-differs".tr(args: [
+      externalAmountText(context, off.abs(), account: data.account, symbol: false, plus: false),
+    ]);
+  }
   double correction = data.corrections[line.row.key] ?? 0;
   return correction == 0
       ? "slate-no-correction".tr()
@@ -65,7 +72,7 @@ String _slateText(BuildContext context, BalanceCheckData data, BalanceLine line)
         "external-home-no-balance".tr()
       else ...[
         if (line.row.ofCashcaval) "slate-as-in-cashcaval".tr(),
-        if (!line.row.ofCashcaval || data.corrections[line.row.key] != 0)
+        if (!line.row.ofCashcaval || (data.corrections[line.row.key] ?? 0) != 0)
           slateCorrectionText(context, data, line),
       ],
     ].join(" • ");
@@ -157,7 +164,9 @@ class BalanceLineRow extends StatelessWidget {
   Widget build(BuildContext context) {
     TextScaler scaler = MediaQuery.textScalerOf(context);
     bool before = line.status == BalanceLineStatus.before;
-    Color color = balanceLineColor(context, line.status);
+    Color color = data.offFromSlate(line.row.key) != null
+        ? balanceAmber(context)
+        : balanceLineColor(context, line.status);
     IconData? icon = switch (line.status) {
       BalanceLineStatus.matches =>
         externalIcon(Icons.check_circle_outlined, Icons.check_circle_rounded),
@@ -564,23 +573,13 @@ class BalanceLineSheet extends StatelessWidget {
           () => openShownBalancePage(page, account),
         );
       case BalanceLineCauseKind.slateOff:
-        BalanceRowInput slate = line.previous!.row;
         return card(
           "slate-off".tr(args: [
             externalAmountText(context, -line.gap, account: account),
-            balanceDayText(slate.time),
+            balanceDayText(line.previous!.time),
           ]),
           "slate-correct".tr(),
-          () => runReviewAction(() async {
-            await database.externalAccountsDao.saveSlate(
-              balancePk: slate.key,
-              accountPk: account.externalAccountPk,
-              type: slate.type,
-              amount: slate.amount - line.gap,
-              referenceDate: slate.referenceDate,
-            );
-            await runMatchingForAccount(database, account.externalAccountPk);
-          }),
+          () => runReviewAction(() => moveSlateBalance(database, data, line.previous!, -line.gap)),
         );
     }
   }

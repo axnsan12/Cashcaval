@@ -589,6 +589,7 @@ Future<int> _followLinks(
   AccountLinkState? links,
   BalanceCheckData? balances,
   DateTime? now,
+  Set<String> correcting = const {},
 }) async {
   // Every linked row with amounts from a statement, a booked bank row or an API keeps its entry's rate in step, also
   // after an import changed those amounts.
@@ -603,7 +604,7 @@ Future<int> _followLinks(
   if (!correctsSlates) return settled + await writeSlateCorrections(db, null);
   // The links decide which entries a clean slate holds, so the corrections come after them.
   if (balances == null || settled > 0) {
-    balances = await loadBalanceCheck(db, account, now: now, linkState: links);
+    balances = await loadBalanceCheck(db, account, now: now, linkState: links, correcting: correcting);
   }
   return settled + await writeSlateCorrections(db, balances);
 }
@@ -633,13 +634,15 @@ Future<bool> Function(ReadSession session) _nothingFollows(
         () => _followLinks(session.db, account, correctsSlates: correctsSlates, now: now));
 
 // Runs the engine for one account and writes the rows that changed, then keeps the statement rates
-// of automatic links and the balance corrections of the clean slates in step. Returns what it wrote.
+// of automatic links and the balance corrections of the clean slates in step. Returns what it wrote. `correcting` has the
+// keys of the clean slates that the user is correcting the account to: only those can get a new correction.
 //
 // On Android, reading and computing happen in another isolate (§7.10). It also tries whether anything would be
 // written, so most runs do nothing on the UI thread.
 Future<MatchRunResult> runMatchingForAccount(FinanceDatabase db, String accountPk,
-    {DateTime? now}) async {
-  bool background = await canReadInBackground(db);
+    {DateTime? now, Set<String> correcting = const {}}) async {
+  // With a clean slate to correct there is something to write, so there is nothing to try out.
+  bool background = correcting.isEmpty && await canReadInBackground(db);
   _MatchPlan? plan = await runReads(db, _planJob(accountPk, now, tryRest: background));
   if (plan == null) return const MatchRunResult(writes: 0, changedExternals: {});
   Map<String, MatchOutcome> changed = plan.changed;
@@ -663,8 +666,9 @@ Future<MatchRunResult> runMatchingForAccount(FinanceDatabase db, String accountP
       plan.account,
       correctsSlates: plan.correctsSlates,
       links: changed.isEmpty ? plan.balances.linkState : null,
-      balances: changed.isEmpty ? plan.balances : null,
+      balances: changed.isEmpty && correcting.isEmpty ? plan.balances : null,
       now: now,
+      correcting: correcting,
     );
   }
   return MatchRunResult(writes: changed.length + followed, changedExternals: changed.keys.toSet());

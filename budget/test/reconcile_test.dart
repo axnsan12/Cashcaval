@@ -172,7 +172,7 @@ void main() {
       expect([for (BalanceCandidate b in c.explanations.single) b.transactionKey ?? b.entryKey], ["t:extra"]);
     });
 
-    test('is nothing when both sides agreed before it, or with a clean slate that has a balance', () {
+    test('is nothing when both sides agreed before it, and with a clean slate what is off there', () {
       BalanceCheck agreed = check(cashcaval: [k("extra", -7.5, dec(5))]);
       expect([agreed.earlier, agreed.anchor == null], [null, false]);
       expect([for (BalanceCandidate b in agreed.explanations.single) b.entryKey], ["t:extra"]);
@@ -184,7 +184,8 @@ void main() {
         enteredByUser: true,
         cleanSlate: true,
       );
-      expect(check(before: -150, slate: slate).earlier, null);
+      EarlierDifference? off = check(before: -150, slate: slate).earlier;
+      expect([off?.slate, off?.amount, off?.bank], ["slate", 50, -100]);
       // One without a balance hides the older transactions, and what they are off by stays.
       BalanceCheck c = check(before: -150, slate: startOn(dec(1)));
       expect([c.earlier?.amount, c.earlier?.bank], [50, -100]);

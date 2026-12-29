@@ -50,7 +50,7 @@ void main() {
     ]);
     await f.cashcaval("groceries", "Freshmart", -70, dec(5));
     await f.cashcaval("later", "Freshmart", -70, dec(12));
-    await f.run();
+    await f.run(correcting: {older, newest});
   });
   tearDown(() => f.db.close());
 
@@ -123,7 +123,7 @@ void main() {
     await f.db.externalAccountsDao.deleteSlate(newest);
     await f.run();
     newest = await setSlate(417.50, dec(10, 9));
-    await f.run();
+    await f.run(correcting: {newest});
     await (f.db.update(f.db.externalMatches)
           ..where((m) => m.kind.equalsValue(ExternalMatchKind.autoLinked)))
         .write(ExternalMatchesCompanion(dateTimeModified: Value(DateTime(2026, 1, 1))));
@@ -140,7 +140,7 @@ void main() {
       await f.notify([MatchingFixture.row(dec(7), -70, "FRESHMART OTHER")]);
       await f.run();
       newest = await setSlate(277.50, dec(18, 9));
-      await f.run();
+      await f.run(correcting: {newest});
       Transaction t = (await f.db.tryGetTransactionFromPk("groceries"))!;
       await f.db.createOrUpdateTransaction(t.copyWith(dateCreated: dec(moved)), originalTransaction: t);
       await f.run();

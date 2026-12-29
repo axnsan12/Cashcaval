@@ -4,8 +4,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/aiReconcileDiagnostics.dart' show reconcileAttempts;
 import 'package:budget/struct/external/aiSuggestionStore.dart' show aiSuggestionStore;
-import 'package:budget/struct/external/cleanSlates.dart' show removeSlate;
-import 'package:budget/struct/external/reconcile.dart' show defaultOffsetAppliesTo, loadBalanceCheck;
+import 'package:budget/struct/external/reconcile.dart' show defaultOffsetAppliesTo;
 import 'package:budget/struct/external/slateKeys.dart';
 import 'package:budget/struct/external/statementPasswords.dart' show statementPasswords;
 import 'package:drift/drift.dart';
@@ -709,16 +708,15 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
     return pk;
   }
 
-  // Deletes a clean slate and its balance correction, each with a delete log. With `keepCorrection`, the caller deletes
-  // the correction.
-  Future<void> deleteSlate(String balancePk, {bool keepCorrection = false}) => transaction(() async {
+  // Deletes a clean slate and its balance correction, each with a delete log.
+  Future<void> deleteSlate(String balancePk) => transaction(() async {
         await _deleteBalance(balancePk);
-        if (!keepCorrection) await db.deleteTransaction(correctionKey(balancePk), keepSlate: true);
+        await db.deleteTransaction(correctionKey(balancePk));
       });
 
   // Turns a clean slate into an ordinary balance of the user's, of the same type and amount, and deletes its
-  // balance correction. With `keepCorrection`, the caller deletes the correction.
-  Future<void> slateToBalance(String balancePk, {bool keepCorrection = false}) => transaction(() async {
+  // balance correction.
+  Future<void> slateToBalance(String balancePk) => transaction(() async {
         await (update(externalBalances)..where((b) => b.externalBalancePk.equals(balancePk))).write(
           ExternalBalancesCompanion(
             cleanSlate: const Value(false),
@@ -726,7 +724,7 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
             dateTimeModified: Value(DateTime.now()),
           ),
         );
-        if (!keepCorrection) await db.deleteTransaction(correctionKey(balancePk), keepSlate: true);
+        await db.deleteTransaction(correctionKey(balancePk));
       });
 
   // Marks a clean slate as one whose user doesn't want to review what lies before it, or takes the mark off.
@@ -737,23 +735,6 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
           dateTimeModified: Value(DateTime.now()),
         ),
       );
-
-  // Removes the clean slates whose balance corrections are among `transactionPks`, before the caller deletes those. A
-  // clean slate and its correction belong together, whichever of them the user deletes. Its balance stays, as when the
-  // user removes the clean slate itself.
-  Future<void> removeSlatesOfCorrections(Iterable<String> transactionPks) async {
-    for (String pk in transactionPks.where(isSlateCorrection)) {
-      String key = slateOfCorrection(pk);
-      ExternalBalance? slate = await getBalance(key);
-      if (slate == null || !slate.cleanSlate) continue;
-      ExternalAccount? account = await getAccount(slate.externalAccountFk);
-      if (account == null) {
-        await _deleteBalance(key);
-      } else {
-        await removeSlate(db, await loadBalanceCheck(db, account), key, keepCorrection: true);
-      }
-    }
-  }
 
   Future<void> _deleteBalance(String balancePk) async {
     await db.createDeleteLog(DeleteLogType.ExternalBalance, balancePk);
