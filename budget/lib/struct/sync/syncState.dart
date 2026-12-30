@@ -60,6 +60,7 @@ class SyncState {
     Map<String, List<String>>? merged,
     Map<String, SyncedDevice>? devices,
     Set<String>? formerDevices,
+    this.formerMerged = false,
   })  : device = device ?? _newDeviceKey(),
         written = written ?? [],
         merged = merged ?? {},
@@ -83,6 +84,9 @@ class SyncState {
   // Keys that this installation had before. Their files are merged like those of another device, and deleted once this
   // one has written a file.
   Set<String> formerDevices;
+  // Whether this database holds changes from a file under a former key that no file of this device holds yet. They came
+  // through a merge, so no row says that they are unsent.
+  bool formerMerged;
 
   static const int _keptNames = 6;
 
@@ -111,6 +115,7 @@ class SyncState {
         "merged": merged,
         "devices": {for (var MapEntry(:key, :value) in devices.entries) key: value.toJson()},
         "formerDevices": formerDevices.toList(),
+        "formerMerged": formerMerged,
       };
 
   static SyncState fromJson(Map<String, dynamic> json) => SyncState(
@@ -127,5 +132,6 @@ class SyncState {
             key: SyncedDevice.fromJson(value),
         },
         formerDevices: Set<String>.from(json["formerDevices"]),
+        formerMerged: json["formerMerged"] == true,
       );
 }

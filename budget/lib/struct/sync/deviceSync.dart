@@ -143,9 +143,10 @@ class _Run {
   final Map<String, List<SyncFileName>> _files = {};
   int? _clockError;
   int _appliedChanges = 0;
-  bool _mergedFormerDevice = false;
   // The first error of the storage while it read a file.
   Object? _readError;
+  // The devices whose newest file this sync couldn't read or merge as a whole.
+  final Set<String> _unfinished = {};
   String? _settingsJSON;
   DateTime? _settingsFrom;
 
@@ -204,7 +205,8 @@ class _Run {
         if (_readError != null) throw _readError!;
         SyncedDevice? device = state.devices[removeDevice];
         if (_isNewer(device)) throw NewerDeviceException();
-        if (device?.unreadable == true && !removeUnreadable) throw UnreadableDeviceException();
+        bool unread = device?.unreadable == true || _unfinished.contains(removeDevice);
+        if (unread && !removeUnreadable) throw UnreadableDeviceException();
       }
       if (sync.takeSettings != null && _settingsJSON != null) await sync.takeSettings!(_settingsJSON!);
 
@@ -228,7 +230,7 @@ class _Run {
           !state.delivered ||
           !ownFiles.contains(state.written.last) ||
           goneDevices.any(state.merged.containsKey) ||
-          _mergedFormerDevice ||
+          state.formerMerged ||
           removeDevice != null ||
           mergedShared != null ||
           await hasUnsentVersions(local);
@@ -239,7 +241,7 @@ class _Run {
       goneDevices.forEach(_forget);
       for (String device in {...state.formerDevices}) {
         SyncedDevice? known = state.devices[device];
-        if (_isNewer(known) || known?.unreadable == true) continue;
+        if (_isNewer(known) || known?.unreadable == true || _unfinished.contains(device)) continue;
         try {
           await _deleteFiles(device);
         } catch (e) {
@@ -336,6 +338,11 @@ class _Run {
     for (SyncFileName file in _filesOf(device)) {
       if (known.contains(file.toString())) newestMerged = max(newestMerged, file.number);
     }
+    // A file holds everything of the ones before it, so an older one that can't be read is no loss.
+    void unfinished(SyncFileName file) {
+      if (file.number >= newestMerged) _unfinished.add(device);
+    }
+
     for (SyncFileName file in _filesOf(device)) {
       if (!former && file.number < newestMerged) break;
       String name = file.toString();
@@ -352,6 +359,7 @@ class _Run {
       } catch (e) {
         print("Error downloading the sync file $name: " + e.toString());
         _readError ??= e;
+        unfinished(file);
         return;
       }
       bool newest = file == _filesOf(device).first;
@@ -372,22 +380,28 @@ class _Run {
       if (content == null) {
         print("Skipped the sync file $name, which isn't complete");
         show(null, 0, unreadable: true);
+        unfinished(file);
         continue;
       }
       var (Uint8List database, SyncFileWriter writer) = content;
       int schemaVersion = database.length < 100 ? 0 : databaseFileVersion(database);
       if (databaseFileProblem(database) != null) {
         show(writer, schemaVersion, unreadable: schemaVersion <= schemaVersionGlobal);
+        unfinished(file);
         continue;
       }
       try {
-        if (!await _merge(database, writtenAt: writer.writtenAt)) return;
+        if (!await _merge(database, writtenAt: writer.writtenAt)) {
+          unfinished(file);
+          return;
+        }
       } on SyncCancelledException {
         rethrow;
       } catch (e, stackTrace) {
         print("Error merging the sync file $name: " + e.toString());
         print(stackTrace);
         show(writer, schemaVersion, unreadable: true);
+        unfinished(file);
         continue;
       }
       show(writer, schemaVersion);
@@ -397,7 +411,7 @@ class _Run {
         name,
       ];
       newestMerged = max(newestMerged, file.number);
-      if (former) _mergedFormerDevice = true;
+      if (former) state.formerMerged = true;
       await _save();
     }
   }
@@ -425,6 +439,7 @@ class _Run {
     await _save();
     await storage.write(name, bytes);
     state.delivered = true;
+    state.formerMerged = false;
     await markVersionsSent(local, sent);
     state.devices[state.device] = SyncedDevice(
       name: sync.deviceName,

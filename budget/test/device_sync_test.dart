@@ -342,6 +342,79 @@ void main() {
     expect(b.state.devices.keys, isNot(contains(oldKey)));
   });
 
+  // The files under the old key can hold changes that nothing else holds.
+  group("a file from before a restore stays until", () {
+    // A device whose database lost what its files hold, as with a backup from before them.
+    Future<Device> restored({int files = 1}) async {
+      Device a = device("a");
+      for (int i = 1; i <= files; i++) {
+        await a.addTransaction("t$i", at(i));
+        await a.sync(bed.remote);
+      }
+      a.changeState((state) => state.startNewDevice(sameData: false));
+      await a.db.customStatement("DELETE FROM transactions");
+      await a.db.customStatement("DELETE FROM row_versions");
+      await a.addTransaction("new", at(9));
+      return a;
+    }
+
+    Future<void> failDownload(Device a) => expectLater(
+          a.sync(bed.remote, wrap: (storage) => SteppedStorage(storage, (step) async {
+                if (step == 2) throw "the server failed";
+              })),
+          throwsA("the server failed"),
+        );
+
+    test("it is merged", () async {
+      Device a = await restored();
+      String old = bed.remote.names.single;
+      await failDownload(a);
+      expect(bed.remote.numbersOf([a]), {"a": [1]});
+      expect(bed.remote.names, contains(old));
+      await a.sync(bed.remote);
+      expect(await a.transactionNames(), {"t1": "t1", "new": "new"});
+      expect(bed.remote.names, isNot(contains(old)));
+    });
+
+    // What came from the file isn't unsent, so only the state of the sync knows about it.
+    test("a file under the new key holds its changes too", () async {
+      Device a = await restored();
+      String old = bed.remote.names.single;
+      await failDownload(a);
+      await expectLater(
+          a.sync(bed.remote, beforeSnapshot: () async => throw SyncStopped()), throwsA(isA<SyncStopped>()));
+      expect(await a.transactionNames(), {"t1": "t1", "new": "new"});
+      expect(bed.remote.names, contains(old));
+      expect((await a.sync(bed.remote)).uploaded, isTrue);
+      expect(bed.remote.names, isNot(contains(old)));
+      expect((await a.sync(bed.remote)).uploaded, isFalse);
+      Device b = device("b");
+      await b.sync(bed.remote);
+      expect(await b.transactionNames(), {"t1": "t1", "new": "new"});
+    });
+
+    // A file holds everything of the ones before it. Half of the older one can stay from an upload that broke off.
+    for (bool newest in [true, false]) {
+      test(newest ? "it is whole" : "a newer one is merged, when only half of it is there", () async {
+        Device a = await restored(files: 2);
+        List<String> old = bed.remote.names.toList();
+        String half = newest ? old.last : old.first;
+        Uint8List bytes = bed.remote.files[half]!;
+        bed.remote.files[half] = Uint8List.sublistView(bytes, 0, bytes.length ~/ 2);
+        await a.sync(bed.remote);
+        if (newest) {
+          expect(await a.transactionNames(), {"t1": "t1", "new": "new"});
+          expect(bed.remote.names, contains(half));
+          bed.remote.files[half] = bytes;
+          await a.sync(bed.remote);
+        }
+        expect(await a.transactionNames(), {"t1": "t1", "t2": "t2", "new": "new"});
+        expect(bed.remote.names.toSet().intersection(old.toSet()), isEmpty);
+        expect(a.state.formerDevices, isEmpty);
+      });
+    }
+  });
+
   test("two phones with the same copied data both keep their changes", () async {
     Device a = device("a");
     await a.addTransaction("t1", at(1));
