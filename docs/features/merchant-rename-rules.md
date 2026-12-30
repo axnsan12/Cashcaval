@@ -40,6 +40,7 @@ typed.
 7. A CSV import can use the same rules.
 8. Old transactions keep their titles unless the user asks. When they do, they see which ones change
    first, and they can still ask long after creating the rule.
+9. A user names a line of a scanned receipt "Milk" once, and later scans show "Milk" for the same printed name.
 
 ---
 
@@ -301,6 +302,20 @@ Only raw-looking titles (§6.4, step 7) ever appear, whether a bank row links to
 not. "Zipride*trip" from Cashew's notification parsing qualifies; "ZipRide to the airport" does not.
 Titles the user wrote are never touched.
 
+### 4.10 Item rename rules (RR-13, RR-14)
+
+An item rename rule is the user's own name for a line of a scanned receipt. It comes from the review of a scan
+([composite-transactions.md](composite-transactions.md), "The names of the lines"), without a question: renaming a line
+makes one, another name replaces it, and the printed name again removes it.
+
+Settings → Tools and extras → Receipt Items (RR-13) is a page of its own beside the merchant rules, because a user
+can have hundreds of these names. Each row shows the printed name, an arrow and the user's name, with a chip for the
+category if any, by the user's names. A search looks through both names. The page has no "+", since a rule needs the
+exact text that a receipt printed.
+
+A tap opens a sheet (RR-14) with the name, the category, which can be removed, "Delete" and "Save". The printed name can't be changed.
+Deleting asks first, and items that are saved already keep their names.
+
 ---
 
 ## 5. Data model
@@ -350,6 +365,12 @@ class MerchantRenameRules extends Table {
 - **Receipts** are the third bit of `appliesTo`, and it is set when the rule leaves them out. A rule that was stored
   with the default, 3, applies to receipts too, and a rule for receipts alone is 0. An older version of Cashcaval ignores
   the bit and applies such a rule to nothing.
+- **Item rename rules** (§6.9) are rows of this table too, marked by the fourth bit of `appliesTo`
+  (`renameRuleIsForItems`). `pattern` holds the printed name and is no pattern. Such a row leaves out all three
+  targets and is stored turned off, because a version of Cashcaval that doesn't know the bit takes it for a merchant
+  rule: it applies and compares rules that are on, so it lists the row under "Off and declined". There, the row also
+  counts among the rename rules of every shadow account, and the rule editor suggests its name and category.
+  `getRules` and `watchRules` leave these rows out, and `getItemRules` and `watchItemRules` return them.
 - **No hit counters.** Counting hits would make machine code write a row the user edits, and sync
   could then drop the user's edit (external plan §6.1, principle 2). "Matches N" is computed when the
   list or the editor opens.
@@ -544,6 +565,7 @@ rules in that conflict.
 | CSV import of Cashcaval transactions | Title column → rule name, when the switch is on. A category column wins over the rule's category | On import |
 | Past Cashcaval transactions | Raw-looking titles (§6.4, step 7) → rule name, and the rule's category when it has one | When the user confirms RR-12 |
 | Scanned receipts | The shop's name → rule name, which becomes the title of a new transaction ([composite-transactions.md](composite-transactions.md), "The shop's name") | When the scan is read |
+| Lines of scanned receipts | Never. Item rename rules (§6.9) name them | — |
 | Titles typed by the user | Never | — |
 
 Wherever a rule's category applies, it wins over associated titles; a rule without a category leaves
@@ -649,6 +671,27 @@ wherever both match.
 **Example 6: a lost character.** A row arrives as `Caf? Luna` with key `CAF? LUNA`. The rule
 `CAFE LUNA*` matches, because the `?` in the key stands for the `E`. The display name is "Café Luna".
 
+### 6.9 Item rename rules
+
+`struct/itemRenameRules.dart` compares a printed name as a whole, without case and extra spaces (`itemRuleKey`). There
+are no wildcards, and nothing of the normalising of §6.1: a `*` is a character like any other, and "MILK 1L" and "MILK
+2L" are two items. A printed text needs two letters for a rule (`canNameItem`), because "1" or "A" can stand for
+anything. A line that the scan read a little differently keeps its printed name, which is better than a
+wrong name: a pattern learned from one item easily matches a part of a word in another.
+
+A rule holds for every shop, also for a text as general as "DEPT 1". It can carry a category: the one that the user
+picked for the line, in the review or on RR-14. The review then learns no associated title for the printed name (§3).
+When a rule without a category names a line, the associated titles choose, first by the printed name, then by the
+user's name.
+
+A discount takes only the name from its rule, since shops print the same text for discounts on any item. Its category
+stays the one of the lines it belongs to, and one that the user picks for it in the review becomes an associated
+title, as without a rule.
+
+Two devices that name the same printed name before they sync leave two rows. The one changed last counts. Changing the
+rule deletes the other one, and deleting removes both. A category that is archived or gone counts as none. Merging two
+categories moves item rules too.
+
 ---
 
 ## 7. Code and tests
@@ -663,6 +706,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | R4 Learning from edits | `widgets/renameRulePrompt.dart`, `struct/renameRulePromptStore.dart` | `test/rename_rule_prompt_test.dart` |
 | R5 CSV import and display names | `struct/csvRenameRules.dart`, `widgets/importCSVRenameRules.dart`, `struct/external/merge.dart` | `test/csv_rename_rules_test.dart`, `test/rename_rule_service_test.dart` |
 | R6 Suggestions from history | `pages/renameRules/historySuggestionsPage.dart`, `struct/renameRules.dart` | `test/rename_history_test.dart` |
+| R7 Item rename rules | `struct/itemRenameRules.dart`, `pages/renameRules/itemRenameRulesPage.dart`, `pages/receiptReviewPage.dart` | `test/item_rename_rules_test.dart`, `test/item_rename_rules_page_test.dart`, `test/receipt_scan_flow_test.dart` |
 
 ---
 
@@ -706,6 +750,9 @@ AI plays no part in them. It can only suggest a category in a rule's editor ([ai
 7. **One rule editor [R4].** **Decided:** every rename that makes a rule ends in RR-05, with the pattern as words or
    as text. The question of RR-02 holds no fields of its own, so a rule looks and works the same wherever it
    starts.
+8. **Names for receipt items [R7].** **Decided:** only the whole printed name matches. In a test on real receipts,
+   rules with wildcards learned from earlier lines gave too many later lines a wrong name. The names have a settings row
+   and a page of their own, apart from the merchant rules.
 
 ## 11. Out of scope
 

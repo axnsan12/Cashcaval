@@ -14,6 +14,7 @@ import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/ai/geminiClient.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/ai/aiSettings.dart';
+import 'package:budget/struct/itemRenameRules.dart';
 import 'package:budget/struct/logging.dart';
 import 'package:budget/struct/files/fileUploads.dart';
 import 'package:budget/struct/files/namedFile.dart';
@@ -408,6 +409,133 @@ void main() {
     await tester.tap(find.byKey(const ValueKey("receipt-use-items")));
     await settle(tester);
     expect(find.text("FreshMart"), findsWidgets);
+  });
+
+  group('a line that the user renames', () {
+    Future<void> rename(WidgetTester tester, String shown, String name, {String? category}) async {
+      await tester.tap(find.text(shown));
+      await settle(tester);
+      Finder sheet = find.byType(CompositeItemSheet);
+      if (category != null) {
+        await tester.tap(find.byKey(const ValueKey("category-heading")));
+        await settle(tester);
+        await tester.tap(categoryInPicker(category));
+        await settle(tester);
+      }
+      await tester.enterText(
+          find.descendant(of: sheet, matching: find.widgetWithText(TextField, shown)), name);
+      await settle(tester);
+      await tester.tap(find.descendant(of: sheet, matching: find.text("Done")));
+      await settle(tester);
+    }
+
+    Future<void> useItems(WidgetTester tester) async {
+      await tester.tap(find.byKey(const ValueKey("receipt-use-items")));
+      await settle(tester);
+    }
+
+    Future<Map<String, (String, String?)>> stored(WidgetTester tester) async => {
+          for (MerchantRenameRule rule in (await tester.runAsync(() => db.externalAccountsDao.getItemRules()))!)
+            rule.pattern: (rule.displayName, rule.categoryFk),
+        };
+
+    Future<List<String>> titles(WidgetTester tester) async =>
+        [for (var t in (await tester.runAsync(() => db.getAllAssociatedTitles()))!) t.title];
+
+    testWidgets('has its printed name under the own one, and only Use Items remembers it', (tester) async {
+      await seed(tester);
+      await scanWith(tester, [receiptAnswer()]);
+      await rename(tester, "MILK 1.5% 1L", "Milk");
+      await rename(tester, "DISH SOAP LEMON", "Dish soap", category: "food");
+      expect(tester.getTopLeft(find.text("Milk")).dy, lessThan(tester.getTopLeft(find.text("MILK 1.5% 1L")).dy));
+      expect(await stored(tester), isEmpty);
+
+      await useItems(tester);
+      // The category that the user picked goes with the name, in place of an associated title.
+      expect(await stored(tester), {"MILK 1.5% 1L": ("Milk", null), "DISH SOAP LEMON": ("Dish soap", "food")});
+      expect(await titles(tester), isEmpty);
+    });
+
+    testWidgets('has its name in the next scan, can take another one, and forgets it with the printed one',
+        (tester) async {
+      await seed(tester);
+      await tester.runAsync(() async {
+        for ((String, String) rule in [
+          ("MILK 1.5% 1L", "Milk"),
+          ("CHEESE 250G", "Cheese"),
+          ("DISH SOAP LEMON", "Dish soap"),
+        ]) {
+          await saveItemRenameRule(
+              db, ItemRenameRule(printed: rule.$1, name: rule.$2, categoryPk: "food"));
+        }
+      });
+      await scanWith(tester, [receiptAnswer()]);
+      for (String text in ["Milk", "MILK 1.5% 1L", "Cheese", "CHEESE 250G", "Dish soap", "DISH SOAP LEMON"]) {
+        expect(find.text(text), findsOneWidget, reason: text);
+      }
+      await rename(tester, "Milk", "Low-fat milk");
+      await rename(tester, "Cheese", "CHEESE 250G", category: "home");
+      expect(find.text("CHEESE 250G"), findsOneWidget);
+
+      await useItems(tester);
+      expect(await stored(tester), {"MILK 1.5% 1L": ("Low-fat milk", "food"), "DISH SOAP LEMON": ("Dish soap", "food")});
+      // With the printed name again, the picked category is learned as for any other line.
+      expect(await titles(tester), ["CHEESE 250G"]);
+    });
+
+    testWidgets('keeps its rule untouched when a receipt prints exactly the own name', (tester) async {
+      await seed(tester);
+      await tester.runAsync(() => saveItemRenameRule(
+          db, const ItemRenameRule(printed: "PAPER TWL 2R", name: "Paper twl 2R", categoryPk: "home")));
+      Map<String, Object?> receipt = receiptAnswer();
+      ((receipt["lines"] as List)[4] as Map)["text"] = "Paper twl 2R";
+      await scanWith(tester, [receipt]);
+      expect(find.text("Paper twl 2R"), findsOneWidget);
+      await useItems(tester);
+      expect(await stored(tester), {"PAPER TWL 2R": ("Paper twl 2R", "home")});
+    });
+
+    testWidgets('and that is printed twice keeps the category that one of the two got', (tester) async {
+      await seed(tester);
+      Map<String, Object?> receipt = receiptAnswer(total: 91.10);
+      (receipt["lines"] as List).insert(4, line("DISH SOAP LEMON", 6.90, category: "c2"));
+      await scanWith(tester, [receipt]);
+      for (String? category in ["food", null]) {
+        // The renamed line keeps its printed name in small text, so the second line stays the last one.
+        Finder printed = find.text("DISH SOAP LEMON");
+        expect(printed, findsNWidgets(2));
+        await tester.tap(category == null ? printed.last : printed.first);
+        await settle(tester);
+        Finder sheet = find.byType(CompositeItemSheet);
+        if (category != null) {
+          await tester.tap(find.byKey(const ValueKey("category-heading")));
+          await settle(tester);
+          await tester.tap(categoryInPicker(category));
+          await settle(tester);
+        }
+        await tester.enterText(
+            find.descendant(of: sheet, matching: find.widgetWithText(TextField, "DISH SOAP LEMON")), "Dish soap");
+        await settle(tester);
+        await tester.tap(find.descendant(of: sheet, matching: find.text("Done")));
+        await settle(tester);
+      }
+      await useItems(tester);
+      expect(await stored(tester), {"DISH SOAP LEMON": ("Dish soap", "food")});
+    });
+
+    testWidgets('keeps its rule when it is deleted from the receipt', (tester) async {
+      await seed(tester);
+      await tester.runAsync(
+          () => saveItemRenameRule(db, const ItemRenameRule(printed: "CHEESE 250G", name: "Cheese")));
+      await scanWith(tester, [receiptAnswer()]);
+      await rename(tester, "Cheese", "CHEESE 250G");
+      await tester.tap(find.text("CHEESE 250G"));
+      await settle(tester);
+      await tester.tap(find.text("Delete Item"));
+      await settle(tester);
+      await useItems(tester);
+      expect(await stored(tester), {"CHEESE 250G": ("Cheese", null)});
+    });
   });
 
   group('a receipt whose transaction exists', () {

@@ -1026,12 +1026,24 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
 
   // Rename rules
 
+  Expression<bool> _isForItems($MerchantRenameRulesTable r) =>
+      r.appliesTo.bitwiseAnd(const Constant(renameRuleIsForItems)).equals(renameRuleIsForItems);
+
+  // The rules for merchants. The item rename rules share their table and have their own queries below.
   Stream<List<MerchantRenameRule>> watchRules() => _rules().watch();
 
   Future<List<MerchantRenameRule>> getRules() => _rules().get();
 
   SimpleSelectStatement<$MerchantRenameRulesTable, MerchantRenameRule> _rules() =>
-      select(merchantRenameRules)..orderBy([(r) => OrderingTerm.asc(r.dateCreated)]);
+      select(merchantRenameRules)
+        ..where((r) => _isForItems(r).not())
+        ..orderBy([(r) => OrderingTerm.asc(r.dateCreated)]);
+
+  Stream<List<MerchantRenameRule>> watchItemRules() =>
+      (select(merchantRenameRules)..where(_isForItems)).watch();
+
+  Future<List<MerchantRenameRule>> getItemRules() =>
+      (select(merchantRenameRules)..where(_isForItems)).get();
 
   Future<List<MerchantRenameRule>> accountRules(String accountPk) =>
       (select(merchantRenameRules)..where((r) => r.externalAccountFk.equals(accountPk))).get();

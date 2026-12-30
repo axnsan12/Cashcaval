@@ -2042,6 +2042,11 @@
   "rename-rules-title": "Reguli de redenumire a comercianților",
   "rename-rules-page-title": "Reguli de redenumire",
   "rename-rules-settings-description": "Dă textului de comerciant de la bancă numele pe care le folosești",
+  "item-rename-rules-title": "Articole de pe bonuri",
+  "item-rename-rules-settings-description": "Dă articolelor de pe bonuri numele pe care le folosești",
+  "item-rename-rules-search": "Caută articole",
+  "item-rename-rules-none": "Nicio regulă încă. Redenumește o linie de pe un bon scanat ca să adaugi una.",
+  "item-rename-rule-delete-description": "Următoarea scanare arată numele de pe bon. Articolele salvate își păstrează numele.",
   "rename-rules-search": "Caută tipare, nume, comercianți",
   "rename-rules-rules": "Reguli",
   "rename-rules-off-and-declined": "Oprite și refuzate ({})",
@@ -3486,6 +3491,7 @@
   "search-words-activity-log": "istoric, șterse, restaurare, anulare, coș",
   "search-words-external-accounts": "conturi externe, bancă, open banking, sincronizare, reconciliere",
   "search-words-rename-rules": "magazin, beneficiar, curățare nume",
+  "search-words-item-rename-rules": "produs, cumpărături, linie de bon, curățare nume",
   "search-words-lock": "amprentă, față, PIN, parolă, securitate, blocarea aplicației, confidențialitate",
   "search-words-haptics": "vibrare, vibrație",
   "search-words-home-page": "ecran principal, acasă, secțiuni, ordine",
@@ -4141,5 +4147,7 @@
   "diagnostics-saved-plain": "Salvat în {}.",
   "diagnostics-outcome-note-plain": "Oricine primește acest fișier poate citi tot ce conține, deci șterge-l când nu mai ai nevoie de el.",
   "changelog-plain-diagnostics": "Diagnostice necriptate pentru tine",
-  "changelog-plain-diagnostics-description": "Orice pagină „Trimite dezvoltatorilor” poate salva fișierele ca zip simplu, pe care îl poți deschide. Înlocuiește exporturile JSON ale scanărilor de aplicații și ale notificărilor."
+  "changelog-plain-diagnostics-description": "Orice pagină „Trimite dezvoltatorilor” poate salva fișierele ca zip simplu, pe care îl poți deschide. Înlocuiește exporturile JSON ale scanărilor de aplicații și ale notificărilor.",
+  "changelog-item-rules": "Numele tale pentru articolele de pe bonuri",
+  "changelog-item-rules-description": "Redenumește o linie de pe un bon scanat, iar scanările următoare îi arată numele tău. Le găsești în Setări › Articole de pe bonuri."
 }

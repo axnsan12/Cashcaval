@@ -147,10 +147,16 @@ Future<RenameRuleScreenData> _renameRuleScreenData(ReadSession session) async {
 String? renameRuleCategoryName(
   RenameRule rule,
   Map<String, TransactionCategory> categories,
+) => categoryPathName(rule.categoryFk, rule.subCategoryFk, categories);
+
+String? categoryPathName(
+  String? categoryPk,
+  String? subCategoryPk,
+  Map<String, TransactionCategory> categories,
 ) {
-  TransactionCategory? category = categories[rule.categoryFk];
+  TransactionCategory? category = categories[categoryPk];
   if (category == null) return null;
-  TransactionCategory? sub = categories[rule.subCategoryFk];
+  TransactionCategory? sub = categories[subCategoryPk];
   return sub == null ? category.name : category.name + " › " + sub.name;
 }
 

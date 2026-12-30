@@ -13,6 +13,7 @@ import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/diagnostics/diagnosticsBundle.dart';
 import 'package:budget/struct/diagnostics/diagnosticsDelivery.dart';
 import 'package:budget/struct/diagnostics/diagnosticsEnvelope.dart';
+import 'package:budget/struct/itemRenameRules.dart';
 import 'package:budget/struct/receiptDiagnostics.dart';
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/receiptScan.dart';
@@ -450,6 +451,32 @@ void main() {
       expect(delivery.sent, hasLength(1));
       await tap(tester, find.byKey(const ValueKey("diagnostics-done")));
       expect(find.byType(ReceiptReviewPage), findsOneWidget);
+    });
+
+    testWidgets('tells a name that an item rename rule gave from the printed one and from a typed one', (tester) async {
+      await openScan(tester);
+      await dbRun(tester, () async {
+        await saveItemRenameRule(db, const ItemRenameRule(printed: "MILK 1L", name: "Milk", categoryPk: "home"));
+        await saveItemRenameRule(db, const ItemRenameRule(printed: "LAMP OIL", name: "Oil"));
+      });
+      await send(tester);
+      await tap(tester, find.text("Oil"));
+      await tester.enterText(
+          find.descendant(of: find.byType(CompositeItemSheet), matching: find.widgetWithText(TextField, "Oil")),
+          "Lamp oil");
+      await settle(tester);
+      await tap(tester, find.descendant(of: find.byType(CompositeItemSheet), matching: find.text("Done")));
+
+      DiagnosticsBundle bundle = await openDiagnostics(tester);
+      expect(_json(bundle, "preview.json")["lines"][0]["text"], "MILK 1L");
+      Map<String, Map> items = itemsOf(bundle);
+      Map milk = items["Milk"]!;
+      expect((milk["nameFrom"], milk["categoryFrom"]), ("itemRule", "itemRule"));
+      expect(milk.keys, isNot(contains("beforeChange")));
+      Map oil = items["Lamp oil"]!;
+      expect(oil.keys, isNot(contains("nameFrom")));
+      expect((oil["beforeChange"]["name"], oil["beforeChange"]["nameFrom"]), ("Oil", "itemRule"));
+      expect(items["CHEESE 250G"]!.keys, isNot(contains("nameFrom")));
     });
 
     testWidgets("says what the user changed, without the text of a note", (tester) async {

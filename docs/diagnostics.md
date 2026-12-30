@@ -70,7 +70,7 @@ the Ask AI sheet when the scan failed:
 | `report.json` | Environment, the photos' sizes, whether the category names were shared, whether the items add up, and one stage per request with its model, its time and its error |
 | `receipt-1.jpg` … | The photos or the PDF as the model got them |
 | `requests.json` | Every request of the scan in order, also the failed ones: the instructions, the data parts, the schema, the model and its settings, the raw answer, why it ended and the error. The photos are named, not repeated. A second look at the receipt ([the sum check](features/composite-transactions.md#the-sum-check)) also has the first answer and the message that went with it, and one that ran out of time has the error `tooSlow` |
-| `preview.json` | Which request's answer the review shows, the lines as the app read them, the ones it left out as repeated, and the items: amounts, discounts, categories and where each came from, the total and the difference. A changed item also has its values from before |
+| `preview.json` | Which request's answer the review shows, the lines as the app read them, the ones it left out as repeated, and the items: amounts, discounts, categories and where each came from, which names an item rename rule gave, the total and the difference. A changed item also has its values from before |
 
 A failed scan has no review, so its bundle has no `preview.json`. The sheet offers it when the answer holds
 no receipt or can't be read, and when the provider refused the request itself. Errors of the key, the quota

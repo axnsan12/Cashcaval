@@ -81,6 +81,7 @@ void main() {
       "transaction-activity-log",
       "external-accounts",
       "rename-rules-title",
+      "item-rename-rules-title",
     ]);
     expect(find.text("more-options"), findsNothing);
     double top(String text) => tester.getTopLeft(find.text(text)).dy;

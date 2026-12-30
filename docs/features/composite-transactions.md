@@ -483,7 +483,7 @@ Flow:
    - Below the header card, a card can offer a saved transaction that fits the receipt
      (see [A transaction that exists already](#a-transaction-that-exists-already)).
    - A segmented control: "Every line" / "By category" (`receiptScanDetail`). "By category" folds the
-     lines into one item per category, named after the category, and keeps the line texts in the
+     lines into one item per category, named after the category, and keeps the names of the lines in the
      item's note.
    - The lines, each with its suggested category as a chip and, when the receipt prints one, its
      quantity and unit price ("2 × 3.20"). Line names carry only the text ("MILK 1.5% 1L"). A quantity
@@ -494,7 +494,7 @@ Flow:
    - Discount lines merge into the line above by default, with the discount shown under it
      ("Cheese 14.90, discount −2.00"). The saved item keeps the net amount, and its note keeps the
      printed amount and the discount ("14.90 RON, discount −2.00 RON"); a share of a receipt
-     discount taken In the Lines gets the same note. By Category lists each line text in the note
+     discount taken In the Lines gets the same note. By Category lists each line's name in the note
      with its discount in brackets. "Separate Discounts" in the ⋮ menu
      (`receiptScanMergeDiscounts`, default true) turns merging off; a separate discount line is an
      income item in the line's category.
@@ -574,6 +574,14 @@ A receipt prints a shop as "FRESHMART STORES SRL", and scans of one shop can dif
 The review shows that name, and a new transaction takes it as its title. A title that the user typed, and the title of a
 transaction that exists, stay. The category of the rule is the one for lines that nothing else places, unless the
 transaction has a category already.
+
+#### The names of the lines
+
+A line that the user renames in the review keeps its printed name in small text under the new one, to compare it with
+the receipt. "Use Items" remembers the name as an item rename rule
+([merchant-rename-rules.md](merchant-rename-rules.md) §4.10), and the next scan shows it for the same printed name. The
+scan itself doesn't send these names, but Category Suggestions ask about a line by the name that it shows. A second name replaces the first, and the printed name again removes the rule. Deleting a
+line changes no rule. Renaming an item later, on the page of its transaction, makes no rule.
 
 #### A transaction that exists already
 
@@ -678,13 +686,15 @@ user starts a scan. Other links, Google Docs among them, get no icon.
 
 Categories: with "Share Category Names" on (a switch on the Ask AI sheet), the prompt lists the
 user's category names with short keys ("c1: Groceries", "c1.1: Groceries › Fruit"), and the model
-returns a key per line. Each line's category comes from, in order: an associated title equal to the line
-text; the model's key; an associated title found inside the line text; and else the transaction's or
+returns a key per line. Each line's category comes from, in order: the item rename rule of the line; an
+associated title equal to the line text, or else to the name that such a rule gives the line; the model's key; an
+associated title found inside the line text; and else the transaction's or
 the last-used category, which the review marks as a guess. With Category Suggestions on, the decision
 model is asked about the lines that are a guess or were hard to read ([ai-categories.md](ai-categories.md),
 CS-11). When the user corrects a line's category in
 review, Cashcaval adds an associated title for that line text (`addAssociatedTitles`), so the next scan gets
-it right without sending names. A correction survives "Keep Discounts as Separate Lines"; other edits
+it right without sending names. For a line with a name of the user's own, the category goes into its item rename rule
+instead. A correction survives "Keep Discounts as Separate Lines"; other edits
 to a line are read again from the scan when that setting changes.
 
 Dates: Gemini doesn't know the current date, so every scan request says which day it is, with the

@@ -2042,6 +2042,11 @@
   "rename-rules-title": "Merchant Rename Rules",
   "rename-rules-page-title": "Rename Rules",
   "rename-rules-settings-description": "Give bank merchant text the names you use",
+  "item-rename-rules-title": "Receipt Items",
+  "item-rename-rules-settings-description": "Give receipt items the names you use",
+  "item-rename-rules-search": "Search items",
+  "item-rename-rules-none": "No rules yet. Rename a line of a scanned receipt to add one.",
+  "item-rename-rule-delete-description": "The next scan shows the printed name. Saved items keep their names.",
   "rename-rules-search": "Search patterns, names, merchants",
   "rename-rules-rules": "Rules",
   "rename-rules-off-and-declined": "Off and Declined ({})",
@@ -3486,6 +3491,7 @@
   "search-words-activity-log": "history, deleted, restore, undo, trash",
   "search-words-external-accounts": "external accounts, bank, open banking, sync, reconcile",
   "search-words-rename-rules": "payee, shop, store, clean up names",
+  "search-words-item-rename-rules": "product, grocery, receipt line, clean up names",
   "search-words-lock": "fingerprint, face, PIN, password, security, app lock, privacy",
   "search-words-haptics": "vibration, touch",
   "search-words-home-page": "dashboard, sections, reorder",
@@ -4141,5 +4147,7 @@
   "diagnostics-saved-plain": "Saved to {}.",
   "diagnostics-outcome-note-plain": "Anyone who gets this file can read everything in it, so delete it when you no longer need it.",
   "changelog-plain-diagnostics": "Unencrypted Diagnostics for You",
-  "changelog-plain-diagnostics-description": "Every “Send to the Developers” page can save its files as a plain zip that you can open. It replaces the JSON exports of app scans and notifications."
+  "changelog-plain-diagnostics-description": "Every “Send to the Developers” page can save its files as a plain zip that you can open. It replaces the JSON exports of app scans and notifications.",
+  "changelog-item-rules": "Your Names for Receipt Items",
+  "changelog-item-rules-description": "Rename a line of a scanned receipt, and later scans show your name for it. Settings › Receipt Items lists these names."
 }

@@ -15,7 +15,7 @@ code comments also call them plans, as in "rename plan §6.1".
 | Transactions in another currency (an amount of their own beside the account's, estimated until the bank books it) | [transaction-currency.md](transaction-currency.md) | 16 screens |
 | External accounts (statements, balance readings, notifications, Enable Banking, app scan, other APIs) | [external-accounts.md](external-accounts.md) | 66 screens |
 | Payments that a refund cancels out (two bank rows linked to each other) | [cancelled-pairs.md](cancelled-pairs.md) | 6 screens |
-| Merchant rename rules | [merchant-rename-rules.md](merchant-rename-rules.md) | 12 screens |
+| Merchant rename rules, and names for the lines of receipts | [merchant-rename-rules.md](merchant-rename-rules.md) | 12 screens |
 | Tags and people (`#` and `@` words in the notes that are the tags and people, a picker for hundreds of them, People, searchable lists behind long chip rows) | [tags-and-people.md](tags-and-people.md) | 43 screens |
 | Budgets that keep past periods (a change counts from the current period on) | [budget-history.md](budget-history.md) | 10 screens |
 | Backup and sync (data settings in synced tables, visible cloud backups, tiered retention, safety snapshots) | [backup-and-sync.md](backup-and-sync.md) | — |

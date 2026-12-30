@@ -158,6 +158,8 @@ Map<String, Object?> receiptPreviewJson({
 }) {
   Map<String, Object?> itemJson(ReceiptItemLine row) => {
         "name": row.item.name,
+        // Left out for the printed name and for one that the user typed in the review.
+        if (row.namedByRule) "nameFrom": ReceiptCategorySource.itemRule.name,
         "amount": row.item.amount,
         "kind": row.item.kind.name,
         "category": categoryName(row.item.categoryPk, row.item.subCategoryPk),

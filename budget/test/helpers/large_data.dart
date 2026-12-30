@@ -26,6 +26,7 @@ class LargeData {
     this.deleted = 1500,
     this.externalRows = 700,
     this.renameRules = 150,
+    this.itemRules = 400,
     this.imports = 60,
     this.balances = 200,
     this.pinned = 80,
@@ -53,6 +54,7 @@ class LargeData {
   /// The number of bank transactions of [externalAccountPk]. Four more accounts have none.
   final int externalRows;
   final int renameRules;
+  final int itemRules;
   final int imports;
   final int balances;
   final int pinned;
@@ -390,6 +392,16 @@ class LargeData {
             displayName: nameOf(i),
             categoryFk: Value("c${i % mainCategories}"),
             origin: RenameRuleOrigin.values.first,
+          ),
+        for (int i = 0; i < itemRules; i++)
+          MerchantRenameRulesCompanion.insert(
+            merchantRenameRulePk: Value("item-rule$i"),
+            pattern: "${nameOf(i).toUpperCase()} ${i}G",
+            displayName: nameOf(i),
+            categoryFk: Value("c${i % mainCategories}"),
+            origin: RenameRuleOrigin.learned,
+            appliesTo: const Value(itemRenameRuleBits),
+            enabled: const Value(false),
           ),
       ]);
     });

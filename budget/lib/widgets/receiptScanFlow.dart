@@ -13,6 +13,7 @@ import 'package:budget/struct/dateFormats.dart';
 import 'package:budget/struct/ai/aiClient.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/ai/aiSettings.dart' show AiFeature;
+import 'package:budget/struct/itemRenameRules.dart';
 import 'package:budget/struct/labels.dart' show UnsavedLabels;
 import 'package:budget/struct/phoneBars.dart';
 import 'package:budget/struct/receiptPhotos.dart';
@@ -198,6 +199,7 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
     if (!context.mounted) return null;
     ReceiptCategoryChoice? fallback = await _fallbackCategory(draft, shop?.category, categories);
     List<ReceiptTitleRule> rules = await _titleRules(categories);
+    ItemRenameRules itemRules = await loadItemRenameRules(database, categories: categories);
     if (!context.mounted) return null;
 
     dynamic review = await pushRoute(
@@ -209,6 +211,7 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
         draft: draft,
         keys: shared ? keys : null,
         rules: rules,
+        itemRules: itemRules,
         fallback: fallback,
         deposits: deposits,
         offerToAttach: !attached,
@@ -231,6 +234,14 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
         account: Provider.of<AllWallets>(context, listen: false).indexedByPk[into.walletPk],
       );
       await _learnTitles(review.learned, categories);
+      await database.transaction(() async {
+        for (MapEntry<String, ItemRenameRule?> entry in review.itemRules.entries) {
+          ItemRenameRule? rule = entry.value;
+          await (rule == null
+              ? deleteItemRenameRule(database, entry.key)
+              : saveItemRenameRule(database, rule));
+        }
+      });
       return ReceiptScanOutcome(
         photos: review.attachPhotos ? photos : const [],
         read: picked.files,

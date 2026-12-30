@@ -23,6 +23,7 @@ import 'package:budget/pages/aiSettingsPage.dart';
 import 'package:budget/pages/homePage/homePageWalletSwitcher.dart';
 import 'package:budget/pages/notificationsPage.dart';
 import 'package:budget/pages/pinnedTransactionsPage.dart';
+import 'package:budget/pages/renameRules/itemRenameRulesPage.dart';
 import 'package:budget/pages/renameRules/renameRulesPage.dart';
 import 'package:budget/pages/settingsPage.dart';
 import 'package:budget/pages/settingsSections.dart';
@@ -306,6 +307,13 @@ List<SettingsPageEntry> settingsTools({
           Icons.drive_file_rename_outline_rounded,
         ),
         page: () => RenameRulesPage(),
+      ),
+      SettingsPageEntry(
+        "item-rename-rules-title",
+        description: "item-rename-rules-settings-description",
+        words: "search-words-item-rename-rules",
+        icon: () => _icon(Icons.receipt_long_outlined, Icons.receipt_long_rounded),
+        page: () => ItemRenameRulesPage(),
       ),
     ];
 

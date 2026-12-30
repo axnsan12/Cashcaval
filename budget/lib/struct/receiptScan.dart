@@ -4,6 +4,7 @@ import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/datedRates.dart' show DatedRates;
 import 'package:budget/struct/depositWords.dart';
+import 'package:budget/struct/itemRenameRules.dart';
 import 'package:budget/struct/labelNotes.dart' show machineWordsOf;
 import 'package:budget/struct/ai/aiPrompts.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
@@ -622,6 +623,8 @@ enum ReceiptCategorySource {
   discountedLine,
   // The user's correction in the review.
   user,
+  // An item rename rule for the printed text.
+  itemRule,
 }
 
 // A line's category, where it comes from, and whether it is only a guess, which the review marks.
@@ -633,15 +636,18 @@ class ResolvedReceiptCategory {
   final bool guessed;
 }
 
-// Returns the category for `line`: the user's own title rule for the exact text first, then the key
-// Gemini chose, then a title rule found inside the text, then `fallback` as a guess.
+// Returns the category for `line`: the user's own title rule for the exact text first, or for `ownName`, the name that an
+// item rename rule gives the line. Then comes the key Gemini chose, then a title rule found inside the text, then
+// `fallback` as a guess.
 ResolvedReceiptCategory resolveReceiptCategory(
   ReceiptLine line, {
+  String? ownName,
   ReceiptCategoryKeys? keys,
   List<ReceiptTitleRule> rules = const [],
   ReceiptCategoryChoice? fallback,
 }) {
-  ReceiptCategoryChoice? exact = categoryFromTitles(line.text, rules);
+  ReceiptCategoryChoice? exact =
+      categoryFromTitles(line.text, rules) ?? (ownName == null ? null : categoryFromTitles(ownName, rules));
   if (exact != null) {
     return ResolvedReceiptCategory(exact, source: ReceiptCategorySource.title);
   }
@@ -668,6 +674,7 @@ class ReceiptItemLine {
     this.grossAmount,
     this.flagged = false,
     this.categorySource,
+    this.namedByRule = false,
   });
 
   final CompositeItemDraft item;
@@ -681,6 +688,8 @@ class ReceiptItemLine {
   final bool flagged;
   // Where the item's category comes from. Null for the item of a folded category.
   final ReceiptCategorySource? categorySource;
+  // Whether an item rename rule gave the item its name.
+  final bool namedByRule;
 }
 
 // Returns what was paid for the receipt that `rows` hold, positive, or null without a printed total.
@@ -734,6 +743,7 @@ ReceiptItemLine _withDiscount(ReceiptItemLine row, double discount, int decimals
     grossAmount: gross,
     flagged: row.flagged || lowConfidence,
     categorySource: row.categorySource,
+    namedByRule: row.namedByRule,
   );
 }
 
@@ -777,7 +787,8 @@ class _ReceiptDiscount {
 // it they take their own category. `categoryOverrides` holds the user's corrections by line index,
 // and `removed` the lines the user deleted. `discountName` names a receipt discount whose printed
 // texts differ. A line that takes a discount keeps its printed amount and the discount in its note,
-// written by `discountNote`.
+// written by `discountNote`. A line that one of `itemRules` names takes its name, and its category unless the user
+// corrected it. A discount takes only the name, because shops print the same text for discounts on any item.
 List<ReceiptItemLine> receiptItemLines(
   ReceiptScanResult result, {
   required ResolvedReceiptCategory Function(ReceiptLine line) categoryFor,
@@ -787,6 +798,7 @@ List<ReceiptItemLine> receiptItemLines(
   ReceiptCategoryChoice? deposits,
   Map<int, ReceiptCategoryChoice> categoryOverrides = const {},
   Set<int> removed = const {},
+  ItemRenameRules itemRules = const ItemRenameRules.none(),
   String discountName = "Discount",
   String Function(double gross, double discount)? discountNote,
 }) {
@@ -818,9 +830,13 @@ List<ReceiptItemLine> receiptItemLines(
     bool isDeposit = line.kind == ReceiptLineKind.deposit ||
         line.kind == ReceiptLineKind.depositRefund;
     ReceiptCategoryChoice? override = categoryOverrides[index];
+    ItemRenameRule? rule = itemRules.of(line.text);
     ResolvedReceiptCategory resolved;
     if (override != null) {
       resolved = ResolvedReceiptCategory(override, source: ReceiptCategorySource.user);
+    } else if (rule?.categoryPk case String categoryPk when line.kind != ReceiptLineKind.discount) {
+      resolved = ResolvedReceiptCategory(ReceiptCategoryChoice(categoryPk, rule!.subCategoryPk),
+          source: ReceiptCategorySource.itemRule);
     } else if (isDeposit && deposits != null) {
       resolved = ResolvedReceiptCategory(deposits, source: ReceiptCategorySource.deposits);
     } else if (line.kind == ReceiptLineKind.discount &&
@@ -835,7 +851,7 @@ List<ReceiptItemLine> receiptItemLines(
     }
     double amount = roundToDecimals(-line.amount, decimals);
     CompositeItemDraft item = CompositeItemDraft(
-      name: line.text,
+      name: rule?.name ?? line.text,
       amount: amount,
       kind: amount > 0 ? CompositeItemKind.income : CompositeItemKind.expense,
       categoryPk: resolved.choice?.categoryPk,
@@ -850,6 +866,7 @@ List<ReceiptItemLine> receiptItemLines(
       sourceText: line.text,
       flagged: line.lowConfidence || resolved.guessed || line.quantityDisagrees,
       categorySource: resolved.source,
+      namedByRule: rule != null,
     ));
   }
   if (pending.isEmpty) return _withDiscountNotes(rows, decimals, discountNote);
@@ -961,7 +978,7 @@ List<ReceiptItemLine> _withDiscountNotes(List<ReceiptItemLine> rows, int decimal
 }
 
 // Folds expense and income rows into one item per category, named `categoryName` of it, in the order
-// each category first appears. The item's note lists the folded line texts, each with its own note
+// each category first appears. The item's note lists the names of the folded lines, each with its own note
 // (a discount) in brackets, and names the tags and people that the user gave the lines. Rows without a category stay as
 // they are.
 List<ReceiptItemLine> foldReceiptLines(
@@ -1029,9 +1046,10 @@ List<ReceiptItemLine> foldReceiptLines(
   return folded;
 }
 
-String _foldedText(ReceiptItemLine row) => row.item.note.isEmpty || row.sourceText.isEmpty
-    ? row.sourceText
-    : "${row.sourceText} (${row.item.note.replaceAll("\n", "; ")})";
+String _foldedText(ReceiptItemLine row) {
+  String name = row.item.name.trim().isEmpty ? row.sourceText : row.item.name.trim();
+  return row.item.note.isEmpty || name.isEmpty ? name : "$name (${row.item.note.replaceAll("\n", "; ")})";
+}
 
 // Returns how many printed lines each folded row stands for, by the row's category.
 Map<ReceiptCategoryChoice, int> foldedLineCounts(List<ReceiptItemLine> rows) {

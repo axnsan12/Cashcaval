@@ -8,6 +8,7 @@ import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/pages/external/shownBalancePage.dart';
 import 'package:budget/pages/external/statementSourcePage.dart';
 import 'package:budget/pages/renameRules/historySuggestionsPage.dart';
+import 'package:budget/pages/renameRules/itemRenameRulesPage.dart';
 import 'package:budget/pages/renameRules/renameRulesPage.dart';
 
 import 'helpers/large_data_harness.dart';
@@ -45,5 +46,6 @@ void main() {
     limits: const ScreenLimits(openQueries: 210),
   );
   largePage("Rename rules", (_) => const RenameRulesPage());
+  largePage("Item rename rules", (_) => const ItemRenameRulesPage());
   largePage("Rename suggestions", (_) => const HistorySuggestionsPage());
 }

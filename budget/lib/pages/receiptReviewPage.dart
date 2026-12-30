@@ -14,6 +14,7 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/ai/categoryQuestion.dart';
 import 'package:budget/struct/ai/categorySuggester.dart';
+import 'package:budget/struct/itemRenameRules.dart';
 import 'package:budget/struct/labels.dart' show LabelHolder;
 import 'package:budget/struct/receiptDiagnostics.dart';
 import 'package:budget/struct/receiptMatch.dart';
@@ -55,6 +56,7 @@ class ReceiptReviewResult {
     required DateTime this.date,
     required this.attachPhotos,
     required this.learned,
+    this.itemRules = const {},
     this.dateFromReceipt = false,
     this.paid,
     this.compressPhotos = false,
@@ -71,6 +73,7 @@ class ReceiptReviewResult {
         attachPhotos = false,
         compressPhotos = false,
         learned = const {},
+        itemRules = const {},
         category = null,
         existing = null;
 
@@ -86,6 +89,9 @@ class ReceiptReviewResult {
   final bool compressPhotos;
   // The categories the user corrected, by the line text as printed. Each becomes an associated title.
   final Map<String, ReceiptCategoryChoice> learned;
+  // The item rename rules for the lines that the user renamed, by itemRuleKey of the printed text. Null for a line that
+  // has its printed name again, whose rule goes.
+  final Map<String, ItemRenameRule?> itemRules;
   // The category the user picked for the whole receipt, or null to take the one that holds most of
   // the items' value.
   final CategoryChoice? category;
@@ -104,6 +110,7 @@ class ReceiptReviewPage extends StatefulWidget {
     required this.draft,
     this.keys,
     this.rules = const [],
+    this.itemRules = const ItemRenameRules.none(),
     this.fallback,
     this.deposits,
     this.offerToAttach = true,
@@ -122,6 +129,8 @@ class ReceiptReviewPage extends StatefulWidget {
   // The category keys the request shared, or null when it shared no names.
   final ReceiptCategoryKeys? keys;
   final List<ReceiptTitleRule> rules;
+  // The user's own names for printed lines.
+  final ItemRenameRules itemRules;
   final ReceiptCategoryChoice? fallback;
   final ReceiptCategoryChoice? deposits;
   // Whether the page offers to attach the photos. False when the scan read them from the transaction's
@@ -269,12 +278,17 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
 
   ResolvedReceiptCategory resolveCategory(ReceiptLine line) =>
       resolveReceiptCategory(line,
-          keys: widget.keys, rules: widget.rules, fallback: widget.fallback);
+          ownName: widget.itemRules.of(line.text)?.name,
+          keys: widget.keys,
+          rules: widget.rules,
+          fallback: widget.fallback);
 
-  bool needsCategory(ReceiptLine line) =>
-      (line.kind == ReceiptLineKind.item || line.kind == ReceiptLineKind.fee) &&
-      categoryFromTitles(line.text, widget.rules) == null &&
-      (line.lowConfidence || resolveCategory(line).guessed);
+  bool needsCategory(ReceiptLine line) {
+    if (line.kind != ReceiptLineKind.item && line.kind != ReceiptLineKind.fee) return false;
+    if (widget.itemRules.of(line.text)?.categoryPk != null) return false;
+    ResolvedReceiptCategory resolved = resolveCategory(line);
+    return resolved.source != ReceiptCategorySource.title && (line.lowConfidence || resolved.guessed);
+  }
 
   // The suggestion that `line` takes its category from while the user hasn't picked one, or null. One that isn't sure
   // is still a better guess than the category of the whole receipt.
@@ -365,6 +379,7 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
         deposits: widget.deposits,
         categoryOverrides: corrected ? categoryOverrides : const {},
         removed: removed,
+        itemRules: widget.itemRules,
         discountName: "receipt-discount".tr(),
         discountNote: (gross, discount) => "line-with-discount".tr(args: [
           noteMoney(wallets, gross),
@@ -384,6 +399,7 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
                   discount: row.discount,
                   grossAmount: row.grossAmount,
                   categorySource: row.categorySource,
+                  namedByRule: row.namedByRule && edited[row.sourceIndex]!.name == row.item.name,
                 ),
       ];
 
@@ -500,14 +516,42 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
 
   void useItems(AllWallets wallets, Map<String, TransactionCategory> categories) {
     List<CompositeItemDraft> items = finalItems(wallets, categories);
-    Map<String, ReceiptCategoryChoice> learned = {
-      for (MapEntry<int, ReceiptCategoryChoice> entry
-          in categoryOverrides.entries)
-        if (entry.key >= 0 &&
-            !removed.contains(entry.key) &&
-            widget.result.lines[entry.key].text.trim().isNotEmpty)
-          widget.result.lines[entry.key].text.trim(): entry.value,
-    };
+    Map<String, ReceiptCategoryChoice> learned = {};
+    Map<String, ItemRenameRule?> itemRules = {};
+    for (var (int i, ReceiptLine line) in widget.result.lines.indexed) {
+      String printed = line.text.trim();
+      if (printed.isEmpty || removed.contains(i)) continue;
+      String key = itemRuleKey(printed);
+      ItemRenameRule? stored = widget.itemRules.of(printed);
+      // A receipt can print one text twice. What the user did to the earlier line then counts before the stored rule.
+      ItemRenameRule? rule = itemRules.containsKey(key) ? itemRules[key] : stored;
+      // A transfer needs no name, so an empty one changes nothing.
+      String typed = edited[i]?.name.trim() ?? "";
+      if (typed.isNotEmpty && typed != (stored?.name ?? printed) && canNameItem(printed)) {
+        rule = typed == printed
+            ? null
+            : ItemRenameRule(
+                printed: printed,
+                name: typed,
+                categoryPk: rule?.categoryPk,
+                subCategoryPk: rule?.subCategoryPk,
+              );
+        itemRules[key] = rule;
+      }
+      ReceiptCategoryChoice? corrected = categoryOverrides[i];
+      if (corrected == null) continue;
+      if (rule == null || line.kind == ReceiptLineKind.discount) {
+        learned[printed] = corrected;
+      } else {
+        // The category goes with the name, so the printed text needs no associated title.
+        itemRules[key] = ItemRenameRule(
+          printed: rule.printed,
+          name: rule.name,
+          categoryPk: corrected.categoryPk,
+          subCategoryPk: corrected.subCategoryPk,
+        );
+      }
+    }
     popRoute(
       context,
       ReceiptReviewResult.useItems(
@@ -518,6 +562,7 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
         attachPhotos: attachPhoto,
         compressPhotos: attachPhoto && compressPhoto,
         learned: learned,
+        itemRules: itemRules,
         category: pickedCategory,
         existing: taken == null ? null : found,
       ),
@@ -1265,6 +1310,20 @@ class _ReviewRow extends StatelessWidget {
                       maxLines: 2,
                     ),
                   ),
+                  // The printed name under the user's own, to compare the line with the receipt.
+                  if (!folded &&
+                      row.sourceIndex >= 0 &&
+                      item.name.trim().isNotEmpty &&
+                      item.name.trim() != row.sourceText.trim())
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(start: 3, top: 1),
+                      child: TextFont(
+                        text: row.sourceText,
+                        fontSize: 12,
+                        maxLines: 2,
+                        textColor: getColor(context, "textLight"),
+                      ),
+                    ),
                   if (meta.isNotEmpty)
                     Padding(
                       padding: const EdgeInsetsDirectional.only(top: 2),

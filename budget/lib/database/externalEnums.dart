@@ -76,3 +76,9 @@ const int renameRuleAppliesToReceipts = 4;
 
 // Turns the stored bits into a set of the three targets, and such a set into the stored bits.
 int renameRuleTargets(int bits) => bits ^ renameRuleAppliesToReceipts;
+
+// The bit of MerchantRenameRules.appliesTo that makes a row an item rename rule (struct/itemRenameRules.dart), whose
+// pattern is the printed name of a receipt line. It names no merchant, so an item rule leaves out every target above and
+// is stored turned off: a version of Cashcaval that doesn't know the bit applies and compares only rules that are on.
+const int renameRuleIsForItems = 8;
+const int itemRenameRuleBits = renameRuleIsForItems | renameRuleAppliesToReceipts;

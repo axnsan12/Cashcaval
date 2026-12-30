@@ -92,6 +92,7 @@ const Set<String> pagesWithoutSettings = {
   "bill-splitter",
   "transaction-activity-log",
   "rename-rules-title",
+  "item-rename-rules-title",
   "accounts",
   "categories",
   "titles",
