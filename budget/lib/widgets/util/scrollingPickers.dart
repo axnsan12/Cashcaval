@@ -32,11 +32,12 @@ Future<DateTime?> showScrollingDatePicker(
   BuildContext context,
   DateTime initialDate, {
   DateTime? firstDate,
+  DateTime? lastDate,
   String? confirmText,
   String? cancelText,
 }) async {
   DateTime minimum = firstDate ?? DateTime(DateTime.now().year - 1000);
-  DateTime maximum = DateTime(DateTime.now().year + 1000);
+  DateTime maximum = lastDate ?? DateTime(DateTime.now().year + 1000);
   DateTime selected = initialDate.isBefore(minimum)
       ? minimum
       : initialDate.isAfter(maximum)

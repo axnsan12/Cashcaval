@@ -146,7 +146,7 @@ class _RecordBalanceSheetState extends State<RecordBalanceSheet> with BalanceFor
   @override
   Future<void> pickDay() async {
     if (isReading) return super.pickDay();
-    DateTime? day = await showCustomDatePicker(context, time);
+    DateTime? day = await showCustomDatePicker(context, time, lastDate: DateTime.now());
     if (day != null && mounted) setTime(slateTimeOn(day));
   }
 

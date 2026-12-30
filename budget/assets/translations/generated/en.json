@@ -4296,5 +4296,6 @@
   "search-words-check-reminder": "due balance, frequency, remind, clock, every two weeks, notification",
   "changelog-balance-checks": "Reminders to Check Balances",
   "changelog-balance-checks-description": "Every two weeks, or as often as you choose, Cashcaval asks whether a shadow account's balance is still right. One page goes through all of them: confirm each amount, or type another one.",
-  "balance-checks-time": "Check Time"
+  "balance-checks-time": "Check Time",
+  "balance-time-in-future": "The time can't be in the future."
 }

@@ -20,7 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers/settle_io.dart' show settleIo;
 import 'helpers/statement_harness.dart';
-import 'helpers/widget_harness.dart' show loadAppFonts;
+import 'helpers/widget_harness.dart' show dismissSnackbars, loadAppFonts;
 
 // The form that Record Balance and Clean Slate share (docs/features/balance-checks.md, BC-04 to BC-06). The account is the
 // card of statement_harness.dart: Cashcaval has −1,000.00 ten days ago and −1,272.10 since five days ago. Data is invented.
@@ -119,6 +119,37 @@ void main() {
       run(tester, () => db.select(db.externalBalances).get());
 
   bool selected(WidgetTester tester, String chip) => tester.widget<ExternalSheetChip>(byKey(chip)).selected;
+
+  for (bool slate in [false, true]) {
+    testWidgets("no day or time in the future can be picked, in ${slate ? "Clean Slate" : "Record Balance"}",
+        (tester) async {
+      DateTime now = DateTime.now();
+      DateTime later = now.add(const Duration(minutes: 2));
+      phoneScreen(tester, width: 360, height: 900);
+      await seed(tester);
+      await (slate ? openSlate(tester) : openRecord(tester));
+      BalanceFormState form =
+          tester.state(find.byType(slate ? CleanSlateSheet : RecordBalanceSheet)) as BalanceFormState;
+      form.pickDay();
+      await settle(tester);
+      DatePickerDialog days = tester.widget(find.byType(DatePickerDialog));
+      expect(DateUtils.dateOnly(days.lastDate), DateUtils.dateOnly(now));
+      Navigator.of(tester.element(find.byType(DatePickerDialog))).pop();
+      await settle(tester);
+
+      // The last minutes of a day have nothing later.
+      if (later.day == now.day) {
+        DateTime before = form.time;
+        form.pickTime();
+        await settle(tester);
+        Navigator.of(tester.element(find.byType(TimePickerDialog))).pop(TimeOfDay.fromDateTime(later));
+        await settle(tester);
+        expect(find.text("The time can't be in the future."), findsOneWidget);
+        expect(form.time, before);
+      }
+      await dismissSnackbars(tester);
+    });
+  }
 
   for (double scale in [1.0, 1.3]) {
     testWidgets("both sheets have the same parts in the same order, at text scale $scale", (tester) async {

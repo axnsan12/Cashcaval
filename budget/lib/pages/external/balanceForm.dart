@@ -9,7 +9,9 @@ import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/balanceCheckCard.dart';
 import 'package:budget/widgets/budgetTransactionTypes.dart' show DashedRoundedBorderPainter;
+import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
+import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -57,6 +59,17 @@ double? parseTypedAmount(String text) {
 DateTime thisMinute() {
   DateTime now = DateTime.now();
   return DateTime(now.year, now.month, now.day, now.hour, now.minute);
+}
+
+// Says that the bank can't have had a balance or a transaction yet at a time that the user picked, and returns whether that
+// time is still to come.
+bool saysFuture(DateTime chosen) {
+  if (!chosen.isAfter(DateTime.now())) return false;
+  openSnackbar(SnackbarMessage(
+    title: "balance-time-in-future".tr(),
+    icon: externalIcon(Icons.schedule_outlined, Icons.schedule_rounded),
+  ));
+  return true;
 }
 
 // What the user has filled in, for a sheet that goes on with it.
@@ -110,7 +123,7 @@ mixin BalanceFormState<T extends StatefulWidget> on State<T> {
   double typedAmount(double value) =>
       !booked && converts && !asShown ? value + shown.offsetAt(time) : value;
 
-  // Sets the time, no later than now.
+  // Sets the time. The pickers offer nothing later than now.
   void setTime(DateTime picked) {
     DateTime now = thisMinute();
     bool sameDay = picked.justDay() == time.justDay();
@@ -126,7 +139,7 @@ mixin BalanceFormState<T extends StatefulWidget> on State<T> {
   void timeChanged({required bool sameDay}) {}
 
   Future<void> pickDay() async {
-    DateTime? picked = await showCustomDatePicker(context, time);
+    DateTime? picked = await showCustomDatePicker(context, time, lastDate: DateTime.now());
     if (picked == null || !mounted || picked.justDay() == time.justDay()) return;
     setTime(picked.justDay() == DateTime.now().justDay() ? thisMinute() : slateEndOf(picked));
   }
@@ -141,7 +154,8 @@ mixin BalanceFormState<T extends StatefulWidget> on State<T> {
       onSkip: today ? null : () => setTime(slateEndOf(time)),
     );
     if (picked == null || !mounted) return;
-    setTime(DateTime(time.year, time.month, time.day, picked.hour, picked.minute));
+    DateTime chosen = DateTime(time.year, time.month, time.day, picked.hour, picked.minute);
+    if (!saysFuture(chosen)) setTime(chosen);
   }
 
   // Opens what the bank's app shows (EA-38). The form keeps what was typed, and reads it as the setting says then.

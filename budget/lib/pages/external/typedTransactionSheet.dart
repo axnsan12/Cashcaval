@@ -282,7 +282,7 @@ class _TypedTransactionSheetState extends State<TypedTransactionSheet> {
 
   // Another day has no time until the user picks one.
   Future<void> pickDate() async {
-    DateTime? picked = await showCustomDatePicker(context, date);
+    DateTime? picked = await showCustomDatePicker(context, date, lastDate: DateTime.now());
     if (picked == null || !mounted || picked.justDay() == date.justDay()) return;
     setDate(picked.justDay(), time: false);
   }
@@ -295,10 +295,8 @@ class _TypedTransactionSheetState extends State<TypedTransactionSheet> {
       onSkip: () => setDate(date.justDay(), time: false),
     );
     if (picked == null || !mounted) return;
-    setDate(
-      DateTime(date.year, date.month, date.day, picked.hour, picked.minute),
-      time: true,
-    );
+    DateTime chosen = DateTime(date.year, date.month, date.day, picked.hour, picked.minute);
+    if (!saysFuture(chosen)) setDate(chosen, time: true);
   }
 
   // Fills the form with what the sources say.

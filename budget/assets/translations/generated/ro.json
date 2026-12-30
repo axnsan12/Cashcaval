@@ -4296,5 +4296,6 @@
   "search-words-check-reminder": "sold scadent, frecvență, amintire, ceas, la două săptămâni, notificare",
   "changelog-balance-checks": "Memento pentru verificarea soldurilor",
   "changelog-balance-checks-description": "La două săptămâni, sau cât de des alegi, Cashcaval întreabă dacă soldul unui cont oglindă e încă bun. O singură pagină trece prin toate: confirmi fiecare sumă sau scrii alta.",
-  "balance-checks-time": "Ora verificării"
+  "balance-checks-time": "Ora verificării",
+  "balance-time-in-future": "Ora nu poate fi în viitor."
 }

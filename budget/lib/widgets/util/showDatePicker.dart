@@ -30,6 +30,7 @@ Future<DateTime?> showCustomDatePicker(
   String? cancelText,
   String? confirmText,
   DateTime? firstDate,
+  DateTime? lastDate,
   DatePickerStyle? style,
 }) async {
   minimizeKeyboard(context);
@@ -39,6 +40,7 @@ Future<DateTime?> showCustomDatePicker(
       context,
       initialDate,
       firstDate: firstDate,
+      lastDate: lastDate,
       confirmText: confirmText,
       cancelText: cancelText,
     );
@@ -49,7 +51,7 @@ Future<DateTime?> showCustomDatePicker(
     initialDate: initialDate,
     initialEntryMode: initialEntryMode,
     firstDate: firstDate ?? DateTime(DateTime.now().year - 1000),
-    lastDate: DateTime(DateTime.now().year + 1000),
+    lastDate: lastDate ?? DateTime(DateTime.now().year + 1000),
     helpText: helpText,
     cancelText: cancelText,
     confirmText: confirmText,
