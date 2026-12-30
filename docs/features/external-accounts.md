@@ -3091,11 +3091,15 @@ its match kind is a suggestion, under Unmatched otherwise.
 The engine computes every match of an account, compares the result with `external_matches`, and
 writes only the rows that changed. Pass 0 keeps earlier automatic links that still hold, so an
 automatic link does not move to another candidate when new transactions arrive. An automatic link
-whose amounts stop agreeing, after the user edits the Cashcaval transaction, drops back to a
-suggestion; a link the user confirmed stays and shows "Amounts differ". Rows the engine no longer
-looks at because they are voided get kind `none`; rows with a decision that settles them keep
-their match, so Matched can still say when they were linked, and so do rows before the clean slate, except for a
-transfer, which the other account's queue would go on showing. The run
+whose amounts stop agreeing, such as after the bank corrected its amount, drops back to a
+suggestion; a link the user confirmed stays and shows "Amounts differ". Saving another amount or day on the page of the
+transaction confirms its automatic links (`keepAutomaticLinks`), also when the user splits or merges it there, updates
+both sides of a transfer, or updates its fees and refunds with it: the page showed the link, and without it the bank
+transaction would wait under Unmatched, where Add makes a duplicate. With another account or the other direction the engine
+decides, and so it does for a transaction that waits to be paid now. Rows the engine no longer looks at because they are
+voided get kind `none`; rows with a decision that settles them keep their match, so Matched can still say when they were
+linked, and so do rows before the clean slate, except for a transfer, which the other account's queue would go on
+showing. The run
 ends with the bank's amounts of payments in another currency
 ([transaction-currency.md](transaction-currency.md#53-settlement)) and the balance corrections of the clean slates
 (§7.9.5).

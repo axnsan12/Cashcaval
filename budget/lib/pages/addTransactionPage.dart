@@ -80,6 +80,7 @@ import 'package:budget/widgets/linkedEdits/linkedPage.dart';
 import 'package:budget/widgets/linkedEdits/pageLinks.dart';
 import 'package:budget/widgets/linkPickerSheet.dart';
 import 'package:budget/widgets/transactionLinksSection.dart';
+import 'package:budget/struct/external/decisions.dart' show keepAutomaticLinks;
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/struct/ai/categoryQuestion.dart';
 import 'package:budget/struct/ai/categorySuggester.dart';
@@ -1061,6 +1062,12 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     Future<Transaction> write() => database.transaction(() async {
           created = await withExistingMain(database, created);
           Transaction saved = await writeMain();
+          for (var (before, after) in [
+            if (widget.transaction != null) (widget.transaction!, saved),
+            ?otherSideSaved,
+          ]) {
+            await keepAutomaticLinks(database, before, after);
+          }
           await saveLinked(saved, page);
           return saved;
         });

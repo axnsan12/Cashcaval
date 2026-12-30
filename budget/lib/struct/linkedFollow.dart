@@ -3,6 +3,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/struct/balanceTransfer.dart' show roundToDecimals;
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/currencyFunctions.dart' show amountRatioFromToCurrency;
+import 'package:budget/struct/external/decisions.dart' show keepAutomaticLinks;
 import 'package:budget/struct/repeatDay.dart';
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionLinks.dart';
@@ -201,8 +202,17 @@ class MainChange {
     );
   }
 
-  // Gives `t`, or the itemized transaction it is an item of, the new day, schedule and account. It keeps its time.
-  Future<void> applyTo(FinanceDatabase db, Transaction t) async {
+  // Gives `t`, or the itemized transaction it is an item of, the new day, schedule and account. It keeps its time, and the
+  // bank transactions that the engine linked to it.
+  Future<void> applyTo(FinanceDatabase db, Transaction t) => db.transaction(() async {
+        String key = t.compositeFk == null ? t.transactionPk : wholeCompositeKey(t.compositeFk!);
+        Transaction? stored = await mainTransaction(db, key);
+        await _apply(db, t);
+        Transaction? changed = await mainTransaction(db, key);
+        if (stored != null && changed != null) await keepAutomaticLinks(db, stored, changed);
+      });
+
+  Future<void> _apply(FinanceDatabase db, Transaction t) async {
     Map<String, TransactionWallet> accounts = {
       for (TransactionWallet w in await db.getAllWallets()) w.walletPk: w,
     };

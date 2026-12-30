@@ -184,6 +184,32 @@ Future<void> linkGroup(FinanceDatabase db, List<String> externalTransactionPks, 
   if (accountPk != null) await _rerun(db, accountPk);
 }
 
+// Confirms the automatic links of an entry that the user saved with another amount or on another day. The engine would
+// take such a link off without a word, although the page showed it. Now the conflict "Amounts differ" asks about it.
+// `before` and `after` are the entry around the save, a plain transaction or a whole composite. In another account, or
+// turned around, it isn't the payment that the bank saw, and the engine decides. The same goes for one that waits to be
+// paid now, because the bank transaction paid something else. The caller's change of the entry runs the engine.
+Future<void> keepAutomaticLinks(FinanceDatabase db, Transaction before, Transaction after) async {
+  bool changed = (before.amount - after.amount).abs() >= 0.005 ||
+      dayGap(before.dateCreated, after.dateCreated) != 0;
+  if (!changed || !after.paid || before.walletFk != after.walletFk || before.amount < 0 != after.amount < 0) return;
+  CashcavalEntryRef ref = entryRefOf(after);
+  for (ExternalMatch match in await (db.select(db.externalMatches)
+        ..where((m) => m.kind.equalsValue(ExternalMatchKind.autoLinked) & m.entryRef.equalsValue(ref)))
+      .get()) {
+    ExternalMatchDecision? decision =
+        await db.externalAccountsDao.decisionOf(match.externalTransactionFk);
+    EffectiveLink? link = effectiveLink(decision, match, (_) => true);
+    if (link?.origin != LinkOrigin.automatic) continue;
+    await _writeDecision(
+      db,
+      await _externalOf(db, match.externalTransactionFk),
+      kind: ExternalDecisionKind.confirmed,
+      entryRef: Value(ref),
+    );
+  }
+}
+
 // Records that the user created a Cashcaval entry from an external transaction: Add, Settle-up,
 // Split… and the refund actions.
 Future<void> recordCreated(FinanceDatabase db, String externalTransactionPk, CashcavalEntryRef ref,
