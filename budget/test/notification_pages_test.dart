@@ -517,6 +517,108 @@ void main() {
     expect(after.links.single.ownCurrencyOnly, isTrue);
   });
 
+  testWidgets('leaving a template with unsaved changes asks first', (tester) async {
+    phoneScreen(tester, width: 360, height: 2600);
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount current = await account(tester, db, name: "Current");
+    await account(tester, db, wallet: "cash", name: "Savings");
+    bridge.kept = [note("Paid 24.50 RON at COOP", 50), note("Paid 5.00 RON at KIOSK", 45)];
+    String message = bridge.kept.first.message;
+    LinkedTemplate? stored;
+    await pumpExternalApp(
+        tester,
+        Builder(
+            builder: (context) => TextButton(
+                onPressed: () => openNotificationTemplatePage(context,
+                    template: stored,
+                    package: app,
+                    appLabel: "Northbank",
+                    links: [NotificationLink(accountPk: current.externalAccountPk)]),
+                child: const Text("open"))));
+    Finder page = find.byType(NotificationTemplatePage);
+    Finder question = find.text("Discard Changes?");
+    Future<void> open() async {
+      await tester.tap(find.text("open"));
+      await settle(tester);
+      expect(page, findsOneWidget);
+    }
+
+    Future<void> back() async {
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+    }
+
+    // Makes a change, and checks that Cancel keeps the page and that Discard closes it.
+    Future<void> asks(String change, Future<void> Function() make) async {
+      await open();
+      await make();
+      await back();
+      expect((question.evaluate().length, page.evaluate().length), (1, 1), reason: change);
+      await tester.tap(find.text("Cancel"));
+      await settle(tester);
+      expect((question.evaluate().length, page.evaluate().length), (0, 1), reason: change);
+      await back();
+      await tester.tap(find.text("Discard"));
+      await settle(tester);
+      expect(page, findsNothing, reason: change);
+    }
+
+    Future<void> showOther() async {
+      await tester.tap(find.textContaining("Paid 5.00 RON at KIOSK"));
+      await settle(tester);
+    }
+
+    // A new template: nothing to lose at first, nor after a mark that was taken back.
+    await open();
+    await back();
+    expect((question.evaluate().length, page.evaluate().length), (0, 0));
+    await open();
+    await tapWord(tester, message, "24.50 RON");
+    await tapWord(tester, message, "24.50 RON");
+    await back();
+    expect((question.evaluate().length, page.evaluate().length), (0, 0));
+    await asks("a mark of a new template", () => tapWord(tester, message, "24.50 RON"));
+    expect(await dbRun(tester, () => loadNotificationTemplates(db)), isEmpty);
+
+    // Save closes the page without a question.
+    await open();
+    await tapWord(tester, message, "24.50 RON");
+    await pickMode(tester, "Merchant");
+    await tapWord(tester, message, "COOP");
+    await tester.tap(find.byKey(const ValueKey("notification-template-save")));
+    await settle(tester);
+    expect((question.evaluate().length, page.evaluate().length), (0, 0));
+
+    // A stored one: another sample is only a look, and everything else is a change.
+    stored = (await dbRun(tester, () => loadNotificationTemplates(db))).single;
+    await open();
+    await showOther();
+    await back();
+    expect((question.evaluate().length, page.evaluate().length), (0, 0));
+    await asks("a mark", () async {
+      await pickMode(tester, "Required");
+      await tapWord(tester, message, "Paid");
+    });
+    await asks("an account", () async {
+      await tester.tap(find.byKey(const ValueKey("notification-template-add-account")));
+      await settle(tester);
+      await tester.tap(find.text("Cash").last);
+      await settle(tester);
+      expect(find.text("Savings"), findsOneWidget);
+    });
+    await asks("the name", () async {
+      await tester.tap(find.byKey(const ValueKey("notification-template-name")));
+      await settle(tester);
+      await tester.enterText(find.byType(TextField).last, "Shops");
+      await tester.tap(find.text("Save").last);
+      await settle(tester);
+      expect(find.text("Shops"), findsOneWidget);
+    });
+    LinkedTemplate after = (await dbRun(tester, () => loadNotificationTemplates(db))).single;
+    expect((after.name, after.links.length), (stored.name, 1));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('marks without an amount don\'t go to the notifications of another app', (tester) async {
     phoneScreen(tester, width: 360, height: 2600);
     FinanceDatabase db = await openTestDatabase(tester);

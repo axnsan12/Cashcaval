@@ -24,6 +24,7 @@ import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -35,7 +36,8 @@ import 'package:provider/provider.dart';
 //
 // Save waits until the template reads the sample as it is marked. A stored template stays exactly as it is until the user
 // changes a mark, so a new name or account never changes what it reads. It can open without marks, such as a
-// configuration from Cashew. A tap on another sample takes the marks along to the same words there.
+// configuration from Cashew. A tap on another sample takes the marks along to the same words there. Leaving the page with
+// unsaved changes asks first.
 
 // Opens a template's page: that of `template`, or of a new one for the app `package`, which starts with `links`. `samples`
 // come first, then the payments that it read and no account takes, then those that the listener kept. Returns whether the
@@ -180,6 +182,14 @@ class _NotificationTemplatePageState extends State<NotificationTemplatePage> {
       stored != null &&
       (!edited ||
           (made == null ? marks.isEmpty && left.isEmpty : sample?.message == made!.sample && marks.sameAs(made!.marks)));
+
+  // Whether leaving the page would lose something: a mark, an account, the app or the name.
+  bool get unsaved =>
+      !busy &&
+      ((stored == null ? edited && !(marks.isEmpty && left.isEmpty) : !untouched) ||
+          !listEquals(links, widget.template?.links ?? widget.links) ||
+          package != widget.package ||
+          name != widget.template?.name);
 
   // The template that Save stores: the stored one as long as it is untouched, else the one made of the marks. Null while
   // the shown sample has no amount marked.
@@ -369,7 +379,15 @@ class _NotificationTemplatePageState extends State<NotificationTemplatePage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PopScope(
+        canPop: !unsaved,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) discardChangesPopup(context, forceShow: true);
+        },
+        child: page(context),
+      );
+
+  Widget page(BuildContext context) {
     NotificationTemplate? template = current;
     List<OpenTemplate> templates = asked(template);
     List<NotificationToken> tokens = this.tokens;

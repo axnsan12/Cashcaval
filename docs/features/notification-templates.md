@@ -218,6 +218,8 @@ no such setting.
   under them: "First template wins. Drag to reorder." and "First account wins. Drag to reorder." When the accounts
   differ in currency, the second one is "Matching currency wins, then the first account. Drag to reorder." When each
   account has a card of its own, that line is left out, because the card alone decides.
+- Leaving NT-01 with an unsaved change of a mark, an account, the app or the name asks whether to discard it. Looking at
+  another sample is no change.
 - Deleting a template asks first and names the accounts that lose it. Their bank rows stay.
 - Where notifications can't be read, such as on the web, the list shows the templates and says "Android app only".
 
