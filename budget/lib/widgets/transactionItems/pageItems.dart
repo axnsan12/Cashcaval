@@ -1,5 +1,6 @@
 import 'package:budget/database/tables.dart';
-import 'package:budget/pages/addTransactionPage.dart' show MainAndSubcategory;
+import 'package:budget/functions.dart' show pushRoute;
+import 'package:budget/pages/addTransactionPage.dart' show AddTransactionPage, MainAndSubcategory;
 import 'package:budget/pages/sharedFiles/filesToAttach.dart';
 import 'package:budget/struct/ai/aiSettings.dart' show AiFeature, showsAiFeature;
 import 'package:budget/struct/compositeCategory.dart';
@@ -8,6 +9,8 @@ import 'package:budget/struct/labelNotes.dart' show machineWordsOf;
 import 'package:budget/struct/labels.dart';
 import 'package:budget/struct/linkedEdits.dart' show LinkedEdits;
 import 'package:budget/struct/noteLabels.dart';
+import 'package:budget/struct/databaseGlobal.dart' show database;
+import 'package:budget/struct/receiptMatch.dart' show canTakeReceipt;
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionCurrency.dart';
@@ -17,7 +20,10 @@ import 'package:budget/struct/uploadAttachment.dart';
 import 'package:budget/widgets/aiFeatureGate.dart';
 import 'package:budget/widgets/attachedReceiptSources.dart';
 import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/linkedEdits/itemLinks.dart';
+import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
+import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/receiptScanFlow.dart';
 import 'package:budget/widgets/transactionItems/itemActions.dart';
 import 'package:budget/widgets/transactionItems/itemsSection.dart';
@@ -28,13 +34,32 @@ import 'package:flutter/material.dart';
 // Opens the add or edit page with the box of the items. With `scan`, the page starts a receipt scan instead, from
 // `photos` when they are given, and the box opens when its review returns items.
 class StartWithItems {
-  const StartWithItems({this.scan = false, this.photos, this.draft, this.openItemPk});
+  const StartWithItems({this.scan = false, this.photos, this.draft, this.openItemPk, this.receipt});
   final bool scan;
   final ReceiptPhotoSet? photos;
   // The items that the page opens with: the ones of a saved transaction, or ones that another page prepared.
   final CompositeDraft? draft;
   // The item whose sheet opens with the page.
   final String? openItemPk;
+  // A receipt that was scanned for a new transaction, and whose items go to the one that the page opens.
+  final CarriedReceipt? receipt;
+}
+
+// What the page of a new transaction hands to the page of a saved one, with a reviewed receipt.
+class CarriedReceipt {
+  const CarriedReceipt({
+    required this.receipt,
+    required this.title,
+    required this.note,
+    required this.onSaved,
+  });
+
+  final ReceiptForExisting receipt;
+  // What the user had typed for the new transaction.
+  final String title;
+  final String note;
+  // Called once the saved transaction has the items.
+  final VoidCallback onSaved;
 }
 
 // The items that were merged on the page, for bringing them back, and the note before and after that.
@@ -290,12 +315,81 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
   Future<void> startWithItems(StartWithItems start, {required Future<void> labelsLoaded}) async {
     await labelsLoaded;
     if (!mounted) return;
-    if (start.scan) {
+    if (start.receipt case CarriedReceipt carried) {
+      await _takeCarried(carried);
+    } else if (start.scan) {
       await scanIntoItems(photos: start.photos);
     } else {
       splitIntoItems();
     }
   }
+
+  // Adds the items of a receipt that was scanned for a new transaction to the one of this page, as a scan that started
+  // here does. A title that the user typed for the new one replaces the saved one, and a typed note follows the saved one.
+  Future<void> _takeCarried(CarriedReceipt carried) async {
+    TransactionItems target = _split();
+    for (LabelKind kind in LabelKind.values) {
+      for (Label label in carried.receipt.labels.of(kind)) noteLabels.unsaved.put(kind, label);
+    }
+    if (carried.title.isNotEmpty) target.draft.name = carried.title;
+    _scanning = true;
+    try {
+      _receipt = await carried.receipt.fill(context, target.draft);
+      if (!mounted) return;
+      _scanned = true;
+      await showReceipt(target.draft, dateFromReceipt: false);
+    } finally {
+      _scanning = false;
+    }
+    if (!mounted) return;
+    _open(target);
+    target.tookReceipt();
+    if (carried.note.isNotEmpty) {
+      noteController.text = [
+        if (noteController.text.trim().isNotEmpty) noteController.text.trimRight(),
+        carried.note,
+      ].join("\n");
+    }
+  }
+
+  // Opens the page of a saved transaction that takes the receipt. This page stays under it as it was before the scan, for
+  // a user who goes back, and closes once the items are saved. Returns false when the transaction can't take the
+  // receipt anymore.
+  Future<bool> _carryReceipt(ReceiptScanOutcome outcome) async {
+    ReceiptForExisting receipt = outcome.existing!;
+    Transaction? transaction = await (database.select(database.transactions)
+          ..where((t) => t.transactionPk.equals(receipt.transaction.transactionPk)))
+        .getSingleOrNull();
+    if (transaction == null || !canTakeReceipt(transaction)) return false;
+    if (!mounted) return true;
+    NavigatorState navigator = Navigator.of(context);
+    Route<Object?> page = ModalRoute.of(context)!;
+    await pushRoute(
+      context,
+      AddTransactionPage(
+        transaction: transaction,
+        startWithItems: StartWithItems(
+          receipt: CarriedReceipt(
+            receipt: receipt,
+            title: createTransaction().name.trim(),
+            note: noteController.text.trim(),
+            onSaved: () {
+              if (page.isActive) navigator.removeRoute(page);
+            },
+          ),
+        ),
+        sharedFiles: filesToAttach.notRead(outcome.read),
+        routesToPopAfterDelete: RoutesToPopAfterDelete.One,
+      ),
+    );
+    return true;
+  }
+
+  // Whether the review of a scan may offer a saved transaction: the page has a new one, and nothing on it but what the
+  // saved one can take over or has itself.
+  bool get offersExisting;
+  // The category that the user picked for the whole transaction, without one that is only suggested.
+  CategoryChoice? get pickedChoice;
 
   // Whether the page has buttons that scan a receipt.
   bool get canScanReceipts => showsAiFeature(AiFeature.receiptScan);
@@ -322,8 +416,23 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
     _scanning = true;
     try {
       ReceiptScanOutcome? outcome = await scanReceiptInto(context, target.draft,
-          startFrom: photos, onPicked: () => _scanned = true);
+          startFrom: photos, onPicked: () => _scanned = true,
+          offerExisting: offersExisting, categoryBefore: pickedChoice);
       if (!mounted) return;
+      if (outcome?.existing != null) {
+        if (await _carryReceipt(outcome!)) {
+          if (mounted) noteLabels.unsaved.dropUnheld();
+          return;
+        }
+        if (!mounted) return;
+        openSnackbar(SnackbarMessage(
+          title: "receipt-existing-gone".tr(),
+          description: "receipt-existing-gone-description".tr(),
+          icon: appStateSettings["outlinedIcons"] ? Icons.info_outlined : Icons.info_outline_rounded,
+        ));
+        outcome = await outcome.existing!.fill(context, target.draft);
+        if (!mounted) return;
+      }
       if (outcome == null) {
         // The review may have made a label that nothing has.
         noteLabels.unsaved.dropUnheld();

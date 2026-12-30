@@ -36,6 +36,12 @@ class FilesToAttach {
     (file) => read.any((picked) => identical(picked.bytes, file.bytes)),
   );
 
+  // The files that a scan didn't read.
+  List<SharedFile> notRead(List<PickedReceiptFile> read) => [
+    for (SharedFile file in files)
+      if (!read.any((picked) => identical(picked.bytes, file.bytes))) file,
+  ];
+
   // Attaches the files to the saved entry. Returns whether every file is attached.
   Future<bool> attachTo(BuildContext context, CashcavalEntryRef entry) async {
     if (files.isEmpty) return true;

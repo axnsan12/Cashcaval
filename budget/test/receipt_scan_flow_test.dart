@@ -393,7 +393,8 @@ void main() {
     await scanWith(tester, [
       {...receiptAnswer(), "merchant": "SUPERMARKET"}
     ]);
-    expect(find.text("Supermarket"), findsOneWidget);
+    // The header has it, and so does the card with the stored purchase.
+    expect(find.text("Supermarket"), findsNWidgets(2));
     expect(find.text("SUPERMARKET"), findsNothing);
   });
 
@@ -406,6 +407,135 @@ void main() {
     await tester.tap(find.byKey(const ValueKey("receipt-use-items")));
     await settle(tester);
     expect(find.text("FreshMart"), findsWidgets);
+  });
+
+  group('a receipt whose transaction exists', () {
+    // The stored purchase has the receipt's shop and amount, a day after the receipt's.
+    Finder box() => find.byKey(const ValueKey("receipt-existing"));
+    Future<List<Transaction>> all(WidgetTester tester) async =>
+        (await tester.runAsync(() => db.select(db.transactions).get()))!;
+    Future<void> press(WidgetTester tester, String key) async {
+      await tester.tap(find.byKey(ValueKey(key)));
+      await settle(tester);
+    }
+
+    testWidgets('is offered for it, and saving gives the transaction its items', (tester) async {
+      await seed(tester);
+      await scanWith(tester, [receiptAnswer()]);
+      expect(find.descendant(of: box(), matching: find.text("Add to Existing Transaction?")), findsOneWidget);
+      expect(find.descendant(of: box(), matching: find.text("Mar 4 · Card")), findsOneWidget);
+      await press(tester, "receipt-existing-take");
+      expect(find.text("Adding to Existing"), findsOneWidget);
+      await press(tester, "receipt-use-items");
+      expect(find.text("5 items · 2 categories"), findsOneWidget);
+      await press(tester, "save-transaction");
+      // Both pages are closed, and there is no second purchase.
+      expect(find.byType(AddTransactionPage), findsNothing);
+      Transaction shop = (await tester.runAsync<Transaction?>(() => row("shop")))!;
+      expect(shop.compositeFk, isNotNull);
+      List<Transaction> rows = await all(tester);
+      expect(rows.where((t) => t.compositeFk != shop.compositeFk), isEmpty);
+      expect(rows.every((t) => t.dateCreated == when), isTrue);
+    });
+
+    testWidgets('takes the category that was picked before the scan, and a new transaction follows its lines',
+        (tester) async {
+      await seed(tester);
+      geminiClient = GeminiClient(
+          httpClient: () => MockClient((request) async => http.Response(geminiBody(receiptAnswer()), 200)));
+      TransactionCategory home = (await tester.runAsync(() => db.getCategoryInstance("home")))!;
+      await pumpAndOpen(
+          tester,
+          (context) => pushRoute(
+              context,
+              AddTransactionPage(
+                selectedCategory: home,
+                startInitialAddTransactionSequence: false,
+                routesToPopAfterDelete: RoutesToPopAfterDelete.None,
+              )),
+          settings: {"receiptScanAttachPhoto": false});
+      await tester.tap(find.byIcon(Icons.document_scanner_rounded).first);
+      await settle(tester);
+      await press(tester, "receipt-source-file");
+      await tester.tap(find.text("Agree and Send"));
+      await settle(tester);
+      Finder header(String name) =>
+          find.descendant(of: find.byKey(const ValueKey("receipt-category-name")), matching: find.text(name));
+      expect(header("Groceries"), findsOneWidget);
+      await press(tester, "receipt-existing-take");
+      expect(header("Household"), findsOneWidget);
+      await press(tester, "receipt-existing-leave");
+      expect(header("Groceries"), findsOneWidget);
+      await press(tester, "receipt-existing-take");
+      await press(tester, "receipt-use-items");
+      await press(tester, "save-transaction");
+      CompositeTransaction saved =
+          (await tester.runAsync(() => db.select(db.compositeTransactions).getSingle()))!;
+      expect(saved.categoryFk, "home");
+    });
+
+    testWidgets('can become a new transaction again, on the day of the receipt', (tester) async {
+      await seed(tester);
+      await scanWith(tester, [receiptAnswer()]);
+      await press(tester, "receipt-existing-take");
+      expect(find.textContaining("Mar 3"), findsNothing);
+      await press(tester, "receipt-existing-leave");
+      expect(find.textContaining("Mar 3"), findsOneWidget);
+      await press(tester, "receipt-use-items");
+      expect(find.byType(AddTransactionPage), findsOneWidget);
+      expect((await tester.runAsync<Transaction?>(() => row("shop")))!.compositeFk, isNull);
+    });
+
+    testWidgets('going back from its page keeps the page of the new transaction and offers the photo again',
+        (tester) async {
+      await seed(tester);
+      await scanWith(tester, [receiptAnswer()]);
+      await press(tester, "receipt-existing-take");
+      await press(tester, "receipt-use-items");
+      expect(find.text("5 items · 2 categories"), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      await tester.tap(find.text("Discard"));
+      await settle(tester);
+      expect(find.byType(AddTransactionPage), findsOneWidget);
+      expect(find.text("5 items · 2 categories"), findsNothing);
+      expect(keptReceiptPhotos, isNotNull);
+      expect((await tester.runAsync<Transaction?>(() => row("shop")))!.compositeFk, isNull);
+    });
+
+    testWidgets('takes over the title and the note that were typed before the scan', (tester) async {
+      await seed(tester);
+      await tester.runAsync(() => (db.update(db.transactions)..where((t) => t.transactionPk.equals("shop")))
+          .write(const TransactionsCompanion(note: Value("paid by phone"))));
+      geminiClient = GeminiClient(
+          httpClient: () => MockClient((request) async => http.Response(geminiBody(receiptAnswer()), 200)));
+      await pumpAndOpen(
+          tester,
+          (context) => pushRoute(
+              context,
+              AddTransactionPage(
+                startInitialAddTransactionSequence: false,
+                routesToPopAfterDelete: RoutesToPopAfterDelete.None,
+              )),
+          settings: {"receiptScanAttachPhoto": false});
+      await tester.enterText(find.widgetWithText(TextField, "Title"), "Party food");
+      await tester.enterText(find.widgetWithText(TextField, "Notes"), "for Saturday");
+      await settle(tester);
+      await tester.tap(find.byIcon(Icons.document_scanner_rounded).first);
+      await settle(tester);
+      await press(tester, "receipt-source-file");
+      await tester.tap(find.text("Agree and Send"));
+      await settle(tester);
+      await press(tester, "receipt-existing-take");
+      await press(tester, "receipt-use-items");
+      await press(tester, "save-transaction");
+      Transaction shop = (await tester.runAsync<Transaction?>(() => row("shop")))!;
+      CompositeTransaction saved =
+          (await tester.runAsync(() => db.select(db.compositeTransactions).getSingle()))!;
+      expect(shop.compositeFk, saved.compositePk);
+      expect(saved.name, "Party food");
+      expect(saved.note, "paid by phone\nfor Saturday");
+    });
   });
 
   testWidgets('the tags and people of a transaction stay on its items after a scan',

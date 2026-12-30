@@ -4121,5 +4121,13 @@
   "changelog-receipt-check": "Bonuri cu suma corectă",
   "changelog-receipt-check-description": "Când liniile scanate nu dau totalul, Cashcaval mai verifică o dată bonul",
   "changelog-receipt-shops": "Numele tale pentru magazinele de pe bonuri",
-  "changelog-receipt-shops-description": "Regulile de redenumire dau numele magazinului de pe bon, iar o regulă se poate aplica doar bonurilor"
+  "changelog-receipt-shops-description": "Regulile de redenumire dau numele magazinului de pe bon, iar o regulă se poate aplica doar bonurilor",
+  "add-to-existing": "Adaugi la una existentă?",
+  "adding-to-existing": "Se adaugă la una existentă",
+  "create-new-instead": "Creează una nouă",
+  "add-items-to-it": "Adaugă articolele la ea",
+  "receipt-existing-gone": "Tranzacția nu mai este disponibilă",
+  "receipt-existing-gone-description": "Articolele sunt într-o tranzacție nouă",
+  "changelog-receipt-existing": "Bonuri pentru tranzacții salvate",
+  "changelog-receipt-existing-description": "După scanare, Cashcaval propune să adauge articolele la tranzacția care există deja"
 }

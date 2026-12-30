@@ -4121,5 +4121,13 @@
   "changelog-receipt-check": "Receipts That Add Up",
   "changelog-receipt-check-description": "When the lines of a scan don't add up to the total, Cashcaval checks the receipt once more",
   "changelog-receipt-shops": "Your Names for Shops on Receipts",
-  "changelog-receipt-shops-description": "Merchant rename rules name the shop of a scanned receipt, and a rule can apply to receipts only"
+  "changelog-receipt-shops-description": "Merchant rename rules name the shop of a scanned receipt, and a rule can apply to receipts only",
+  "add-to-existing": "Add to Existing Transaction?",
+  "adding-to-existing": "Adding to Existing",
+  "create-new-instead": "Create New Instead",
+  "add-items-to-it": "Add Items to It",
+  "receipt-existing-gone": "Transaction No Longer Available",
+  "receipt-existing-gone-description": "The items are in a new transaction instead",
+  "changelog-receipt-existing": "Receipts for Saved Transactions",
+  "changelog-receipt-existing-description": "After a scan, Cashcaval offers to add the items to the transaction that is there already"
 }

@@ -910,6 +910,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       if (transactionJustAdded != null) {
         lastSaved = transactionJustAdded;
         await afterTargetSaved(transactionJustAdded);
+        widget.startWithItems?.receipt?.onSaved();
         bool photosAttached =
             await attachReceipt(entryRefOf(transactionJustAdded));
         // Cashcaval: what follows the save of the fees and refunds that this page held.
@@ -1082,6 +1083,26 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       (widget.transaction == null ||
           isItemized ||
           canSplit(widget.transaction!));
+
+  @override
+  bool get offersExisting =>
+      widget.transaction == null &&
+      widget.templateTransaction == null &&
+      widget.fromExternalTransaction == null &&
+      widget.linkedPage == null &&
+      selectedLinkTargetPk == null &&
+      linkedEdits.isEmpty &&
+      !hasItems &&
+      selectedType == null &&
+      !selectedIncome &&
+      selectedObjectivePk == null &&
+      selectedObjectiveLoanPk == null &&
+      selectedBudgetPk == null;
+
+  @override
+  CategoryChoice? get pickedChoice => pickedCategory == null
+      ? null
+      : (categoryPk: pickedCategory!.categoryPk, subCategoryPk: selectedSubCategory?.categoryPk);
 
   // Whether the page edits a saved transaction with items.
   bool get isItemized =>

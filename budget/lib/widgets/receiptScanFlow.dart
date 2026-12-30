@@ -12,6 +12,7 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/dateFormats.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/ai/aiSettings.dart' show AiFeature;
+import 'package:budget/struct/labels.dart' show UnsavedLabels;
 import 'package:budget/struct/phoneBars.dart';
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/receiptScan.dart';
@@ -51,6 +52,7 @@ class ReceiptScanOutcome {
     this.originals = const [],
     this.compress = false,
     this.dateFromReceipt = false,
+    this.existing,
   });
 
   // Empty when the user turned "Attach the photo" off, and when the photos are attached already.
@@ -67,15 +69,31 @@ class ReceiptScanOutcome {
 
   // Whether the draft's day is the one read from the receipt, which the user hasn't changed.
   final bool dateFromReceipt;
+
+  // Set when the user adds the items to a saved transaction instead. The draft is then as it was.
+  final ReceiptForExisting? existing;
+}
+
+// A reviewed receipt whose items go to a saved transaction.
+class ReceiptForExisting {
+  const ReceiptForExisting({required this.transaction, required this.labels, required this.fill});
+
+  final Transaction transaction;
+  // The tags and people that the user made in the review.
+  final UnsavedLabels labels;
+  // Fills a draft as the end of a scan into it does, and returns what that scan would.
+  final Future<ReceiptScanOutcome> Function(BuildContext context, CompositeDraft draft) fill;
 }
 
 // Runs a receipt scan into `draft`. Fills the draft's items when the user takes them and returns
 // the photos to attach; returns null when the user stops on the way. Nothing in the draft changes
 // before "Use Items". Calls `onPicked` once the scan has photos. With `startFrom`, the scan reads those
-// photos instead of asking for a source; a rescan asks.
+// photos instead of asking for a source; a rescan asks. With `offerExisting`, the review can offer a saved transaction
+// that fits the receipt. That one takes `categoryBefore`, the category that the user had picked.
 Future<ReceiptScanOutcome?> scanReceiptInto(
     BuildContext context, CompositeDraft draft,
-    {ReceiptPhotoSet? startFrom, VoidCallback? onPicked}) async {
+    {ReceiptPhotoSet? startFrom, VoidCallback? onPicked,
+    bool offerExisting = false, CategoryChoice? categoryBefore}) async {
   // The model of the last request, which a rescan starts from.
   String? lastModel;
   while (context.mounted) {
@@ -177,33 +195,46 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
         fallback: fallback,
         deposits: deposits,
         offerToAttach: !attached,
+        offerExisting: offerExisting,
+        categoryBefore: categoryBefore,
       ),
     );
     if (review is! ReceiptReviewResult) return null;
     if (review.rescan) continue;
 
+    Future<ReceiptScanOutcome> fill(BuildContext context, CompositeDraft into) async {
+      applyReceiptToDraft(
+        into,
+        review.items!,
+        result: result,
+        paid: review.paid,
+        date: review.date,
+        category: review.category,
+        fallback: fallback,
+        account: Provider.of<AllWallets>(context, listen: false).indexedByPk[into.walletPk],
+      );
+      await _learnTitles(review.learned, categories);
+      return ReceiptScanOutcome(
+        photos: review.attachPhotos ? photos : const [],
+        read: picked.files,
+        originals: review.attachPhotos ? picked.files : const [],
+        compress: review.compressPhotos,
+        dateFromReceipt: review.dateFromReceipt,
+      );
+    }
+
     if (!context.mounted) return null;
-    TransactionWallet? account = Provider.of<AllWallets>(context, listen: false)
-        .indexedByPk[draft.walletPk];
-    applyReceiptToDraft(
-      draft,
-      review.items!,
-      result: result,
-      paid: review.paid,
-      date: review.date,
-      category: review.category,
-      fallback: fallback,
-      account: account,
-    );
-    await _learnTitles(review.learned, categories);
+    if (review.existing case Transaction transaction) {
+      return ReceiptScanOutcome(
+        photos: const [],
+        read: picked.files,
+        existing: ReceiptForExisting(
+            transaction: transaction, labels: UnsavedLabels.from(draft.unsavedLabels), fill: fill),
+      );
+    }
+    ReceiptScanOutcome outcome = await fill(context, draft);
     keptReceiptPhotos = null;
-    return ReceiptScanOutcome(
-      photos: review.attachPhotos ? photos : const [],
-      read: picked.files,
-      originals: review.attachPhotos ? picked.files : const [],
-      compress: review.compressPhotos,
-      dateFromReceipt: review.dateFromReceipt,
-    );
+    return outcome;
   }
   return null;
 }

@@ -477,6 +477,8 @@ Flow:
      default to the existing transaction's date when scanning into one), the account, and the check
      line: "Items 84.20 = receipt total 84.20 ✓". The date shows its year when that isn't the current
      one, and it is orange when the day stands out.
+   - Below the header card, a card can offer a saved transaction that fits the receipt
+     (see [A transaction that exists already](#a-transaction-that-exists-already)).
    - A segmented control: "Every line" / "By category" (`receiptScanDetail`). "By category" folds the
      lines into one item per category, named after the category, and keeps the line texts in the
      item's note.
@@ -569,6 +571,38 @@ A receipt prints a shop as "FRESHMART STORES SRL", and scans of one shop can dif
 The review shows that name, and a new transaction takes it as its title. A title that the user typed, and the title of a
 transaction that exists, stay. The category of the rule is the one for lines that nothing else places, unless the
 transaction has a category already.
+
+#### A transaction that exists already
+
+A payment is often in Cashcaval before its receipt is scanned, from a bank row or a notification. When a scan started for
+a new transaction, the review looks for that payment (`struct/receiptMatch.dart`) and offers it in one card: "Add to
+Existing Transaction?", with its category icon, name, date, account and amount, and the button "Add Items to It".
+
+**Which one.** It has the amount that was paid for the receipt, in the receipt's currency, which is the one of its account
+or the one it was paid in. It is on the receipt's day, or one day off with a similar name. Names are compared as
+for bank rows (`textSimilarity`), with the user's own name for the shop. All accounts count, because the
+scan doesn't know which one paid. A similar name comes before the day. When two transactions fit equally well, there is no
+card.
+
+**Which ones never.** Income, transfers, loans, unpaid transactions, those with items, and those with a file in the note.
+There is no card either when the user typed another amount than the receipt has, or when the page of the new
+transaction has a goal, a budget, a schedule, a refund or a fee: those belong to a payment of its own.
+
+**It follows the review.** Another date, or a change to a deposit voucher, looks again.
+
+**Taking it.** The card then says "Adding to Existing", and the review shows that transaction's date and
+charge, as for a scan that started from it. "Create New Instead" goes back, also to the day of the receipt. "Use Items"
+opens the page of the saved transaction with the items, in the same state as after a scan that started there: its links to
+bank rows, fees and refunds stay, and the photo is attached on the save. Nothing changes before that save.
+
+**What the user entered before the scan.** A title replaces the saved one, and a note goes under the saved one. A category
+that the user picked, not one that was only suggested, takes the place of the saved one, and the header card of the review
+shows it. All three are on the page before the save. Shared files that the scan didn't read come along.
+
+**The way back.** The page of the new transaction stays under the other one, as it was before the scan. Leaving without a
+save shows it again, and the next scan offers the photo. It closes once the items are saved. When the saved transaction is
+gone by then or can't take the receipt anymore, such as after a sync, the items go to the new one, and a snackbar says
+so.
 
 States (screen 8):
 
@@ -1113,7 +1147,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | C5 Editor and item sheet | `pages/addTransactionPage.dart`, `pages/openTransaction.dart`, `struct/transactionItems.dart`, `widgets/transactionItems/`, `widgets/compositeItemSheet.dart`, `widgets/categoryHeading.dart` | `test/composite_editor_test.dart`, `test/itemized_page_test.dart`, `test/transaction_items_test.dart`, `test/transaction_items_box_test.dart`, `test/category_heading_test.dart` |
 | C6 Selection, bulk edit, duplicate, delete | `struct/compositeSelection.dart`, `struct/bulkEdit.dart`, `widgets/selectedTransactionsAppBar.dart` | `test/composite_selection_test.dart`, `test/kept_total_test.dart`, `test/bulk_edit_test.dart` |
 | C7 CSV and Export to Cashew | `struct/compositeExport.dart`, `widgets/exportCSV.dart`, `widgets/importCSV.dart` | `test/composite_export_test.dart` |
-| C8 Receipt scan | `struct/receiptScan.dart`, `struct/receiptDate.dart`, `struct/receiptPhotos.dart`, `struct/receiptSum.dart`, `struct/receiptShop.dart`, `widgets/receiptScanFlow.dart`, `pages/receiptReviewPage.dart` | `test/receipt_scan_test.dart`, `test/receipt_date_test.dart`, `test/receipt_sum_test.dart`, `test/receipt_shop_test.dart`, `test/receipt_scan_flow_test.dart` |
+| C8 Receipt scan | `struct/receiptScan.dart`, `struct/receiptDate.dart`, `struct/receiptPhotos.dart`, `struct/receiptSum.dart`, `struct/receiptShop.dart`, `struct/receiptMatch.dart`, `widgets/receiptScanFlow.dart`, `widgets/existingTransactionBox.dart`, `pages/receiptReviewPage.dart` | `test/receipt_scan_test.dart`, `test/receipt_date_test.dart`, `test/receipt_sum_test.dart`, `test/receipt_shop_test.dart`, `test/receipt_match_test.dart`, `test/receipt_scan_flow_test.dart` |
 | C8 Saving a scanned receipt: the photos, the date question | `struct/uploadAttachment.dart`, `struct/files/attachFiles.dart`, `struct/unusualDate.dart`, `widgets/unusualDatePopup.dart` | `test/file_uploads_test.dart`, `test/unusual_date_test.dart`, `test/receipt_scan_flow_test.dart` |
 | C8 Scanning an attachment | `struct/attachedReceipts.dart`, `widgets/attachedReceiptSources.dart` | `test/attached_receipts_test.dart`, `test/attached_receipt_scan_test.dart` |
 | C8 Gemini requests, shared with external accounts | `struct/ai/`, `widgets/askAiSheet.dart`, `pages/promptPreviewPage.dart`, `pages/aiSettingsPage.dart` | `test/gemini_client_test.dart`, `test/ai_retry_test.dart`, `test/ai_ui_test.dart` |

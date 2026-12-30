@@ -15,6 +15,7 @@ import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/ai/categoryQuestion.dart';
 import 'package:budget/struct/ai/categorySuggester.dart';
 import 'package:budget/struct/labels.dart' show LabelHolder;
+import 'package:budget/struct/receiptMatch.dart';
 import 'package:budget/struct/receiptScan.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/bottomButtonBar.dart';
@@ -23,6 +24,7 @@ import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/categorySuggestion.dart';
 import 'package:budget/widgets/compositeItemSheet.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
+import 'package:budget/widgets/existingTransactionBox.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/pickWithSuggestion.dart';
 import 'package:budget/widgets/settingsContainers.dart';
@@ -54,6 +56,7 @@ class ReceiptReviewResult {
     this.paid,
     this.compressPhotos = false,
     this.category,
+    this.existing,
   }) : rescan = false;
 
   const ReceiptReviewResult.rescan()
@@ -65,7 +68,8 @@ class ReceiptReviewResult {
         attachPhotos = false,
         compressPhotos = false,
         learned = const {},
-        category = null;
+        category = null,
+        existing = null;
 
   final bool rescan;
   final List<CompositeItemDraft>? items;
@@ -82,6 +86,8 @@ class ReceiptReviewResult {
   // The category the user picked for the whole receipt, or null to take the one that holds most of
   // the items' value.
   final CategoryChoice? category;
+  // The saved transaction that the user adds the items to, in place of the draft that the scan started for.
+  final Transaction? existing;
 }
 
 // Shows what Gemini read from a receipt before anything reaches the editor: the merchant, the date,
@@ -97,6 +103,8 @@ class ReceiptReviewPage extends StatefulWidget {
     this.fallback,
     this.deposits,
     this.offerToAttach = true,
+    this.offerExisting = false,
+    this.categoryBefore,
     super.key,
   });
 
@@ -113,6 +121,10 @@ class ReceiptReviewPage extends StatefulWidget {
   // Whether the page offers to attach the photos. False when the scan read them from the transaction's
   // attachments.
   final bool offerToAttach;
+  // Whether the page offers to add the items to a transaction that exists, when one fits the receipt.
+  final bool offerExisting;
+  // The category that the user had picked for the new transaction. It wins over the one of a transaction that exists.
+  final CategoryChoice? categoryBefore;
 
   @override
   State<ReceiptReviewPage> createState() => _ReceiptReviewPageState();
@@ -129,9 +141,19 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
   late ReceiptDiscountMode receiptDiscounts = receiptDiscountModeFromSetting(
       appStateSettings[receiptScanReceiptDiscountsSetting]);
   late DateTime date = existing
-      ? widget.draft.date
-      : widget.result.dateTime(widget.draft.date);
+      ? draft.date
+      : widget.result.dateTime(draft.date);
   late bool dateFromReceipt = !existing && widget.result.date != null;
+
+  // The transaction that fits the receipt, and the draft that adds the items to it once the user takes it.
+  Transaction? found;
+  CompositeDraft? taken;
+  // The day before the user took it, for the way back.
+  ({DateTime date, bool fromReceipt})? _dateBefore;
+  ScannedPayment? _searched;
+
+  // The draft that frames the page.
+  CompositeDraft get draft => taken ?? widget.draft;
 
   // The user's changes, by printed line. Category corrections and deleted lines survive a change of
   // the discount setting; other edits are dropped then, since the rows are read again.
@@ -170,6 +192,43 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
     // The amounts and their currency need the accounts, which the first build reads.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) suggestCategories(Provider.of<AllWallets>(context, listen: false));
+    });
+  }
+
+  // Looks for a transaction that fits the amount, the day and the shop that the page shows, once they change. An amount
+  // that the user typed and that the receipt doesn't have belongs to another payment.
+  void findExisting(AllWallets wallets) {
+    if (!widget.offerExisting || taken != null) return;
+    double? paid = amountPaid(wallets);
+    String? receiptCurrency = currency(wallets);
+    double? typed = ownAmount(wallets);
+    if (paid == null || receiptCurrency == null || typed != null && (typed - paid).abs() >= 0.005) return;
+    ScannedPayment payment =
+        (amount: paid, currency: receiptCurrency, date: date, name: widget.result.merchant ?? "");
+    if (payment == _searched) return;
+    _searched = payment;
+    findTransactionOfReceipt(database, payment).then((transaction) {
+      if (mounted && payment == _searched && taken == null) setState(() => found = transaction);
+    });
+  }
+
+  void takeExisting(AllWallets wallets) {
+    setState(() {
+      _dateBefore = (date: date, fromReceipt: dateFromReceipt);
+      taken = draftFromTransaction(found!, decimals: wallets.indexedByPk[found!.walletFk]?.decimals ?? 2);
+      date = taken!.date;
+      dateFromReceipt = false;
+      pickedCategory ??= widget.categoryBefore;
+    });
+  }
+
+  void leaveExisting() {
+    setState(() {
+      taken = null;
+      date = _dateBefore!.date;
+      dateFromReceipt = _dateBefore!.fromReceipt;
+      // A new transaction follows its lines, unless the user picked a category on this page.
+      if (pickedCategory == widget.categoryBefore) pickedCategory = null;
     });
   }
 
@@ -250,7 +309,7 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
   }
 
   bool get existing =>
-      widget.draft.compositePk != null || widget.draft.adoptPk != null;
+      draft.compositePk != null || draft.adoptPk != null;
 
   // The amount that the items must make up when the draft has one of its own: what the bank charged, when
   // the items go to a transaction that exists or to a bank row's new one, or the amount that the user
@@ -259,24 +318,24 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
   double? ownAmount(AllWallets wallets) {
     double? total;
     if (currencyDiffers(wallets)) {
-      total = accountCharge(widget.draft);
-    } else if (existing || widget.draft.hasOwnTotal) {
-      total = widget.draft.keepTotal ? widget.draft.total! : widget.draft.itemsSum;
+      total = accountCharge(draft);
+    } else if (existing || draft.hasOwnTotal) {
+      total = draft.keepTotal ? draft.total! : draft.itemsSum;
     }
     return total == null || total == 0 ? null : -total;
   }
 
   TransactionWallet? account(AllWallets wallets) =>
-      wallets.indexedByPk[widget.draft.walletPk];
+      wallets.indexedByPk[draft.walletPk];
 
   // Whether the receipt names another currency than the draft's amounts.
   bool currencyDiffers(AllWallets wallets) =>
-      receiptCurrencyDiffers(widget.result, widget.draft, account(wallets));
+      receiptCurrencyDiffers(widget.result, draft, account(wallets));
 
   // The currency of the receipt's lines, and the decimals they show.
   String? currency(AllWallets wallets) => currencyDiffers(wallets)
       ? widget.result.currency!.toLowerCase()
-      : widget.draft.currencyIn(account(wallets));
+      : draft.currencyIn(account(wallets));
   int decimals(AllWallets wallets) => currency(wallets) == account(wallets)?.currency
       ? account(wallets)?.decimals ?? 2
       : 2;
@@ -346,11 +405,11 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
   Future<void> editRow(ReceiptItemLine row, AllWallets wallets) async {
     if (detail != ReceiptDetail.lines) return;
     CompositeDraft scratch = CompositeDraft(
-      walletPk: widget.draft.walletPk,
+      walletPk: draft.walletPk,
       date: date,
       items: [for (ReceiptItemLine r in lineRows(wallets)) r.item],
-      tagPks: widget.draft.tagPks,
-      personPks: widget.draft.personPks,
+      tagPks: draft.tagPks,
+      personPks: draft.personPks,
       unsavedLabels: widget.draft.unsavedLabels,
       currency: receiptCurrency(wallets),
     )..setRootCategory(pickedCategory);
@@ -450,6 +509,7 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
         compressPhotos: attachPhoto && compressPhoto,
         learned: learned,
         category: pickedCategory,
+        existing: taken == null ? null : found,
       ),
     );
   }
@@ -457,6 +517,7 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
   @override
   Widget build(BuildContext context) {
     AllWallets wallets = Provider.of<AllWallets>(context);
+    findExisting(wallets);
     bool outlined = appStateSettings["outlinedIcons"] == true;
     return StreamBuilder<Map<String, TransactionCategory>>(
       stream: database.watchAllCategoriesIndexed(),
@@ -518,6 +579,18 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
           ),
           listWidgets: [
             headerCard(wallets, items, categories),
+            AnimatedSizeSwitcher(
+              child: switch (found) {
+                Transaction transaction => ExistingTransactionBox(
+                    transaction: transaction,
+                    category: categories[transaction.categoryFk],
+                    taken: taken != null,
+                    onTake: () => takeExisting(wallets),
+                    onLeave: leaveExisting,
+                  ),
+                null => SizedBox.shrink(key: const ValueKey("no-receipt-existing")),
+              },
+            ),
             ...stateCards(wallets, items),
             if (mergeDiscounts && receiptDiscountTotal() != 0)
               receiptDiscountCard(wallets),
@@ -666,7 +739,7 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
       Map<String, TransactionCategory> categories) {
     CategoryChoice? shown =
         pickedCategory ??
-            receiptCategory(widget.draft, items,
+            receiptCategory(draft, items,
                 total: currencyDiffers(wallets)
                     ? -(amountPaid(wallets) ?? itemsAmount(items))
                     : null);
