@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:budget/struct/ai/aiClient.dart';
 import 'package:budget/struct/ai/aiProvider.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
-import 'package:budget/struct/ai/aiRetry.dart';
 import 'package:budget/struct/ai/jsonSchema.dart';
 import 'package:budget/struct/ai/openRouterModels.dart';
 import 'package:budget/struct/secureSecrets.dart';
@@ -478,8 +477,8 @@ class OpenRouterClient implements AiClient {
       404 => AiErrorKind.modelNotFound,
       400 when message?.contains("is not a valid model ID") == true => AiErrorKind.modelNotFound,
       408 => AiErrorKind.tooSlow,
-      // Free models have a limit per minute and one per day. The first ends while the request can wait.
-      429 when ownLimitEnds != null && ownLimitEnds <= aiLongestWait => AiErrorKind.minuteLimit,
+      // Free models have a limit per minute and one per day. The first ends within a minute.
+      429 when ownLimitEnds != null && ownLimitEnds <= const Duration(minutes: 1) => AiErrorKind.minuteLimit,
       429 when ownLimitEnds != null => AiErrorKind.quota,
       429 => AiErrorKind.busy,
       int status when status >= 500 => AiErrorKind.unavailable,

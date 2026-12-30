@@ -132,7 +132,8 @@ Future<ReceiptScanResult> scanReceipt(
   if (gap == null || gap == 0 || watch.elapsed > checkTime) return first;
 
   onCheck?.call();
-  AiCancellation check = AiCancellation();
+  // Half of the time is left for the answer. The first answer can stand, so a model that stays busy ends the check.
+  AiCancellation check = AiCancellation(earlier: cancellation, mostWaiting: checkTime * 0.5);
   unawaited(cancellation.whenCancelled.then((_) => check.cancel()));
   Timer limit = Timer(checkTime, () => check.cancel(tooSlow: true));
   try {

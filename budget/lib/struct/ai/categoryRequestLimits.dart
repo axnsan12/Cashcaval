@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:budget/struct/ai/aiClient.dart';
 import 'package:budget/struct/ai/aiProvider.dart';
@@ -10,7 +11,7 @@ import 'package:budget/struct/databaseGlobal.dart';
 // the provider allows, so that a receipt scan always goes through, and pause after a refusal. Nothing of this is
 // synced or backed up.
 
-// SharedPreferences key: {provider: {"day", "used", "until", "reason", "errors"}}.
+// SharedPreferences key: {provider: {"day", "used", "until", "reason", "errors", "refusals", "busyUntil"}}.
 const String categoryPausePreference = "aiCategoryPause";
 
 // The most requests in a minute and in a day. OpenRouter answers 50 a day from all free models together.
@@ -20,6 +21,12 @@ const int categoryRequestsPerDayFree = 20;
 
 // How long to wait after three errors in a row.
 const Duration _errorPause = Duration(minutes: 10);
+
+// How long to wait after each refusal of a busy model in a row. The last one repeats. Every refusal counts against the
+// limit per day, here and at Gemini.
+const List<Duration> categoryBusyPauses = [Duration(minutes: 2), Duration(minutes: 10), Duration(minutes: 30)];
+// How long after such a pause a refusal still counts as one in a row.
+const Duration _busySpell = Duration(hours: 1);
 
 // Why the suggestions pause for longer than a moment. The AI settings say so.
 enum CategoryPause {
@@ -91,9 +98,14 @@ class CategoryRequestLimits {
     DateTime now = _now();
     if (aiModelNeedsTraining(model) || pauseOf(model) != null) return false;
     if (_briefly != null && now.isBefore(_briefly!)) return false;
+    if (_busyUntil(_read(aiProviderOf(model))) case DateTime until when now.isBefore(until)) return false;
     _recent.removeWhere((at) => now.difference(at) >= const Duration(minutes: 1));
     return _recent.length < categoryRequestsPerMinute;
   }
+
+  // Returns when the last pause for a busy model ends or ended, or null when the model has answered since.
+  static DateTime? _busyUntil(Map<String, Object?> state) =>
+      state["busyUntil"] is int ? DateTime.fromMillisecondsSinceEpoch(state["busyUntil"] as int) : null;
 
   // Counts a request that goes out now.
   Future<void> asked(String model) async {
@@ -106,12 +118,13 @@ class CategoryRequestLimits {
     });
   }
 
-  // Forgets the errors before an answer.
+  // Forgets the errors and refusals before an answer.
   Future<void> answered(String model) async {
     AiProvider provider = aiProviderOf(model);
     Map<String, Object?> state = _read(provider);
-    if (state["errors"] == null) return;
-    await _write(provider, state..remove("errors"));
+    int before = state.length;
+    state.removeWhere((key, _) => const {"errors", "refusals", "busyUntil"}.contains(key));
+    if (state.length < before) await _write(provider, state);
   }
 
   // Pauses as long as `error` asks for.
@@ -138,6 +151,12 @@ class CategoryRequestLimits {
       _briefly = _now().add(error.retryAfter ?? const Duration(minutes: 1));
       return;
     }
+    // Nothing reached the provider, so nothing was used up.
+    if (error.kind == AiErrorKind.network) return;
+    if (error.kind == AiErrorKind.busy || error.kind == AiErrorKind.unavailable) {
+      await _refused(provider, state, error.retryAfter ?? Duration.zero);
+      return;
+    }
     Object? before = state["errors"];
     int errors = (before is int ? before : 0) + 1;
     if (errors >= 3) {
@@ -147,11 +166,32 @@ class CategoryRequestLimits {
     await _write(provider, {...state, "errors": errors});
   }
 
-  // Ends a pause that waits for the user, such as one for a refused key. A used up day stays used up.
+  // Pauses for a busy model, for longer after each refusal and at least for `asked`.
+  Future<void> _refused(AiProvider provider, Map<String, Object?> state, Duration asked) async {
+    DateTime now = _now();
+    DateTime? last = _busyUntil(state);
+    // This request went out before the pause began.
+    if (last != null && now.isBefore(last)) return;
+    Object? counted = state["refusals"];
+    int before = counted is int && last != null && now.difference(last) < _busySpell ? counted : 0;
+    Duration pause = categoryBusyPauses[min(before, categoryBusyPauses.length - 1)];
+    await _write(provider, {
+      ...state,
+      "refusals": before + 1,
+      "busyUntil": now.add(asked > pause ? asked : pause).millisecondsSinceEpoch,
+    });
+  }
+
+  // Ends a pause that waits for the user, such as one for a refused key, and a short one. A used up day stays used up,
+  // and the next pause for a busy model is still a longer one.
   Future<void> tryAgain() async {
     _briefly = null;
     for (AiProvider provider in AiProvider.values) {
       Map<String, Object?> state = _read(provider);
+      if (_busyUntil(state) case DateTime until when _now().isBefore(until)) {
+        state["busyUntil"] = _now().millisecondsSinceEpoch;
+        await _write(provider, state);
+      }
       if (state["reason"] == null || state["reason"] == CategoryPause.day.name) continue;
       await _write(provider, state
         ..remove("reason")

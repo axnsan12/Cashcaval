@@ -3503,7 +3503,7 @@
   "search-words-posting-delay": "în așteptare, decontare, zile",
   "search-words-percentage": "zecimale, rotunjire",
   "ai-model-busy": "{} e ocupat.",
-  "ai-next-try": "Reîncearcă în {} s · încercarea {} din {}",
+  "ai-next-try": "Reîncearcă în {} · încercarea {} din {}",
   "ai-error-no-key": "Adaugă mai întâi cheia API {} în setările AI.",
   "ai-error-key-rejected": "{} a refuzat cheia.",
   "ai-error-billing": "Contul {} nu mai are credit.",

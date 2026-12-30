@@ -304,11 +304,26 @@ Nothing is shown while adding a transaction, whatever goes wrong. What lasts is 
 
 | What happened | What Cashcaval does |
 |---|---|
-| Offline, no answer in 5 s, HTTP 5xx, a busy model, an answer it can't read | Nothing. The next title is asked about again |
+| Offline | Nothing. No request arrived, so none was used up, and the next title is asked about again |
+| HTTP 5xx, a busy model | Pauses for 2 minutes. When the next request is refused too, for 10, and then for 30 each time |
+| No answer in 5 s, an answer it can't read | Nothing. The next title is asked about again |
 | The limit per minute | Pauses for a minute |
 | The limit per day | Pauses until the next day, and says "Paused until tomorrow: today's requests are used up" |
 | A refused key, no credit, a model that is gone or that needs training allowed | Pauses until the user opens the AI settings, and says why |
-| Three errors in a row | Pauses for 10 minutes |
+| Three errors in a row, such as no answer in 5 s | Pauses for 10 minutes |
+
+**A busy model gets few titles**, because Gemini counts every refused request against the quota (ai-providers §5.3), and
+Cashcaval's own limit per day below counts it too. The pause holds after a restart of the app. The next
+refusal pauses for 2 minutes again after an answer, or when it comes more than an hour after the last pause. Opening the
+AI settings ends a pause, and the next one is still longer. A longer `Retry-After` wins.
+
+| Refused at | Pauses until |
+|---|---|
+| 12:00 | 12:02 |
+| 12:05 | 12:15 |
+| 12:15 | 12:45 |
+| 12:50 | 13:20 |
+| 13:30, after an answer at 13:25 | 13:32 |
 
 **The other AI features come first.** Suggestions stop at a part of what the provider allows, so that a receipt scan or
 a reconciliation always goes through:

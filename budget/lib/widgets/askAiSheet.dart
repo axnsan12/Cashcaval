@@ -95,6 +95,11 @@ const Duration aiCountAfter = Duration(seconds: 3);
 // How long a request runs before the sheet says that it takes longer than usual.
 const Duration aiSlowAfter = Duration(seconds: 15);
 
+// Returns the time left until the next try, such as "48 s", or "1:48" from a minute on.
+String countdownText(int seconds) => seconds < 60
+    ? "gemini-elapsed-seconds".tr(args: [seconds.toString()])
+    : "${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, "0")}";
+
 // Shows the Ask AI sheet for the request that `buildRequest` returns, and rebuilds the request when
 // the user flips an option or picks another model. The model starts from `initialModel`, or else from
 // the one in the AI settings, and picking one here leaves the settings alone. Send calls `send`
@@ -489,7 +494,7 @@ class _AskAiSheetState extends State<AskAiSheet> {
         ]) +
         "\n" +
         "ai-next-try".tr(args: [
-          (left < 1 ? 1 : left).toString(),
+          countdownText(left < 1 ? 1 : left),
           wait.nextTry.toString(),
           wait.tries.toString(),
         ]);

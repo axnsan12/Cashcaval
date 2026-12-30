@@ -561,7 +561,8 @@ voucher counts as part of the total or as a payment under it, whichever fits bet
 The second answer counts only when it adds up. Otherwise the review shows the first one with its difference, as for a photo
 of a part of a receipt. A second request that fails is no error for the user. It isn't sent when the receipt prints no
 total, or when the first answer took more than 30 seconds, and it is given up after 30 seconds, so that a slow model
-doesn't keep the user waiting for minutes more. It counts as one more request of the day.
+doesn't keep the user waiting for minutes more. It counts as one more request of the day. A busy model gets it once more
+at most, or twice at OpenRouter ([ai-providers.md](ai-providers.md) §5.3).
 
 The user's agreement for receipts covers both requests, because the second one goes to the same model with the same
 photos.

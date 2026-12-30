@@ -3503,7 +3503,7 @@
   "search-words-posting-delay": "pending, booking, days",
   "search-words-percentage": "decimals, rounding",
   "ai-model-busy": "{} is busy.",
-  "ai-next-try": "Trying again in {} s · try {} of {}",
+  "ai-next-try": "Trying again in {} · try {} of {}",
   "ai-error-no-key": "Add your {} API key in AI settings first.",
   "ai-error-key-rejected": "{} refused the key.",
   "ai-error-billing": "The {} account has no credit left.",

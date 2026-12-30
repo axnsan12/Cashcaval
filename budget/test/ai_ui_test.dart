@@ -673,23 +673,25 @@ void main() {
           expect(first, findsOneWidget);
 
           cancellation.waiting.value =
-              const AiWait(length: Duration(milliseconds: 15600), nextTry: 4, tries: 6);
+              const AiWait(length: Duration(milliseconds: 107600), nextTry: 4, tries: 4);
           await tester.pump();
-          expect(find.text("Gemini is busy.\nTrying again in 16 s · try 4 of 6").hitTestable(),
+          expect(find.text("Gemini is busy.\nTrying again in 1:48 · try 4 of 4").hitTestable(),
               findsOneWidget);
           expect(first, findsNothing);
           await tester.pump(const Duration(seconds: 5));
           await tester.pump();
-          Finder later = find.text("Gemini is busy.\nTrying again in 11 s · try 4 of 6");
+          Finder later = find.text("Gemini is busy.\nTrying again in 1:43 · try 4 of 4");
           expect(later.hitTestable(), findsOneWidget);
           expect(tester.getRect(later).right, lessThanOrEqualTo(360));
           expect(tester.getSize(find.byType(AskAiSheet)).height, height);
+          for (int i = 0; i < 44; i++) await tester.pump(const Duration(seconds: 1));
+          expect(find.text("Gemini is busy.\nTrying again in 59\u00A0s · try 4 of 4").hitTestable(), findsOneWidget);
           expect(tester.takeException(), isNull);
 
           // The next try runs.
           cancellation.waiting.value = null;
           await tester.pump();
-          expect(first, findsOneWidget);
+          expect(find.textContaining("The model is taking longer than usual.").hitTestable(), findsOneWidget);
           expect(find.textContaining("Trying again").hitTestable(), findsNothing);
           pending.complete("answer");
         });

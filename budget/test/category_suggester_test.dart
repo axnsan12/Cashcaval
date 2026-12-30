@@ -321,6 +321,8 @@ void main() {
 
   group('when something goes wrong', () {
     test('there is no suggestion, no other try and no exception', () async {
+      DateTime now = DateTime.utc(2026, 12, 29, 12);
+      categoryRequestLimits = CategoryRequestLimits(now: () => now);
       gemini
         ..failsWith = 503
         ..failure = "overloaded";
@@ -328,6 +330,9 @@ void main() {
       expect(gemini.asked, hasLength(1));
       expect((await categoryRequestStore.all()).single.titles.single.answered, isFalse);
       gemini.failsWith = null;
+      expect((await suggested(const CategoryAsk(title: "Winter tyres"))).suggestion, isNull);
+      expect(gemini.asked, hasLength(1), reason: "a busy model gets no title for two minutes");
+      now = now.add(const Duration(minutes: 2));
       expect((await suggested(const CategoryAsk(title: "New tyres"))).suggestion, isNotNull);
     });
 
@@ -432,14 +437,14 @@ void main() {
       now = now.add(const Duration(minutes: 1));
       expect(limits.mayAsk(defaultDecisionModel), isTrue);
 
-      const AiException offline = AiException(AiErrorKind.network);
-      await limits.failed(defaultDecisionModel, offline);
-      await limits.failed(defaultDecisionModel, offline);
+      const AiException slow = AiException(AiErrorKind.tooSlow);
+      await limits.failed(defaultDecisionModel, slow);
+      await limits.failed(defaultDecisionModel, slow);
       await limits.answered(defaultDecisionModel);
-      await limits.failed(defaultDecisionModel, offline);
-      await limits.failed(defaultDecisionModel, offline);
+      await limits.failed(defaultDecisionModel, slow);
+      await limits.failed(defaultDecisionModel, slow);
       expect(limits.mayAsk(defaultDecisionModel), isTrue);
-      await limits.failed(defaultDecisionModel, offline);
+      await limits.failed(defaultDecisionModel, slow);
       expect(limits.mayAsk(defaultDecisionModel), isFalse);
       now = now.add(const Duration(minutes: 10));
       expect(limits.mayAsk(defaultDecisionModel), isTrue);
@@ -449,6 +454,69 @@ void main() {
       expect(limits.pauseOf(defaultDecisionModel), CategoryPause.day, reason: "opening the settings brings no requests");
       now = DateTime.utc(2026, 12, 30, 8);
       expect(limits.pauseOf(defaultDecisionModel), isNull);
+    });
+
+    group('a busy model', () {
+      const AiException overloaded = AiException(AiErrorKind.unavailable, statusCode: 503);
+
+      // Refuses a request and returns after how many minutes the next one may go out.
+      Future<int> refused([AiException error = overloaded, String model = defaultDecisionModel]) async {
+        await limits.failed(model, error);
+        for (int minutes = 0; minutes < 120; minutes++) {
+          if (limits.mayAsk(model)) return minutes;
+          now = now.add(const Duration(minutes: 1));
+        }
+        return -1;
+      }
+
+      test('pauses at the first refusal, and longer after each one', () async {
+        expect([for (int i = 0; i < 5; i++) await refused()], [2, 10, 30, 30, 30]);
+        expect(limits.pauseOf(defaultDecisionModel), isNull, reason: "the settings only name what lasts");
+        await limits.answered(defaultDecisionModel);
+        expect(await refused(), 2, reason: "an answer ends the spell");
+      });
+
+      test('starts over an hour after the last pause', () async {
+        expect([await refused(), await refused()], [2, 10]);
+        now = now.add(const Duration(minutes: 59));
+        expect(await refused(), 30);
+        now = now.add(const Duration(hours: 1));
+        expect(await refused(), 2);
+      });
+
+      test('stays paused for as long as the provider asks, and after a restart of the app', () async {
+        expect(await refused(const AiException(AiErrorKind.unavailable, retryAfter: Duration(minutes: 7))), 7);
+        await limits.failed(defaultDecisionModel, overloaded);
+        limits = CategoryRequestLimits(now: () => now);
+        now = now.add(const Duration(minutes: 9));
+        expect(limits.mayAsk(defaultDecisionModel), isFalse);
+        now = now.add(const Duration(minutes: 1));
+        expect(limits.mayAsk(defaultDecisionModel), isTrue);
+      });
+
+      test('of one provider leaves the other alone', () async {
+        await limits.failed("openrouter:google/gemini-decision-2",
+            const AiException(AiErrorKind.busy, provider: AiProvider.openRouter, statusCode: 429));
+        expect(limits.mayAsk("openrouter:google/gemini-decision-2"), isFalse);
+        expect(limits.mayAsk(defaultDecisionModel), isTrue);
+      });
+
+      test('that refuses two requests at once counts once', () async {
+        await limits.failed(defaultDecisionModel, overloaded);
+        expect([await refused(), await refused()], [2, 10]);
+      });
+
+      test('may be asked again after a visit to the AI settings, and then pauses longer', () async {
+        await limits.failed(defaultDecisionModel, overloaded);
+        await limits.tryAgain();
+        expect(limits.mayAsk(defaultDecisionModel), isTrue);
+        expect(await refused(), 10);
+      });
+    });
+
+    test('nothing pauses without a connection, which costs no request', () async {
+      for (int i = 0; i < 9; i++) await limits.failed(defaultDecisionModel, const AiException(AiErrorKind.network));
+      expect(limits.mayAsk(defaultDecisionModel), isTrue);
     });
   });
 

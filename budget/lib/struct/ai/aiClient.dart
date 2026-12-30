@@ -272,8 +272,17 @@ class AiTurn {
 typedef AiFunctionResults = List<(AiFunctionCall, Map<String, Object?>)>;
 
 // Lets the user stop a request that is on its way. Cancelling closes the connection, and the call ends
-// with an AiCancelledException.
+// with an AiCancelledException. One tap has one of these for all the requests that follow from it.
 class AiCancellation {
+  // A request that `earlier` led to passes it, so that both count the same waits.
+  AiCancellation({AiCancellation? earlier, this.mostWaiting}) : waitsUsed = earlier?.waitsUsed ?? {};
+
+  // How many waits the last request to each model needed, by model (withAiRetries).
+  final Map<String, int> waitsUsed;
+  // The longest that a request may wait for a busy model, all its waits together. Null when only the number of tries
+  // ends it.
+  final Duration? mostWaiting;
+
   // What the request waits for before its next try, or null while a try runs.
   final ValueNotifier<AiWait?> waiting = ValueNotifier(null);
   // What a conversation is doing, or null for the sheet's own description.

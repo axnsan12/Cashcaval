@@ -8,6 +8,8 @@ import 'package:budget/struct/ai/openRouterClient.dart';
 import 'package:budget/struct/receiptScan.dart';
 import 'package:budget/struct/receiptSum.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 // The check of a scanned receipt's lines against its total, on invented receipts.
 
@@ -229,6 +231,41 @@ void main() {
       FakeModel model = FakeModel([missing, Completer<void>()]);
       expect((await scan(model, checkTime: const Duration(milliseconds: 1))).lines, hasLength(1));
     });
+
+    for (var (int before, int after, int sent) in [(0, 1, 3), (0, 9, 3), (1, 9, 3)]) {
+      testWidgets('of a busy Gemini, refused $before times first and then $after times, sends $sent requests',
+          (tester) async {
+        http.Response read(Map answer) => http.Response(
+            jsonEncode({
+              "candidates": [
+                {
+                  "content": {
+                    "parts": [
+                      {"text": jsonEncode(answer)}
+                    ]
+                  },
+                  "finishReason": "STOP"
+                }
+              ]
+            }),
+            200);
+        List<http.Response> busy(int times) => List.generate(times, (_) => http.Response("{}", 503));
+        List<http.Response> answers = [...busy(before), read(missing), ...busy(after), read(right)];
+        int requests = 0;
+        GeminiClient real = geminiClient;
+        addTearDown(() => geminiClient = real);
+        geminiClient = GeminiClient(
+            httpClient: () => MockClient((_) async => answers[requests++]), readKey: () async => "invented");
+        ReceiptScanResult? result;
+        scanReceipt(request,
+                read: (response) => parseReceipt(jsonDecode(response.text)), cancellation: AiCancellation())
+            .then((r) => result = r);
+        // The check may take 30 seconds, so a refusal that would wait longer ends it.
+        for (int i = 0; i < 28; i++) await tester.pump(const Duration(seconds: 1));
+        expect(requests, sent);
+        expect(result?.lines, hasLength(after == 1 ? 2 : 1));
+      });
+    }
 
     test('stops when the user cancels the second request', () async {
       AiCancellation cancellation = AiCancellation();

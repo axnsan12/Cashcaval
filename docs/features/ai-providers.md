@@ -89,7 +89,8 @@ When a decision model answers questions first, a Decision Model row below it doe
 questions, and a tap picks another one for this request. The first request of a kind to a provider asks for consent,
 so a user who agreed to send receipts to Gemini is asked again for OpenRouter.
 
-**AP-07 Busy.** While the sheet waits for the next try, it says that the model is busy and counts down.
+**AP-07 Busy.** While the sheet waits for the next try, it says that the model is busy and counts down: "Trying again in
+1:48 · try 4 of 4", and "48 s" once less than a minute is left.
 Cancel works as during a request.
 
 **AP-08 A request that failed.** The sheet is back as it was, with the error in a card and one button at
@@ -236,26 +237,59 @@ against the original schema, as today.
 
 ### 5.3 Trying again
 
-A free model is often busy: in the measurements of §6, 17 of 26 tries were refused, and every receipt was
-read in the end. Cashcaval therefore repeats a request that was refused before any answer:
+Cashcaval repeats a request that a busy model refused before any answer. How often depends on the provider, because a
+refusal costs something at one and nothing at the other:
+
+- **Gemini counts every refused request against the quota**, as its [billing page](https://ai.google.dev/gemini-api/docs/billing)
+  says of all 4xx and 5xx errors. The free key has 500 text requests a day, so Cashcaval tries a few times only and spreads
+  the tries over a longer time.
+- **OpenRouter counts only answered requests** (§6). Its free text model refuses most tries, so more of them cost
+  nothing and help.
+
+| | Gemini | OpenRouter |
+|---|---|---|
+| Waits before the next try | 10, 30 and 90 s | 4, 8, 16, 30 and 30 s |
+| Tries at most | 4, the last about 2 minutes after the first | 6, the last about 90 seconds after the first |
+| The next request of the same tap | Goes on where the waits stopped | Starts over |
 
 - **Which:** from OpenRouter, HTTP 429 of a busy provider or of its own limit per minute, 502, 503, 504 and 529. From Gemini, 503,
   which it sends when its servers are overloaded. From a server of the user's, 503, which Ollama sends when its
   queue is full. Never a used-up quota, a refused key, missing credit, a timeout or a lost connection. After the
   last two, the provider may have answered and charged for it.
-- **When:** after 4, 8, 16, 30 and 30 seconds, each up to 20 % more or less. A longer `Retry-After` wins. When
-  it asks for more than 60 seconds, Cashcaval doesn't wait and shows the error.
-- **How long:** six tries at most, the last about 90 seconds after the first. A model on OpenRouter has three
-  minutes to answer each try. The free text model can need almost two for a long receipt, and a request that is
-  given up can still count for the day. Gemini has two minutes. Cancel works at any time.
-- **What:** the same request, byte for byte. The user's tap on Send covers its repeats.
+- **When:** each wait is up to 20 % more or less. A longer `Retry-After` wins. When it asks for more than 2 minutes,
+  Cashcaval doesn't wait and shows the error. A server of the user's has no quota and gets OpenRouter's waits.
+- **How long an answer may take:** a model on OpenRouter has three minutes to answer each try. The free text model can
+  need almost two for a long receipt, and a request that is given up can still count for the day. Gemini has two
+  minutes. Cancel works at any time, also during a wait.
+- **What:** the same request, byte for byte. The user's tap on Send covers its repeats, and always sends at once.
+- **Conversations** (§5.2) send several requests for one tap. When Gemini refused one of them, a refusal of the next one
+  leads to the next longer wait, not to the shortest one again. The longest wait stays, with one more try. An answer at
+  the first try brings the shortest wait back. Each model counts for itself, so a busy decision model doesn't slow the
+  text model down.
+- **The second look at a receipt** ([composite-transactions.md](composite-transactions.md), "The sum check") has 30
+  seconds, so its waits may take 15 of them at most. That is one more try at Gemini, or none when the scan itself was
+  refused, and two at OpenRouter. When these are refused too, the first answer stands and the review opens at once.
 
 | Tries | Waits | Result |
 |---|---|---|
-| 429, answer | 4 s | The answer |
-| 429, 429, 429, 429, answer | 4, 8, 16, 30 s | The answer, after about a minute of waiting |
-| Six times 429 | 4, 8, 16, 30, 30 s | "Particle-1 is busy." with Pick Model |
-| 429, then 401 | 4 s | "OpenRouter refused the key.", at once |
+| Gemini: 503, answer | 10 s | The answer |
+| Gemini: four times 503 | 10, 30, 90 s | "Gemini didn't answer. Try again later." |
+| Gemini, a conversation: 503, 503, answer; 503, answer | 10, 30 s; 90 s | The answer |
+| The same, but the second request is refused twice | 10, 30 s; 90 s | The error. Send goes on where the conversation stopped |
+| OpenRouter: 429, 429, 429, 429, answer | 4, 8, 16, 30 s | The answer, after about a minute of waiting |
+| OpenRouter: six times 429 | 4, 8, 16, 30, 30 s | "Particle-1 is busy." with Pick Model |
+| OpenRouter: 429, then 401 | 4 s | "OpenRouter refused the key.", at once |
+
+The most requests that one tap can send, when the model refuses as often as it can:
+
+| Feature | Gemini | OpenRouter |
+|---|---|---|
+| A receipt | 4, and 2 for the second look | 6, and 3 for the second look |
+| A statement format or a scan template | 4. Asking again after a failed check takes another tap | 6 |
+| Unmatched rows: up to 6 turns of the text model, and 2 requests to the decision model | 16 and 6 | 36 and 12 |
+| Test Key, and loading the list of models | 1 | 1 |
+
+A category suggestion sends one request for a title and never repeats it ([ai-categories.md](ai-categories.md) §5.9).
 
 This replaces the rule of the receipt scan that a failed request is not repeated
 ([composite-transactions.md](composite-transactions.md)). The rule that nothing runs without the user's tap
@@ -484,7 +518,15 @@ statement's totals can't show that. One request was still refused after six trie
 
 **Prices** on OpenRouter on that day come to about $0.0007 a receipt for the paid Particle-1, $0.0015 for
 Gemini 3.5 Flash Lite, and less than $0.001 to reconcile an account with Gemini Decision 2. A free account has
-50 free requests a day for all models together. Only answered requests counted.
+50 free requests a day for all models together. Only answered requests counted. On 2026-12-30, after two answers and two
+refusals of a busy provider, `free_model_daily_requests` had gone up by two.
+
+**Refusals.** Of 26 tries for nine receipts, OpenRouter's free text model refused 17, and every receipt was read by the
+fifth try. If each try is refused just as likely, 8 of 100 requests end without an answer after six tries, and 18 after
+four. Gemini's text model refused 25 of 86 requests in one session of development and 15 of 163 in another. A try soon
+after a refusal was refused no more often than one two minutes later. At the higher rate, fewer than 1 of 100 requests end without an
+answer after four tries, so the two tries less change little there. When every try is refused, they save a third of the
+requests.
 
 ## 7. Risks
 

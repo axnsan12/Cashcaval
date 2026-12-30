@@ -24,6 +24,7 @@ AiClient aiClientFor(String model) => switch (aiProviderOf(model)) {
 // Sends `request` to its text model. Throws as AiClient.send does.
 Future<AiResponse> sendAi(AiRequest request, {AiCancellation? cancellation}) => withAiRetries(
       () => aiClientFor(request.model).send(request, cancellation: cancellation),
+      model: request.model,
       cancellation: cancellation,
     );
 
@@ -36,6 +37,7 @@ Future<AiTurn> converseAi(
 }) =>
     withAiRetries(
       () => aiClientFor(request.model).converse(request, turns, only: only, cancellation: cancellation),
+      model: request.model,
       cancellation: cancellation,
     );
 
@@ -44,5 +46,6 @@ Future<AiTurn> converseAi(
 Future<AiDecisions> decideAi(AiRequest request, {AiClient? client, AiCancellation? cancellation}) =>
     withAiRetries(
       () => (client ?? aiClientFor(request.model)).decide(request, cancellation: cancellation),
+      model: request.model,
       cancellation: cancellation,
     );
