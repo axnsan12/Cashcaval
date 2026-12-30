@@ -168,7 +168,7 @@ void main() {
     expect(find.text("✓"), findsOneWidget);
   });
 
-  testWidgets("the bank connection's box covers all its balances, and with a limit the available one", (tester) async {
+  testWidgets("the bank connection's box covers what the bank reports, and with a limit the credit left", (tester) async {
     phoneScreen(tester);
     await seed(tester);
     await run(tester, () => reportedByBank(ExternalBalanceType.expected));
@@ -191,7 +191,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey("balance-mode-availableCredit")));
     await settle(tester);
-    expect(label("Bank connection: available balance"), findsOneWidget);
+    expect(label("Bank connection: available credit"), findsOneWidget);
   });
 
   testWidgets("the sheet compares the last value that the bank reported", (tester) async {
@@ -245,4 +245,171 @@ void main() {
       expect(await amounts(tester), [-2000]);
     });
   }
+
+  // A Cashcaval account that owes 12,000.00 on a credit card with a limit of 25,000.00, and a bank connection that was
+  // linked to it later.
+  group("a credit card whose bank reports the credit left, 13,000", () {
+    Future<void> seedCard(WidgetTester tester, ExternalAccountKind kind) async {
+      (db, _) = await openStatementDatabase(tester);
+      account = await run(tester, () async {
+        await db.into(db.categories).insert(CategoriesCompanion.insert(
+            categoryPk: Value("shopping"), name: "Shopping", order: 0));
+        await db.into(db.wallets).insert(
+            WalletsCompanion.insert(walletPk: Value("credit"), name: "Credit", order: 1, currency: Value("ron")));
+        await db.into(db.transactions).insert(TransactionsCompanion.insert(
+              name: "Laptop",
+              amount: -12000,
+              note: "",
+              categoryFk: "shopping",
+              walletFk: Value("credit"),
+              dateCreated: Value(DateTime(now.year, now.month - 3, 3)),
+              income: Value(false),
+              paid: Value(true),
+            ));
+        return db.externalAccountsDao
+            .createAccount(walletPk: "credit", currency: "ron", name: "Northbank", kind: kind);
+      });
+    }
+
+    Future<void> reported(ExternalBalanceType type, double amount, DateTime at) async {
+      ExternalSource bank = await db.externalAccountsDao
+          .sourceOfKind(account.externalAccountPk, ExternalSourceKind.psd2, label: "Northbank");
+      await db.externalAccountsDao.saveSourceBalance(
+        accountPk: account.externalAccountPk,
+        sourcePk: bank.externalSourcePk,
+        type: type,
+        amount: amount,
+        referenceDate: at,
+      );
+    }
+
+    // Picks what the app shows on the page, and adds the limit. `reported` says whether the bank has a balance yet.
+    Future<void> setLimit(WidgetTester tester, ExternalShownBalanceMode mode, {bool reported = true}) async {
+      phoneScreen(tester);
+      await pumpAndOpen(tester, (context) => openShownBalancePage(context, account));
+      Future<void> tapKey(String key) async {
+        await tester.ensureVisible(find.byKey(ValueKey(key)));
+        await tester.pump();
+        await tester.tap(find.byKey(ValueKey(key)));
+        await settle(tester);
+      }
+
+      await tapKey("balance-mode-" + mode.name);
+      await tapKey("balance-offset-add");
+      await tester.enterText(find.byKey(const ValueKey("balance-offset-amount")), "25000");
+      await settle(tester);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey("balance-offset-preview")),
+          matching: find.textContaining("Matches Cashcaval"),
+        ),
+        reported ? findsOneWidget : findsNothing,
+      );
+      await tapKey("balance-offset-save");
+    }
+
+    Future<BalanceCheckData> load(WidgetTester tester) => run(tester, () async =>
+        loadBalanceCheck(db, (await db.externalAccountsDao.getAccount(account.externalAccountPk))!));
+
+    for (ExternalAccountKind kind in [ExternalAccountKind.bankAccount, ExternalAccountKind.card]) {
+      for (ExternalShownBalanceMode mode in [
+        ExternalShownBalanceMode.availableCredit,
+        ExternalShownBalanceMode.balancePlusAmount,
+      ]) {
+        for (ExternalBalanceType type in [
+          ExternalBalanceType.interimAvailable,
+          ExternalBalanceType.expected,
+          ExternalBalanceType.closingBooked,
+        ]) {
+          testWidgets("as ${type.name}, on a ${kind.name}, matches with the limit as ${mode.name}", (tester) async {
+            await seedCard(tester, kind);
+            await run(tester, () => reported(type, 13000, today));
+            expect((await load(tester)).check.difference, 25000);
+            await setLimit(tester, mode);
+            BalanceCheckData data = await load(tester);
+            expect(data.check.kind, BalanceCheckKind.ok);
+            expect(data.check.expected, -12000);
+          });
+        }
+      }
+
+      testWidgets("the first limit on a ${kind.name} applies from the beginning", (tester) async {
+        await seedCard(tester, kind);
+        await setLimit(tester, ExternalShownBalanceMode.availableCredit, reported: false);
+        expect(find.text("From the beginning"), findsOneWidget);
+        await run(tester, () async {
+          await reported(ExternalBalanceType.expected, 14000, DateTime(2001, 2, 3));
+          await reported(ExternalBalanceType.expected, 13000, DateTime(today.year, today.month, today.day - 1));
+        });
+        BalanceCheckData data = await load(tester);
+        expect(data.check.expected, -12000);
+        expect(data.input.balances.map(data.reconciler.balanceOf), unorderedEquals([-11000, -12000]));
+      });
+    }
+
+    testWidgets("the box of the bank connection stays off when the user turned it off", (tester) async {
+      await seedCard(tester, ExternalAccountKind.bankAccount);
+      await run(tester, () => reported(ExternalBalanceType.expected, 13000, today));
+      await setLimit(tester, ExternalShownBalanceMode.availableCredit);
+      Future<void> tap(String key) async {
+        await tester.ensureVisible(find.byKey(ValueKey(key)));
+        await tester.pump();
+        await tester.tap(find.byKey(ValueKey(key)));
+        await settle(tester);
+      }
+
+      await tap("balance-use-interimAvailable");
+      expect((await load(tester)).check.expected, 13000);
+      await tap("balance-mode-balancePlusAmount");
+      expect((await load(tester)).check.expected, 13000);
+    });
+
+    testWidgets("a later limit starts today, and the first one can start on a day and at the beginning again",
+        (tester) async {
+      await seedCard(tester, ExternalAccountKind.card);
+      phoneScreen(tester);
+      Future<List<DateTime>> days() => run(tester, () async => [
+            for (ExternalBalanceOffset o in await db.externalAccountsDao.getOffsets(account.externalAccountPk))
+              o.effectiveFrom,
+          ]);
+      Future<void> tap(String key) async {
+        await tester.ensureVisible(find.byKey(ValueKey(key)));
+        await tester.pump();
+        await tester.tap(find.byKey(ValueKey(key)));
+        await settle(tester);
+      }
+
+      Finder clear = find.byKey(const ValueKey("balance-offset-day-clear"));
+      await pumpAndOpen(tester, (context) => openShownBalancePage(context, account));
+      await tap("balance-offset-add");
+      await tester.enterText(find.byKey(const ValueKey("balance-offset-amount")), "25000");
+      await settle(tester);
+      expect(clear, findsNothing);
+      // The picker opens on today.
+      await tap("balance-offset-day");
+      await tester.tap(find.text("OK"));
+      await settle(tester);
+      expect(clear, findsOneWidget);
+      await tap("balance-offset-save");
+      expect(await days(), [today]);
+
+      // Changing the first one offers the beginning again.
+      String first = await run(tester, () async =>
+          (await db.externalAccountsDao.getOffsets(account.externalAccountPk)).single.externalBalanceOffsetPk);
+      await tap("balance-offset-" + first);
+      await tap("balance-offset-day-clear");
+      expect(clear, findsNothing);
+      await tap("balance-offset-save");
+      expect(await days(), [offsetBeginning]);
+
+      await tap("balance-offset-add");
+      await tester.enterText(find.byKey(const ValueKey("balance-offset-amount")), "30000");
+      await settle(tester);
+      expect(clear, findsNothing);
+      await tap("balance-offset-save");
+      expect(await days(), [today, offsetBeginning]);
+      ShownBalance shown = (await load(tester)).input.shown;
+      expect([shown.offsetAt(now), shown.offsetAt(DateTime(1999))], [30000, 25000]);
+    });
+  });
 }

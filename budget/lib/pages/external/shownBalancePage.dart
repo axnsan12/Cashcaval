@@ -40,7 +40,7 @@ const List<ExternalBalanceType> shownBalanceUseFor = [
 String _useForLabel(ExternalBalanceType type, {required bool limit}) => switch (type) {
       ExternalBalanceType.reading => "balance-use-readings".tr(),
       ExternalBalanceType.appScreen => "balance-use-scans".tr(),
-      // Another amount can apply to any balance that the bank reports, a limit only to the available one.
+      // A limit applies only to the balances that hold it. The others are what the card owes.
       ExternalBalanceType.interimAvailable => (limit ? "balance-use-bank" : "balance-use-bank-all").tr(),
       _ => "balance-use-statements".tr(),
     };
@@ -111,6 +111,11 @@ class _ShownBalanceSettings extends StatelessWidget {
     if (mode != ExternalShownBalanceMode.balance && appliesTo == 0) {
       appliesTo = defaultOffsetAppliesTo(card: card);
     }
+    // With the balance itself, the page has no box for the bank connection. It starts on, because the user reads in the
+    // bank's app what the bank reports.
+    if (account.shownBalanceMode == ExternalShownBalanceMode.balance) {
+      appliesTo |= balanceTypeBit(ExternalBalanceType.interimAvailable);
+    }
     await dao.updateAccount(account.copyWith(shownBalanceMode: mode, offsetAppliesTo: appliesTo));
   }
 
@@ -120,17 +125,9 @@ class _ShownBalanceSettings extends StatelessWidget {
     await dao.updateAccount(account.copyWith(offsetAppliesTo: appliesTo));
   }
 
-  // The day a new offset starts on: the day of the oldest balance for the first one, so every value of the
-  // account converts; today after that.
-  Future<DateTime> newOffsetDay() async {
-    DateTime day = DateTime.now();
-    if (offsets.isEmpty) {
-      for (ExternalBalance b in await dao.watchBalances(account.externalAccountPk).first) {
-        if (b.referenceDate.isBefore(day)) day = b.referenceDate;
-      }
-    }
-    return DateTime(day.year, day.month, day.day);
-  }
+  // The day a new offset starts on: the beginning for the first one, so that every value of the account converts, and
+  // today for a change of it.
+  DateTime get newOffsetDay => offsets.isEmpty ? offsetBeginning : DateTime.now().justDay();
 
   @override
   Widget build(BuildContext context) {
@@ -177,7 +174,7 @@ class _ShownBalanceSettings extends StatelessWidget {
                     Expanded(
                       child: ExternalAmountRow(
                         leading: TextFont(
-                          text: "balance-offset-from".tr(args: [balanceDayText(o.effectiveFrom)]),
+                          text: offsetFromText(o.effectiveFrom),
                           fontSize: 15,
                           maxLines: 2,
                         ),
@@ -209,11 +206,7 @@ class _ShownBalanceSettings extends StatelessWidget {
                   ? (limit ? "balance-add-limit".tr() : "balance-add-amount".tr())
                   : (limit ? "balance-limit-changed".tr() : "balance-amount-changed".tr()),
               expandedLayout: true,
-              onTap: () async {
-                DateTime day = await newOffsetDay();
-                if (!context.mounted) return;
-                await openOffsetSheet(context, account, limit: limit, defaultDay: day);
-              },
+              onTap: () => openOffsetSheet(context, account, limit: limit, defaultDay: newOffsetDay),
             ),
           ),
           ExternalSectionHeader(title: "balance-use-for".tr()),
@@ -416,6 +409,11 @@ class _CheckRow extends StatelessWidget {
   }
 }
 
+// "From Mar 1", or "From the beginning".
+String offsetFromText(DateTime day) => isOffsetBeginning(day)
+    ? "balance-offset-beginning".tr()
+    : "balance-offset-from".tr(args: [balanceDayText(day)]);
+
 // Asks, then deletes an offset. Returns whether it is gone.
 Future<bool> deleteOffset(BuildContext context, ExternalBalanceOffset offset, {required bool limit}) async {
   DeletePopupAction? action = await openDeletePopup(
@@ -570,8 +568,14 @@ class _OffsetSheetState extends State<OffsetSheet> {
     );
   }
 
+  // Whether the picked day can go back to the beginning: no other offset is older.
+  bool get canStartAtBeginning =>
+      !isOffsetBeginning(day) &&
+      !widget.offsets.any((o) =>
+          o.externalBalanceOffsetPk != widget.offset?.externalBalanceOffsetPk && o.effectiveFrom.isBefore(day.justDay()));
+
   Future<void> pickDay() async {
-    DateTime? picked = await showCustomDatePicker(context, day);
+    DateTime? picked = await showCustomDatePicker(context, isOffsetBeginning(day) ? DateTime.now() : day);
     if (picked == null || !mounted) return;
     day = DateTime(picked.year, picked.month, picked.day);
     _typed();
@@ -631,11 +635,25 @@ class _OffsetSheetState extends State<OffsetSheet> {
                   SizedBox(width: 10),
                   Expanded(
                     child: TextFont(
-                      text: "balance-offset-from".tr(args: [balanceDayText(day)]),
+                      text: offsetFromText(day),
                       fontSize: 15,
                       maxLines: 2,
                     ),
                   ),
+                  if (canStartAtBeginning)
+                    IconButton(
+                      key: const ValueKey("balance-offset-day-clear"),
+                      tooltip: "balance-offset-beginning".tr(),
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(),
+                      padding: const EdgeInsets.all(4),
+                      icon: Icon(externalIcon(Icons.close_outlined, Icons.close_rounded), size: 18),
+                      color: Theme.of(context).colorScheme.secondary,
+                      onPressed: () {
+                        day = offsetBeginning;
+                        _typed();
+                      },
+                    ),
                 ],
               ),
             ),

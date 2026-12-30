@@ -82,6 +82,14 @@ class BalanceOffsetInput {
   final double amount;
 }
 
+// The first day of an amount that applies from the beginning. It is stored as a day like any other, so an older version
+// of Cashcaval converts with it too.
+final DateTime offsetBeginning = DateTime(1970);
+
+// Whether an amount that starts on `day` applies from the beginning. A device in another time zone can read the stored
+// day as the one before it.
+bool isOffsetBeginning(DateTime day) => day.year <= 1970;
+
 // What the bank's app shows and how Cashcaval turns a shown value into the balance (§7.5.1). Nothing is
 // stored converted, so a change of the limit history changes old balances at once.
 class ShownBalance {
@@ -89,7 +97,7 @@ class ShownBalance {
     required this.mode,
     required this.appliesTo,
     required this.includesPendingSetting,
-    this.bankReportsAvailable = false,
+    this.bankBalances = const [],
     List<BalanceOffsetInput> offsets = const [],
   }) : offsets = [...offsets]..sort((a, b) => b.effectiveFrom.compareTo(a.effectiveFrom));
 
@@ -98,8 +106,8 @@ class ShownBalance {
   final int appliesTo;
   // The account's shownIncludesPending.
   final bool includesPendingSetting;
-  // Whether the bank connection has reported an available balance (`interimAvailable`).
-  final bool bankReportsAvailable;
+  // The balances that the sources reported. Those of the bank connection say which of its types are shown values.
+  final List<BalanceRowInput> bankBalances;
   // The newest first.
   final List<BalanceOffsetInput> offsets;
 
@@ -108,7 +116,7 @@ class ShownBalance {
         mode: mode,
         appliesTo: appliesTo,
         includesPendingSetting: includesPendingSetting,
-        bankReportsAvailable: bankReportsAvailable,
+        bankBalances: bankBalances,
         offsets: offsets,
       );
 
@@ -122,13 +130,37 @@ class ShownBalance {
     return 0;
   }
 
-  // Whether the amount also applies to the expected and the booked balances that the bank connection reports. Beside an
-  // available balance, those are the balance itself. A bank that reports no available balance gives what its app shows as
-  // one of them, so the bit of `interimAvailable` then stands for them. With available credit, they are what the card
-  // owes.
-  late final bool _appliesToBank = mode == ExternalShownBalanceMode.balancePlusAmount &&
-      !bankReportsAvailable &&
-      appliesTo & balanceTypeBit(ExternalBalanceType.interimAvailable) != 0;
+  // The other types of the bank connection that the bit of `interimAvailable` stands for: those whose balances are what
+  // the bank's app shows.
+  late final Set<ExternalBalanceType> _bankTypes = {
+    if (mode != ExternalShownBalanceMode.balance && isShownType(ExternalBalanceType.interimAvailable))
+      for (ExternalBalanceType type in const [ExternalBalanceType.expected, ExternalBalanceType.closingBooked])
+        if (_reportedAsShown(type)) type,
+  };
+
+  // Whether the bank connection's balances of `type` are what the bank's app shows. Most of them decide, so that a day on
+  // which a card is overpaid or over its limit changes nothing. Where the bank also reports an available balance, a
+  // balance counts as shown when it is nearer to the available one of its day than to that one less the offset. Where it
+  // reports none, another amount applies to every balance, and a limit to those above zero: one below zero is what the
+  // card owes.
+  bool _reportedAsShown(ExternalBalanceType type) {
+    Map<DateTime, double> available = {
+      for (BalanceRowInput b in bankBalances)
+        if (b.type == ExternalBalanceType.interimAvailable) _day(b.referenceDate): b.amount,
+    };
+    if (available.isEmpty && mode == ExternalShownBalanceMode.balancePlusAmount) return true;
+    double votes = 0;
+    for (BalanceRowInput b in bankBalances) {
+      if (b.type != type) continue;
+      if (available.isEmpty) {
+        votes += b.amount.sign;
+      } else if (available[_day(b.referenceDate)] case double shown) {
+        double offset = offsetAt(b.referenceDate);
+        votes += ((b.amount - (shown - offset)).abs() - (b.amount - shown).abs()).sign;
+      }
+    }
+    return votes > 0;
+  }
 
   // Whether values of `type` are shown values, whoever entered them.
   bool isShownType(ExternalBalanceType type) => appliesTo & balanceTypeBit(type) != 0;
@@ -137,9 +169,7 @@ class ShownBalance {
   // of the user's, such as a clean slate, is the balance itself, so no change of the bank connection moves it.
   bool isShown(BalanceRowInput row) =>
       isShownType(row.type) ||
-      (_appliesToBank &&
-          !row.enteredByUser &&
-          (row.type == ExternalBalanceType.expected || row.type == ExternalBalanceType.closingBooked));
+      (!row.enteredByUser && _bankTypes.contains(row.type));
 
   // Returns the balance a row stands for: a shown value less the offset of its day, or the amount as
   // it is.
@@ -1784,6 +1814,7 @@ Future<BalanceCheckData> loadBalanceCheck(
       x.sourceKinds & (1 << ExternalSourceKind.manual.index) != 0 &&
       (x.amount ?? 0) > 0 &&
       (x.bookingDate?.isAfter(x.eventDate) ?? false);
+  List<BalanceRowInput> balances = [for (ExternalBalance b in stored) balanceRowOf(b)];
   List<ExternalRowInput> externals = [
     for (ExternalTransaction x in state.transactions.values)
       ExternalRowInput(
@@ -1819,14 +1850,13 @@ Future<BalanceCheckData> loadBalanceCheck(
       mode: account.shownBalanceMode,
       appliesTo: account.offsetAppliesTo,
       includesPendingSetting: account.shownIncludesPending,
-      bankReportsAvailable:
-          stored.any((b) => b.type == ExternalBalanceType.interimAvailable && !b.enteredByUser),
+      bankBalances: [for (BalanceRowInput b in balances) if (!b.enteredByUser) b],
       offsets: [for (ExternalBalanceOffset o in offsets) BalanceOffsetInput(o.effectiveFrom, o.amount)],
     ),
     decimals: wallet?.decimals ?? 2,
     card: account.kind == ExternalAccountKind.card,
     balances: [
-      for (ExternalBalance b in stored) balanceRowOf(b),
+      ...balances,
       for ((BalanceRowInput, ExternalImport) c in closings) c.$1,
     ],
     externals: externals,

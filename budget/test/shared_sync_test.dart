@@ -10,6 +10,7 @@ import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/matchRunner.dart' show runMatchingForAll;
 import 'package:budget/struct/external/parsedRow.dart';
+import 'package:budget/struct/external/reconcile.dart' show offsetBeginning;
 import 'package:budget/struct/external/scan/scanSource.dart';
 import 'package:budget/struct/external/scan/templateInterpreter.dart';
 import 'package:budget/struct/repeatDay.dart';
@@ -293,6 +294,24 @@ void main() {
     await a.sync(remote, clock: clock);
     expect(await a.db.select(a.db.pinnedTransactions).get(), isEmpty);
     expect((await a.sync(remote, clock: clock)).uploaded, isFalse);
+    await a.db.close();
+    await b.db.close();
+  });
+
+  test("a credit limit that applies from the beginning reaches the other device", () async {
+    Device a = Device("a", folder);
+    Device b = Device("b", folder);
+    global.database = a.db;
+    await a.db.into(a.db.wallets).insert(WalletsCompanion.insert(
+        walletPk: const Value("card"), name: "Card", order: 1, dateTimeModified: Value(at(0))));
+    ExternalAccount account = await a.db.externalAccountsDao
+        .createAccount(walletPk: "card", currency: "ron", name: "Northbank card", kind: ExternalAccountKind.card);
+    await a.db.externalAccountsDao
+        .saveOffset(accountPk: account.externalAccountPk, effectiveFrom: offsetBeginning, amount: 25000);
+    await a.sync(remote, clock: clock);
+    await b.sync(remote, clock: clock);
+    ExternalBalanceOffset limit = (await b.db.externalAccountsDao.getOffsets(account.externalAccountPk)).single;
+    expect([limit.effectiveFrom, limit.amount], [offsetBeginning, 25000]);
     await a.db.close();
     await b.db.close();
   });

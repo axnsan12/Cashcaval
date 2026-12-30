@@ -285,7 +285,7 @@ void main() {
     ShownBalance lessInTheApp({
       ExternalShownBalanceMode mode = ExternalShownBalanceMode.balancePlusAmount,
       bool forBank = true,
-      bool bankReportsAvailable = false,
+      List<BalanceRowInput> bank = const [],
       double amount = -750,
     }) =>
         ShownBalance(
@@ -293,7 +293,7 @@ void main() {
           appliesTo: balanceTypeBit(ExternalBalanceType.reading) |
               (forBank ? balanceTypeBit(ExternalBalanceType.interimAvailable) : 0),
           includesPendingSetting: true,
-          bankReportsAvailable: bankReportsAvailable,
+          bankBalances: bank,
           offsets: [BalanceOffsetInput(DateTime(2026, 3, 1), amount)],
         );
 
@@ -313,25 +313,71 @@ void main() {
 
     test('beside an available balance, the other balances of the bank hold no other amount', () {
       DateTime at = DateTime(2026, 12, 14, 9, 30);
-      ShownBalance shown = lessInTheApp(bankReportsAvailable: true);
+      ShownBalance shown = lessInTheApp(bank: [
+        balance("i", ExternalBalanceType.interimAvailable, 4250, at),
+        balance("e", ExternalBalanceType.expected, 5000, at),
+        balance("c", ExternalBalanceType.closingBooked, 4990, at),
+      ]);
       double balanceOf(ExternalBalanceType type, double amount) => shown.balanceOf(balance("b", type, amount, at));
       expect(balanceOf(ExternalBalanceType.interimAvailable, 4250), 5000);
       expect(balanceOf(ExternalBalanceType.expected, 5000), 5000);
       expect(balanceOf(ExternalBalanceType.closingBooked, 5000), 5000);
       expect(balanceOf(ExternalBalanceType.reading, 4250), 5000);
-      // Other amounts leave that as it is, as in the preview of the amount's sheet.
+      // Another amount leaves that as it is, as in the preview of the amount's sheet.
       ShownBalance other = shown.withOffsets([BalanceOffsetInput(DateTime(2026, 3, 1), -100)]);
       expect(other.balanceOf(balance("b", ExternalBalanceType.expected, 5000, at)), 5000);
       expect(other.balanceOf(balance("b", ExternalBalanceType.interimAvailable, 4900, at)), 5000);
     });
 
-    test('with available credit, only the available balance of the bank holds the limit', () {
-      DateTime at = DateTime(2026, 12, 14, 9, 30);
-      ShownBalance shown = lessInTheApp(mode: ExternalShownBalanceMode.availableCredit, amount: 5000);
-      double balanceOf(ExternalBalanceType type, double amount) => shown.balanceOf(balance("b", type, amount, at));
-      expect(balanceOf(ExternalBalanceType.interimAvailable, 3800), -1200);
-      expect(balanceOf(ExternalBalanceType.expected, -1200), -1200);
-      expect(balanceOf(ExternalBalanceType.closingBooked, -1200), -1200);
+    // What each of the bank's balances stands for with a limit of 5,000.00, in their order. The number is the day.
+    List<double> withLimit(List<(ExternalBalanceType, double, int)> reported,
+        {ExternalShownBalanceMode mode = ExternalShownBalanceMode.availableCredit, bool forBank = true}) {
+      List<BalanceRowInput> bank = [
+        for ((ExternalBalanceType, double, int) b in reported)
+          balance("b${reported.indexOf(b)}", b.$1, b.$2, DateTime(2026, 12, b.$3, 9, 30)),
+      ];
+      ShownBalance shown = lessInTheApp(mode: mode, amount: 5000, forBank: forBank, bank: bank);
+      return bank.map(shown.balanceOf).toList();
+    }
+
+    test('with available credit, the limit applies to the balances that hold the credit left', () {
+      for (ExternalBalanceType type in bankTypes) {
+        expect(withLimit([(type, 3800, 14)]), [-1200], reason: type.name);
+        expect(withLimit([(type, 3800, 14)], forBank: false), [3800], reason: type.name);
+      }
+      for (ExternalBalanceType type in [ExternalBalanceType.expected, ExternalBalanceType.closingBooked]) {
+        expect(withLimit([(type, -1200, 14)]), [-1200], reason: type.name);
+        expect(withLimit([(type, 0, 14)]), [0], reason: type.name);
+      }
+      expect(
+        withLimit([(ExternalBalanceType.closingBooked, -1200, 14), (ExternalBalanceType.expected, 3750, 14)]),
+        [-1200, -1250],
+      );
+    });
+
+    test('a day over the limit or overpaid doesn\'t change what the bank reports', () {
+      const ExternalBalanceType type = ExternalBalanceType.expected;
+      expect(withLimit([(type, -1200, 12), (type, 50, 13), (type, -30, 14)]), [-1200, 50, -30]);
+      expect(withLimit([(type, 900, 12), (type, -50, 13), (type, 4000, 14)]), [-4100, -5050, -1000]);
+    });
+
+    test('beside an available balance, one that says the same holds the amount too', () {
+      const ExternalBalanceType available = ExternalBalanceType.interimAvailable;
+      const ExternalBalanceType expected = ExternalBalanceType.expected;
+      const ExternalBalanceType booked = ExternalBalanceType.closingBooked;
+      for (ExternalShownBalanceMode mode in [
+        ExternalShownBalanceMode.availableCredit,
+        ExternalShownBalanceMode.balancePlusAmount,
+      ]) {
+        expect(withLimit([(available, 3800, 14), (expected, 3800, 14), (booked, 3850, 14)], mode: mode),
+            [-1200, -1200, -1150]);
+        expect(withLimit([(available, 3800, 14), (expected, -1200, 14), (booked, -1150, 14)], mode: mode),
+            [-1200, -1200, -1150]);
+        // An account above zero with an overdraft of 5,000.00.
+        expect(withLimit([(available, 6200, 14), (booked, 1200, 14)], mode: mode), [1200, 1200]);
+        // Nothing to compare with on its day.
+        expect(withLimit([(available, 6200, 14), (booked, 1200, 13)], mode: mode), [1200, 1200]);
+      }
     });
 
     test('an expected or a booked balance of the user\'s holds no other amount', () {

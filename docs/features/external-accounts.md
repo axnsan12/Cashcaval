@@ -1430,19 +1430,21 @@ counts toward net worth is negative (−1,284.60 owed), while the app shows 3,71
 
 The limit (or other amount) has a history with dates, because limits change: "From Mar 1, 2026:
 5,000.00 · From Jun 1, 2025: 3,000.00 · + The limit changed". Each shown value is converted with the
-amount in force on its own date, so old readings stay right after a change. A day has one amount: a new one for the
-same day replaces it, and the sheet says so. Each row has a delete button that asks first.
+amount in force on its own date, so old readings stay right after a change. The first one applies "From the beginning", unless the user picks a day, and a later one starts today. The button at
+the end of the day's row takes the oldest amount back to the beginning. A day has one amount: a new one for the same day
+replaces it, and the sheet says so. Each row has a delete button that asks first.
 
 Before saving, the sheet shows what the amount does: Cashcaval's balance now, what the app should show for it, and
 the last value that was read in the app from that day on, converted and compared like in Record Balance.
 
-"Use it for" says which values are shown values: balances the user records and app scans (on by
-default), the bank connection's balances (on for cards), and statements (off: statements print what
-is owed). With available credit, the bank connection's box covers only the available balance, where
-banks usually report the credit left: the other balances are what the card owes. With another
-amount, it covers the available balance too. Many banks report none, and give what their app shows
-as the expected or the booked balance. The box then covers those, so a value stands for the same
-balance whether the user types it or the bank reports it. "Includes pending payments" (on by
+"Use it for" says which values are shown values: balances the user records, app scans and the bank connection's
+balances (on by default), and statements (off: statements print what is owed). The bank connection's box covers the
+available balance. Many banks report none, and give what their app shows as the expected or the booked balance. The
+box then covers those too, so a value stands for the same balance whether the user types it or the bank reports it.
+With available credit, it covers them only where they are above zero: 13,000.00 is the credit left on a limit of
+25,000.00, and −12,000.00 is what the card owes. A bank can also report the same value as both the available and the
+expected balance, and the box then covers both. A user whose bank reports the balance itself turns the box off.
+"Includes pending payments" (on by
 default) says the shown value already subtracts card payments that aren't booked yet, so the check
 counts pending rows as it does for PSD2's expected balance. Even so, a hold that no source reported
 can make the shown value differ for a few days; the check then reports timing when recent unbooked
@@ -3195,15 +3197,20 @@ into `dismissedConflicts`.
 
 - `offsetAt(d)`: 0 when the account's `shownBalanceMode` is `balance`; otherwise the amount of the
   `external_balance_offsets` row with the latest `effectiveFrom` on or before day d, or 0 when there
-  is none. Saving an offset deletes the others of its day, and so does deleting it. Several can still exist for
+  is none. An amount that applies from the beginning has January 1, 1970 there, which 7.5.0 shows as that date. Saving an offset deletes the others of its day, and so does deleting it. Several can still exist for
   one day: Cashcaval 7.2.0 and older added a row each time, and two devices can each add one. Then the one that was
   modified last counts, and the page shows only that one. The others go when that one is changed or deleted. 7.2.0
   takes any of them, so a device that still runs it may show another balance until then.
-- `isShown(row)`: whether the row's type is in `offsetAppliesTo`. In the mode `balancePlusAmount`,
-  `interimAvailable` also stands there for the `expected` and `closingBooked` balances that the bank reported, as long
-  as it has reported no `interimAvailable` one. Beside one, the other two are the balance itself, and so are those that
-  the user entered, such as a clean slate (§7.9.5). A clean slate that 7.4.0 made from one holds it as reported, so the
-  line after it is off by the amount until the user sets it again.
+- `isShown(row)`: whether the row's type is in `offsetAppliesTo`. `interimAvailable` also stands there for the
+  `expected` and the `closingBooked` balances that the bank reported, each type on its own, when they are what the
+  bank's app shows:
+  - The bank has reported no `interimAvailable` balance: always in the mode `balancePlusAmount`, and in
+    `availableCredit` when more of the type's balances are above zero than below.
+  - It has reported some: when more of the type's balances are nearer to the `interimAvailable` one of their day than to
+    that one less the offset.
+
+  Those that the user entered, such as a clean slate (§7.9.5), are the balance itself. A clean slate that 7.4.0 made from
+  one holds it as reported, so the line after it is off by the amount until the user sets it again.
 - `balanceOf(row)`: for a shown value, `row.amount − offsetAt(row's day)`; for any other row, `row.amount`.
 - `includesPending(row)`: true for `expected` and `interimAvailable`, and for shown values when
   `shownIncludesPending` is set, but never for `closingBooked`.
@@ -3214,7 +3221,8 @@ into `dismissedConflicts`.
   of the bank's: it keeps that type, and holds the balance itself. Changing the limit history changes the balances
   computed from old rows at once, and every device computes the same values.
 - Defaults when an account is linked: a card gets `availableCredit` with `offsetAppliesTo` = {reading,
-  appScreen, interimAvailable}; any other kind gets `balance` with {reading, appScreen}. The balance
+  appScreen, interimAvailable}; any other kind gets `balance` with {reading, appScreen}, and `interimAvailable` is added
+  when the user picks another mode. The balance
   mode has no offset, so those bits only make readings and app scans follow
   `shownIncludesPending`: bank apps usually show the balance less card payments not booked yet.
 

@@ -5,6 +5,7 @@ import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/parsedRow.dart';
+import 'package:budget/struct/external/reconcile.dart' show offsetBeginning;
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -119,8 +120,10 @@ void main() {
           referenceDate: day,
           enteredByUser: Value(true),
         ));
-    await db.into(db.externalBalanceOffsets).insert(ExternalBalanceOffsetsCompanion.insert(
-        externalAccountFk: a, effectiveFrom: DateTime(2026, 1, 1), amount: 5000));
+    for (var (DateTime from, double limit) in [(offsetBeginning, 3000.0), (DateTime(2026, 1, 1), 5000.0)]) {
+      await db.into(db.externalBalanceOffsets).insert(
+          ExternalBalanceOffsetsCompanion.insert(externalAccountFk: a, effectiveFrom: from, amount: limit));
+    }
     await db.externalAccountsDao.saveTableTemplate(s,
         name: "Northbank card", definition: {"version": 1, "headerRow": 1});
     await db.externalAccountsDao.saveRule(MerchantRenameRulesCompanion.insert(
