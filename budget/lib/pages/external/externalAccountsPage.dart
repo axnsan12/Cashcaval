@@ -1,13 +1,18 @@
 import 'package:budget/database/tables.dart';
+import 'package:budget/functions.dart';
 import 'package:budget/pages/editWalletsPage.dart';
 import 'package:budget/pages/external/addSourceSheet.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
+import 'package:budget/pages/external/externalAccountPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/linkExternalAccountSheet.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/widgets/balanceNumbersCard.dart' show LinkedAccountName;
 import 'package:budget/widgets/framework/pageFramework.dart';
+import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
+import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/util/whenPageOpened.dart';
@@ -62,6 +67,52 @@ Future<ExternalAccount?> linkExternalAccountToWallet(
     context,
     wallet,
     forStatement: forStatement,
+  );
+}
+
+// Asks which of `accounts` gets another source, and opens its page with Add Source on top.
+Future<void> addSourceToPickedAccount(
+  BuildContext context,
+  List<ExternalAccount> accounts,
+) async {
+  AllWallets wallets = Provider.of<AllWallets>(context, listen: false);
+  dynamic picked = await openBottomSheet(
+    context,
+    PopupFramework(
+      title: "external-account-add-source".tr(),
+      subtitle: "select-account".tr(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (ExternalAccount account in accounts)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(bottom: 8),
+              child: ExternalOutlinedRow(
+                icon: externalIcon(
+                  Icons.account_balance_outlined,
+                  Icons.account_balance_rounded,
+                ),
+                title: account.name,
+                description: switch (wallets.indexedByPk[account.walletFk]) {
+                  null => null,
+                  TransactionWallet wallet =>
+                    LinkedAccountName(wallet: wallet, arrow: false),
+                },
+                onTap: () => popRoute(context, account),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+  if (picked is! ExternalAccount || !context.mounted) return;
+  await pushRoute(
+    context,
+    ExternalAccountPage(
+      externalAccountPk: picked.externalAccountPk,
+      initialAccount: picked,
+      addSource: true,
+    ),
   );
 }
 

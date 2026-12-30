@@ -39,10 +39,12 @@ class SettingsSearchResult {
 
   /// The steps that are left to reach the setting after a tap. A button is
   /// pressed for the user, so it leaves none.
-  int get steps => entry is SettingsActionEntry ? 0 : path.length;
+  int get steps => entry is SettingsActionEntry || entry is SettingsTapEntry
+      ? 0
+      : path.length;
 
   IconData? get icon {
-    if (entry case SettingsTileEntry tile) return tile.icon();
+    if (entry case SettingsTapEntry tile) return tile.icon();
     return (page.icon ?? (path.first as SettingsPageEntry).icon)?.call();
   }
 
@@ -56,7 +58,8 @@ class SettingsSearchResult {
 }
 
 /// Returns the available settings under [entries] that match [query], the best
-/// matches first. [english] holds the English translations when the app runs in
+/// matches first. The settings of a single account come after all others, unless
+/// [query] names the account. [english] holds the English translations when the app runs in
 /// another language. [onMorePage] tells that [morePageTiles] are among the
 /// entries.
 List<SettingsSearchResult> searchSettings(
@@ -66,7 +69,7 @@ List<SettingsSearchResult> searchSettings(
   Map<String, dynamic> english = const {},
   bool onMorePage = false,
 }) {
-  List<(int, SettingsSearchResult)> found = [];
+  List<({bool ofOneAccount, int rank, SettingsSearchResult result})> found = [];
   List<String> texts(String? key) => [
         if (key != null) ...[
           key.tr(),
@@ -77,22 +80,34 @@ List<SettingsSearchResult> searchSettings(
     if (entry.isRepeat || !entry.isAvailable(context)) return;
     if (entry is! SettingsSheetEntry &&
         !(onMorePage && entry.isMorePageTile)) {
-      int? rank = rankSetting(
-        query,
-        SettingTexts(
-          titles: [
-            entry.title,
-            if (entry.englishTitle(english) case String title) title,
-          ],
-          words: texts(entry.words),
-          descriptions: texts(entry.description),
-          places: [
-            for (SettingsEntry e in path) e.title,
-            if (entry.header case String header) header,
-          ],
-        ),
-      );
-      if (rank != null) found.add((rank, SettingsSearchResult(entry, path)));
+      int? rankIn(Iterable<SettingsEntry> places) => rankSetting(
+            query,
+            SettingTexts(
+              titles: [
+                entry.title,
+                if (entry.englishTitle(english) case String title) title,
+              ],
+              words: texts(entry.words),
+              descriptions: texts(entry.description),
+              places: [
+                for (SettingsEntry e in places) e.title,
+                if (entry.header case String header) header,
+              ],
+            ),
+          );
+      int? rank = rankIn(path);
+      if (rank != null) {
+        bool isAccount(SettingsEntry e) =>
+            e is SettingsPageEntry && e.isOneAccount;
+        found.add((
+          ofOneAccount: entry is! SettingsActionEntry &&
+              path.any(isAccount) &&
+              // The query matches without the account's name.
+              rankIn(path.where((e) => !isAccount(e))) != null,
+          rank: rank,
+          result: SettingsSearchResult(entry, path),
+        ));
+      }
     }
     for (SettingsEntry child in entry.settings) visit(child, [...path, entry]);
   }
@@ -100,13 +115,13 @@ List<SettingsSearchResult> searchSettings(
   for (SettingsEntry entry in entries) visit(entry, const []);
   // Among equally good matches, the ones that take fewer steps to reach come
   // first, then the order of the pages.
-  mergeSort(
-    found,
-    compare: (a, b) => a.$1 != b.$1
-        ? a.$1.compareTo(b.$1)
-        : a.$2.steps.compareTo(b.$2.steps),
-  );
-  return [for ((int, SettingsSearchResult) match in found) match.$2];
+  mergeSort(found, compare: (a, b) {
+    if (a.ofOneAccount != b.ofOneAccount) return a.ofOneAccount ? 1 : -1;
+    return a.rank != b.rank
+        ? a.rank.compareTo(b.rank)
+        : a.result.steps.compareTo(b.result.steps);
+  });
+  return [for (var match in found) match.result];
 }
 
 /// Shows a search field above [child], and the matching settings in place of
@@ -344,7 +359,7 @@ class SettingsSearchResultRow extends StatelessWidget {
           ),
           onTap: onTap,
         );
-    if (result.entry case SettingsTileEntry tile) {
+    if (result.entry case SettingsTapEntry tile) {
       return rowThatRuns(() => tile.onTap(context));
     }
     SettingsPageEntry page = result.page;

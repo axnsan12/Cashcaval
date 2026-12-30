@@ -137,6 +137,7 @@ class SettingsPageEntry extends SettingsEntry {
     super.isShown,
     super.settings,
     super.isMorePageTile,
+    this.isOneAccount = false,
     this.onOpen,
     this.onClosed,
   });
@@ -145,6 +146,10 @@ class SettingsPageEntry extends SettingsEntry {
 
   /// The icon of a page that the settings root lists.
   final IconData Function()? icon;
+
+  /// Whether the page belongs to one of the user's accounts. The search lists its
+  /// settings after those of the app, unless the query names the account.
+  final bool isOneAccount;
 
   /// What the page's row runs when the page opens and closes.
   final VoidCallback? onOpen;
@@ -174,9 +179,10 @@ class SettingsActionEntry extends SettingsPageEntry {
   });
 }
 
-/// A tile of the More page that opens a sheet or a website.
-class SettingsTileEntry extends SettingsEntry {
-  const SettingsTileEntry(
+/// A result that opens a sheet or a website instead of a page, such as a tile of
+/// the More page.
+class SettingsTapEntry extends SettingsEntry {
+  const SettingsTapEntry(
     super.titleKey, {
     required this.icon,
     required this.onTap,
@@ -257,7 +263,8 @@ List<SettingsPageEntry> settingsSections() => [
 
 /// Returns the pages under Tools & Extras, in their order. The Shadow Accounts
 /// page has the settings of each of [externalAccounts], and the buttons that add a
-/// source to one of them or another account.
+/// source to one of them or another account. With several accounts, Add Source
+/// asks for the account.
 List<SettingsPageEntry> settingsTools({
   List<ExternalAccount> externalAccounts = const [],
 }) =>
@@ -288,22 +295,32 @@ List<SettingsPageEntry> settingsTools({
             SettingsPageEntry(
               "external-account",
               name: account.name,
+              isOneAccount: true,
               page: () => ExternalAccountPage(
                 externalAccountPk: account.externalAccountPk,
               ),
               settings: [
                 ..._externalAccount,
-                SettingsActionEntry(
-                  "external-account-add-source",
-                  words: "search-words-external-sources",
-                  icon: () => _icon(Icons.add_outlined, Icons.add_rounded),
-                  page: () => ExternalAccountPage(
-                    externalAccountPk: account.externalAccountPk,
-                    initialAccount: account,
-                    addSource: true,
+                if (externalAccounts.length == 1)
+                  SettingsActionEntry(
+                    "external-account-add-source",
+                    words: "search-words-external-sources",
+                    icon: () => _icon(Icons.add_outlined, Icons.add_rounded),
+                    page: () => ExternalAccountPage(
+                      externalAccountPk: account.externalAccountPk,
+                      initialAccount: account,
+                      addSource: true,
+                    ),
                   ),
-                ),
               ],
+            ),
+          if (externalAccounts.length > 1)
+            SettingsTapEntry(
+              "external-account-add-source",
+              words: "search-words-external-sources",
+              icon: () => _icon(Icons.add_outlined, Icons.add_rounded),
+              onTap: (context) =>
+                  addSourceToPickedAccount(context, externalAccounts),
             ),
           SettingsActionEntry(
             "external-account-link-action",
@@ -368,7 +385,7 @@ List<SettingsEntry> morePageTiles() => [
         // Transactions has no tile.
         if (key != "morePageTransactions" && !_tilesInSettings.contains(key))
           if (morePageEntryPage(key) == null)
-            SettingsTileEntry(
+            SettingsTapEntry(
               morePageEntryTitleKey(key),
               description: key == "morePageEditDeleteAndReorderData"
                   ? "edit-data-description"
@@ -534,8 +551,8 @@ List<SettingsEntry> _general() => [
         words: "search-words-item-rename-rules",
         page: () => ItemRenameRulesPage(),
       ),
-      SettingsPageEntry("tags", page: () => EditTagsPage()),
-      SettingsPageEntry("people", page: () => EditPeoplePage()),
+      SettingsPageEntry("tags", page: () => EditTagsPage(), isMorePageTile: true),
+      SettingsPageEntry("people", page: () => EditPeoplePage(), isMorePageTile: true),
     ];
 
 List<SettingsEntry> _homePage() => [

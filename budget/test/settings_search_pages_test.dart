@@ -295,6 +295,91 @@ void main() {
     });
   });
 
+  group('the settings of one shadow account', () {
+    /// Adds three shadow accounts: Meridian Card, Northbank and Savings.
+    Future<void> seedAccounts(WidgetTester tester) => dbRun(tester, () async {
+      ExternalAccount card = (await seedCardAccount(global.database)).$1;
+      for (String name in ["Northbank", "Savings"]) {
+        await global.database
+            .into(global.database.externalAccounts)
+            .insert(card.copyWith(externalAccountPk: name, name: name));
+      }
+    });
+
+    bool ofOneAccount((String, String) result) =>
+        result.$2.startsWith("Shadow Accounts › ");
+
+    testWidgets('come after all settings of the app', (tester) async {
+      await openSettings(tester, height: 6000);
+      await seedAccounts(tester);
+      for (String query in ["name", "balance", "history", "institution", "days", "rename", "delay"]) {
+        await search(tester, query);
+        List<(String, String)> found = results(tester);
+        expect(found.where(ofOneAccount), isNotEmpty, reason: query);
+        expect(
+          found.skipWhile((result) => !ofOneAccount(result)),
+          everyElement(predicate(ofOneAccount)),
+          reason: query,
+        );
+      }
+      // A word of the app's setting goes before the title of the accounts' setting.
+      await search(tester, "history");
+      expect(results(tester).first, ("Transaction Activity Log", ""));
+      expect(
+        results(tester).last,
+        ("Balance History", "Shadow Accounts › Savings"),
+      );
+    });
+
+    testWidgets('are found by the name of the account', (tester) async {
+      await openSettings(tester, height: 6000);
+      await seedAccounts(tester);
+      await search(tester, "northbank delay");
+      expect(results(tester), [("Posting Delay", "Shadow Accounts › Northbank")]);
+      await search(tester, "northbank");
+      expect(results(tester), [("Northbank", "Shadow Accounts")]);
+      // Without another match, they are what there is.
+      await search(tester, "posting delay");
+      expect(results(tester), [
+        for (String name in ["Meridian Card", "Northbank", "Savings"])
+          ("Posting Delay", "Shadow Accounts › " + name),
+      ]);
+    });
+
+    testWidgets('leave Add Source at the top, once', (tester) async {
+      await openSettings(tester, height: 6000);
+      await seedAccounts(tester);
+      await search(tester, "add source");
+      expect(results(tester).first, ("Add Source", "Shadow Accounts"));
+      for (String query in ["statement", "notification transactions", "splitwise"]) {
+        await search(tester, query);
+        List<(String, String)> found = results(tester);
+        expect(found.take(3), contains(("Add Source", "Shadow Accounts")), reason: query);
+        expect(found.where((result) => result.$1 == "Add Source"), hasLength(1));
+      }
+
+      await tester.tap(find.byType(SettingsSearchResultRow).first);
+      await settle(tester);
+      expect(find.text("Select Account"), findsOneWidget);
+      // The circle marks the Cashcaval account, under the name of the shadow account.
+      expect(
+        find.widgetWithIcon(ExternalOutlinedRow, Icons.account_balance_rounded),
+        findsNWidgets(3),
+      );
+      expect(find.byType(LinkedAccountName), findsNWidgets(3));
+      expect(
+        tester.getRect(find.byType(AccountColorDot).first).top,
+        greaterThan(tester.getRect(find.text("Meridian Card")).bottom - 1),
+      );
+      await tester.tap(find.text("Northbank"));
+      await settleIo(tester, until: appears(find.byType(AddSourceSheet)));
+      expect(
+        tester.widget<ExternalAccountPage>(find.byType(ExternalAccountPage)).externalAccountPk,
+        "Northbank",
+      );
+    });
+  });
+
   group('in Romanian', () {
     testWidgets('a search needs no diacritics and also takes English', (
       tester,

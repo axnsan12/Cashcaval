@@ -132,7 +132,9 @@ Work after the first frame happens in `PageNavigationFrameworkState.initState`
   scrolls to the row with the setting's title and tints it. `SettingsContainer` takes part by itself. A row
   built from another widget needs a `SettingHighlightTarget` around it.
 - A `SettingsActionEntry` is a button of a page, such as Add Source of a shadow account. Its result opens the page,
-  which presses the button by itself.
+  which presses the button by itself. A `SettingsTapEntry` opens a sheet or a website right away.
+- A page entry with `isOneAccount` belongs to one of the user's accounts. The results on it come after all others, unless
+  the search names the account.
 - On the More page the search also finds the tiles (`morePageTiles` in the same file), hidden ones too. A tile that
   opens a page of the settings is found there. An entry with `isMorePageTile` opens the same as a tile, and the More page
   finds only the tile. `test/more_page_search_test.dart` looks for every tile by its name. With side navigation the More
