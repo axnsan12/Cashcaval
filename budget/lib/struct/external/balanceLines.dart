@@ -189,7 +189,7 @@ BalanceLineCause? balanceLineCause(
     return const BalanceLineCause(BalanceLineCauseKind.mistyped);
   }
   ShownBalance shown = reconciler.shown;
-  if (shown.isShownType(line.row.type) &&
+  if (shown.isShown(line.row) &&
       shown.mode != ExternalShownBalanceMode.balance &&
       gap % reconciler.minorOf(100) == 0) {
     return const BalanceLineCause(BalanceLineCauseKind.offsetChanged);

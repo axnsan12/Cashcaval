@@ -1,6 +1,9 @@
 import 'package:budget/database/tables.dart';
+import 'package:budget/pages/external/balanceHistoryPage.dart';
 import 'package:budget/pages/external/shownBalancePage.dart';
 import 'package:budget/struct/external/reconcile.dart';
+import 'package:budget/widgets/balanceNumbersCard.dart';
+import 'package:budget/widgets/textWidgets.dart' show TextFont;
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -105,6 +108,102 @@ void main() {
     await run(tester, () async => expect(await db.select(db.externalBalanceOffsets).get(), isEmpty));
     expect(find.byKey(const ValueKey("balance-offset-remove-a")), findsNothing);
     await dismissSnackbars(tester);
+  });
+
+  // Replaces the reading with the same value as the bank reports it.
+  Future<void> reportedByBank(ExternalBalanceType type, {DateTime? at}) async {
+    String pk = account.externalAccountPk;
+    for (ExternalBalance b in await db.externalAccountsDao.watchBalances(pk).first) {
+      if (b.type == ExternalBalanceType.reading) await db.externalAccountsDao.deleteReading(b.externalBalancePk);
+    }
+    ExternalSource bank = await db.externalAccountsDao.sourceOfKind(pk, ExternalSourceKind.psd2, label: "Bank");
+    await db.externalAccountsDao.saveSourceBalance(
+      accountPk: pk,
+      sourcePk: bank.externalSourcePk,
+      type: type,
+      amount: 12000,
+      referenceDate: at ?? today,
+    );
+  }
+
+  for (ExternalBalanceType? type in [
+    null,
+    ExternalBalanceType.interimAvailable,
+    ExternalBalanceType.expected,
+    ExternalBalanceType.closingBooked,
+  ]) {
+    testWidgets("12,000 in the app is a balance of 14,000, from ${type?.name ?? "the user"}", (tester) async {
+      phoneScreen(tester);
+      await seed(tester);
+      BalanceCheckData data = await run(tester, () async {
+        await db.externalAccountsDao
+            .saveOffset(accountPk: account.externalAccountPk, effectiveFrom: today, amount: -2000);
+        if (type != null) await reportedByBank(type);
+        return loadBalanceCheck(db, account);
+      });
+      expect(data.check.kind, BalanceCheckKind.ok);
+      await pumpAndOpen(
+        tester,
+        (context) => Navigator.of(context).push(MaterialPageRoute(
+          builder: (context) => Scaffold(body: SingleChildScrollView(child: BalanceNumbersCard(data: data))),
+        )),
+      );
+      String textOf(String key) => tester.widget<TextFont>(find.byKey(ValueKey(key))).text;
+      expect(textOf("balance-card-expected"), contains("14,000"));
+      expect(textOf("balance-card-in-app"), contains("12,000"));
+      expect(textOf("balance-card-result"), "Balance matches");
+    });
+  }
+
+  testWidgets("the history converts what the bank reports", (tester) async {
+    phoneScreen(tester);
+    await seed(tester);
+    await run(tester, () async {
+      await db.externalAccountsDao
+          .saveOffset(accountPk: account.externalAccountPk, effectiveFrom: today, amount: -2000);
+      await reportedByBank(ExternalBalanceType.expected);
+    });
+    await pumpAndOpen(tester, (context) => openBalanceHistoryPage(context, account));
+    expect(find.textContaining("App "), findsOneWidget);
+    expect(find.text("✓"), findsOneWidget);
+  });
+
+  testWidgets("the bank connection's box covers all its balances, and with a limit the available one", (tester) async {
+    phoneScreen(tester);
+    await seed(tester);
+    await run(tester, () => reportedByBank(ExternalBalanceType.expected));
+    await pumpAndOpen(tester, (context) => openShownBalancePage(context, account));
+    Finder box = find.byKey(const ValueKey("balance-use-interimAvailable"));
+    Finder label(String text) => find.descendant(of: box, matching: find.text(text));
+    expect(label("Bank connection"), findsOneWidget);
+    await run(tester, () async {
+      BalanceCheckInput input = (await loadBalanceCheck(db, account)).input;
+      expect(input.balances.where((b) => b.type == ExternalBalanceType.expected).map(input.shown.isShown), [true]);
+    });
+    await tester.tap(box);
+    await settle(tester);
+    BalanceCheckInput input = await run(tester, () async => (await loadBalanceCheck(
+            db, (await db.externalAccountsDao.getAccount(account.externalAccountPk))!))
+        .input);
+    BalanceRowInput reported = input.balances.firstWhere((b) => b.type == ExternalBalanceType.expected);
+    expect(input.shown.isShown(reported), isFalse);
+    expect(input.shown.isShownType(ExternalBalanceType.reading), isTrue);
+
+    await tester.tap(find.byKey(const ValueKey("balance-mode-availableCredit")));
+    await settle(tester);
+    expect(label("Bank connection: available balance"), findsOneWidget);
+  });
+
+  testWidgets("the sheet compares the last value that the bank reported", (tester) async {
+    phoneScreen(tester);
+    await seed(tester);
+    await run(tester, () => reportedByBank(ExternalBalanceType.expected));
+    await pumpAndOpen(tester, (context) => openOffsetSheet(context, account, limit: false, defaultDay: today));
+    await tester.enterText(find.byKey(const ValueKey("balance-offset-amount")), "-2000");
+    await settle(tester);
+    Finder preview = find.byKey(const ValueKey("balance-offset-preview"));
+    expect(find.descendant(of: preview, matching: find.textContaining("Last value from the app")), findsOneWidget);
+    expect(find.descendant(of: preview, matching: find.textContaining("Matches Cashcaval")), findsOneWidget);
   });
 
   for (double scale in [1, 1.5]) {

@@ -862,6 +862,8 @@ class _BalanceCheckDetail extends StatelessWidget {
                     type: ExternalBalanceType.closingBooked,
                     amount: earlier.bank,
                     referenceDate: addDays(earlier.from, -1),
+                    // The balance itself, not what the bank reported.
+                    enteredByUser: true,
                   ),
                 ),
               ),

@@ -60,7 +60,7 @@ bool isDayBalance(ExternalBalanceType type) =>
 int balanceTypeBit(ExternalBalanceType type) => 1 << type.index;
 
 // The types a card's offset applies to once it is linked: readings, app scans and the bank
-// connection's available balance.
+// connection's available balance, whose bit can also stand for its other balances (ShownBalance.isShown).
 final int cardOffsetAppliesTo = balanceTypeBit(ExternalBalanceType.reading) |
     balanceTypeBit(ExternalBalanceType.appScreen) |
     balanceTypeBit(ExternalBalanceType.interimAvailable);
@@ -86,6 +86,7 @@ class ShownBalance {
     required this.mode,
     required this.appliesTo,
     required this.includesPendingSetting,
+    this.bankReportsAvailable = false,
     List<BalanceOffsetInput> offsets = const [],
   }) : offsets = [...offsets]..sort((a, b) => b.effectiveFrom.compareTo(a.effectiveFrom));
 
@@ -94,8 +95,19 @@ class ShownBalance {
   final int appliesTo;
   // The account's shownIncludesPending.
   final bool includesPendingSetting;
+  // Whether the bank connection has reported an available balance (`interimAvailable`).
+  final bool bankReportsAvailable;
   // The newest first.
   final List<BalanceOffsetInput> offsets;
+
+  // The same with other amounts.
+  ShownBalance withOffsets(List<BalanceOffsetInput> offsets) => ShownBalance(
+        mode: mode,
+        appliesTo: appliesTo,
+        includesPendingSetting: includesPendingSetting,
+        bankReportsAvailable: bankReportsAvailable,
+        offsets: offsets,
+      );
 
   // Returns the amount in force on `day`: 0 in the balance mode and before the first offset.
   double offsetAt(DateTime day) {
@@ -107,20 +119,32 @@ class ShownBalance {
     return 0;
   }
 
+  // Whether the amount also applies to the expected and the booked balances that the bank connection reports. Beside an
+  // available balance, those are the balance itself. A bank that reports no available balance gives what its app shows as
+  // one of them, so the bit of `interimAvailable` then stands for them. With available credit, they are what the card
+  // owes.
+  late final bool _appliesToBank = mode == ExternalShownBalanceMode.balancePlusAmount &&
+      !bankReportsAvailable &&
+      appliesTo & balanceTypeBit(ExternalBalanceType.interimAvailable) != 0;
+
+  // Whether values of `type` are shown values, whoever entered them.
   bool isShownType(ExternalBalanceType type) => appliesTo & balanceTypeBit(type) != 0;
+
+  // Whether the row's amount is a shown value. An expected or a booked balance is one only as the bank reported it. One
+  // of the user's, such as a clean slate, is the balance itself, so no change of the bank connection moves it.
+  bool isShown(BalanceRowInput row) =>
+      isShownType(row.type) ||
+      (_appliesToBank &&
+          !row.enteredByUser &&
+          (row.type == ExternalBalanceType.expected || row.type == ExternalBalanceType.closingBooked));
 
   // Returns the balance a row stands for: a shown value less the offset of its day, or the amount as
   // it is.
-  double balanceOf(BalanceRowInput row) => isShownType(row.type)
-      ? row.amount - offsetAt(row.referenceDate)
-      : row.amount;
+  double balanceOf(BalanceRowInput row) =>
+      isShown(row) ? row.amount - offsetAt(row.referenceDate) : row.amount;
 
-  // Returns what the app would show for `balance` on `day`, for a row of `type`.
-  double shownOf(double balance, DateTime day, ExternalBalanceType type) =>
-      isShownType(type) ? balance + offsetAt(day) : balance;
-
-  // Whether a row's value already holds the payments that aren't booked yet. A clean slate without a balance
-  // of the bank's divides the rows by date alone.
+  // Whether a row's value already holds the payments that aren't booked yet. A booked balance never does, also when
+  // the offset applies to it. A clean slate without a balance of the bank's divides the rows by date alone.
   bool includesPending(BalanceRowInput row) =>
       row.startOnly ||
       row.ofCashcaval ||
@@ -1566,6 +1590,8 @@ Future<BalanceCheckData> loadBalanceCheck(
       mode: account.shownBalanceMode,
       appliesTo: account.offsetAppliesTo,
       includesPendingSetting: account.shownIncludesPending,
+      bankReportsAvailable:
+          stored.any((b) => b.type == ExternalBalanceType.interimAvailable && !b.enteredByUser),
       offsets: [for (ExternalBalanceOffset o in offsets) BalanceOffsetInput(o.effectiveFrom, o.amount)],
     ),
     decimals: wallet?.decimals ?? 2,

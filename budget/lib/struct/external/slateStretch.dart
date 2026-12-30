@@ -98,7 +98,10 @@ SlateStretch? stretchBefore(BalanceCheckData data, String slateKey) {
         type: slate.row.type == ExternalBalanceType.statementClosing
             ? ExternalBalanceType.closingBooked
             : slate.row.type,
-        amount: settledRow(slate.row).amount,
+        // A booked balance of the user's has no offset, so a statement's closing comes as the balance that it is.
+        amount: slate.row.type == ExternalBalanceType.statementClosing
+            ? reconciler.balanceOf(slate.row)
+            : settledRow(slate.row).amount,
         referenceDate: slate.row.referenceDate,
         enteredByUser: true,
       ),

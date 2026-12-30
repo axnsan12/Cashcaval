@@ -276,6 +276,87 @@ void main() {
       expect(after.balanceOf(dec), closeTo(-1284.60, 1e-9));
     });
 
+    // An app that shows 750.00 less than the balance, from Mar 1 on.
+    const Set<ExternalBalanceType> bankTypes = {
+      ExternalBalanceType.interimAvailable,
+      ExternalBalanceType.expected,
+      ExternalBalanceType.closingBooked,
+    };
+    ShownBalance lessInTheApp({
+      ExternalShownBalanceMode mode = ExternalShownBalanceMode.balancePlusAmount,
+      bool forBank = true,
+      bool bankReportsAvailable = false,
+      double amount = -750,
+    }) =>
+        ShownBalance(
+          mode: mode,
+          appliesTo: balanceTypeBit(ExternalBalanceType.reading) |
+              (forBank ? balanceTypeBit(ExternalBalanceType.interimAvailable) : 0),
+          includesPendingSetting: true,
+          bankReportsAvailable: bankReportsAvailable,
+          offsets: [BalanceOffsetInput(DateTime(2026, 3, 1), amount)],
+        );
+
+    test('another amount applies to what the user types and to the one kind of balance that the bank reports', () {
+      DateTime at = DateTime(2026, 12, 14, 9, 30);
+      ShownBalance shown = lessInTheApp();
+      expect(shown.balanceOf(balance("typed", ExternalBalanceType.reading, 4250, at)), 5000);
+      for (ExternalBalanceType type in bankTypes) {
+        BalanceRowInput row = balance("bank", type, 4250, at);
+        expect(shown.balanceOf(row), 5000, reason: type.name);
+        // Before the first amount, and with the bank's box off, the value is the balance.
+        expect(shown.balanceOf(balance("old", type, 4250, DateTime(2026, 2, 28))), 4250, reason: type.name);
+        expect(lessInTheApp(forBank: false).balanceOf(row), 4250, reason: type.name);
+        expect(lessInTheApp(mode: ExternalShownBalanceMode.balance).balanceOf(row), 4250, reason: type.name);
+      }
+    });
+
+    test('beside an available balance, the other balances of the bank hold no other amount', () {
+      DateTime at = DateTime(2026, 12, 14, 9, 30);
+      ShownBalance shown = lessInTheApp(bankReportsAvailable: true);
+      double balanceOf(ExternalBalanceType type, double amount) => shown.balanceOf(balance("b", type, amount, at));
+      expect(balanceOf(ExternalBalanceType.interimAvailable, 4250), 5000);
+      expect(balanceOf(ExternalBalanceType.expected, 5000), 5000);
+      expect(balanceOf(ExternalBalanceType.closingBooked, 5000), 5000);
+      expect(balanceOf(ExternalBalanceType.reading, 4250), 5000);
+      // Other amounts leave that as it is, as in the preview of the amount's sheet.
+      ShownBalance other = shown.withOffsets([BalanceOffsetInput(DateTime(2026, 3, 1), -100)]);
+      expect(other.balanceOf(balance("b", ExternalBalanceType.expected, 5000, at)), 5000);
+      expect(other.balanceOf(balance("b", ExternalBalanceType.interimAvailable, 4900, at)), 5000);
+    });
+
+    test('with available credit, only the available balance of the bank holds the limit', () {
+      DateTime at = DateTime(2026, 12, 14, 9, 30);
+      ShownBalance shown = lessInTheApp(mode: ExternalShownBalanceMode.availableCredit, amount: 5000);
+      double balanceOf(ExternalBalanceType type, double amount) => shown.balanceOf(balance("b", type, amount, at));
+      expect(balanceOf(ExternalBalanceType.interimAvailable, 3800), -1200);
+      expect(balanceOf(ExternalBalanceType.expected, -1200), -1200);
+      expect(balanceOf(ExternalBalanceType.closingBooked, -1200), -1200);
+    });
+
+    test('an expected or a booked balance of the user\'s holds no other amount', () {
+      BalanceRowInput entered(ExternalBalanceType type, {bool slate = false}) => BalanceRowInput(
+            key: "b",
+            type: type,
+            amount: 4250,
+            referenceDate: slateEndOf(DateTime(2026, 12, 14)),
+            enteredByUser: true,
+            cleanSlate: slate,
+          );
+      ShownBalance shown = lessInTheApp();
+      for (bool slate in [true, false]) {
+        expect(shown.balanceOf(entered(ExternalBalanceType.closingBooked, slate: slate)), 4250);
+        expect(shown.balanceOf(entered(ExternalBalanceType.expected, slate: slate)), 4250);
+        expect(shown.balanceOf(entered(ExternalBalanceType.interimAvailable, slate: slate)), 5000);
+      }
+    });
+
+    test('a booked balance leaves out pending payments, also when another amount applies to it', () {
+      DateTime day = DateTime(2026, 12, 14);
+      expect(lessInTheApp().includesPending(balance("b", ExternalBalanceType.closingBooked, 4250, day)), isFalse);
+      expect(lessInTheApp().includesPending(balance("e", ExternalBalanceType.expected, 4250, day)), isTrue);
+    });
+
     test('pending payments count for bank balances, and for shown values when the setting says so',
         () {
       BalanceRowInput reading = balance(

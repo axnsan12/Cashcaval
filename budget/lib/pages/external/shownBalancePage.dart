@@ -37,10 +37,11 @@ const List<ExternalBalanceType> shownBalanceUseFor = [
   ExternalBalanceType.statementClosing,
 ];
 
-String _useForLabel(ExternalBalanceType type) => switch (type) {
+String _useForLabel(ExternalBalanceType type, {required bool limit}) => switch (type) {
       ExternalBalanceType.reading => "balance-use-readings".tr(),
       ExternalBalanceType.appScreen => "balance-use-scans".tr(),
-      ExternalBalanceType.interimAvailable => "balance-use-bank".tr(),
+      // Another amount can apply to any balance that the bank reports, a limit only to the available one.
+      ExternalBalanceType.interimAvailable => (limit ? "balance-use-bank" : "balance-use-bank-all").tr(),
       _ => "balance-use-statements".tr(),
     };
 
@@ -219,7 +220,7 @@ class _ShownBalanceSettings extends StatelessWidget {
           for (ExternalBalanceType type in shownBalanceUseFor)
             _CheckRow(
               key: ValueKey("balance-use-" + type.name),
-              label: _useForLabel(type),
+              label: _useForLabel(type, limit: limit),
               value: account.offsetAppliesTo & balanceTypeBit(type) != 0,
               onChanged: (on) => setUseFor(type, on),
             ),
@@ -508,20 +509,12 @@ class _OffsetSheetState extends State<OffsetSheet> {
   }
 
   // What the app shows with `amount` from the picked day on.
-  ShownBalance shownWith(double amount) {
-    ShownBalance shown = widget.data.input.shown;
-    return ShownBalance(
-      mode: shown.mode,
-      appliesTo: shown.appliesTo,
-      includesPendingSetting: shown.includesPendingSetting,
-      offsets: [
+  ShownBalance shownWith(double amount) => widget.data.input.shown.withOffsets([
         BalanceOffsetInput(day, amount),
         for (ExternalBalanceOffset o in widget.offsets)
           if (o != replaced && o.externalBalanceOffsetPk != widget.offset?.externalBalanceOffsetPk)
             BalanceOffsetInput(o.effectiveFrom, o.amount),
-      ],
-    );
-  }
+      ]);
 
   // Cashcaval's balance now and what the app should show for it. Below them, the last value that was read in the
   // app from the picked day on, compared like in Record Balance.
@@ -540,7 +533,7 @@ class _OffsetSheetState extends State<OffsetSheet> {
         .cashcaval;
     BalanceRowInput? last;
     for (BalanceRowInput b in data.input.balances) {
-      if (!shown.isShownType(b.type) || b.startOnly || b.ofCashcaval) continue;
+      if (!shown.isShown(b) || b.startOnly || b.ofCashcaval) continue;
       if (b.referenceDate.isBefore(day)) continue;
       if (last == null || b.referenceDate.isAfter(last.referenceDate)) last = b;
     }

@@ -252,10 +252,12 @@ BalanceRowInput? _balanceLeft(BalanceCheckData data, BalanceRowInput slate) {
   ShownBalance shown = data.input.shown;
   // The database keeps whole seconds.
   int moment(BalanceRowInput b) => b.time.millisecondsSinceEpoch ~/ 1000;
+  // A clean slate from Cashcaval 7.4.0 holds an expected or a booked balance as the bank reported it.
   bool same(BalanceRowInput b) =>
       !b.cleanSlate &&
       moment(b) == moment(slate) &&
-      data.reconciler.agrees(shown.balanceOf(b), shown.balanceOf(slate));
+      (data.reconciler.agrees(shown.balanceOf(b), shown.balanceOf(slate)) ||
+          (b.type == slate.type && data.reconciler.agrees(b.amount, slate.amount)));
   if (data.input.balances.any(same)) return null;
   return BalanceRowInput(
     key: slate.key,

@@ -340,6 +340,113 @@ void main() {
       });
     });
 
+    group("where the bank reports what the app shows, 200 less than the balance", () {
+      // Whether the amount applies to the bank's balances. The account's own setting stays the same.
+      Future<void> applyToBank(bool on) async {
+        await f.db.externalAccountsDao.updateAccount(f.account.copyWith(
+          shownBalanceMode: ExternalShownBalanceMode.balancePlusAmount,
+          offsetAppliesTo: on ? cardOffsetAppliesTo : balanceTypeBit(ExternalBalanceType.reading),
+        ));
+        f.account = (await f.db.externalAccountsDao.getAccount(f.accountPk))!;
+      }
+
+      setUp(() async {
+        await f.db.externalAccountsDao
+            .saveOffset(accountPk: f.accountPk, effectiveFrom: DateTime(2026, 11, 1), amount: -200);
+        await applyToBank(false);
+        await f.cashcaval("opening", "Opening", 500, dec(1));
+      });
+
+      Future<ExternalSource> bank() =>
+          f.db.externalAccountsDao.sourceOfKind(f.accountPk, ExternalSourceKind.psd2, label: "Bank");
+      Future<void> reported(ExternalBalanceType type, double amount, DateTime at) async =>
+          f.db.externalAccountsDao.saveSourceBalance(
+            accountPk: f.accountPk,
+            sourcePk: (await bank()).externalSourcePk,
+            type: type,
+            amount: amount,
+            referenceDate: at,
+          );
+      Future<BalanceCheckData> load() => loadBalanceCheck(f.db, f.account, now: dec(20));
+      Future<Map<ExternalBalanceType, double>> balances() async {
+        BalanceCheckData data = await load();
+        return {
+          for (BalanceRowInput b in data.input.balances)
+            if (!b.enteredByUser) b.type: data.reconciler.balanceOf(b),
+        };
+      }
+
+      for (ExternalBalanceType type in [ExternalBalanceType.expected, ExternalBalanceType.closingBooked]) {
+        // 7.4.0 stored the amount in the clean slate as the bank reported it.
+        test("a clean slate that 7.4.0 made from the ${type.name} balance keeps its amount and correction", () async {
+          await reported(type, 250, dec(5, 0));
+          String slate = await setSlate(250, slateEndOf(dec(5)), type: type);
+          await f.run(correcting: {slate});
+          Transaction c = (await correction(slate))!;
+          expect([c.amount, await account()], [-250, 250]);
+          await reported(type, 250, dec(8, 0));
+          await applyToBank(true);
+          expect((await f.run()).writes, 0);
+          expect([await correction(slate), await account()], [c, 250]);
+          // The bank's next balance is converted, and tells the difference.
+          expect(await balances(), {type: 450});
+          expect((await load()).check.difference, 200);
+        });
+
+        test("without a correction, the ${type.name} balance makes none", () async {
+          await reported(type, 250, dec(5, 0));
+          String slate = await setSlate(250, slateEndOf(dec(5)), type: type);
+          await applyToBank(true);
+          expect((await f.run()).writes, 0);
+          expect([await correction(slate), await account()], [null, 500]);
+        });
+
+        test("a bank that also reports an available balance gives the balance itself as ${type.name}, and a clean "
+            "slate from it outlives the connection", () async {
+          await reported(type, 450, dec(5, 0));
+          await reported(ExternalBalanceType.interimAvailable, 250, dec(6, 9));
+          String slate = await setSlate(450, slateEndOf(dec(5)), type: type);
+          await f.run(correcting: {slate});
+          Transaction c = (await correction(slate))!;
+          expect(c.amount, -50);
+          Future<void> expectUntouched() async {
+            expect((await f.run()).writes, 0);
+            expect([await correction(slate), await account()], [c, 450]);
+            expect((await load()).check.kind, BalanceCheckKind.ok);
+          }
+
+          await applyToBank(true);
+          expect(await balances(), {type: 450, ExternalBalanceType.interimAvailable: 450});
+          await expectUntouched();
+          // The balances of the bank go with its connection, and come back with a new one.
+          await f.db.externalAccountsDao.removeSource((await bank()).externalSourcePk);
+          expect(await balances(), isEmpty);
+          await expectUntouched();
+          await reported(ExternalBalanceType.interimAvailable, 250, dec(9, 9));
+          await expectUntouched();
+        });
+
+        test("removing a clean slate that 7.4.0 made from the ${type.name} balance leaves the bank's own", () async {
+          await reported(type, 250, dec(5, 0));
+          String slate = await setSlate(250, slateEndOf(dec(5)), type: type);
+          await applyToBank(true);
+          await f.run(correcting: {slate});
+          await removeSlateOf(f.db, await load(), slate);
+          List<ExternalBalance> left = await f.db.externalAccountsDao.watchBalances(f.accountPk).first;
+          expect([for (ExternalBalance b in left) if (b.type == type) b.enteredByUser], [false]);
+          expect(await correction(slate), isNull);
+          expect(await balances(), {type: 450});
+        });
+      }
+
+      test("an available balance in a clean slate of the user's says nothing about the bank", () async {
+        await reported(ExternalBalanceType.expected, 300, dec(6, 9));
+        await setSlate(300, dec(5, 9), type: ExternalBalanceType.interimAvailable);
+        await applyToBank(true);
+        expect(await balances(), {ExternalBalanceType.expected: 500});
+      });
+    });
+
     test("one that loses its balance loses its correction", () async {
       await f.cashcaval("opening", "Opening", 500, dec(1));
       String slate = await setSlate(450, dec(5));

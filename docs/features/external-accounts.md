@@ -1379,12 +1379,16 @@ Before saving, the sheet shows what the amount does: Cashcaval's balance now, wh
 the last value that was read in the app from that day on, converted and compared like in Record Balance.
 
 "Use it for" says which values are shown values: balances the user records and app scans (on by
-default), the bank connection's available balance (on for cards, since banks usually report the
-available credit there), and statements (off: statements print what is owed). "Includes pending
-payments" (on by default) says the shown value already subtracts card payments that aren't booked
-yet, so the check counts pending rows as it does for PSD2's expected balance. Even so, a hold that
-no source reported can make the shown value differ for a few days; the check then reports timing
-when recent unbooked payments explain it.
+default), the bank connection's balances (on for cards), and statements (off: statements print what
+is owed). With available credit, the bank connection's box covers only the available balance, where
+banks usually report the credit left: the other balances are what the card owes. With another
+amount, it covers the available balance too. Many banks report none, and give what their app shows
+as the expected or the booked balance. The box then covers those, so a value stands for the same
+balance whether the user types it or the bank reports it. "Includes pending payments" (on by
+default) says the shown value already subtracts card payments that aren't booked yet, so the check
+counts pending rows as it does for PSD2's expected balance. Even so, a hold that no source reported
+can make the shown value differ for a few days; the check then reports timing when recent unbooked
+payments explain it.
 
 **Recording a balance (EA-39).** "Record balance" on the external account page or the balance check
 opens a sheet. The user opens the bank's app and types the value it shows; the field's label follows
@@ -3079,15 +3083,20 @@ into `dismissedConflicts`.
   one day: Cashcaval 7.2.0 and older added a row each time, and two devices can each add one. Then the one that was
   modified last counts, and the page shows only that one. The others go when that one is changed or deleted. 7.2.0
   takes any of them, so a device that still runs it may show another balance until then.
-- `balanceOf(row)`: for a row whose type is in `offsetAppliesTo`, `row.amount − offsetAt(row's day)`;
-  for any other row, `row.amount`.
+- `isShown(row)`: whether the row's type is in `offsetAppliesTo`. In the mode `balancePlusAmount`,
+  `interimAvailable` also stands there for the `expected` and `closingBooked` balances that the bank reported, as long
+  as it has reported no `interimAvailable` one. Beside one, the other two are the balance itself, and so are those that
+  the user entered, such as a clean slate (§7.9.5). A clean slate that 7.4.0 made from one holds it as reported, so the
+  line after it is off by the amount until the user sets it again.
+- `balanceOf(row)`: for a shown value, `row.amount − offsetAt(row's day)`; for any other row, `row.amount`.
 - `includesPending(row)`: true for `expected` and `interimAvailable`, and for shown values when
-  `shownIncludesPending` is set.
+  `shownIncludesPending` is set, but never for `closingBooked`.
 - A row for which it is false holds booked payments only. It leaves out the payments that the bank
   lists as pending, those booked after its day, and those that only notifications or the user reported and
   whose posting delay (§7.7) runs past its day. After the delay, such a payment counts as booked.
-- Nothing is stored converted. Changing the limit history changes the balances computed from old
-  rows at once, and every device computes the same values.
+- Nothing is stored converted, except in a clean slate that the user sets from an `expected` or `closingBooked` balance
+  of the bank's: it keeps that type, and holds the balance itself. Changing the limit history changes the balances
+  computed from old rows at once, and every device computes the same values.
 - Defaults when an account is linked: a card gets `availableCredit` with `offsetAppliesTo` = {reading,
   appScreen, interimAvailable}; any other kind gets `balance` with {reading, appScreen}. The balance
   mode has no offset, so those bits only make readings and app scans follow
@@ -3745,7 +3754,8 @@ With a correction, the account is `A = V(s) + Σ e not held by s`, which mirrors
 
 **When it is written.** At the end of a match run (§7.4.5), which already follows every import, sync, decision
 and change of a transaction. The run writes a correction only when its amount changes by a minor unit or more,
-and deletes one that comes to 0. It makes a new one only for the clean slates that the caller names
+and deletes one that comes to 0. A stored correction also follows `V(s)`, such as when the user changes the amount that
+the bank's app adds (§5.7). It makes a new one only for the clean slates that the caller names
 (`slateActions.dart`): the one that the user sets or corrects, and the others with a balance of the bank's that the account
 agreed with before. The run that this write starts finds nothing to change, and devices with the same data come to the same
 amounts. Cashcaval 7.3.0 made corrections after any edit. A device that still runs it can add one, which then counts as the

@@ -4112,5 +4112,6 @@
   "changelog-shadow-accounts": "Conturi oglindă",
   "changelog-shadow-accounts-description": "Noul nume al conturilor externe: o copie a ceea ce arată banca, lângă contul tău. Poți completa unul manual, fără o sursă sau acces la bancă.",
   "changelog-sync-every-change": "Sincronizare la fiecare schimbare",
-  "changelog-sync-every-change-description": "Opțiunea acoperă acum totul, inclusiv bonurile, persoanele, fișierele, regulile de redenumire, conturile oglindă și rândurile de la bancă."
+  "changelog-sync-every-change-description": "Opțiunea acoperă acum totul, inclusiv bonurile, persoanele, fișierele, regulile de redenumire, conturile oglindă și rândurile de la bancă.",
+  "balance-use-bank-all": "Conexiunea bancară"
 }

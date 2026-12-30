@@ -124,7 +124,7 @@ class BalanceHistoryRow extends StatelessWidget {
     bool agrees = data.reconciler.agrees(point.bank, point.cashcaval);
     ExternalBalance? stored = data.balanceRows[row.key];
     bool editable = stored != null && stored.enteredByUser;
-    bool converted = shown.isShownType(row.type) && shown.mode != ExternalShownBalanceMode.balance;
+    bool converted = shown.isShown(row) && shown.mode != ExternalShownBalanceMode.balance;
     ExternalSourceKind? kind = data.sourceKindOf(row);
     ExternalImport? import = data.statementImports[row.key];
     Widget badge = editable || kind == null

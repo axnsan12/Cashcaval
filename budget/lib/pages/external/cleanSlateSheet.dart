@@ -283,7 +283,8 @@ class _CleanSlateSheetState extends State<CleanSlateSheet> {
         return widget.editing;
       case SlateBalance.line:
         BalanceRowInput known = widget.from ?? widget.editing!;
-        return row(known.type, known.amount);
+        // The clean slate is a balance of the user's. Where that is the balance itself, the bank's own is converted.
+        return row(known.type, shown.isShownType(known.type) ? known.amount : shown.balanceOf(known));
       case SlateBalance.typed:
         double? value = parseTypedAmount(amount.text);
         if (value == null) return null;

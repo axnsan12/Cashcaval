@@ -58,7 +58,7 @@ class ExternalAccounts extends Table {
   IntColumn get shownBalanceMode =>
       intEnum<ExternalShownBalanceMode>().withDefault(const Constant(0))();
   // Bit i is set when values of ExternalBalanceType.values[i] are shown values, so the offset
-  // applies to them.
+  // applies to them. ShownBalance.isShown has the rules for the bank connection's balances.
   IntColumn get offsetAppliesTo => integer().withDefault(const Constant(0))();
   // Whether shown values already subtract payments that aren't booked yet.
   BoolColumn get shownIncludesPending =>

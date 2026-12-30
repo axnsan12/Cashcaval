@@ -47,10 +47,10 @@ void main() {
   // clean slate with a balance of the bank's, unless `corrected` is false.
   BalanceCheckData dataOf(List<BalanceRowInput> balances, List<ExternalRowInput> externals,
       List<CashcavalRowInput> cashcaval,
-      {DateTime? now, bool corrected = true}) {
+      {DateTime? now, bool corrected = true, ShownBalance? shown}) {
     BalanceCheckData of(List<CashcavalRowInput> cashcaval) => checkDataOf(
           BalanceCheckInput(
-            shown: plain,
+            shown: shown ?? plain,
             balances: balances,
             externals: externals,
             cashcaval: cashcaval,
@@ -162,6 +162,23 @@ void main() {
     SlateStretch s = newestStretch(dataOf(balances(), rows(), entries(), corrected: false))!;
     expect([s.correction, s.corrected, s.reported, s.explained], [-12.5, false, true, false]);
     expectNumbers(s, -1272.10, -1284.60, -1294.10);
+  });
+
+  test("a clean slate from a statement ends the stretch at its converted balance", () {
+    // The statement prints 100.00 less than the balance, like the app.
+    ShownBalance lessInTheApp = ShownBalance(
+      mode: ExternalShownBalanceMode.balancePlusAmount,
+      appliesTo: balanceTypeBit(ExternalBalanceType.statementClosing),
+      includesPendingSetting: true,
+      offsets: [BalanceOffsetInput(nov(1), -100)],
+    );
+    SlateStretch s = newestStretch(dataOf(
+      [balance("slate", 380, endOf(dec(5)), slate: true, type: ExternalBalanceType.statementClosing)],
+      [x("a", -20, nov(20), link: "t:a")],
+      [k("opening", 500, nov(1)), k("a", -20, nov(20))],
+      shown: lessInTheApp,
+    ))!;
+    expect([s.slate.balance, s.correction, s.check.bank, s.check.cashcaval], [480, 0, 480, 480]);
   });
 
   test("an older pair of clean slates has a stretch of its own", () {

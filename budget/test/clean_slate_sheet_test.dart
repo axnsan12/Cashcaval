@@ -15,6 +15,7 @@ import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/matchRunner.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/external/reconcile.dart';
+import 'package:budget/struct/external/slateActions.dart' show removeSlateOf;
 import 'package:budget/struct/external/slateHints.dart';
 import 'package:budget/struct/external/slateKeys.dart';
 import 'package:budget/struct/settings.dart';
@@ -551,6 +552,48 @@ void main() {
     await run(tester, () => runMatchingForAccount(db, account.externalAccountPk));
     expect(await correctionOf(tester, slate), isNull);
   });
+
+  for (ExternalBalanceType type in [ExternalBalanceType.expected, ExternalBalanceType.closingBooked]) {
+    testWidgets("one from the bank's ${type.name} balance takes the balance that its line shows", (tester) async {
+      phoneScreen(tester, height: 1900);
+      await seed(tester);
+      // The app and the bank show 5,000.00 more than the balance, −1,287.71.
+      String reported = await run(tester, () async {
+        ExternalAccountsDao dao = db.externalAccountsDao;
+        await dao.updateAccount(account.copyWith(shownBalanceMode: ExternalShownBalanceMode.balancePlusAmount));
+        account = (await dao.getAccount(account.externalAccountPk))!;
+        ExternalSource bank =
+            await dao.sourceOfKind(account.externalAccountPk, ExternalSourceKind.psd2, label: "Bank");
+        await dao.saveSourceBalance(
+          accountPk: account.externalAccountPk,
+          sourcePk: bank.externalSourcePk,
+          type: type,
+          amount: 3712.29,
+          referenceDate: daysAgo(2),
+        );
+        return (await dao.watchBalances(account.externalAccountPk).first)
+            .firstWhere((b) => b.type == type)
+            .externalBalancePk;
+      });
+      await openList(tester);
+      expect(inKey("external-balance-" + reported, "1,287.71"), findsOneWidget);
+      await tapKey(tester, "external-balance-" + reported);
+      await tapKey(tester, "balance-line-slate");
+      expect(inKey("slate-effect-correction", "12.50"), findsOneWidget);
+      await tapKey(tester, "slate-save");
+      BalanceRowInput slate = await newestSlate(tester);
+      expect([slate.type, slate.amount], [type, closeTo(-1287.71, 1e-9)]);
+      expect(inKey("external-balance-" + slate.key, "1,287.71"), findsOneWidget);
+      expect((await correctionOf(tester, slate.key))!.amount, closeTo(-12.50, 1e-9));
+
+      // Removed, it leaves the bank's own balance, and no copy of it. An open page would hold up the writes.
+      await tester.pumpWidget(Container());
+      await settle(tester, rounds: 12);
+      await run(tester, () async => removeSlateOf(db, await loadBalanceCheck(db, account), slate.key));
+      expect(await run(tester, () => db.externalAccountsDao.getBalance(slate.key)), isNull);
+      expect(await run(tester, () => db.externalAccountsDao.getBalance(reported)), isNotNull);
+    });
+  }
 
   testWidgets("a corrected one in Cashcaval's balance can take that balance again", (tester) async {
     phoneScreen(tester, height: 1900);
