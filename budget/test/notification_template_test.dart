@@ -37,11 +37,38 @@ void main() {
       expect(parseNotificationAmount("-23.40"), -23.40);
       expect(parseNotificationAmount("−9,50"), -9.50);
       expect(parseNotificationAmount("+500"), 500);
-      // Without two digits after the last separator, separators group thousands.
+      // Before three digits, separators group thousands.
       expect(parseNotificationAmount("1.234"), 1234);
+      expect(parseNotificationAmount("1.234.567"), 1234567);
       expect(parseNotificationAmount("12,5", decimalSeparator: ","), 12.5);
       expect(parseNotificationAmount("1.234", decimalSeparator: ","), 1234);
       expect(parseNotificationAmount("no digits"), isNull);
+    });
+
+    test('one decimal is a decimal, and so are three where they can be nothing else', () {
+      expect(parseNotificationAmount("32.5"), 32.5);
+      expect(parseNotificationAmount("-32,5"), -32.5);
+      expect(parseNotificationAmount("1.234,5"), 1234.5);
+      expect(parseNotificationAmount("0.500"), 0.5);
+      expect(parseNotificationAmount("KWD 4.500", currency: "kwd"), 4.5);
+      expect(parseNotificationAmount("1,234.500", currency: "kwd"), 1234.5);
+      expect(parseNotificationAmount("1,234,567", currency: "kwd"), 1234567);
+      expect(parseNotificationAmount("4.500", currency: "ron"), 4500);
+      expect(parseNotificationAmount("25.000", currency: "iqd"), 25000);
+      // Nobody can tell what these are.
+      expect(parseNotificationAmount("4,500", currency: "kwd"), isNull);
+      expect(parseNotificationAmount("1.234,567", currency: "ron"), isNull);
+      expect(parseNotificationAmount("1234.567"), isNull);
+    });
+
+    test('a template reads one decimal, and lists an amount that it can\'t tell', () {
+      const MarkedNotificationTemplate template = MarkedNotificationTemplate(
+        pattern: r"Paid (?<amount>[\d.,]+) (?<currency>[A-Z]{3}) at (?<merchant>.+)",
+        contains: ["Paid"],
+      );
+      expect(template.parse(note("Paid 32.5 RON at COOP")).signedAmount, -32.5);
+      expect(template.parse(note("Paid 4.500 KWD at COOP")).signedAmount, -4.5);
+      expect(template.parse(note("Paid 1.234,567 RON at COOP")).problem, NotificationParseProblem.noAmount);
     });
 
     test('currencies read from codes and symbols', () {

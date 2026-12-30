@@ -70,11 +70,15 @@ class CapturedNotification {
   }
 }
 
-// Reads an amount as notifications print it: "1.234,56", "1,234.56", "1234,56", "1 234,56", with
-// an optional sign. With `decimalSeparator` "auto", the decimal separator is the last "." or ","
-// followed by exactly two digits at the end; otherwise every separator groups thousands. Returns
-// null when `text` holds no digits.
-double? parseNotificationAmount(String text, {String decimalSeparator = "auto"}) {
+// The currencies whose amounts have three decimals.
+const Set<String> _threeDecimals = {"bhd", "jod", "kwd", "lyd", "omr", "tnd"};
+
+// Reads an amount as notifications print it: "1.234,56", "1,234.56", "1234,56", "1 234,56", "32.5", with
+// an optional sign. With `decimalSeparator` "auto", the last "." or "," is the decimal separator when one or two digits
+// follow it. Before three digits, it groups thousands, except after a lone zero ("0.500") and in a `currency` with
+// three decimals ("KWD 4.500"). Returns null when `text` holds no digits, or when it can't be told what a separator
+// means, as in "1.234,567" or "KWD 4,500".
+double? parseNotificationAmount(String text, {String decimalSeparator = "auto", String? currency}) {
   String core = text
       .trim()
       .replaceAll("\u2212", "-")
@@ -88,8 +92,24 @@ double? parseNotificationAmount(String text, {String decimalSeparator = "auto"})
     int at = core.lastIndexOf(separator);
     if (at == -1) separator = null;
   } else {
-    RegExpMatch? decimal = RegExp(r'[.,](\d{2})$').firstMatch(core);
-    separator = decimal == null ? null : core.substring(decimal.start, decimal.start + 1);
+    int last = core.lastIndexOf(RegExp(r'[.,]'));
+    int decimals = last == -1 ? 0 : core.length - last - 1;
+    if (last > 0 && decimals > 2) {
+      String before = core.substring(0, last);
+      bool grouped = decimals == 3 && RegExp("^\\d{1,3}(?:[${core[last]}]\\d{3})*\$").hasMatch(before);
+      bool several = before.contains(RegExp(r'[.,]'));
+      if (before == "0") {
+        separator = core[last];
+      } else if (decimals == 3 && _threeDecimals.contains(currency) && !(grouped && several)) {
+        // "KWD 4,500" is four and a half in one country and thousands in another.
+        if (grouped && core[last] == ",") return null;
+        separator = core[last];
+      } else if (!grouped) {
+        return null;
+      }
+    } else if (decimals > 0 && decimals <= 2) {
+      separator = core[last];
+    }
   }
   String whole = core;
   String fraction = "";
@@ -268,15 +288,17 @@ class MarkedNotificationTemplate extends NotificationTemplate {
     String? group(String name) =>
         match!.groupNames.contains(name) ? match.namedGroup(name)?.trim() : null;
     String? amountText = group("amount");
-    double? amount =
-        amountText == null ? null : parseNotificationAmount(amountText, decimalSeparator: decimalSeparator);
+    String? currency = notificationCurrency(group("currency"));
+    double? amount = amountText == null
+        ? null
+        : parseNotificationAmount(amountText, decimalSeparator: decimalSeparator, currency: currency);
     String? merchant = _cleanMerchant(group("merchant"));
     NotificationParseProblem? problem = amount == null
         ? NotificationParseProblem.noAmount
         : (merchant == null ? NotificationParseProblem.noMerchant : null);
     return NotificationParse(
       amount: amount?.abs(),
-      currency: notificationCurrency(group("currency")),
+      currency: currency,
       merchant: merchant,
       number: group("number"),
       credit: (amount ?? 0) > 0 && (amountText ?? "").trim().startsWith("+") || _hasCreditWord(text),
