@@ -347,7 +347,6 @@ class _PeriodHistorySettingsState extends State<PeriodHistorySettings> {
     return Column(
       children: [
         SettingsContainerDropdown(
-          enableBorderRadius: true,
           title: "spending-totals".tr(),
           icon: appStateSettings["outlinedIcons"]
               ? Icons.create_new_folder_outlined
@@ -362,7 +361,6 @@ class _PeriodHistorySettingsState extends State<PeriodHistorySettings> {
           },
         ),
         SettingsContainerSwitch(
-          enableBorderRadius: true,
           title: "total-and-average".tr(),
           icon: appStateSettings["outlinedIcons"]
               ? Icons.insights_outlined
@@ -371,7 +369,6 @@ class _PeriodHistorySettingsState extends State<PeriodHistorySettings> {
           onSwitched: (value) => widget.onShowStatsChanged(value),
         ),
         SettingsContainer(
-          enableBorderRadius: true,
           title: "periods-shown".tr(),
           icon: appStateSettings["outlinedIcons"]
               ? Icons.history_outlined

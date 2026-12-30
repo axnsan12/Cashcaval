@@ -81,10 +81,10 @@ class _LocalBackupsPopupState extends State<LocalBackupsPopup> {
     return PopupFramework(
       title: "data-recovery".tr(),
       subtitle: "data-recovery-description".tr(),
+      hasPadding: false,
       child: Column(
         children: [
           SettingsContainerSwitch(
-            enableBorderRadius: true,
             title: "automatic-local-backups".tr(),
             icon: appStateSettings["outlinedIcons"]
                 ? Icons.event_repeat_outlined
@@ -98,7 +98,6 @@ class _LocalBackupsPopupState extends State<LocalBackupsPopup> {
           ),
           if (autoBackups)
             SettingsContainerDropdown(
-              enableBorderRadius: true,
               title: "backup-frequency".tr(),
               description: "number-of-days".tr(),
               icon: appStateSettings["outlinedIcons"]
@@ -112,7 +111,6 @@ class _LocalBackupsPopupState extends State<LocalBackupsPopup> {
                   updateGlobalState: false),
             ),
           SettingsContainerDropdown(
-            enableBorderRadius: true,
             title: "backup-limit".tr(),
             icon: Icons.format_list_numbered_rtl_outlined,
             items: ["3", "7", "14", "30"],
@@ -126,22 +124,26 @@ class _LocalBackupsPopupState extends State<LocalBackupsPopup> {
             },
           ),
           SizedBox(height: 10),
-          Button(
-            label: "back-up-now".tr(),
-            expandedLayout: true,
-            onTap: () async {
-              await openLoadingPopupTryCatch(() => createLocalBackup());
-              reload();
-            },
+          PopupPadding(
+            child: Button(
+              label: "back-up-now".tr(),
+              expandedLayout: true,
+              onTap: () async {
+                await openLoadingPopupTryCatch(() => createLocalBackup());
+                reload();
+              },
+            ),
           ),
           SizedBox(height: 10),
           if (backups != null && backups!.isEmpty)
-            Padding(
-              padding: const EdgeInsetsDirectional.symmetric(vertical: 10),
-              child: TextFont(
-                text: "no-local-backups".tr(),
-                fontSize: 15,
-                textColor: getColor(context, "textLight"),
+            PopupPadding(
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(vertical: 10),
+                child: TextFont(
+                  text: "no-local-backups".tr(),
+                  fontSize: 15,
+                  textColor: getColor(context, "textLight"),
+                ),
               ),
             ),
           for (LocalBackup backup in backups ?? [])

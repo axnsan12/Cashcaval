@@ -284,13 +284,11 @@ class _DateFormatSheetState extends State<DateFormatSheet> {
 
 /// The number pad switch that places the decimal point by itself.
 class AutomaticDecimalSetting extends StatelessWidget {
-  const AutomaticDecimalSetting({this.enableBorderRadius = false, super.key});
-  final bool enableBorderRadius;
+  const AutomaticDecimalSetting({super.key});
 
   @override
   Widget build(BuildContext context) {
     return SettingsContainerSwitch(
-      enableBorderRadius: enableBorderRadius,
       title: "automatic-decimal".tr(),
       description: "automatic-decimal-description".tr(),
       icon: _outlined

@@ -29,6 +29,8 @@ class PopupFramework extends StatelessWidget {
   final String? title;
   final String? subtitle;
   final Widget? customSubtitleWidget;
+  // False for a sheet with `SettingsContainer` rows. They have the padding of the title themselves, and
+  // their highlight reaches the edges of the sheet. What stands between them goes in a `PopupPadding`.
   final bool hasPadding;
   final bool underTitleSpace;
   final bool aboveTitleSpace;
@@ -47,7 +49,7 @@ class PopupFramework extends StatelessWidget {
 
   static const double _closeIconSize = 25;
   static const double _closeIconPadding = 20;
-  static const double _sidePadding = 18;
+  static const double sidePadding = 18;
 
   bool hasCloseButton(BuildContext context) =>
       !hideCloseButton && (getIsFullScreen(context) || showCloseButton);
@@ -149,9 +151,9 @@ class PopupFramework extends StatelessWidget {
                     )
                   : Padding(
                       padding: EdgeInsetsDirectional.only(
-                          start: _sidePadding,
+                          start: sidePadding,
                           // The icon of the button lines up with the content below it.
-                          end: titleAction == null ? _sidePadding : 10,
+                          end: titleAction == null ? sidePadding : 10,
                           top: 5),
                       child: Row(
                         crossAxisAlignment: titleAction == null
@@ -192,7 +194,7 @@ class PopupFramework extends StatelessWidget {
                               // The close button lies over the corner of the sheet.
                               padding: EdgeInsetsDirectional.only(
                                 end: hasCloseButton(context) && titleAction == null
-                                    ? _closeIconSize + 2 * _closeIconPadding - _sidePadding
+                                    ? _closeIconSize + 2 * _closeIconPadding - sidePadding
                                     : 0,
                               ),
                               child: icon!,
@@ -205,7 +207,7 @@ class PopupFramework extends StatelessWidget {
                 SizedBox(height: 13),
               Padding(
                 padding: hasPadding
-                    ? EdgeInsetsDirectional.symmetric(horizontal: 18)
+                    ? EdgeInsetsDirectional.symmetric(horizontal: sidePadding)
                     : EdgeInsetsDirectional.zero,
                 child: child,
               ),
@@ -252,6 +254,19 @@ class PopupFramework extends StatelessWidget {
       ],
     );
   }
+}
+
+// Lines its child up with the title, in a sheet with `hasPadding: false`.
+class PopupPadding extends StatelessWidget {
+  const PopupPadding({required this.child, super.key});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: PopupFramework.sidePadding),
+        child: child,
+      );
 }
 
 // A button for `PopupFramework.titleAction`. Its icon is as tall as the letters of the title.

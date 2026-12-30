@@ -39,6 +39,7 @@ Future<void> openExternalAddMenu(BuildContext context, ExternalAccount account) 
     context,
     PopupFramework(
       title: "add".tr(),
+      hasPadding: false,
       child: Builder(
         builder: (context) => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

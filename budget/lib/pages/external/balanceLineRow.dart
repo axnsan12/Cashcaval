@@ -333,26 +333,34 @@ class BalanceLineSheet extends StatelessWidget {
         typed ? balanceTypeName(line.row.type) : balanceSourceName(data, line.row),
         line.row.wholeDay ? "balance-line-end-of-day".tr() : getWordedTime(null, line.time),
       ].join(" · "),
+      hasPadding: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _calculation(context),
-          for (ExternalRowInput x in line.moved)
-            Padding(
-              padding: const EdgeInsetsDirectional.only(top: 8),
-              child: _note(context, _movedText(context, x)),
+          PopupPadding(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _calculation(context),
+                for (ExternalRowInput x in line.moved)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(top: 8),
+                    child: _note(context, _movedText(context, x)),
+                  ),
+                if (cause != null) ...[
+                  SizedBox(height: 14),
+                  TextFont(
+                    text: "balance-most-likely".tr(),
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    textColor: Theme.of(context).colorScheme.primary,
+                  ),
+                  SizedBox(height: 6),
+                  _cause(context, cause, change),
+                ],
+              ],
             ),
-          if (cause != null) ...[
-            SizedBox(height: 14),
-            TextFont(
-              text: "balance-most-likely".tr(),
-              fontSize: 15,
-              fontWeight: FontWeight.bold,
-              textColor: Theme.of(context).colorScheme.primary,
-            ),
-            SizedBox(height: 6),
-            _cause(context, cause, change),
-          ],
+          ),
           if (differs) ...[
             SizedBox(height: 10),
             SettingsContainer(
@@ -374,11 +382,13 @@ class BalanceLineSheet extends StatelessWidget {
             ),
           ] else if (offerChange) ...[
             SizedBox(height: 14),
-            Button(
-              key: const ValueKey("balance-line-change"),
-              label: "balance-line-change".tr(),
-              expandedLayout: true,
-              onTap: () => leaveTo(context, change),
+            PopupPadding(
+              child: Button(
+                key: const ValueKey("balance-line-change"),
+                label: "balance-line-change".tr(),
+                expandedLayout: true,
+                onTap: () => leaveTo(context, change),
+              ),
             ),
           ],
           if (!slate)

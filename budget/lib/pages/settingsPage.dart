@@ -1166,6 +1166,7 @@ class _SetNumberFormatPopupState extends State<SetNumberFormatPopup> {
     AllWallets allWallets = Provider.of<AllWallets>(context);
     return PopupFramework(
       title: "number-format".tr(),
+      hasPadding: false,
       child: Column(
         children: [
           SettingsContainerSwitch(
@@ -1178,7 +1179,6 @@ class _SetNumberFormatPopupState extends State<SetNumberFormatPopup> {
               );
             },
             initialValue: appStateSettings["shortNumberFormat"] == "compact",
-            enableBorderRadius: true,
             icon: appStateSettings["outlinedIcons"]
                 ? Icons.one_k_outlined
                 : Icons.one_k_rounded,
@@ -1188,7 +1188,6 @@ class _SetNumberFormatPopupState extends State<SetNumberFormatPopup> {
             icon: appStateSettings["outlinedIcons"]
                 ? Icons.local_atm_outlined
                 : Icons.local_atm_rounded,
-            enableBorderRadius: true,
             belowTitleAtLargeText: true,
             initial: showsCurrencyCodes() ? "currency-code" : "symbol",
             items: ["symbol", "currency-code"],
@@ -1202,109 +1201,115 @@ class _SetNumberFormatPopupState extends State<SetNumberFormatPopup> {
               setState(() {});
             },
           ),
-          HorizontalBreak(),
-          SizedBox(height: 10),
-          AnimatedOpacity(
-            duration: Duration(milliseconds: 500),
-            opacity: customNumberFormat == false ? 1 : 0.5,
-            child: Row(
+          PopupPadding(
+            child: Column(
               children: [
-                Expanded(
-                  child: OutlinedButtonStacked(
-                    filled: customNumberFormat == false,
-                    alignStart: true,
-                    alignBeside: true,
-                    padding: EdgeInsetsDirectional.symmetric(
-                        horizontal: 20, vertical: 20),
-                    text: "default".tr(),
-                    afterWidget: Padding(
-                      padding:
-                          const EdgeInsetsDirectional.symmetric(vertical: 8),
-                      child: Center(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: TextFont(
-                            textAlign: TextAlign.center,
-                            fontSize: 28,
-                            fontWeight: FontWeight.bold,
-                            text: convertToMoney(
-                              allWallets.unhidden,
-                              -1234.56,
-                              forceNonCustomNumberFormat: true,
+                HorizontalBreak(),
+                SizedBox(height: 10),
+                AnimatedOpacity(
+                  duration: Duration(milliseconds: 500),
+                  opacity: customNumberFormat == false ? 1 : 0.5,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButtonStacked(
+                          filled: customNumberFormat == false,
+                          alignStart: true,
+                          alignBeside: true,
+                          padding: EdgeInsetsDirectional.symmetric(
+                              horizontal: 20, vertical: 20),
+                          text: "default".tr(),
+                          afterWidget: Padding(
+                            padding:
+                                const EdgeInsetsDirectional.symmetric(vertical: 8),
+                            child: Center(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: TextFont(
+                                  textAlign: TextAlign.center,
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.bold,
+                                  text: convertToMoney(
+                                    allWallets.unhidden,
+                                    -1234.56,
+                                    forceNonCustomNumberFormat: true,
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
+                          iconData: appStateSettings["outlinedIcons"]
+                              ? Icons.check_circle_outlined
+                              : Icons.check_circle_rounded,
+                          onTap: () {
+                            updateSettings("customNumberFormat", false,
+                                updateGlobalState: false);
+                            setState(() {
+                              customNumberFormat = false;
+                            });
+                          },
                         ),
                       ),
+                    ],
+                  ),
+                ),
+                SizedBox(height: 13),
+                AnimatedOpacity(
+                  duration: Duration(milliseconds: 500),
+                  opacity: customNumberFormat == true ? 1 : 0.5,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButtonStacked(
+                          filled: customNumberFormat == true,
+                          alignStart: true,
+                          alignBeside: true,
+                          padding: EdgeInsetsDirectional.symmetric(
+                              horizontal: 20, vertical: 20),
+                          text: "custom".tr(),
+                          afterWidget: CustomNumberFormatPopup(onChangeAnyOption: () {
+                            updateSettings("customNumberFormat", true,
+                                updateGlobalState: false);
+                            setState(() {
+                              customNumberFormat = true;
+                            });
+                          }),
+                          iconData: appStateSettings["outlinedIcons"]
+                              ? Icons.tune_outlined
+                              : Icons.tune_rounded,
+                          onTap: () {
+                            updateSettings("customNumberFormat", true,
+                                updateGlobalState: false);
+                            setState(() {
+                              customNumberFormat = true;
+                            });
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(height: 5),
+                Tappable(
+                  borderRadius: 10,
+                  color: Colors.transparent,
+                  onTap: () {
+                    popRoute(context);
+                    pushRoute(context, EditWalletsPage());
+                  },
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.only(
+                        start: 8, end: 8, top: 5, bottom: 5),
+                    child: TextFont(
+                      text: "decimal-precision-edit-account-info".tr(),
+                      fontSize: 14,
+                      maxLines: 10,
+                      textColor: getColor(context, "textLight"),
+                      textAlign: TextAlign.center,
                     ),
-                    iconData: appStateSettings["outlinedIcons"]
-                        ? Icons.check_circle_outlined
-                        : Icons.check_circle_rounded,
-                    onTap: () {
-                      updateSettings("customNumberFormat", false,
-                          updateGlobalState: false);
-                      setState(() {
-                        customNumberFormat = false;
-                      });
-                    },
                   ),
                 ),
               ],
-            ),
-          ),
-          SizedBox(height: 13),
-          AnimatedOpacity(
-            duration: Duration(milliseconds: 500),
-            opacity: customNumberFormat == true ? 1 : 0.5,
-            child: Row(
-              children: [
-                Expanded(
-                  child: OutlinedButtonStacked(
-                    filled: customNumberFormat == true,
-                    alignStart: true,
-                    alignBeside: true,
-                    padding: EdgeInsetsDirectional.symmetric(
-                        horizontal: 20, vertical: 20),
-                    text: "custom".tr(),
-                    afterWidget: CustomNumberFormatPopup(onChangeAnyOption: () {
-                      updateSettings("customNumberFormat", true,
-                          updateGlobalState: false);
-                      setState(() {
-                        customNumberFormat = true;
-                      });
-                    }),
-                    iconData: appStateSettings["outlinedIcons"]
-                        ? Icons.tune_outlined
-                        : Icons.tune_rounded,
-                    onTap: () {
-                      updateSettings("customNumberFormat", true,
-                          updateGlobalState: false);
-                      setState(() {
-                        customNumberFormat = true;
-                      });
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
-          SizedBox(height: 5),
-          Tappable(
-            borderRadius: 10,
-            color: Colors.transparent,
-            onTap: () {
-              popRoute(context);
-              pushRoute(context, EditWalletsPage());
-            },
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(
-                  start: 8, end: 8, top: 5, bottom: 5),
-              child: TextFont(
-                text: "decimal-precision-edit-account-info".tr(),
-                fontSize: 14,
-                maxLines: 10,
-                textColor: getColor(context, "textLight"),
-                textAlign: TextAlign.center,
-              ),
             ),
           ),
         ],
@@ -1505,21 +1510,19 @@ class _NumberPadFormatSettingPopupState
   Widget build(BuildContext context) {
     return PopupFramework(
       title: "number-pad-format".tr(),
+      hasPadding: false,
       child: Column(
         children: [
-          NumberPadHapticFeedbackSetting(
-            enableBorderRadius: true,
-          ),
-          AutomaticDecimalSetting(enableBorderRadius: true),
+          NumberPadHapticFeedbackSetting(),
+          AutomaticDecimalSetting(),
           ExtraZerosButtonSetting(
-            enableBorderRadius: true,
             onChange: () {
               setState(() {});
             },
           ),
-          HorizontalBreak(),
+          PopupPadding(child: HorizontalBreak()),
           SizedBox(height: 10),
-          NumberPadFormatPicker(),
+          PopupPadding(child: NumberPadFormatPicker()),
         ],
       ),
     );
@@ -1633,14 +1636,11 @@ class _NumberPadFormatPickerState extends State<NumberPadFormatPicker> {
 }
 
 class ExtraZerosButtonSetting extends StatelessWidget {
-  const ExtraZerosButtonSetting(
-      {this.onChange, this.enableBorderRadius = false, super.key});
-  final bool enableBorderRadius;
+  const ExtraZerosButtonSetting({this.onChange, super.key});
   final VoidCallback? onChange;
   @override
   Widget build(BuildContext context) {
     return SettingsContainerDropdown(
-      enableBorderRadius: enableBorderRadius,
       title: "extra-zeros-button".tr(),
       icon: appStateSettings["outlinedIcons"]
           ? Symbols.counter_0_sharp
@@ -1664,13 +1664,10 @@ class ExtraZerosButtonSetting extends StatelessWidget {
 }
 
 class NumberPadHapticFeedbackSetting extends StatelessWidget {
-  const NumberPadHapticFeedbackSetting(
-      {this.enableBorderRadius = false, super.key});
-  final bool enableBorderRadius;
+  const NumberPadHapticFeedbackSetting({super.key});
   @override
   Widget build(BuildContext context) {
     return SettingsContainerSwitch(
-      enableBorderRadius: enableBorderRadius,
       title: "haptic-feedback".tr(),
       icon: appStateSettings["outlinedIcons"]
           ? Icons.vibration_outlined

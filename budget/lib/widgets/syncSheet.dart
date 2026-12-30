@@ -117,11 +117,11 @@ class _SyncSheetState extends State<SyncSheet> {
           title: "sync".tr(),
           subtitle: (storageConnection?.label ?? "") +
               (lastSynced == null ? "" : " · " + "last-sync-at".tr(args: [syncTimeText(lastSynced, inSentence: true)])),
+          hasPadding: false,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SettingsContainerSwitch(
-                enableBorderRadius: true,
                 onSwitched: (value) async {
                   await updateSettings("backupSync", value, pagesNeedingRefresh: [], updateGlobalState: false);
                   sidebarStateKey.currentState?.refreshState();
@@ -138,7 +138,6 @@ class _SyncSheetState extends State<SyncSheet> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     SettingsContainerSwitch(
-                      enableBorderRadius: true,
                       onSwitched: (value) => updateSettings("syncEveryChange", value,
                           pagesNeedingRefresh: [], updateGlobalState: false),
                       initialValue: appStateSettings["syncEveryChange"] == true,
@@ -171,14 +170,20 @@ class _SyncSheetState extends State<SyncSheet> {
                         color: appStateSettings["materialYou"]
                             ? Theme.of(context).colorScheme.secondaryContainer
                             : getColor(context, "lightDarkAccentHeavyLight"),
-                        padding: const EdgeInsetsDirectional.only(bottom: 12),
+                        padding: const EdgeInsetsDirectional.only(
+                          start: PopupFramework.sidePadding,
+                          end: PopupFramework.sidePadding,
+                          bottom: 12,
+                        ),
                       ),
-                    Button(
-                      label: "sync-now".tr(),
-                      expandedLayout: true,
-                      loading: syncing,
-                      disabled: syncing,
-                      onTap: () => run(() => widget.syncNow(context)),
+                    PopupPadding(
+                      child: Button(
+                        label: "sync-now".tr(),
+                        expandedLayout: true,
+                        loading: syncing,
+                        disabled: syncing,
+                        onTap: () => run(() => widget.syncNow(context)),
+                      ),
                     ),
                   ],
                 ),
@@ -230,7 +235,6 @@ class SyncDeviceRow extends StatelessWidget {
     String time = syncTimeText(device.writtenAt);
     String size = megabytesText(context, device.size);
     return SettingsContainer(
-      enableBorderRadius: true,
       title: syncDeviceLabel(device),
       description: isThisDevice
           ? "${"this-device".tr()} · $time"

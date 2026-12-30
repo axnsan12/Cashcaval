@@ -430,6 +430,7 @@ class RenameRuleActionsSheet extends StatelessWidget {
     return PopupFramework(
       title: rule.displayName,
       subtitle: rule.pattern,
+      hasPadding: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

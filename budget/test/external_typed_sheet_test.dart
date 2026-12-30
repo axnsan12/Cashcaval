@@ -14,6 +14,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'helpers/sheet_rows.dart';
 import 'helpers/slate_fixture.dart';
 import 'helpers/statement_harness.dart';
 import 'helpers/widget_harness.dart' show dismissSnackbars, loadAppFonts;
@@ -115,6 +116,28 @@ void main() {
         tester.getRect(byKey("external-balance-r1")).bottom,
         lessThanOrEqualTo(tester.getRect(byKey("external-transactions-add")).top),
       );
+    });
+
+    testWidgets("the rows of the + menu line up with its title, at text scale $scale", (tester) async {
+      phoneScreen(tester, width: 360, height: 1800);
+      await seed(tester);
+      await openList(tester, textScale: scale);
+      await tester.tap(byKey("external-transactions-add"));
+      await settle(tester);
+      expectRowsLineUpWithTitle(tester);
+    });
+
+    testWidgets("the rows of a balance's sheet line up with its title, at text scale $scale",
+        (tester) async {
+      phoneScreen(tester, width: 360, height: 1800);
+      await seed(tester);
+      await openList(tester, textScale: scale);
+      await tester.ensureVisible(byKey("external-balance-r2"));
+      await settle(tester);
+      await tester.tap(byKey("external-balance-r2"));
+      await settle(tester);
+      expect(byKey("balance-line-insert"), findsOneWidget);
+      expectRowsLineUpWithTitle(tester);
     });
 
     testWidgets("+ inserts a transaction and offers to add it to Cashcaval, at text scale $scale",

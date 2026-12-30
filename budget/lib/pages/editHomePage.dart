@@ -692,10 +692,10 @@ class _TransactionsListHomePageBottomSheetSettingsState
           (futureTransactionDaysHomePage == 1
               ? "day-ahead".tr()
               : "days-ahead".tr()),
+      hasPadding: false,
       child: Column(
         children: [
           SettingsContainerDropdown(
-            enableBorderRadius: true,
             items: ["0", "1", "4", "7", "14"],
             onChanged: (value) {
               updateSettings("futureTransactionDaysHomePage", int.parse(value),
@@ -1051,6 +1051,7 @@ Future openHomePageBannerSettings(BuildContext context) {
     context,
     PopupFramework(
       title: "homepage-banner".tr(),
+      hasPadding: false,
       child: HomePageBannerSettings(),
     ),
   );
@@ -1066,7 +1067,6 @@ class HomePageBannerSettings extends StatelessWidget {
     return Column(
       children: [
         SettingsContainerSwitch(
-          enableBorderRadius: true,
           title: "overdue-banner-setting".tr(),
           description: "overdue-banner-setting-description".tr(),
           icon: appStateSettings["outlinedIcons"]
@@ -1078,10 +1078,11 @@ class HomePageBannerSettings extends StatelessWidget {
           },
           initialValue: appStateSettings["showOverdueTransactionsWarning"],
         ),
-        HorizontalBreak(padding: EdgeInsetsDirectional.symmetric(vertical: 8)),
+        PopupPadding(
+          child: HorizontalBreak(padding: EdgeInsetsDirectional.symmetric(vertical: 8)),
+        ),
         // Cashew's Empty Vertical Spacing. The tall banner moves the title and the sections down.
         SettingsContainerSwitch(
-          enableBorderRadius: true,
           title: "extra-top-space".tr(),
           description: "extra-top-space-description".tr(),
           icon: appStateSettings["outlinedIcons"]
@@ -1095,7 +1096,6 @@ class HomePageBannerSettings extends StatelessWidget {
               isHomeScreenSectionEnabled(context, "showUsernameWelcomeBanner"),
         ),
         SettingsContainerSwitch(
-          enableBorderRadius: true,
           title: "greeting-message".tr(),
           icon: appStateSettings["outlinedIcons"]
               ? Icons.waving_hand_outlined
@@ -1109,7 +1109,6 @@ class HomePageBannerSettings extends StatelessWidget {
         SettingsContainer(
           afterWidget:
               MoreChevron(color: Theme.of(context).colorScheme.secondary),
-          enableBorderRadius: true,
           icon: appStateSettings["outlinedIcons"]
               ? Icons.edit_outlined
               : Icons.edit_rounded,

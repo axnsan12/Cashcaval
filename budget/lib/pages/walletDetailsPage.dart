@@ -183,7 +183,7 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
       context,
       PopupFramework(
         title: "history-settings".tr(),
-        hasPadding: true,
+        hasPadding: false,
         child: PeriodHistorySettings(
           cumulative: appStateSettingsNetAllSpendingTotal,
           onCumulativeChanged: (bool cumulative) {

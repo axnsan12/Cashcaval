@@ -494,21 +494,24 @@ class HomePageHeatMapSettings extends StatelessWidget {
   Widget build(BuildContext context) {
     return PopupFramework(
       title: "edit-heatmap".tr(),
+      hasPadding: false,
       child: Column(
         children: [
           FirstDayOfWeekSetting(
             // We already update the homepage when we exit edit homepage settings
             updateHomePage: false,
           ),
-          HorizontalBreakAbove(
-            padding: EdgeInsetsDirectional.symmetric(vertical: 15),
-            child: IncomeAndExpenseOnlyPicker(
-              initialValue:
-                  appStateSettings["heatmapIncomeAndExpenseOnly"] == true,
-              onChanged: (value) {
-                updateSettings("heatmapIncomeAndExpenseOnly", value,
-                    updateGlobalState: false);
-              },
+          PopupPadding(
+            child: HorizontalBreakAbove(
+              padding: EdgeInsetsDirectional.symmetric(vertical: 15),
+              child: IncomeAndExpenseOnlyPicker(
+                initialValue:
+                    appStateSettings["heatmapIncomeAndExpenseOnly"] == true,
+                onChanged: (value) {
+                  updateSettings("heatmapIncomeAndExpenseOnly", value,
+                      updateGlobalState: false);
+                },
+              ),
             ),
           ),
           SizedBox(height: 10),
