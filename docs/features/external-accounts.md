@@ -3557,7 +3557,7 @@ and two models judge:
   | Same amount | Whatever the days, since the wrong month is a common slip |
   | Opposite sign | At most 5 days apart |
   | Same digits in another order | At most 5 days apart |
-  | Close amounts | At most 20% and 3 days apart, the closest 60 |
+  | Close amounts | At most 20% and 3 days apart, the closest 60. Two payments at one shop are left out (below) |
   | A sum of bank rows | Two or three rows within 10 days, up to eight rows with one text within 31 days, or a row and one that took a part of it back |
   | A sum of entries | Two to four entries within 3 days of the bank row, none of them a receipt |
   | Money back | An earlier purchase, or one to three items of one receipt, with exactly the amount. A transfer is no purchase |
@@ -3570,6 +3570,25 @@ and two models judge:
 
   A row that passed through by the evidence of a transfer is neither in another account, between two accounts nor money
   back, so those fits are left out, and so are the matcher's guesses about it: they take one half of the way for the whole.
+
+  When the bank and the title name the same shop, their texts fit each other whatever the amounts are, so no model can
+  tell one payment with a wrong amount from two payments. At a shop where the user pays often, which means that either
+  side has another row of it within 14 days, two rows of different days are one payment only when a slip explains the
+  difference (`isSlip`):
+
+  - digits in another order, or one digit that is wrong, missing or too many;
+  - a title's amount that is rounded, such as 45 for 44.60 or 50 for 48;
+  - a tip that was left out: 5, 10, 12 or 15%, or at most 20% up to a round sum, a multiple of 5.
+
+  The same goes for what the text model reports: the device leaves out such a pair without asking for a correction. A
+  payment in another currency can have been typed at another rate, so any close amount counts for it. Two rows of one day
+  also count with any close amount, because most payments are typed with their own day, and a fee, a discount or a part that
+  came back can explain the difference. A payment with such a difference that was typed with another day gets no suggestion,
+  and the user can still link the two by hand.
+
+  Measured on 2026-12-30 with yes/no questions about 18 accounts with 198 planted mistakes, of which 108 had a difference
+  that no slip explains: without the rule, 165 were found and 24 suggestions were wrong. With the rule, 164 were found and
+  15 were wrong. Without the exception for one day, 122 were found and 10 were wrong.
 
   More than three rows without a text in common add up to anything by chance, so they are left out. Of the sums for one
   row, the three with the most alike texts and the closest days count. Rows with one amount and one text, such as bus

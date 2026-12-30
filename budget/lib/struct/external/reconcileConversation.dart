@@ -340,13 +340,8 @@ class ReconcileCase {
   // Whether another account has the other side of one of `banks`, so that their money passed through.
   bool _hasOtherSide(List<LookupRow> banks) => otherSides(rows, banks, (row) => _units([row])).isNotEmpty;
 
-  static final RegExp _notLetters = RegExp(r"[^\p{L}]", unicode: true);
-
   // Whether the bank printed the same name for all of `banks`.
-  bool _sameName(List<LookupRow> banks) {
-    String nameOf(LookupRow row) => row.text.split(" · ").first.replaceAll(_notLetters, "").toLowerCase();
-    return banks.every((row) => nameOf(row) == nameOf(banks.first));
-  }
+  bool _sameName(List<LookupRow> banks) => banks.every((row) => row.name == banks.first.name);
 
   ReconcileKind _kindOf(FindingKind kind, List<LookupRow> banks, List<LookupRow> entries) => switch (kind) {
         FindingKind.samePayment => banks.length > 1
@@ -387,6 +382,20 @@ class ReconcileCase {
 
   // Returns what `rows` add up to in the smallest unit, as the fits count it.
   int _units(Iterable<LookupRow> rows) => rows.fold(0, (sum, row) => sum + (row.amount * _scale).round());
+
+  // Whether `finding` takes two payments at one shop for one with a wrong amount (areTwoPayments).
+  bool joinsTwoPayments(ReconcileFinding finding) {
+    if (finding.kind != FindingKind.samePayment) return false;
+    if ((finding.bankIds, finding.entryIds) case ([String bankId], [String entryId])) {
+      LookupRow? bank = rows.byId[bankId], entry = rows.byId[entryId];
+      return bank != null &&
+          entry != null &&
+          _units([bank]) != _units([entry]) &&
+          !bank.linkedTo.contains(entryId) &&
+          areTwoPayments(rows, bank, entry, (row) => _units([row]), whole: _scale.toInt());
+    }
+    return false;
+  }
 
   // Returns what is wrong with a report, in words that the model can act on, by the number of the finding. A finding
   // that isn't named is right.
@@ -1263,11 +1272,14 @@ class ReconcileConversation {
       turn.text,
     ].map((text) => text.trim()).where((text) => text.isNotEmpty).firstOrNull;
     if (written != null) _advice = scribe.readable(written);
-    // A later report can repeat what the app has kept. The others keep their place in this report.
+    // A later report can repeat what the app has kept, and the app leaves out two payments that the model took for one,
+    // because asking for a correction costs a request. The others keep their place in this report.
     List<(int, ReconcileFinding)> fresh = [
       for (var (int place, ReconcileFinding finding)
           in ReconcileFinding.listFrom(call.arguments["findings"]).indexed)
-        if (!_kept.any((k) => k.kind == finding.kind && k.ids.toSet().containsAll(finding.ids))) (place, finding),
+        if (!_kept.any((k) => k.kind == finding.kind && k.ids.toSet().containsAll(finding.ids)) &&
+            !scribe.subject.joinsTwoPayments(finding))
+          (place, finding),
     ];
     List<ReconcileFinding> all = [..._kept, for (var (_, ReconcileFinding finding) in fresh) finding];
     Map<int, String> problems = scribe.subject.problemsOf(all);

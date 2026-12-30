@@ -21,8 +21,9 @@ class CaseBuilder {
   DateTime day(int day) => DateTime(first.year, first.month, first.day + day, 12);
 
   // The rows are of the account Card, unless `account` names another one. An entry with a `route` is a side of a transfer.
-  LookupRow bank(int on, double amount, String text, {String account = "Card"}) =>
-      _add(banks, "b", LookupSource.bank, "e", on, amount, text, account: account);
+  // A `foreign` payment was in another currency.
+  LookupRow bank(int on, double amount, String text, {String account = "Card", bool foreign = false}) =>
+      _add(banks, "b", LookupSource.bank, "e", on, amount, text, account: account, foreign: foreign);
 
   LookupRow entry(int on, double amount, String text, {String account = "Card", String? route}) =>
       _add(entries, "a", LookupSource.app, "t:", on, amount, text, account: account, route: route);
@@ -55,7 +56,7 @@ class CaseBuilder {
 
   LookupRow _add(List<LookupRow> rows, String prefix, LookupSource source, String key, int on, double amount,
       String text,
-      {String account = "Card", String? route}) {
+      {String account = "Card", String? route, bool foreign = false}) {
     LookupRow row = LookupRow(
       id: "$prefix${rows.length + 1}",
       source: source,
@@ -67,6 +68,7 @@ class CaseBuilder {
       accountPk: source == LookupSource.otherAccounts ? null : keyOf(account),
       currency: "ron",
       route: route,
+      foreign: foreign,
     );
     rows.add(row);
     return row;

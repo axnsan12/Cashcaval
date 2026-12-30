@@ -86,9 +86,15 @@ const int _splitDays = 3;
 const int _passDays = 3;
 const int _transferDays = 3;
 const int _evidenceDays = 5;
+// How near another payment at a shop has to be for the user to pay there often.
+const int _oftenDays = 14;
 
 // How far two amounts can be apart to count as close, such as a dinner and the same dinner with a tip.
 const double _closeShare = 0.2;
+
+// The usual tips, and the most that people add to pay a round sum, in percent of the bill.
+const List<int> _tips = [5, 10, 12, 15];
+const int _mostTip = 20;
 
 const int _closePairLimit = 60;
 const int _pairLimit = 200;
@@ -119,6 +125,60 @@ int _span(List<LookupRow> rows) {
   return days.reduce(max) - days.reduce(min);
 }
 
+String _digits(int amount) => (amount.abs().toString().split("")..sort()).join();
+
+// Returns the largest of 1, 5, 10, 50, 100 and so on that divides `amount`, in the smallest unit. `whole` is a 1.
+// Returns 0 for an amount that isn't whole.
+int _roundTo(int amount, int whole) {
+  if (amount == 0 || amount % whole != 0) return 0;
+  int step = whole;
+  for (int next = 5; amount % (step * next) == 0; next = next == 5 ? 2 : 5) {
+    step *= next;
+  }
+  return step;
+}
+
+// Whether two numbers differ in one digit, or one of them has one digit more.
+bool _oneDigitApart(String a, String b) {
+  if (a.length < b.length) return _oneDigitApart(b, a);
+  if (a.length == b.length) return [for (int i = 0; i < a.length; i++) if (a[i] != b[i]) i].length == 1;
+  return a.length == b.length + 1 && [for (int i = 0; i < a.length; i++) a.replaceRange(i, i + 1, "")].contains(b);
+}
+
+// Whether a slip explains that the user typed `typed` for a payment of `paid`: digits in another order, a digit that is
+// wrong, missing or too many, a rounded amount, or a tip that was left out. Both amounts are without their sign, in the
+// smallest unit, and `whole` is a 1.
+bool isSlip(int paid, int typed, {required int whole}) {
+  // Whether `amount` is `other` rounded, such as 45 for 44.60 and 50 for 48.
+  bool rounds(int amount, int other) {
+    int step = _roundTo(amount, whole);
+    return step > 0 && other % step != 0 && (amount - other).abs() < step;
+  }
+
+  // Whether `paid` is `typed` with a tip: a usual share of the bill, or what makes it a round sum.
+  bool tipped() {
+    int step = _roundTo(paid, whole);
+    return _tips.any((tip) => (paid * 100 - typed * (100 + tip)).abs() <= 200) ||
+        step >= 5 * whole && typed % step != 0 && paid > typed && paid * 100 <= typed * (100 + _mostTip);
+  }
+
+  return _digits(paid) == _digits(typed) || _oneDigitApart("$paid", "$typed") || rounds(typed, paid) || tipped();
+}
+
+// Whether `bank` and `entry`, whose amounts differ, are more likely two payments at one shop than one with a wrong
+// amount. When both name the same shop, their texts fit each other whatever the amounts are, so no model can tell. At a
+// shop where the user pays often, two rows of different days count as one payment only when a slip explains the
+// difference. Most payments are typed with their own day, so a fee or a discount can be behind two rows of one day. A
+// payment in another currency can have been typed at another rate.
+bool areTwoPayments(ReconcileRows rows, LookupRow bank, LookupRow entry, int Function(LookupRow) units,
+    {required int whole}) {
+  if (bank.name.isEmpty || bank.name != entry.name || bank.foreign || _apart(bank, entry) == 0) return false;
+  if (isSlip(units(bank).abs(), units(entry).abs(), whole: whole)) return false;
+  bool again(List<LookupRow> all, LookupRow one) => all.any((row) =>
+      row.id != one.id && row.accountPk == one.accountPk && row.name == one.name && _apart(row, one) <= _oftenDays);
+  return again(rows.banks, bank) || again(rows.entries, entry);
+}
+
 // An entry and the bank rows that it is linked to, whose amounts differ.
 typedef LinkedGap = ({List<LookupRow> banks, LookupRow entry});
 
@@ -132,8 +192,9 @@ List<ReconcileFit> reconcileFits(
   required int decimals,
   List<LinkedGap> gaps = const [],
 }) {
-  num scale = pow(10, decimals);
+  int scale = pow(10, decimals).toInt();
   int units(LookupRow row) => (row.amount * scale).round();
+  bool twoPayments(LookupRow bank, LookupRow entry) => areTwoPayments(rows, bank, entry, units, whole: scale);
   List<ReconcileFit> found = [];
   Set<String?> accounts = {for (LookupRow row in [...banks, ...entries, for (LinkedGap g in gaps) g.entry]) row.accountPk};
   for (String? account in accounts) {
@@ -142,7 +203,7 @@ List<ReconcileFit> reconcileFits(
     found.addAll([
       for (LinkedGap gap in gaps)
         if (gap.entry.accountPk == account) ..._closings(gap, x, k, units),
-      ..._pairs(x, k, units),
+      ..._pairs(x, k, units, twoPayments),
       ..._sums(x, k, units),
       ..._refunds(of(rows.entries), x, units),
       ..._typedTwice(of(rows.entries), x, k, units),
@@ -282,8 +343,9 @@ List<ReconcileFit> _closings(
   ];
 }
 
-List<ReconcileFit> _pairs(List<LookupRow> banks, List<LookupRow> entries, int Function(LookupRow) units) {
-  String digits(int amount) => (amount.abs().toString().split("")..sort()).join();
+// Returns the pairs that can be one payment by their amounts. `twoPayments` says which close amounts are not.
+List<ReconcileFit> _pairs(List<LookupRow> banks, List<LookupRow> entries, int Function(LookupRow) units,
+    bool Function(LookupRow bank, LookupRow entry) twoPayments) {
   List<ReconcileFit> exact = [];
   List<ReconcileFit> close = [];
   for (LookupRow bank in banks) {
@@ -297,11 +359,13 @@ List<ReconcileFit> _pairs(List<LookupRow> banks, List<LookupRow> entries, int Fu
         exact.add(fit(FitReason.oppositeSign));
       } else if ((x < 0) != (k < 0)) {
         continue;
-      } else if (days <= _nearDays && digits(x) == digits(k)) {
+      } else if (days <= _nearDays && _digits(x) == _digits(k)) {
         exact.add(fit(FitReason.sameDigits));
       } else if (days <= _closeAmountDays) {
         double share = (x - k).abs() / max(x.abs(), k.abs());
-        if (share <= _closeShare) close.add(fit(FitReason.closeAmount, max(1, (share * 100).round())));
+        if (share <= _closeShare && !twoPayments(bank, entry)) {
+          close.add(fit(FitReason.closeAmount, max(1, (share * 100).round())));
+        }
       }
     }
   }

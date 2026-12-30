@@ -557,6 +557,32 @@ b2,2026-10-21,-45.30,"FRESHMART, CENTRU\"""");
       expect(conversation.transcript, contains('"decisions"'));
     });
 
+    test('two payments at one shop are neither asked about nor taken from a report', () async {
+      CaseBuilder c = CaseBuilder();
+      c.bank(10, -44.10, "ZIPRIDE"); // b1
+      c.entry(11, -41.37, "ZipRide"); // a1
+      c.bank(20, -31.25, "ZIPRIDE"); // b2
+      c.entry(20, -31.00, "ZipRide"); // a2
+      ReconcileCase subject = c.build();
+      Map<String, Object?> two = finding("same_payment", ["b1"], ["a1"]);
+      for (bool decides in [true, false]) {
+        ScriptedModel model = ScriptedModel([[report([two, finding("same_payment", ["b2"], ["a2"])])]]);
+        ScriptedDecider decider = ScriptedDecider((_) => 0.9);
+        ReconcileConversation conversation = ReconcileConversation(
+            buildReconcileConversation(ReconcileScribe(subject), model: "text", decisionModel: decides ? "decision" : null),
+            ReconcileScribe(subject));
+        ReconcileAnswer answer = await conversation.run(converse: model.converse, decide: decider.decide);
+        expect([for (ReconcileFinding f in answer.findings) f.ids.join(" ")], ["b2 a2"]);
+        expect(decider.requests.map((r) => r.questions!.length), [if (decides) 1]);
+        expect(model.only, hasLength(1), reason: "the model doesn't have to correct it");
+      }
+      // The amounts of a linked pair are a question of their own.
+      c.link(c.banks.first, c.entries.first);
+      ReconcileCase linked = c.build(gaps: [c.entries.first]);
+      expect(linked.joinsTwoPayments(ReconcileFinding.listFrom([two]).single), isFalse);
+      expect(linked.fits.map((fit) => fit.reason), contains(FitReason.linkedGap));
+    });
+
     test('without the decision model the text model judges, and without the text model there is no result', () async {
       CaseBuilder c = CaseBuilder();
       c.bank(10, -44.10, "FRESHMART");
@@ -872,6 +898,22 @@ b2,2026-10-21,-45.30,"FRESHMART, CENTRU\"""");
       Transaction corrected = await f.db.getTransactionFromPk("food");
       expect(corrected.amount, -45.30);
       expect((await f.decisionOf("FRESHMART"))!.entryRef!.transactionPk, "food");
+    });
+
+    test('at a shop where the user pays often, only a payment in another currency can have any close amount', () async {
+      await f.notify([
+        MatchingFixture.row(daysAgo(5), -45.30, "ZIPRIDE"),
+        MatchingFixture.row(daysAgo(12), -83.20, "ZIPRIDE", originalAmount: -16.40, originalCurrency: "eur"),
+        MatchingFixture.row(daysAgo(20), -12.00, "ZIPRIDE"),
+      ]);
+      await f.cashcaval("home", "ZipRide", -42.17, daysAgo(4));
+      await f.cashcaval("airport", "ZipRide", -80.05, daysAgo(11));
+      await f.run();
+      ReconcileCase subject = await load();
+      expect([
+        for (ReconcileFit fit in subject.fits)
+          if (fit.reason == FitReason.closeAmount) (fit.banks.single.amount, fit.entries.single.amount),
+      ], [(-83.20, -80.05)]);
     });
 
     test('a wrong sign: the income becomes an expense', () async {

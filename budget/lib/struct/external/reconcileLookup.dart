@@ -6,6 +6,7 @@ import 'package:budget/struct/external/aiReconcile.dart';
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/reconcile.dart';
+import 'package:budget/struct/external/settlement.dart' show namedOriginal;
 import 'package:drift/drift.dart';
 
 // The rows that a model can ask for while it looks for what belongs together (docs/features/external-accounts.md
@@ -51,6 +52,7 @@ class LookupRow {
     this.currency = "",
     this.route,
     this.itemOf,
+    this.foreign = false,
   });
 
   // "b12" for a bank row, "a7" for an entry, "i3" for an item of a receipt, "o2" for a transaction of another
@@ -72,12 +74,19 @@ class LookupRow {
   final String? route;
   // The receipt that an item belongs to.
   final LookupRow? itemOf;
+  // Whether the payment was in another currency than the account's.
+  final bool foreign;
   // The IDs of the rows on the other side that it is linked to.
   final List<String> linkedTo = [];
   // The items of a receipt.
   final List<LookupRow> items = [];
 
   bool get isItem => itemOf != null;
+
+  static final RegExp _notLetters = RegExp(r"[^\p{L}]", unicode: true);
+
+  // The name in the text, such as the shop's, by its letters alone. The bank's note after the name isn't part of it.
+  late final String name = text.split(" · ").first.replaceAll(_notLetters, "").toLowerCase();
 }
 
 // Whether a row is a receipt, also one with a single item.
@@ -221,6 +230,7 @@ Future<ReconcileRows> loadReconcileRows(
               account: name,
               accountPk: account.externalAccountPk,
               currency: account.currency.toLowerCase(),
+              foreign: namedOriginal(x, account.currency) != null,
             ),
       ));
     }

@@ -47,6 +47,49 @@ void main() {
       expect(found.single.worthAsking, isFalse);
     });
 
+    test('at a shop where the user pays often, only a slip makes two close amounts one payment', () {
+      // Returns whether a payment and a title with the same name fit, `apart` days apart. `again` adds another payment
+      // there.
+      bool fit(double paid, double typed,
+          {String title = "ZipRide", bool foreign = false, int apart = 1, int? again = 4}) {
+        c = CaseBuilder();
+        c.bank(10, -paid, "ZIPRIDE 0042 · Trip", foreign: foreign);
+        c.entry(10 + apart, -typed, title);
+        if (again != null) c.link(c.bank(10 - again, -12.00, "ZIPRIDE 0042"), c.entry(10 - again, -12.00, "Way home"));
+        return fits().isNotEmpty;
+      }
+
+      expect(fit(44.10, 41.37), isFalse);
+      for (var (double paid, double typed, String slip) in [
+        (44.10, 44.00, "rounded to a whole amount"),
+        (44.10, 45.00, "rounded up to a five"),
+        (96.40, 100.00, "rounded up to a hundred"),
+        (44.10, 41.10, "one digit"),
+        (132.00, 120.00, "a tip of 10%"),
+        (130.00, 117.40, "a tip up to a round sum"),
+      ]) {
+        expect(fit(paid, typed), isTrue, reason: slip);
+      }
+      expect(fit(50.00, 45.00), isTrue, reason: "a round sum can be the bill with a tip");
+      expect(fit(45.00, 50.00), isTrue, reason: "50 is a rounder amount than 45");
+      expect(fit(44.10, 41.37, title: "Taxi"), isTrue, reason: "the models judge a title that names something else");
+      expect(fit(44.10, 41.37, foreign: true), isTrue, reason: "it can be typed at another rate");
+      expect(fit(44.10, 41.37, apart: 0), isTrue, reason: "most payments are typed with their own day");
+      expect(fit(44.10, 41.37, again: null), isTrue, reason: "the user paid there once");
+      expect(fit(44.10, 41.37, again: 20), isTrue, reason: "the other payment is long ago");
+    });
+
+    test('a slip is rounding, a tip, or a digit that is wrong, missing or too many', () {
+      bool slip(int paid, int typed, {int whole = 100}) => isSlip(paid, typed, whole: whole);
+      expect([slip(4530, 453), slip(4530, 45300), slip(4530, 4350), slip(4530, 4580)], everyElement(isTrue));
+      expect([slip(4530, 4871), slip(4530, 4207), slip(4317, 4400)], [false, false, true]);
+      expect([slip(11740, 12000), slip(11740, 13000)], [true, false], reason: "130 is not 117.40 rounded");
+      expect([slip(13000, 11740), slip(13000, 10450)], [true, false], reason: "a tip is 20% at most");
+      expect([slip(4300, 4100), slip(5230, 4300)], [true, false]);
+      // Without decimals, every amount is whole.
+      expect([slip(1482, 1500, whole: 1), slip(1482, 1391, whole: 1)], [true, false]);
+    });
+
     test('amounts compare in minor units', () {
       c.bank(10, -(0.1 + 0.2), "KIOSK");
       c.entry(10, -0.3, "Gum");
