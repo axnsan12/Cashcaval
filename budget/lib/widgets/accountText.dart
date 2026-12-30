@@ -35,6 +35,7 @@ class AccountText extends StatelessWidget {
   final String text;
   final double fontSize;
   final FontWeight fontWeight;
+  // The most lines of a text without an `accountName`.
   final int? maxLines;
   final Color? textColor;
   final TextAlign textAlign;
@@ -69,10 +70,11 @@ class AccountText extends StatelessWidget {
       text: spans.isEmpty ? text : "",
       fontSize: fontSize,
       fontWeight: fontWeight,
-      maxLines: maxLines,
+      // A text that is cut off loses the circle and the name together, so one with a name takes the lines it needs.
+      maxLines: spans.isEmpty ? maxLines : null,
       textColor: textColor,
       textAlign: textAlign,
-      overflow: overflow,
+      overflow: spans.isEmpty ? overflow : TextOverflow.clip,
       richTextSpan: spans.isEmpty
           ? null
           : [

@@ -7,6 +7,7 @@ import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart' show TransactionTag;
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers/account_text.dart';
@@ -74,7 +75,7 @@ void main() {
                   child: AccountText(
                     text: "Out of ${accountName(wallet.copyWith(name: "Savings account"))}",
                     fontSize: 14,
-                    maxLines: 5,
+                    maxLines: 2,
                   ),
                 ),
             ],
@@ -89,6 +90,11 @@ void main() {
         Rect word = tester.getRect(words.at(i));
         expect(dot.center.dy, closeTo(word.center.dy, 3 * scale));
         expect(dot.right, lessThan(word.left));
+        // The rest of the name is there too, on whatever line.
+        RenderParagraph text = tester.renderObject(find
+            .descendant(of: find.byType(AccountText).at(i), matching: find.byType(RichText))
+            .first);
+        expect(text.didExceedMaxLines, isFalse);
         // As large as beside text of the same size elsewhere, and scaled once.
         expect(dot.width, closeTo(9 * scale, 0.1));
       }
@@ -120,6 +126,12 @@ void main() {
       );
       expect(find.text("Card"), findsOneWidget);
       expect(dots, findsNWidgets(2));
+      // The name of a line has room for itself at any text size.
+      for (Element name in find.text("Factura gaz").evaluate()) {
+        expect(tester.renderObject<RenderParagraph>(find.descendant(
+              of: find.byElementPredicate((e) => e == name), matching: find.byType(RichText))).didExceedMaxLines,
+            isFalse);
+      }
       // A long name keeps its circle and leaves the row its room.
       expect(tester.getRect(find.byType(TransactionTag).last).width, lessThanOrEqualTo(90));
       expect(tester.getRect(dots.last).width, closeTo(7 * scale, 0.1));

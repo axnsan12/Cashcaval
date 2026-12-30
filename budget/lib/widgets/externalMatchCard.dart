@@ -135,65 +135,74 @@ class ReviewPairLine extends StatelessWidget {
         ? signedMoneyText(Provider.of<AllWallets>(context, listen: false), amount, currency: null, plus: false)
         : externalAmountText(context, amount, account: account);
     ReviewColumnWidths? columns = ReviewColumns.of(context);
+    // Large text leaves the name too little room beside the columns, so it stands above them.
+    bool nameAbove = MediaQuery.textScalerOf(context).scale(14) / 14 > 1.3;
+    Widget nameText = AccountText(
+      text: name,
+      fontSize: 14,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    );
     // The badge, the date and the amount each take the width of the widest of their kind in the
     // list, at most a share of the row, so they line up across cards and the amounts end at the
     // right edge. The name takes the rest. Name and date wrap, so large text doesn't overflow or
     // cut a due date off.
+    Widget columnsRow = LayoutBuilder(
+      builder: (context, constraints) => Row(
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.25),
+            child: _ColumnSlot(column: columns?.badge, child: badge),
+          ),
+          SizedBox(width: 6),
+          if (!nameAbove) ...[
+            Expanded(child: nameText),
+            SizedBox(width: 6),
+          ],
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: constraints.maxWidth * (nameAbove ? 0.3 : 0.2)),
+            child: _ColumnSlot(
+              column: columns?.date,
+              child: TextFont(
+                text: date,
+                fontSize: 12,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                textColor: getColor(context, "textLight"),
+              ),
+            ),
+          ),
+          if (nameAbove) Spacer() else SizedBox(width: 8),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.4),
+            child: _ColumnSlot(
+              column: columns?.amount,
+              alignEnd: true,
+              child: TextFont(
+                text: text,
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+                textAlign: TextAlign.end,
+                maxLines: 2,
+                textColor: faintAmount
+                    ? getColor(context, "textInactive")
+                    : amount < 0
+                    ? getColor(context, "expenseAmount")
+                    : getColor(context, "incomeAmount"),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
     return Padding(
       padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
-      child: LayoutBuilder(
-        builder: (context, constraints) => Row(
-          children: [
-            ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.25),
-              child: _ColumnSlot(column: columns?.badge, child: badge),
-            ),
-            SizedBox(width: 6),
-            Expanded(
-              child: AccountText(
-                text: name,
-                fontSize: 14,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            SizedBox(width: 6),
-            ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.2),
-              child: _ColumnSlot(
-                column: columns?.date,
-                child: TextFont(
-                  text: date,
-                  fontSize: 12,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  textColor: getColor(context, "textLight"),
-                ),
-              ),
-            ),
-            SizedBox(width: 8),
-            ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.4),
-              child: _ColumnSlot(
-                column: columns?.amount,
-                alignEnd: true,
-                child: TextFont(
-                  text: text,
-                  fontSize: 14,
-                  fontWeight: FontWeight.bold,
-                  textAlign: TextAlign.end,
-                  maxLines: 2,
-                  textColor: faintAmount
-                      ? getColor(context, "textInactive")
-                      : amount < 0
-                      ? getColor(context, "expenseAmount")
-                      : getColor(context, "incomeAmount"),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+      child: nameAbove
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [nameText, SizedBox(height: 2), columnsRow],
+            )
+          : columnsRow,
     );
   }
 }
