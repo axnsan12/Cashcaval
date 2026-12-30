@@ -389,6 +389,22 @@ which `PixelCopy` doesn't see. It is off by default, and Cashcaval leaves it off
 
 ---
 
+### Files saved for the user
+
+An export asks for its folder in the sheet that confirms it (`FolderField` in `lib/widgets/folderField.dart`). The field
+starts with Downloads each time, and a tap opens Android's own folder picker. Without a file permission, Android 10 and
+later let an app write to few folders by their path, and never to an SD card or a cloud folder. So
+`lib/struct/userFolders.dart` leaves the writing to `UserFolders.kt`:
+
+- **Downloads** is written through the media store. It finds the folder of the phone's current user, who may not be the
+  owner. On Android 9 and older, Downloads needs a permission that Cashcaval doesn't ask for, so the field starts empty.
+- **A picked folder** is written through the access that the picker grants for it. It lasts for this one file. Android's
+  picker refuses the root of the storage and Downloads itself, so the field has a button that goes back to Downloads.
+
+Android numbers the file when the folder already has one of that name, and the message after saving gives the real name.
+When a folder can't be written, `saveFile` says so and asks for another one. The web app hands the file to the browser, and
+iOS opens the share sheet, so neither shows the field.
+
 ## 7. Building from the 5.4.3 source
 
 Building the 5.4.3 source today runs into these problems. Cashcaval's changes for each:

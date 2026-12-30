@@ -10,6 +10,8 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/exchangeRateHistory.dart';
 import 'package:budget/struct/files/namedFile.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/userFolders.dart';
+import 'package:budget/widgets/folderField.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
@@ -31,7 +33,8 @@ import 'package:budget/struct/compositeTransactions.dart' show AllComposites, lo
 Future saveCSV(
     {required BuildContext boxContext,
     required String csv,
-    required String fileName}) async {
+    required String fileName,
+    UserFolder? folder}) async {
   return await saveFile(
     boxContext: boxContext,
     dataStore: null,
@@ -39,6 +42,7 @@ Future saveCSV(
     fileName: fileName,
     successMessage: "csv-saved-success".tr(),
     errorMessage: "error-exporting".tr(),
+    folder: folder,
   );
 }
 
@@ -135,6 +139,7 @@ class ExportCSV extends StatelessWidget {
     required BuildContext boxContext,
     required DateTimeRange? dateTimeRange,
     required List<String>? selectedWalletPks,
+    required UserFolder? folder,
   }) async {
     await openLoadingPopupTryCatch(() async {
       List<TransactionWithCategory> transactions = await database
@@ -205,6 +210,7 @@ class ExportCSV extends StatelessWidget {
         fileName: fileName,
         successMessage: "csv-saved-success".tr(),
         errorMessage: "error-exporting".tr(),
+        folder: folder,
       );
     });
   }
@@ -216,6 +222,7 @@ class ExportCSV extends StatelessWidget {
         onTap: () async {
           await openBottomSheet(
             context,
+            fullSnap: true,
             PopupFramework(
               title: "export-csv".tr(),
               hasPadding: false,
@@ -242,6 +249,7 @@ class ExportCSVPopup extends StatefulWidget {
     required BuildContext boxContext,
     required DateTimeRange? dateTimeRange,
     required List<String>? selectedWalletPks,
+    required UserFolder? folder,
   }) exportCSV;
   final BuildContext boxContext;
 
@@ -251,6 +259,14 @@ class ExportCSVPopup extends StatefulWidget {
 
 class _ExportCSVPopupState extends State<ExportCSVPopup> {
   List<String>? selectedWallets;
+  final FolderChoice folder = FolderChoice();
+
+  @override
+  void dispose() {
+    folder.dispose();
+    super.dispose();
+  }
+
   @override
   void initState() {
     selectedWallets = sharedPreferences.getStringList("exportCSVWalletList");
@@ -288,6 +304,7 @@ class _ExportCSVPopupState extends State<ExportCSVPopup> {
           },
           initiallySelectedWalletFks: selectedWallets,
         ),
+        PopupPadding(child: FolderField(choice: folder)),
         Padding(
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
           child: Row(
@@ -299,11 +316,13 @@ class _ExportCSVPopupState extends State<ExportCSVPopup> {
                       ? Icons.calendar_month_outlined
                       : Icons.calendar_month_rounded,
                   onTap: () async {
+                    UserFolder? folder = this.folder.value;
                     popRoute(context);
                     await widget.exportCSV(
                       boxContext: widget.boxContext,
                       dateTimeRange: null,
                       selectedWalletPks: selectedWallets,
+                      folder: folder,
                     );
                   },
                 ),
@@ -316,6 +335,7 @@ class _ExportCSVPopupState extends State<ExportCSVPopup> {
                       ? Icons.date_range_outlined
                       : Icons.date_range_rounded,
                   onTap: () async {
+                    UserFolder? folder = this.folder.value;
                     popRoute(context);
                     DateTimeRangeOrAllTime? dateRange =
                         await showCustomDateRangePicker(
@@ -338,6 +358,7 @@ class _ExportCSVPopupState extends State<ExportCSVPopup> {
                         boxContext: widget.boxContext,
                         dateTimeRange: dateRange.dateTimeRange,
                         selectedWalletPks: selectedWallets,
+                        folder: folder,
                       );
                     }
                   },

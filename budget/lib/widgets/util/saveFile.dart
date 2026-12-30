@@ -1,17 +1,18 @@
 import 'dart:convert';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/struct/writeUserFile.dart';
+import 'package:budget/struct/storage/errorForLog.dart';
+import 'package:budget/struct/userFolders.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
+import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/openSnackbar.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:universal_html/html.dart' show AnchorElement;
 
-// On Android -> Save file to device downloads -> Save file to folder -> Share file
+// On Android -> Save the file to `folder`, by default Downloads -> Save it to a folder that the user picks -> Share file
 // On Web -> Download file via web
 // On iOS -> Share file
 
@@ -24,6 +25,7 @@ Future<bool> saveFile({
   required String fileName,
   required String successMessage,
   required String errorMessage,
+  UserFolder? folder,
   bool shareFile = false,
 }) async {
   if (dataStore == null && dataString == null) {
@@ -59,7 +61,7 @@ Future<bool> saveFile({
     }
   }
 
-  if (shareFile || getPlatform() == PlatformOS.isIOS) {
+  if (shareFile || !savesToFolder) {
     try {
       int lastIndex = fileName.lastIndexOf('.');
       String? fileExtension;
@@ -126,12 +128,11 @@ Future<bool> saveFile({
   }
 
   try {
-    String? filePath = await writeUserFile(
-      folder: getPlatform() == PlatformOS.isAndroid
-          ? androidDownloadFolder
-          : (await getApplicationDocumentsDirectory()).path,
+    String? filePath = await _writeToFolder(
+      folder,
       fileName: fileName,
       bytes: dataStore ?? utf8.encode(dataString!),
+      errorTitle: errorMessage.tr(),
     );
     if (filePath == null) {
       openSnackbar(SnackbarMessage(
@@ -165,5 +166,46 @@ Future<bool> saveFile({
       errorMessage: errorMessage,
       shareFile: true,
     );
+  }
+}
+
+// Writes the file and returns where it is. The user picks another folder when the file can't be written to this one.
+// Returns null when they pick none.
+Future<String?> _writeToFolder(
+  UserFolder? folder, {
+  required String fileName,
+  required List<int> bytes,
+  required String errorTitle,
+}) async {
+  UserFolder? target = folder ??
+      (await userFolders.canWriteToDownloads() ? UserFolder.downloads : null);
+  while (true) {
+    String failed;
+    try {
+      target ??= await userFolders.pick();
+      if (target == null) return null;
+      return await userFolders.write(target, fileName: fileName, bytes: bytes);
+    } on FolderNotWritable catch (e) {
+      failed = e.name;
+    } catch (e) {
+      // Without a folder, the picker itself failed.
+      if (target == null) rethrow;
+      print("Error saving a file: " + errorForLog(e));
+      failed = target.name;
+    }
+    dynamic another = await openPopup(
+      null,
+      icon: appStateSettings["outlinedIcons"]
+          ? Icons.folder_off_outlined
+          : Icons.folder_off_rounded,
+      title: errorTitle,
+      description: FolderNotWritable(failed).toString(),
+      onSubmit: () => popRoute(null, true),
+      onSubmitLabel: "choose-folder".tr(),
+      onCancel: () => popRoute(null, false),
+      onCancelLabel: "cancel".tr(),
+    );
+    if (another != true) return null;
+    target = null;
   }
 }

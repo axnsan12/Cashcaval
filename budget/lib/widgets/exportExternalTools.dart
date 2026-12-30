@@ -6,8 +6,10 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/languageMap.dart';
 import 'package:budget/struct/navBarIconsData.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/userFolders.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/exportCSV.dart';
+import 'package:budget/widgets/folderField.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
@@ -206,8 +208,8 @@ class ExportExternalToolsSetting extends StatelessWidget {
           fullSnap: true,
           ExportExternalToolsSheet(
             data: data,
-            onExport: (boxContext, options) =>
-                saveExternalToolsExport(boxContext, data, options),
+            onExport: (boxContext, options, folder) =>
+                saveExternalToolsExport(boxContext, data, options, folder),
           ),
         );
       },
@@ -220,6 +222,7 @@ Future<bool> saveExternalToolsExport(
   BuildContext boxContext,
   ExternalToolsData data,
   ExternalToolsExportOptions options,
+  UserFolder? folder,
 ) async {
   DateTime now = DateTime.now();
   String json = encodeExternalToolsExport(
@@ -239,6 +242,7 @@ Future<bool> saveExternalToolsExport(
     fileName: "cashcaval-names-" + cleanFileNameString(now.toString()) + ".json",
     successMessage: "file-saved-success".tr(),
     errorMessage: "error-exporting".tr(),
+    folder: folder,
   );
 }
 
@@ -254,6 +258,7 @@ class ExportExternalToolsSheet extends StatefulWidget {
   final Future<bool> Function(
     BuildContext boxContext,
     ExternalToolsExportOptions options,
+    UserFolder? folder,
   )
   onExport;
 
@@ -264,6 +269,13 @@ class ExportExternalToolsSheet extends StatefulWidget {
 
 class _ExportExternalToolsSheetState extends State<ExportExternalToolsSheet> {
   ExternalToolsExportOptions options = ExternalToolsExportOptions();
+  final FolderChoice folder = FolderChoice();
+
+  @override
+  void dispose() {
+    folder.dispose();
+    super.dispose();
+  }
 
   Widget nameListRow({
     required String title,
@@ -400,6 +412,7 @@ class _ExportExternalToolsSheetState extends State<ExportExternalToolsSheet> {
                 setState(() => options = options.copyWith(loans: value)),
           ),
           SizedBox(height: 10),
+          FolderField(choice: folder),
           Builder(
             builder: (boxContext) => Opacity(
               opacity: options.any ? 1 : 0.5,
@@ -408,7 +421,7 @@ class _ExportExternalToolsSheetState extends State<ExportExternalToolsSheet> {
                 expandedLayout: true,
                 onTap: () async {
                   if (options.any == false) return;
-                  bool saved = await widget.onExport(boxContext, options);
+                  bool saved = await widget.onExport(boxContext, options, folder.value);
                   if (saved && context.mounted) popRoute(context);
                 },
               ),

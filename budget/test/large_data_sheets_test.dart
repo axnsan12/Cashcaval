@@ -139,7 +139,7 @@ void main() {
   });
   largeSheet("Export for external tools", (context, db) async {
     ExternalToolsData data = await loadExternalToolsData(db);
-    openBottomSheet(context, fullSnap: true, ExportExternalToolsSheet(data: data, onExport: (_, __) async => false));
+    openBottomSheet(context, fullSnap: true, ExportExternalToolsSheet(data: data, onExport: (_, __, ___) async => false));
   });
   largeSheet("Link picker", (context, db) async => openLinkPicker(context, row: await db.getTransactionFromPk("t3")));
   largeSheet("Bank rows picker", (context, db) async {
