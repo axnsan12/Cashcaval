@@ -277,6 +277,19 @@ class _ReviewQueuePageState extends State<ReviewQueuePage> {
 
   Widget queuePage(BuildContext context, ReviewQueues? loaded) {
     ReviewAccountQueue? past = widget.beforeSlate == null ? null : loaded?.queues.firstOrNull;
+    if (past != null && stretchHasOnlyBalances(past.queue.stretch!)) {
+      return PageFramework(
+        title: stretchTitle(past.queue.stretch!),
+        dragDownToDismiss: true,
+        horizontalPaddingConstrained: true,
+        listWidgets: [
+          StretchHeader(account: past.account, queue: past.queue),
+          SizedBox(height: 6),
+          StretchBalances(account: past.account, stretch: past.queue.stretch!),
+          SizedBox(height: 40),
+        ],
+      );
+    }
     return PageFramework(
       title: past == null ? "review-title".tr() : stretchTitle(past.queue.stretch!),
       dragDownToDismiss: true,
@@ -976,9 +989,11 @@ class _ExternalRowSuggestionState extends State<ExternalRowSuggestion> {
 // The review row of the external account page (EA-05): "7 to review" with the counts per segment,
 // and Review.
 class ExternalReviewSummaryRow extends StatefulWidget {
-  const ExternalReviewSummaryRow({required this.account, super.key});
+  const ExternalReviewSummaryRow({required this.account, this.onlyWhileWaiting = false, super.key});
 
   final ExternalAccount account;
+  // Whether the row goes while nothing waits for review.
+  final bool onlyWhileWaiting;
 
   @override
   State<ExternalReviewSummaryRow> createState() =>
@@ -1014,7 +1029,7 @@ class _ExternalReviewSummaryRowState extends State<ExternalReviewSummaryRow> {
   @override
   Widget build(BuildContext context) {
     ReviewQueue? q = queue;
-    if (q == null) return SizedBox.shrink();
+    if (q == null || (widget.onlyWhileWaiting && q.badgeCount == 0)) return SizedBox.shrink();
     int count = q.badgeCount;
     String summary = count == 0
         ? (q.matched.isEmpty

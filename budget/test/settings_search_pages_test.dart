@@ -1,4 +1,4 @@
-import 'package:budget/database/tables.dart' show AllWallets, ExternalAccount;
+import 'package:budget/database/tables.dart' show AllWallets, ExternalAccount, ExternalSourceKind;
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/addSourceSheet.dart';
 import 'package:budget/pages/external/externalAccountCards.dart' show ExternalOutlinedRow;
@@ -297,6 +297,7 @@ void main() {
 
   group('the settings of one shadow account', () {
     /// Adds three shadow accounts: Meridian Card, Northbank and Savings.
+    // Meridian Card and Northbank have a source, Savings is kept by hand.
     Future<void> seedAccounts(WidgetTester tester) => dbRun(tester, () async {
       ExternalAccount card = (await seedCardAccount(global.database)).$1;
       for (String name in ["Northbank", "Savings"]) {
@@ -304,6 +305,8 @@ void main() {
             .into(global.database.externalAccounts)
             .insert(card.copyWith(externalAccountPk: name, name: name));
       }
+      await global.database.externalAccountsDao
+          .sourceOfKind("Northbank", ExternalSourceKind.statement, label: "Statements");
     });
 
     bool ofOneAccount((String, String) result) =>
@@ -327,7 +330,7 @@ void main() {
       expect(results(tester).first, ("Transaction Activity Log", ""));
       expect(
         results(tester).last,
-        ("Balance History", "Shadow Accounts › Savings"),
+        ("Balance History", "Shadow Accounts › Northbank"),
       );
     });
 
@@ -338,10 +341,10 @@ void main() {
       expect(results(tester), [("Posting Delay", "Shadow Accounts › Northbank")]);
       await search(tester, "northbank");
       expect(results(tester), [("Northbank", "Shadow Accounts")]);
-      // Without another match, they are what there is.
+      // Without another match, they are what there is. An account without a source has no posting delay.
       await search(tester, "posting delay");
       expect(results(tester), [
-        for (String name in ["Meridian Card", "Northbank", "Savings"])
+        for (String name in ["Meridian Card", "Northbank"])
           ("Posting Delay", "Shadow Accounts › " + name),
       ]);
     });

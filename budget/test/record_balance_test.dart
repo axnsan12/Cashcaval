@@ -297,14 +297,15 @@ void main() {
   });
 
   Future<void> openAccountPage(WidgetTester tester, {double textScale = 1}) async {
-    await run(
-      tester,
-      () => db.externalAccountsDao.saveReading(
+    await run(tester, () async {
+      await db.externalAccountsDao
+          .sourceOfKind(account.externalAccountPk, ExternalSourceKind.statement, label: "Statements");
+      await db.externalAccountsDao.saveReading(
         accountPk: account.externalAccountPk,
         amount: 3715.40,
         referenceDate: DateTime.now().subtract(const Duration(minutes: 5)),
-      ),
-    );
+      );
+    });
     await pumpAndOpen(
       tester,
       (context) => pushRoute(

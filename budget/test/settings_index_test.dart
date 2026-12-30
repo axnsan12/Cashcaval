@@ -414,9 +414,13 @@ void main() {
           tester,
           () async => (await seedCardAccount(db)).$1,
         );
+        Set<String> withSource = await dbRun(
+          tester,
+          () async => (await db.externalAccountsDao.watchAccountsWithSources().first).$2,
+        );
         return [
           ...settingsSections(),
-          ...settingsTools(externalAccounts: [account]),
+          ...settingsTools(externalAccounts: [account], withSource: withSource),
           ...settingsOfOtherPages(),
         ];
       }

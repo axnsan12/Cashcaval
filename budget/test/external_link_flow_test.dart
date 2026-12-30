@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/external/externalAccountPage.dart';
 import 'package:budget/pages/external/linkExternalAccountSheet.dart';
+import 'package:budget/pages/external/recordBalanceSheet.dart';
 import 'package:budget/pages/external/statementUploadPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/statementImport.dart';
@@ -13,7 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers/file_storage.dart';
-import 'helpers/settle_io.dart' show appears, settleIo;
+import 'helpers/settle_io.dart' show appears, disappears, settleIo;
 import 'helpers/statement_harness.dart';
 import 'helpers/widget_harness.dart';
 
@@ -169,12 +170,11 @@ void main() {
       (context) async => linked = await openLinkExternalAccountSheet(context, cardWallet),
     );
     await tester.tap(find.byKey(const ValueKey("external-source-option-manual")));
-    await settleIo(tester, until: appears(find.text("Add Source")));
+    await settleIo(tester, until: appears(find.byType(RecordBalanceSheet)));
     expect(find.byType(ExternalAccountPage), findsOneWidget);
-    expect(
-      find.text("No sources yet. Add one, or record balances and insert transactions by hand."),
-      findsOneWidget,
-    );
+    Navigator.of(tester.element(find.byType(RecordBalanceSheet))).pop();
+    await settleIo(tester, until: disappears(find.byType(RecordBalanceSheet)));
+    expect(find.byKey(const ValueKey("external-account-add-source-row")), findsOneWidget);
     await run(tester, () async {
       ExternalAccount account = (await db.externalAccountsDao.getAccounts()).single;
       expect(account.walletFk, "card");

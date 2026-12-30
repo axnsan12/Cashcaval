@@ -286,7 +286,7 @@ Add Shadow Account asks for the Cashcaval account first, unless it starts from o
   read "Android app only".
 
 Picking a way creates the external account and opens the source's setup. By hand has none: it opens the external
-account's page (EA-05), where the user records a balance or inserts transactions (EA-39, EA-52). The Enable Banking
+account's page with Record Balance on top ([balance-checks.md](balance-checks.md), BC-02). The Enable Banking
 flow can also create several external accounts at once, one per bank account it returns (EA-14).
 
 Rules:
@@ -310,6 +310,10 @@ Rules:
 6. **Settings**: Balance in the bank app (the offset, EA-38); Clean slate (§5.11); Link automatically (on by
    default); "New transactions from notifications": Add directly (default), Ask me, or Review later;
    Balance history (EA-40); Upload statement; Remove Shadow Account (EA-36).
+7. **"+"**, with the menu of EA-52: Insert Transaction, Record Balance and Clean Slate.
+
+Each section shows while it has something to show. An account without a source has its last three balances in place of
+the sources and what belongs to them ([balance-checks.md](balance-checks.md), BC-01).
 
 ### 5.4 Sources
 
@@ -1847,6 +1851,9 @@ clean slate. Above the segments it has:
   "Difference" stands in place of "Correction" when the account isn't at the clean slate's balance;
 - "1 balance doesn't match", which opens the list of the stretch. The clean slate's own line is checked there
   like any other balance.
+
+When the stretch has no bank transactions, its balances stand in place of the four lists
+([balance-checks.md](balance-checks.md), BC-14).
 
 **What happens there:**
 

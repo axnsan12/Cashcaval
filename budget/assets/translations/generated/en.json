@@ -1823,7 +1823,6 @@
   "external-account-transaction-count": "{} transactions",
   "external-account-no-transactions": "No transactions yet",
   "external-account-sources": "Sources",
-  "external-account-no-sources": "No sources yet. Add one, or record balances and insert transactions by hand.",
   "external-account-add-source": "Add Source",
   "external-account-upload-statement": "Upload Statement",
   "external-account-totals-ok": "totals ✓",
@@ -4259,5 +4258,8 @@
   "changelog-balance-by-cashcaval": "Balances Checked by Your Transactions",
   "changelog-balance-by-cashcaval-description": "Where no statement or bank connection lists every transaction, a shadow account's balances are checked against your own transactions. Each one says what doesn't add up, and since when.",
   "balance-line-insert-bank": "Insert a Bank Transaction",
-  "balance-line-insert-bank-description": "Joins the statement that lists it"
+  "balance-line-insert-bank-description": "Joins the statement that lists it",
+  "external-account-add-source-kinds": "Statement, notifications, app scan, bank",
+  "changelog-account-by-hand": "Shadow Accounts Kept by Hand",
+  "changelog-account-by-hand-description": "A wallet, a broker or any account without a source has a simple page now: its balances, what doesn't add up, and Record Balance. Before a clean slate, older balances show in which months something is missing."
 }

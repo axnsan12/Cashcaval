@@ -74,6 +74,27 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
         ..orderBy([(a) => OrderingTerm.asc(a.order)]))
       .watch();
 
+  // The same, with the keys of the accounts that have a source besides what the user types.
+  Stream<(List<ExternalAccount>, Set<String>)> watchAccountsWithSources() =>
+      (select(externalAccounts).join([
+        leftOuterJoin(
+          externalSources,
+          externalSources.externalAccountFk.equalsExp(externalAccounts.externalAccountPk) &
+              externalSources.kind.equalsValue(ExternalSourceKind.manual).not(),
+        ),
+      ])..orderBy([OrderingTerm.asc(externalAccounts.order)]))
+          .watch()
+          .map((rows) => (
+                {
+                  for (TypedResult row in rows)
+                    row.readTable(externalAccounts).externalAccountPk: row.readTable(externalAccounts),
+                }.values.toList(),
+                {
+                  for (TypedResult row in rows)
+                    ?row.readTableOrNull(externalSources)?.externalAccountFk,
+                },
+              ));
+
   Future<List<ExternalAccount>> getAccounts() => (select(externalAccounts)
         ..orderBy([(a) => OrderingTerm.asc(a.order)]))
       .get();

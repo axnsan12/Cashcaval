@@ -4,16 +4,19 @@ import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/addSourceSheet.dart';
+import 'package:budget/pages/external/balanceHistoryPage.dart';
 import 'package:budget/pages/external/bankSourcePage.dart';
 import 'package:budget/pages/external/cleanSlateSheet.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/aiSuggestionsEntry.dart';
+import 'package:budget/pages/external/recordBalanceSheet.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/pages/external/scanSourcePage.dart';
 import 'package:budget/pages/external/notificationSourcePage.dart';
 import 'package:budget/pages/external/statementSourcePage.dart';
+import 'package:budget/pages/external/typedTransactionSheet.dart' show openExternalAddMenu;
 import 'package:budget/pages/external/unlinkSheets.dart';
 import 'package:budget/pages/renameRules/renameRulesPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
@@ -24,12 +27,15 @@ import 'package:budget/struct/logging.dart' show logService;
 import 'package:budget/widgets/balanceCheckCard.dart';
 import 'package:budget/widgets/balanceNumbersCard.dart' show LinkedAccountName;
 import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/fab.dart';
+import 'package:budget/widgets/fadeIn.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/globalLoadingProgress.dart' show IndeterminateProgressBar;
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/settingsContainers.dart';
+import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/util/whenPageOpened.dart';
@@ -39,18 +45,22 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 // The page of one external account (EA-05): what it mirrors, its external transactions, its sources
-// and its settings. It follows the database, so imports and edits on other screens show at once.
+// and its settings. It follows the database, so imports and edits on other screens show at once. While the account is kept
+// by hand, the sections about sources and bank transactions are left out (docs/features/balance-checks.md, BC-01).
 class ExternalAccountPage extends StatefulWidget {
   const ExternalAccountPage({
     required this.externalAccountPk,
     this.initialAccount,
     this.addSource = false,
+    this.recordBalance = false,
     super.key,
   });
 
   final String externalAccountPk;
   // Whether the page opens Add Source by itself once it is open.
   final bool addSource;
+  // The same for Record Balance.
+  final bool recordBalance;
   // The account when the caller has it. The page then opens with its title and sections in place, instead of
   // empty until the database answers.
   final ExternalAccount? initialAccount;
@@ -74,12 +84,24 @@ class _ExternalAccountPageState extends State<ExternalAccountPage> {
           title: current?.name ?? "external-account".tr(),
           dragDownToDismiss: true,
           horizontalPaddingConstrained: true,
+          floatingActionButton: current == null
+              ? null
+              : AnimateFABDelayed(
+                  fab: AddFAB(
+                    key: const ValueKey("external-account-add"),
+                    tooltip: "add".tr(),
+                    onTap: () => openExternalAddMenu(context, current),
+                  ),
+                ),
           listWidgets: [
             if (current != null)
               ExternalAccountDetails(
                 account: current,
                 addSource: widget.addSource,
+                recordBalance: widget.recordBalance,
               ),
+            // Keeps the last row clear of the Add button.
+            SizedBox(height: 75),
           ],
         );
       },
@@ -93,11 +115,13 @@ class ExternalAccountDetails extends StatefulWidget {
   const ExternalAccountDetails({
     required this.account,
     this.addSource = false,
+    this.recordBalance = false,
     super.key,
   });
 
   final ExternalAccount account;
   final bool addSource;
+  final bool recordBalance;
 
   @override
   State<ExternalAccountDetails> createState() => _ExternalAccountDetailsState();
@@ -122,20 +146,23 @@ class _ExternalAccountDetailsState extends State<ExternalAccountDetails> {
     known = ReviewStore.of(database).lastForPage(account.externalAccountPk);
     ready = known != null && _banksOf(known!).every((s) => _bankStates.containsKey(s.externalSourcePk));
     if (ready) {
-      openAddSource();
+      openFirstSheet();
     } else {
       load();
     }
   }
 
-  // Opens Add Source when the page was opened for it. The sheet starts with the sources that the page shows.
-  void openAddSource() {
-    if (!widget.addSource) return;
+  // Opens Add Source or Record Balance when the page was opened for it. Add Source starts with the sources that the page
+  // shows.
+  void openFirstSheet() {
+    if (!widget.addSource && !widget.recordBalance) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       whenPageOpened(
         context,
-        () => openAddSourceSheet(context, account, sources: known?.sources, imports: known?.imports),
+        () => widget.addSource
+            ? openAddSourceSheet(context, account, sources: known?.sources, imports: known?.imports)
+            : openRecordBalanceSheet(context, account),
       );
     });
   }
@@ -153,7 +180,7 @@ class _ExternalAccountDetailsState extends State<ExternalAccountDetails> {
     }
     if (!mounted) return;
     setState(() => ready = true);
-    openAddSource();
+    openFirstSheet();
   }
 
   @override
@@ -164,24 +191,85 @@ class _ExternalAccountDetailsState extends State<ExternalAccountDetails> {
         children: [_HeaderLine(account: account), SizedBox(height: 6), IndeterminateProgressBar()],
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _HeaderLine(account: account),
-        SizedBox(height: 6),
-        BankAccessBanner(account: account, initialSources: known?.sources, initialStates: _bankStates),
-        BalanceCheckCard(account: account),
-        ExternalReviewSummaryRow(account: account),
-        AccountAiSuggestions(account: account),
-        _TransactionsRow(account: account),
-        SettingsHeader(title: "external-account-sources".tr()),
-        _SourcesSection(account: account, initialSources: known?.sources, initialImports: known?.imports),
-        SettingsHeader(title: "settings".tr()),
-        _AccountSettings(account: account),
-        SizedBox(height: 20),
-      ],
+    return ExternalAccountWatch(
+      accountPk: account.externalAccountPk,
+      initialSources: known?.sources,
+      initialImports: known?.imports,
+      builder: (context, sources, imports) {
+        // Each section shows while it has something to show, so a transaction that the user inserts adds only its own
+        // rows.
+        bool byHand = sources.isEmpty;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _HeaderLine(account: account),
+            SizedBox(height: 6),
+            BankAccessBanner(account: account, initialSources: known?.sources, initialStates: _bankStates),
+            BalanceCheckCard(account: account, byHand: byHand),
+            ExternalReviewSummaryRow(account: account, onlyWhileWaiting: byHand),
+            if (!byHand) AccountAiSuggestions(account: account),
+            _TransactionsRow(account: account, onlyWithTransactions: byHand),
+            if (byHand)
+              LastBalances(account: account)
+            else ...[
+              SettingsHeader(title: "external-account-sources".tr()),
+              _SourcesSection(account: account, sources: sources, imports: imports),
+            ],
+            SettingsHeader(title: "settings".tr()),
+            _AccountSettings(account: account, byHand: byHand),
+            SizedBox(height: 20),
+          ],
+        );
+      },
     );
   }
+}
+
+// The newest balances of an account that is kept by hand, as lines, with the way to the others.
+class LastBalances extends StatelessWidget {
+  const LastBalances({required this.account, super.key});
+
+  final ExternalAccount account;
+
+  static const int shown = 3;
+
+  @override
+  Widget build(BuildContext context) => BalanceCheckWatch(
+        accountPk: account.externalAccountPk,
+        builder: (context, data) {
+          List<BalanceLine> lines = data?.reconciler.lines.lines.reversed.toList() ?? const [];
+          if (lines.every((line) => line.row.startOnly)) return SizedBox.shrink();
+          return Column(
+            key: const ValueKey("external-account-balances"),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: SettingsHeader(title: "balance-history".tr())),
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 6, top: 8),
+                    child: Tappable(
+                      key: const ValueKey("external-account-balances-all"),
+                      color: Colors.transparent,
+                      borderRadius: 10,
+                      onTap: () => openBalanceHistoryPage(context, account),
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.symmetric(horizontal: 12, vertical: 7),
+                        child: TextFont(
+                          text: "all".tr(),
+                          fontSize: 15,
+                          textColor: Theme.of(context).colorScheme.primary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              for (BalanceLine line in lines.take(shown)) BalanceHistoryLine(data: data!, line: line),
+            ],
+          );
+        },
+      );
 }
 
 // "Card · Northbank · •• 4821 · compared with Card": the kind, the institution, the masked number and the
@@ -230,9 +318,11 @@ class _HeaderLine extends StatelessWidget {
 
 // The row that opens the external transactions, with their count.
 class _TransactionsRow extends StatefulWidget {
-  const _TransactionsRow({required this.account});
+  const _TransactionsRow({required this.account, required this.onlyWithTransactions});
 
   final ExternalAccount account;
+  // Whether the row goes while there are none.
+  final bool onlyWithTransactions;
 
   @override
   State<_TransactionsRow> createState() => _TransactionsRowState();
@@ -258,6 +348,7 @@ class _TransactionsRowState extends State<_TransactionsRow> {
       initialData: lastCount,
       builder: (context, snapshot) {
         int? total = snapshot.data;
+        if (widget.onlyWithTransactions && (total ?? 0) == 0) return SizedBox.shrink();
         return SettingsContainer(
           key: const ValueKey("external-account-transactions"),
           title: "external-account-transactions".tr(),
@@ -282,34 +373,17 @@ class _TransactionsRowState extends State<_TransactionsRow> {
 
 // One row per source with its status line, then Add Source and Upload Statement.
 class _SourcesSection extends StatelessWidget {
-  const _SourcesSection({required this.account, this.initialSources, this.initialImports});
+  const _SourcesSection({required this.account, required this.sources, required this.imports});
 
   final ExternalAccount account;
-  final List<ExternalSource>? initialSources;
-  final List<ExternalImport>? initialImports;
+  final List<ExternalSource> sources;
+  final List<ExternalImport> imports;
 
   @override
   Widget build(BuildContext context) {
-    return ExternalAccountWatch(
-      accountPk: account.externalAccountPk,
-      initialSources: initialSources,
-      initialImports: initialImports,
-      builder: (context, sources, imports) => Column(
+    return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (sources.isEmpty)
-            Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 18,
-                vertical: 6,
-              ),
-              child: TextFont(
-                text: "external-account-no-sources".tr(),
-                fontSize: 14,
-                maxLines: 4,
-                textColor: externalSecondaryText(context),
-              ),
-            ),
           for (ExternalSource source in sources)
             ExternalSourceRow(
               source: source,
@@ -343,7 +417,6 @@ class _SourcesSection extends StatelessWidget {
             ),
           ),
         ],
-      ),
     );
   }
 }
@@ -432,11 +505,13 @@ class ExternalSourceRow extends StatelessWidget {
   }
 }
 
-// Name, institution, clean slate, posting delay, rename rules and Unlink.
+// Name, institution, clean slate, posting delay, rename rules and Unlink. Without a source, Add Source takes the place of
+// the settings that only bank transactions follow.
 class _AccountSettings extends StatelessWidget {
-  const _AccountSettings({required this.account});
+  const _AccountSettings({required this.account, required this.byHand});
 
   final ExternalAccount account;
+  final bool byHand;
 
   ExternalAccountsDao get dao => database.externalAccountsDao;
 
@@ -493,9 +568,18 @@ class _AccountSettings extends StatelessWidget {
           onTap: () => editInstitution(context),
         ),
         CleanSlateSetting(account: account),
-        PostingDelaySetting(account: account),
-        BalanceSettingsRows(account: account),
-        RenameRulesAccountRow(externalAccountPk: account.externalAccountPk),
+        if (!byHand) PostingDelaySetting(account: account),
+        BalanceSettingsRows(account: account, history: !byHand),
+        if (byHand)
+          SettingsContainer(
+            key: const ValueKey("external-account-add-source-row"),
+            title: "external-account-add-source".tr(),
+            description: "external-account-add-source-kinds".tr(),
+            icon: externalIcon(Icons.add_outlined, Icons.add_rounded),
+            onTap: () => openAddSourceSheet(context, account),
+          )
+        else
+          RenameRulesAccountRow(externalAccountPk: account.externalAccountPk),
         SettingsContainer(
           key: const ValueKey("external-account-unlink"),
           title: "external-account-unlink".tr(),

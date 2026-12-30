@@ -51,6 +51,7 @@ Future<ExternalAccount?> openLinkExternalAccountSheet(
         ExternalAccountPage(
           externalAccountPk: linked.account.externalAccountPk,
           initialAccount: linked.account,
+          recordBalance: true,
         ),
       );
     } else {

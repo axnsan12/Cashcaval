@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
-import 'package:budget/pages/external/balanceLineRow.dart' show slateBlue;
+import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/pages/external/balanceLineRow.dart' show BalanceLineRow, openBalanceLineSheet, slateBlue;
 import 'package:budget/pages/external/cleanSlateSheet.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/external/recordBalanceSheet.dart';
 import 'package:budget/pages/external/reviewActions.dart' show reviewSnackbar, runReviewAction;
 import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/pages/external/typedTransactionSheet.dart' show openInsertTransaction;
@@ -17,14 +19,16 @@ import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/struct/external/slateHints.dart';
 import 'package:budget/struct/external/slateStretch.dart';
-import 'package:budget/struct/external/typedRows.dart' show insertedInto, missingFrom;
+import 'package:budget/struct/external/typedRows.dart' show TypedTransaction, insertedInto, missingFrom;
 import 'package:budget/widgets/balanceCheckCard.dart';
 import 'package:budget/widgets/balanceNumbersCard.dart';
 import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 // The review of what lies before a clean slate (docs/features/external-accounts.md §5.11): the row that opens
 // it (EA-64), what the review queue shows above its segments (EA-65 to EA-67), and the card that suggests a
@@ -241,8 +245,49 @@ class _StretchRowState extends State<StretchRow> {
   }
 }
 
+// Whether a stretch has only balances: no external transaction to review or to match lies in it.
+bool stretchHasOnlyBalances(SlateStretch stretch) => stretch.rows.isEmpty;
+
+// The balances of a stretch without external transactions, the newest first, with the clean slate on top
+// (docs/features/balance-checks.md, BC-14). Each one is checked against the one before it, so a balance that the user adds
+// splits what the correction holds.
+class StretchBalances extends StatelessWidget {
+  const StretchBalances({required this.account, required this.stretch, super.key});
+
+  final ExternalAccount account;
+  final SlateStretch stretch;
+
+  @override
+  Widget build(BuildContext context) {
+    BalanceCheckData data = stretch.data;
+    return Column(
+      key: const ValueKey("slate-review-balances"),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (BalanceLine line in data.reconciler.lines.lines.reversed)
+          if (line.status != BalanceLineStatus.before && !line.row.startOnly)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(bottom: 2),
+              child: BalanceLineRow(
+                key: ValueKey("slate-review-balance-" + line.row.key),
+                data: data,
+                line: line,
+                showDay: true,
+                // It counts as an ordinary balance here.
+                asSlate: line.row.key == stretch.key,
+                onTap: () => line.row.key == stretch.key || line.row.cleanSlate
+                    ? openCleanSlateSheet(context, account, editing: line.row.key)
+                    : openBalanceLineSheet(context, data, line),
+              ),
+            ),
+      ],
+    );
+  }
+}
+
 // What the review of a stretch shows above its segments: the balance card as of the clean slate, the balances
-// that don't match, and what to do once nothing is left to review.
+// that don't match, and what to do once nothing is left to review. For a stretch that has only balances, also the ways to
+// work back through it.
 class StretchHeader extends StatelessWidget {
   const StretchHeader({required this.account, required this.queue, super.key});
 
@@ -267,9 +312,25 @@ class StretchHeader extends StatelessWidget {
         ExternalTransactionsPage(account: account, scrollToBalance: stretch.slate.row),
       );
 
+  // Opens the add page on a day of the stretch: in the newest part of it that doesn't add up.
+  Future<void> addTransaction(BuildContext context) async {
+    BalanceLine? off = stretch.data.reconciler.lines.allDiffering.lastOrNull;
+    TypedTransaction draft = off == null ? insertedInto(stretch) : missingFrom(off);
+    await pushRoute(
+      context,
+      AddTransactionPage(
+        routesToPopAfterDelete: RoutesToPopAfterDelete.None,
+        selectedWallet: Provider.of<AllWallets>(context, listen: false).indexedByPk[account.walletFk],
+        // In the middle of the day, for a day without a time.
+        selectedDate: draft.timeKnown ? draft.date : draft.date.add(const Duration(hours: 12)),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     BalanceLine? start = stretch.start;
+    bool onlyBalances = stretchHasOnlyBalances(stretch);
     bool reviewed = queue.suggestedCount + queue.unmatchedCount + queue.conflictCount == 0;
     List<BalanceLine> differing = stretch.data.reconciler.lines.differing.toList();
     return Column(
@@ -278,10 +339,10 @@ class StretchHeader extends StatelessWidget {
         BalanceNumbersCard(
           data: stretch.data,
           stretch: stretch,
-          onTap: () => showInList(context),
+          onTap: onlyBalances ? null : () => showInList(context),
         ),
         // Only a correction takes up what the user adds here.
-        if (!reviewed && stretch.corrected)
+        if ((onlyBalances ? !stretch.explained : !reviewed) && stretch.corrected)
           Padding(
             padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 4),
             child: TextFont(
@@ -293,7 +354,32 @@ class StretchHeader extends StatelessWidget {
             ),
           ),
         BalanceLinesOff(account: account, differing: differing, beforeSlate: stretch.key),
-        if (reviewed && !stretch.explained)
+        if (onlyBalances && !stretch.explained)
+          Padding(
+            padding: const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 6),
+            child: ExternalButtonRow(
+              children: [
+                Button(
+                  key: const ValueKey("slate-review-record"),
+                  label: "balance-record".tr(),
+                  expandedLayout: true,
+                  onTap: () => openRecordBalanceSheet(
+                    context,
+                    account,
+                    // Statements and messages give the balance of the end of a month.
+                    day: DateTime(stretch.slate.time.year, stretch.slate.time.month, 0),
+                  ),
+                ),
+                Button(
+                  key: const ValueKey("slate-review-add"),
+                  label: "add-transaction".tr(),
+                  expandedLayout: true,
+                  onTap: () => addTransaction(context),
+                ),
+              ],
+            ),
+          )
+        else if (reviewed && !stretch.explained)
           Padding(
             padding: const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 6),
             child: ExternalButtonRow(

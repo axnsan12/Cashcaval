@@ -272,8 +272,8 @@ class SettingsSearchResults extends StatefulWidget {
 }
 
 class _SettingsSearchResultsState extends State<SettingsSearchResults> {
-  late final Stream<List<ExternalAccount>> externalAccounts =
-      database.externalAccountsDao.watchAccounts();
+  late final Stream<(List<ExternalAccount>, Set<String>)> externalAccounts =
+      database.externalAccountsDao.watchAccountsWithSources();
   // Null until the English translations are loaded. Empty when the app runs in
   // English.
   Map<String, dynamic>? english;
@@ -298,7 +298,7 @@ class _SettingsSearchResultsState extends State<SettingsSearchResults> {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<List<ExternalAccount>>(
+    return StreamBuilder<(List<ExternalAccount>, Set<String>)>(
       stream: externalAccounts,
       builder: (context, snapshot) {
         // The results come at once, with those of the accounts.
@@ -308,7 +308,10 @@ class _SettingsSearchResultsState extends State<SettingsSearchResults> {
           [
             if (widget.onMorePage) ...morePageTiles(),
             ...settingsSections(),
-            ...settingsTools(externalAccounts: snapshot.data!),
+            ...settingsTools(
+              externalAccounts: snapshot.data!.$1,
+              withSource: snapshot.data!.$2,
+            ),
             ...settingsOfOtherPages(),
           ],
           widget.query,

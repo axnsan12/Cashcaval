@@ -1,7 +1,7 @@
 # Balance checks
 
 How a shadow account works while it has balances and few or no bank transactions, and how Cashcaval reminds the user to
-check them. Status: the parts BC1, BC2 and BC5 are built (§10). The other parts are in §8.
+check them. Status: the parts BC1, BC2, BC3 and BC5 are built (§10). The other parts are in §8.
 
 It builds on [external-accounts.md](external-accounts.md), cited as "external plan §n". Its screens are cited as EA-nn, and
 those of this document as BC-nn. Mockups: [mockups/balance-checks.html](mockups/balance-checks.html). All sample data is
@@ -83,8 +83,11 @@ The account page (EA-05), while the account has no source. It has:
 - **Balance History**: the last three balances as lines (EA-49), and All for the rest. They stand where Bank Transactions is
   on the full page.
 - **"Before Dec 12"** (EA-64), while the clean slate has a correction. It opens BC-14.
-- **"+"**, with the menu that the list of bank transactions has (EA-52): Insert a Transaction, Record Balance, Clean Slate.
+- **"+"**, with the menu that the list of bank transactions has (EA-52): Insert Transaction, Record Balance, Clean Slate.
+  The page of an account with sources has it too, so inserting by hand is at the same place on both.
 - **Settings**: Name, Institution, Clean Slate, Check Reminder, Balance in the Bank App, Add Source, Remove Shadow Account.
+
+A tap on the card opens Balance History. Its other findings stay out, because the lines below the card say them.
 
 **The page has no two versions.** Each section shows while it has something to show, and goes when it hasn't:
 
@@ -206,8 +209,10 @@ A tap on Shadow Accounts in Edit Home opens a sheet with the order of the cards 
 ### BC-14: Working back
 
 The review of what lies before a clean slate (EA-65), when the account has no bank transactions there. It shows the
-balances before the clean slate, each with its own check, in place of the four lists. Record Balance starts on an earlier
-day here. Each balance that the user adds splits the correction, and the lines say in which months something is missing.
+balances before the clean slate, each with its own check, in place of the four lists. The clean slate's own line says here
+what its check comes to, instead of its correction. Record Balance starts at the end of the month before the clean slate, and
+Add Transaction on the day before it. Each balance that the user adds splits the correction, and the lines say in which
+months something is missing. Once nothing is left to correct, the page offers to remove the clean slate, as EA-65 does.
 
 ### BC-15: Options of the Review Queue section
 
@@ -437,4 +442,5 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 |---|---|---|
 | BC1 Balances checked by Cashcaval's transactions | `struct/external/completeDays.dart` (§5.1), `struct/external/cashcavalLines.dart` (§5.2 and §5.3), `struct/external/reconcile.dart` (`lines`, `bankLines`, `entriesBetween`), `struct/external/balanceLines.dart`; `pages/external/balanceLineRow.dart`, `pages/external/balanceHistoryPage.dart`, `widgets/balanceNumbersCard.dart` | `test/cashcaval_lines_test.dart`, `test/balance_by_cashcaval_test.dart`, `test/balance_mixed_sources_test.dart` (a year of transactions, statements of six months, a scan, notifications, and the next statement) |
 | BC2 One form for Record Balance and Clean Slate | `pages/external/balanceForm.dart` (the form), `pages/external/recordBalanceSheet.dart`, `pages/external/cleanSlateSheet.dart` | `test/balance_form_test.dart`, `test/record_balance_test.dart`, `test/clean_slate_sheet_test.dart` |
+| BC3 The page without bank transactions, and working back | `pages/external/externalAccountPage.dart` (the sections and `LastBalances`), `widgets/balanceCheckCard.dart` (`byHand`), `pages/external/slateReview.dart` (`StretchBalances`), `pages/external/reviewQueuePage.dart`, `pages/external/linkExternalAccountSheet.dart`, `pages/settingsSearch/settingsEntries.dart` | `test/account_by_hand_test.dart` |
 | BC5 Order on Home and the Review Queue section | `struct/external/accountOrder.dart`, `database/externalAccountsDao.dart` (`reorderAccounts`); `pages/homePage/homeExternalSettings.dart` (both sheets), `pages/homePage/homePageExternalAccounts.dart`, `pages/homePage/homePageReviewQueue.dart`, `pages/external/externalAccountsPage.dart` | `test/shadow_accounts_order_test.dart`, `test/home_review_queue_test.dart`, `test/home_external_accounts_test.dart` |

@@ -265,9 +265,11 @@ List<SettingsPageEntry> settingsSections() => [
 /// Returns the pages under Tools & Extras, in their order. The Shadow Accounts
 /// page has the settings of each of [externalAccounts], and the buttons that add a
 /// source to one of them or another account. With several accounts, Add Source
-/// asks for the account.
+/// asks for the account. [withSource] has the keys of the accounts that have a
+/// source. The page of any other one leaves some settings out.
 List<SettingsPageEntry> settingsTools({
   List<ExternalAccount> externalAccounts = const [],
+  Set<String> withSource = const {},
 }) =>
     [
       SettingsPageEntry(
@@ -301,7 +303,8 @@ List<SettingsPageEntry> settingsTools({
                 externalAccountPk: account.externalAccountPk,
               ),
               settings: [
-                ..._externalAccount,
+                ..._externalAccount(
+                    hasSource: withSource.contains(account.externalAccountPk)),
                 if (externalAccounts.length == 1)
                   SettingsActionEntry(
                     "external-account-add-source",
@@ -1087,19 +1090,26 @@ List<SettingsEntry> _about() => [
       const SettingsEntry("debug-logging", words: "search-words-logging"),
     ];
 
-const List<SettingsEntry> _externalAccount = [
-  SettingsEntry("name-placeholder"),
-  SettingsEntry("external-account-institution"),
-  SettingsEntry("clean-slate"),
-  SettingsEntry(
-    "external-account-posting-delay",
-    words: "search-words-posting-delay",
-  ),
-  SettingsEntry("balance-shown-row"),
-  SettingsEntry("balance-history", description: "balance-history-description"),
-  SettingsEntry("rename-rules-row-title"),
-  SettingsEntry(
-    "external-account-unlink",
-    description: "external-account-unlink-description",
-  ),
-];
+List<SettingsEntry> _externalAccount({required bool hasSource}) => [
+      const SettingsEntry("name-placeholder"),
+      const SettingsEntry("external-account-institution"),
+      const SettingsEntry("clean-slate"),
+      if (hasSource)
+        const SettingsEntry(
+          "external-account-posting-delay",
+          words: "search-words-posting-delay",
+        ),
+      const SettingsEntry("balance-shown-row"),
+      if (hasSource)
+        const SettingsEntry(
+          "balance-history",
+          description: "balance-history-description",
+        ),
+      if (hasSource) const SettingsEntry("rename-rules-row-title"),
+      // The button that adds a source is an entry of its own.
+      if (!hasSource) const SettingsEntry.repeat("external-account-add-source"),
+      const SettingsEntry(
+        "external-account-unlink",
+        description: "external-account-unlink-description",
+      ),
+    ];

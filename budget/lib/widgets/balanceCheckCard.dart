@@ -278,16 +278,28 @@ Color _resultColor(BuildContext context, BalanceCheckKind kind) => switch (kind)
     };
 
 // The balance section of the external account page (EA-59): the card, what is wrong in words, and Record
-// Balance with Balance Check, or Upload a Statement while the account has no balance.
+// Balance with Balance Check, or Upload a Statement while the account has no balance. For an account that is kept by hand,
+// it is the card and Record Balance, with Correct It while the balance differs (docs/features/balance-checks.md, BC-01).
 class BalanceCheckCard extends StatelessWidget {
   const BalanceCheckCard({
     required this.account,
+    this.byHand = false,
     this.actions = const BalanceCheckActions(),
     super.key,
   });
 
   final ExternalAccount account;
+  // Whether the account has no source.
+  final bool byHand;
   final BalanceCheckActions actions;
+
+  // Opens Clean Slate with the last balance filled in, or that clean slate itself.
+  Future<void> _correct(BuildContext context, BalanceCheckData data) {
+    BalanceRowInput last = data.check.basis!;
+    return last.cleanSlate
+        ? openCleanSlateSheet(context, data.account, editing: last.key)
+        : openCleanSlateSheet(context, data.account, from: last);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -304,12 +316,17 @@ class BalanceCheckCard extends StatelessWidget {
             BalanceNumbersCard(
               data: data,
               onRecordBalance: () => actions.recordBalance(context, account),
-              onTap: none ? null : openCheck,
+              onTap: none
+                  ? null
+                  : byHand
+                      ? () => openBalanceHistoryPage(context, account)
+                      : openCheck,
             ),
-            BalanceFindings(data: data),
-            if (data.check.lines!.slate?.row.startOnly ?? true)
-              _setSlate(context, account)
-            else
+            // The lines below the card tell the same of an account that is kept by hand.
+            if (!byHand) BalanceFindings(data: data),
+            if (data.check.lines!.slate?.row.startOnly ?? true) ...[
+              if (!byHand) _setSlate(context, account),
+            ] else
               StretchRow(account: account, slate: data.check.lines!.slate!.row),
             Padding(
               padding: const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 6),
@@ -321,7 +338,17 @@ class BalanceCheckCard extends StatelessWidget {
                     expandedLayout: true,
                     onTap: () => actions.recordBalance(context, account),
                   ),
-                  if (none)
+                  if (byHand) ...[
+                    if (data.check.kind == BalanceCheckKind.difference)
+                      Button(
+                        key: const ValueKey("balance-correct"),
+                        label: "slate-correct".tr(),
+                        expandedLayout: true,
+                        color: Theme.of(context).colorScheme.secondaryContainer,
+                        textColor: Theme.of(context).colorScheme.onSecondaryContainer,
+                        onTap: () => _correct(context, data),
+                      ),
+                  ] else if (none)
                     Button(
                       key: const ValueKey("balance-upload-statement"),
                       label: "balance-upload-statement".tr(),
@@ -1156,9 +1183,11 @@ String shownBalanceSummary(
 // The settings rows of the external account page that open what the bank's app shows (EA-38) and
 // the balance history (EA-40).
 class BalanceSettingsRows extends StatefulWidget {
-  const BalanceSettingsRows({required this.account, super.key});
+  const BalanceSettingsRows({required this.account, this.history = true, super.key});
 
   final ExternalAccount account;
+  // Whether the balance history has a row.
+  final bool history;
 
   @override
   State<BalanceSettingsRows> createState() => _BalanceSettingsRowsState();
@@ -1191,7 +1220,7 @@ class _BalanceSettingsRowsState extends State<BalanceSettingsRows> {
             onTap: () => openShownBalancePage(context, widget.account),
           ),
         ),
-        SettingsContainer(
+        if (widget.history) SettingsContainer(
           key: const ValueKey("balance-history-settings-row"),
           title: "balance-history".tr(),
           description: "balance-history-description".tr(),

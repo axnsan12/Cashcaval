@@ -168,6 +168,7 @@ class BalanceLineRow extends StatelessWidget {
     required this.line,
     required this.onTap,
     this.showDay = false,
+    this.asSlate = false,
     super.key,
   });
 
@@ -176,15 +177,19 @@ class BalanceLineRow extends StatelessWidget {
   final VoidCallback onTap;
   // Whether the line gives its day too, in a list without a heading for each day.
   final bool showDay;
+  // Whether it looks like a clean slate although the check takes it as an ordinary balance: the one that ends a stretch.
+  final bool asSlate;
 
   @override
   Widget build(BuildContext context) {
     TextScaler scaler = MediaQuery.textScalerOf(context);
     bool before = line.status == BalanceLineStatus.before;
+    bool slate = asSlate || line.row.cleanSlate;
+    BalanceLineStatus look = asSlate ? BalanceLineStatus.start : line.status;
     Color color = data.offFromSlate(line.row.key) != null
         ? balanceAmber(context)
-        : balanceLineColor(context, line.status);
-    IconData? icon = switch (line.status) {
+        : balanceLineColor(context, look);
+    IconData? icon = switch (look) {
       BalanceLineStatus.matches =>
         externalIcon(Icons.check_circle_outlined, Icons.check_circle_rounded),
       BalanceLineStatus.differs => externalIcon(Icons.cancel_outlined, Icons.cancel_rounded),
@@ -226,7 +231,7 @@ class BalanceLineRow extends StatelessWidget {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   TextFont(
-                                    text: line.row.cleanSlate
+                                    text: slate
                                         ? "clean-slate".tr()
                                         : "balance-line".tr(),
                                     fontSize: 14,
@@ -234,7 +239,7 @@ class BalanceLineRow extends StatelessWidget {
                                     maxLines: 1,
                                   ),
                                   SizedBox(width: 6),
-                                  if (!line.row.cleanSlate) ...[
+                                  if (!slate) ...[
                                     balanceSourceBadge(data, line.row),
                                     SizedBox(width: 6),
                                   ],

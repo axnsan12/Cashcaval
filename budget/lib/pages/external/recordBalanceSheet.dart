@@ -42,11 +42,12 @@ Future<bool> deleteBalancePopup(BuildContext context, ExternalBalance balance) a
 }
 
 // Opens Record Balance for a new reading, or for `reading`, a balance that the user entered, to change its
-// value or time or to delete it.
+// value or time or to delete it. With `day`, a new one starts at the end of that day.
 Future<void> openRecordBalanceSheet(
   BuildContext context,
   ExternalAccount account, {
   ExternalBalance? reading,
+  DateTime? day,
 }) async {
   ExternalAccount current =
       await database.externalAccountsDao.getAccount(account.externalAccountPk) ?? account;
@@ -58,7 +59,7 @@ Future<void> openRecordBalanceSheet(
     context,
     fullSnap: true,
     popupWithKeyboard: reading == null,
-    RecordBalanceSheet(data: data, reading: reading),
+    RecordBalanceSheet(data: data, reading: reading, day: day),
   );
   // The user went on to a clean slate.
   if (result is BalanceRowInput) await saveCleanSlate(current, result);
@@ -70,9 +71,11 @@ Future<void> openRecordBalanceSheet(
 // pops the clean slate to save. A value further from Cashcaval than the offset, or with the wrong sign for the setting,
 // asks whether the app showed available credit.
 class RecordBalanceSheet extends StatefulWidget {
-  const RecordBalanceSheet({required this.data, this.reading, super.key});
+  const RecordBalanceSheet({required this.data, this.reading, this.day, super.key});
 
   final BalanceCheckData data;
+  // The day that a new reading starts with. Null for now.
+  final DateTime? day;
   // The balance to change. Null for a new reading. One that was a clean slate may be of another type, which it
   // keeps: the bank's own amount for the end of a day, and not what the app shows.
   final ExternalBalance? reading;
@@ -89,7 +92,12 @@ class _RecordBalanceSheetState extends State<RecordBalanceSheet> with BalanceFor
   @override
   void initState() {
     super.initState();
-    startForm(widget.data);
+    startForm(
+      widget.data,
+      input: widget.day == null
+          ? null
+          : BalanceFormInput(text: "", time: slateTimeOn(widget.day!), asShown: false),
+    );
     if (widget.reading case ExternalBalance reading) {
       amount.text = reading.amount.toStringAsFixed(decimals);
       time = reading.referenceDate;
