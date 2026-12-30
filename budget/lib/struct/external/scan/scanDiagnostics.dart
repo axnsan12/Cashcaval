@@ -7,6 +7,7 @@ import 'package:budget/struct/external/scan/scanRows.dart';
 import 'package:budget/struct/external/scan/scanSession.dart';
 import 'package:budget/struct/external/scan/scanSnapshot.dart';
 import 'package:budget/struct/external/scan/snapshotAligner.dart';
+import 'package:budget/struct/storage/errorForLog.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -407,7 +408,7 @@ class ScanDiagnosticsStore {
         await _prune();
       });
     } catch (e) {
-      debugPrint("Scan diagnostics: $e");
+      debugPrint("Scan diagnostics: ${errorForLog(e)}");
     }
   }
 
@@ -464,7 +465,7 @@ class ScanDiagnosticsStore {
         }
       });
     } catch (e) {
-      debugPrint("Scan diagnostics: $e");
+      debugPrint("Scan diagnostics: ${errorForLog(e)}");
     }
   }
 
@@ -621,6 +622,6 @@ Future<void> cleanUpScanRecordings() async {
   try {
     await (await openScanDiagnosticsStore()).prune();
   } catch (e) {
-    debugPrint("Scan diagnostics: $e");
+    debugPrint("Scan diagnostics: ${errorForLog(e)}");
   }
 }

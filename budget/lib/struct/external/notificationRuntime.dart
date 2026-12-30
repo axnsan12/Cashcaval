@@ -19,6 +19,7 @@ import 'package:budget/struct/external/notificationFailures.dart';
 import 'package:budget/struct/external/notificationSource.dart';
 import 'package:budget/struct/notificationsGlobal.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/storage/errorForLog.dart';
 import 'package:budget/struct/storage/storageConnection.dart' show loadStorageConnection;
 import 'package:budget/struct/syncClient.dart' show noteUnsentChanges;
 import 'package:drift/drift.dart' show TableUpdateQuery;
@@ -104,7 +105,7 @@ class _NotificationRuntime with WidgetsBindingObserver {
         );
       } while (_again);
     } catch (e, stack) {
-      print("Draining notifications failed: $e\n$stack");
+      print("Draining notifications failed: ${errorForLog(e)}\n$stack");
     } finally {
       _running = null;
     }

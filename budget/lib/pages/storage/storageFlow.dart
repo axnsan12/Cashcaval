@@ -7,6 +7,7 @@ import 'package:budget/pages/storage/copyToStorage.dart';
 import 'package:budget/pages/storage/webDavPage.dart';
 import 'package:budget/struct/files/fileUploads.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/storage/errorForLog.dart';
 import 'package:budget/struct/storage/localNetwork.dart';
 import 'package:budget/struct/storage/storageConnection.dart';
 import 'package:budget/struct/syncClient.dart';
@@ -98,7 +99,7 @@ Future<void> syncNewStorage(BuildContext context) async {
     loadingIndeterminateKey.currentState?.setVisibility(true);
     await createBackupInBackground(liveContext(context));
   } catch (e) {
-    print("Error syncing with the new storage: " + e.toString());
+    print("Error syncing with the new storage: " + errorForLog(e));
   } finally {
     loadingIndeterminateKey.currentState?.setVisibility(false);
   }

@@ -40,6 +40,7 @@ import 'package:budget/widgets/radioItems.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/pages/activityPage.dart';
+import 'package:budget/struct/storage/errorForLog.dart';
 
 /// Returns the stored settings with the layouts that new defaults changed: the
 /// home page sections and the More page entries. Each part leaves a layout
@@ -234,14 +235,14 @@ Future<bool> initializeSettings() async {
     });
   } catch (e) {
     print("There was an error restoring globalCollapsedFutureID preference: " +
-        e.toString());
+        errorForLog(e));
   }
 
   try {
     loadRecentlyDeletedTransactions();
   } catch (e) {
     print("There was an error loading recently deleted transactions map: " +
-        e.toString());
+        errorForLog(e));
   }
 
   return true;
@@ -270,10 +271,7 @@ Future<bool> updateSettings(
   if (updateGlobalState == true) {
     // Only refresh global state if the value is different
     if (isChanged || forceGlobalStateUpdate) {
-      print("Rebuilt Main Request from: " +
-          setting.toString() +
-          " : " +
-          value.toString());
+      print("Rebuilt Main Request from: " + setting.toString());
       appStateKey.currentState?.refreshAppState();
     }
   } else {
@@ -341,7 +339,7 @@ Future<Map<String, dynamic>> getUserSettings() async {
     });
     return userSettingsJSON;
   } catch (e) {
-    print("There was an error, settings corrupted: " + e.toString());
+    print("There was an error, settings corrupted: " + errorForLog(e));
     await sharedPreferences.setString(
         'userSettings', json.encode(userPreferencesDefault));
     return userPreferencesDefault;

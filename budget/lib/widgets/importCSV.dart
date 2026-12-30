@@ -45,6 +45,7 @@ import 'package:budget/struct/csvRenameRules.dart';
 import 'package:budget/struct/renameRules.dart' show RenameRule;
 import 'package:budget/widgets/importCSVRenameRules.dart';
 import 'package:budget/widgets/importCSVNoteLabels.dart';
+import 'package:budget/struct/storage/errorForLog.dart';
 
 /// The answers of the popup shown before a CSV import.
 enum CsvImportBackupChoice { cancel, proceed, backUpFirst }
@@ -138,7 +139,7 @@ class _ImportCSVState extends State<ImportCSV> {
         throw "no-file-selected".tr();
       }
     }, onError: (e) {
-      print("Error opening CSV: " + e.toString());
+      print("Error opening CSV: " + errorForLog(e));
       openPopup(
         context,
         title: "csv-error".tr(),

@@ -138,6 +138,7 @@ import 'package:budget/widgets/iconButtonScaled.dart';
 import 'package:budget/struct/linkHighlighter.dart';
 import 'package:budget/widgets/listItem.dart';
 import 'package:budget/widgets/outlinedButtonStacked.dart';
+import 'package:budget/struct/storage/errorForLog.dart';
 
 //TODO
 //only show the tags that correspond to selected category
@@ -908,8 +909,6 @@ class _AddTransactionPageState extends State<AddTransactionPage>
           await writeInOneStep(createdTransaction, otherSide: otherSideToUpdate);
 
       if (transactionJustAdded != null) {
-        print("Transaction just added:");
-        print(transactionJustAdded);
         lastSaved = transactionJustAdded;
         await afterTargetSaved(transactionJustAdded);
         bool photosAttached =
@@ -4394,8 +4393,6 @@ Future<bool> addAssociatedTitles(
         return false;
       }
 
-      print("Found associated title: " + foundTitle.toString());
-
       if (foundTitle != null &&
           (foundTitle.category.categoryPk == selectedCategory.categoryPk ||
               foundTitle.category.mainCategoryPk ==
@@ -4432,7 +4429,7 @@ Future<bool> addAssociatedTitles(
         );
       }
     } catch (e) {
-      print("Error adding associated title: " + e.toString());
+      print("Error adding associated title: " + errorForLog(e));
     }
   }
   return true;

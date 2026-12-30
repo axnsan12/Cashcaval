@@ -7,6 +7,7 @@ import 'package:budget/struct/external/reconcile.dart' show BalanceCheckData, Ba
 import 'package:budget/struct/external/recordedReads.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/external/statementFiles.dart' show lastStatementExtension;
+import 'package:budget/struct/storage/errorForLog.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, listEquals, visibleForTesting;
 
@@ -466,7 +467,7 @@ class ReviewStore {
       }
       return true;
     } catch (error, trace) {
-      print("Review queue failed to load: " + error.toString());
+      print("Review queue failed to load: " + errorForLog(error));
       // The changes that the job was about are still to be looked at.
       _doubtAll();
       for (_Question q in job.asked) {

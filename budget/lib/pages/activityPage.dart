@@ -24,6 +24,7 @@ import 'package:budget/widgets/transactionEntry/transactionLabel.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/struct/storage/errorForLog.dart';
 
 List<MapEntry<String, Transaction>> recentlyDeletedTransactions = [];
 
@@ -97,7 +98,6 @@ Future<void> saveRecentlyDeletedTransactions() async {
           })
       .toList();
   String jsonString = jsonEncode(encodedData);
-  print(jsonString);
   await sharedPreferences.setString("recentlyDeletedTransactions", jsonString);
 }
 
@@ -134,7 +134,7 @@ Future<void> loadRecentlyDeletedTransactions() async {
             entry['key'] as String: {for (Object? link in links) link.toString()},
       };
     } catch (e) {
-      print("Error loading recently deleted transactions: " + e.toString());
+      print("Error loading recently deleted transactions: " + errorForLog(e));
     }
   }
 }

@@ -474,7 +474,8 @@ class NotificationStore internal constructor(
             return try {
                 JSONObject(stored)
             } catch (e: JSONException) {
-                Log.w(TAG, "The stored notifications can't be read", e)
+                // The exception quotes the whole text, which holds the notifications.
+                Log.w(TAG, "The stored notifications can't be read")
                 JSONObject()
             }
         }

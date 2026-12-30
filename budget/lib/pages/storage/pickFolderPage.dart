@@ -2,6 +2,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/storage/storageFlow.dart';
 import 'package:budget/struct/driveFolders.dart' show cashcavalDriveFolderName;
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/storage/errorForLog.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
 import 'package:budget/struct/storage/webDavStorage.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
@@ -77,7 +78,7 @@ class _PickFolderPageState extends State<PickFolderPage> {
     } catch (e) {
       // The user has left the page, which ends the connection.
       if (!mounted) return;
-      print("Error listing the folders of a server: " + e.toString());
+      print("Error listing the folders of a server: " + errorForLog(e));
       openSnackbar(SnackbarMessage(
         title: (e is StorageException ? e : const StorageException(StorageProblem.failed)).message,
         icon: appStateSettings["outlinedIcons"] ? Icons.folder_off_outlined : Icons.folder_off_rounded,

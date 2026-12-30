@@ -6,6 +6,7 @@ import 'package:budget/pages/storage/storageFlow.dart';
 import 'package:budget/struct/driveFolders.dart' show cashcavalDriveFolderName;
 import 'package:budget/struct/files/fileUploads.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/storage/errorForLog.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
 import 'package:budget/struct/storage/localNetwork.dart';
 import 'package:budget/struct/storage/storageConnection.dart';
@@ -144,7 +145,7 @@ class _WebDavPageState extends State<WebDavPage> {
       }
       await action(address, textOf(_Field.user), textOf(_Field.password));
     } catch (e) {
-      print("Error connecting to WebDAV: " + e.toString());
+      print("Error connecting to WebDAV: " + errorForLog(e));
       failure = e is StorageException ? e : const StorageException(StorageProblem.failed);
     } finally {
       loadingIndeterminateKey.currentState?.setVisibility(false);

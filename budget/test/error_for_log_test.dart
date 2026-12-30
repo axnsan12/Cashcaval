@@ -1,7 +1,11 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:budget/database/tables.dart';
 import 'package:budget/struct/storage/errorForLog.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
+import 'package:drift/drift.dart' show Variable;
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
@@ -46,6 +50,30 @@ void main() {
     } on http.ClientException catch (e) {
       expect(e.toString(), contains("ING"));
       expectNoNames(errorForLog(e));
+    }
+  });
+
+  test('an error of the database or of a file names no values', () async {
+    FinanceDatabase db = FinanceDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    try {
+      await db.customInsert(
+        "INSERT INTO transactions (transaction_pk, name, amount) VALUES (?, ?, ?)",
+        variables: [Variable("t1"), Variable("ING bill"), Variable(-12.5)],
+      );
+      fail("the table needs more values");
+    } catch (e) {
+      expect(e.toString(), allOf(contains("ING bill"), contains("12.5")));
+      expectNoNames(errorForLog(e));
+      expect(errorForLog(e), allOf(contains("NOT NULL"), contains("INSERT INTO transactions"), isNot(contains("12.5"))));
+    }
+    try {
+      jsonDecode('{"title": "ING bill", }');
+      fail("the text is no JSON");
+    } on FormatException catch (e) {
+      expect(e.toString(), contains("ING bill"));
+      expectNoNames(errorForLog(e));
+      expect(errorForLog(e), startsWith("FormatException: "));
     }
   });
 }

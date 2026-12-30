@@ -1019,7 +1019,6 @@ class _AddBillItemPageState extends State<AddBillItemPage> {
                             }
                           },
                           next: () {
-                            print(multiplierAmount);
                             popRoute(context);
                           },
                           nextLabel: "set-amount".tr(),

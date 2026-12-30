@@ -507,9 +507,7 @@ Future<bool> scheduleUpcomingTransactionsNotification(context) async {
       // which are only meant for calendar/reminder based applications
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
     );
-    print("Notification " +
-        notification.body +
-        " scheduled for " +
+    print("Notification scheduled for " +
         dateTime.toString() +
         " with id " +
         notification.id.toString());

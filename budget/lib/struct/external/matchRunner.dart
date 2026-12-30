@@ -809,7 +809,7 @@ class MatchScheduler {
       await runMatchingForAll(db);
       await afterRun?.call();
     } catch (e) {
-      print("Matching failed: " + e.toString());
+      print("Matching failed: " + errorForLog(e));
     } finally {
       _running = false;
       if (_again) schedule();

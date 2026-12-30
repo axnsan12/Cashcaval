@@ -11,6 +11,7 @@ import 'package:budget/struct/external/enableBanking/ebApp.dart';
 import 'package:budget/struct/external/enableBanking/ebFetch.dart';
 import 'package:budget/struct/external/enableBanking/ebReminders.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/storage/errorForLog.dart';
 import 'package:budget/struct/storage/storageConnection.dart' show loadStorageConnection;
 import 'package:budget/struct/syncClient.dart' show noteUnsentChanges;
 import 'package:flutter/widgets.dart';
@@ -51,7 +52,7 @@ class _BankRuntime with WidgetsBindingObserver {
       if (!await bankFetchDue(db, deviceId: clientID, prefs: sharedPreferences)) return;
       await fetch();
     } catch (e, stack) {
-      print("Bank fetch failed: $e\n$stack");
+      print("Bank fetch failed: ${errorForLog(e)}\n$stack");
     }
   }
 

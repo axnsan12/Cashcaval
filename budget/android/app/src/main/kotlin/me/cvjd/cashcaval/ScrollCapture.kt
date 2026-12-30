@@ -150,7 +150,7 @@ class ScrollCapture(
             override fun success(result: Any?) = done(result)
 
             override fun error(code: String, message: String?, details: Any?) {
-                Log.w(TAG, "$method failed: $code $message")
+                Log.w(TAG, "$method failed: $code")
                 done(null)
             }
 

@@ -135,7 +135,6 @@ class _ObjectivePageContentState extends State<_ObjectivePageContent> {
             await database.createOrUpdateObjective(
               newObjective,
             );
-            print(newObjective);
           },
           selectedImage:
               "assets/categories/" + widget.objective.iconName.toString(),

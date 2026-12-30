@@ -347,11 +347,7 @@ class SearchFilters {
         }
       } catch (e) {
         print(
-          e.toString() +
-              " error loading filter string " +
-              key.toString() +
-              " " +
-              value.toString(),
+          "Error loading filter string " + key.toString() + ": " + e.runtimeType.toString(),
         );
       }
     }

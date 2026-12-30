@@ -1,3 +1,4 @@
+import 'package:budget/struct/storage/errorForLog.dart';
 import 'package:flutter/services.dart';
 
 // Work that Android runs while Cashcaval is closed (docs/features/external-accounts.md §8). A WorkManager
@@ -44,7 +45,7 @@ Future<void> runBackgroundJob(Map<String, BackgroundTask> tasks) async {
     if (run != null) again = await run();
     finished = true;
   } catch (e, stack) {
-    print("Background task failed: $e\n$stack");
+    print("Background task failed: ${errorForLog(e)}\n$stack");
   } finally {
     try {
       await backgroundChannel.invokeMethod<void>("done", {"ok": finished, if (again is bool) "again": again});

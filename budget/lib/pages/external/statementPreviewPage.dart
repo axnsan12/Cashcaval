@@ -41,6 +41,7 @@ import 'package:budget/widgets/openAttachment.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/util/showDatePicker.dart';
+import 'package:budget/struct/storage/errorForLog.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
@@ -269,7 +270,7 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
         fileState = saved == null ? _FileState.idle : _FileState.saved;
       });
     } catch (e) {
-      debugPrint("Keeping the statement file failed: $e");
+      debugPrint("Keeping the statement file failed: ${errorForLog(e)}");
       if (mounted) setState(() => fileState = _FileState.failed);
     }
   }

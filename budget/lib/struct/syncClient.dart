@@ -38,6 +38,7 @@ import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/syncSheet.dart';
 import 'package:budget/widgets/util/debouncer.dart';
 import 'package:budget/widgets/walletEntry.dart';
+import 'package:budget/struct/storage/errorForLog.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -133,7 +134,7 @@ Future<void> _syncChanges() async {
   try {
     await syncData(liveContext(context), quiet: true);
   } catch (e) {
-    print("Error syncing after a change: " + e.toString());
+    print("Error syncing after a change: " + errorForLog(e));
   } finally {
     loadingIndeterminateKey.currentState?.setVisibility(false);
   }
@@ -143,7 +144,7 @@ Future<bool> _hasChangesToSync() async {
   try {
     return await hasUnsentVersions(database, derivedToo: false);
   } catch (e) {
-    print("Error looking for changes to sync: " + e.toString());
+    print("Error looking for changes to sync: " + errorForLog(e));
     return false;
   }
 }
@@ -241,7 +242,7 @@ SyncState loadSyncState() {
     try {
       state = SyncState.fromJson(json.decode(stored));
     } catch (e) {
-      print("Error reading the state of the sync: " + e.toString());
+      print("Error reading the state of the sync: " + errorForLog(e));
     }
   }
   return syncStateNotifier.value = state ?? SyncState();
@@ -332,13 +333,13 @@ Future<bool> removeSyncDevice(BuildContext context, String device, {bool evenUnr
   try {
     return await remove();
   } catch (e) {
-    print("Error removing a device: " + e.toString());
+    print("Error removing a device: " + errorForLog(e));
     // Expired credentials. Google gives new ones once per launch without asking the user.
     if (await renewGoogleCredentialsOncePerLaunch()) {
       try {
         return await remove();
       } catch (e) {
-        print("Error removing a device: " + e.toString());
+        print("Error removing a device: " + errorForLog(e));
       }
     }
     openSnackbar(SnackbarMessage(
@@ -616,7 +617,7 @@ Future<bool> _syncData(
   } catch (e) {
     // The popup with the error takes its place.
     firstSync?.close();
-    print("Syncing error and failed: " + e.toString());
+    print("Syncing error and failed: " + errorForLog(e));
     // Expired credentials go to the caller, which signs in again.
     if ((e is drive.DetailedApiRequestError && e.status == 401) ||
         e is PlatformException) rethrow;

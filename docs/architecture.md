@@ -28,7 +28,10 @@ Paths are relative to `budget/`.
 `lib/main.dart`. Everything runs inside `captureLogs()` (`lib/struct/logging.dart`), a
 `runZonedGuarded` that sends `print` to an in-memory log. The log records `print` lines only when the
 `logging` setting is on. It always records errors that nothing caught, and errors passed to
-`logService.logError`.
+`logService.logError`. A released app writes none of these lines to Android's system log, because a bug
+report of the phone includes it, and an error can quote the user's data. A build for development does, and so
+does the website to the browser's console. A line still names only a key, a count or a kind, and
+`errorForLog` (`lib/struct/storage/errorForLog.dart`) leaves the data out of an error's text.
 
 In 5.4.3:
 

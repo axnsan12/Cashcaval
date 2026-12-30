@@ -152,7 +152,7 @@ class SyncTriggers with WidgetsBindingObserver {
       if (await retryWithNewGoogleToken(() => syncData(liveContext(context), quiet: true))) _lastTry = null;
       await createBackupInBackground(liveContext(context));
     } catch (e) {
-      print("Error syncing after a while: " + e.toString());
+      print("Error syncing after a while: " + errorForLog(e));
     }
   }
 }

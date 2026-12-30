@@ -301,7 +301,7 @@ class _Run {
           await _deleteFiles(device);
         } catch (e) {
           // They do no harm. The next sync tries again.
-          print("Error deleting the files under the former key $device: " + e.toString());
+          print("Error deleting the files under the former key $device: " + errorForLog(e));
         }
       }
       if (removeDevice != null) await _deleteFiles(removeDevice!);
@@ -433,7 +433,7 @@ class _Run {
         _missedFile = true;
         continue;
       } catch (e) {
-        print("Error downloading the sync file $name: " + e.toString());
+        print("Error downloading the sync file $name: " + errorForLog(e));
         _readError ??= e;
         unfinished(file);
         return;
@@ -536,7 +536,7 @@ class _Run {
       try {
         await storage.delete(old.toString());
       } catch (e) {
-        print("Error deleting the sync file $old: " + e.toString());
+        print("Error deleting the sync file $old: " + errorForLog(e));
       }
     }
   }

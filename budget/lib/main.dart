@@ -62,13 +62,15 @@ bool allowDangerousDebugFlags = kDebugMode;
 // The entry point of background jobs (lib/struct/backgroundJobs.dart): Android starts it in an engine
 // without a UI while Cashcaval is closed.
 @pragma('vm:entry-point')
-Future<void> cashcavalBackgroundMain() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  DartPluginRegistrant.ensureInitialized();
-  await runBackgroundJob({
-    backgroundTaskNotifications: drainNotificationsInBackground,
-    backgroundTaskBank: fetchBanksInBackground,
-    backgroundTaskSync: syncInBackground,
+void cashcavalBackgroundMain() {
+  captureLogs(() async {
+    WidgetsFlutterBinding.ensureInitialized();
+    DartPluginRegistrant.ensureInitialized();
+    await runBackgroundJob({
+      backgroundTaskNotifications: drainNotificationsInBackground,
+      backgroundTaskBank: fetchBanksInBackground,
+      backgroundTaskSync: syncInBackground,
+    });
   });
 }
 

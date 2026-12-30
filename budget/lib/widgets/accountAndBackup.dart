@@ -52,6 +52,7 @@ import 'package:budget/struct/storage/storageErrorText.dart';
 import 'package:budget/pages/storage/copyToStorage.dart';
 import 'package:budget/struct/files/fileUploads.dart';
 import 'package:budget/pages/storage/storageFlow.dart';
+import 'package:budget/struct/storage/errorForLog.dart';
 
 Future<bool> checkConnection() async {
   late bool isConnected;
@@ -1248,7 +1249,7 @@ Future<(List<CloudBackup>, bool)> listCloudBackups({bool signInAgain = true}) as
       folderVisible,
     );
   } catch (e) {
-    print("Error listing cloud backups: " + e.toString());
+    print("Error listing cloud backups: " + errorForLog(e));
     bool expired = (e is DetailedApiRequestError && e.status == 401) || e is PlatformException;
     if (!expired || !signInAgain) rethrow;
     await refreshGoogleSignIn();

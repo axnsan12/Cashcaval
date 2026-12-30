@@ -80,6 +80,7 @@ import 'package:googleapis/drive/v3.dart';
 import 'package:provider/provider.dart';
 import 'package:budget/struct/scrollCapture.dart';
 import 'package:budget/widgets/util/tabStreamBuilder.dart';
+import 'package:budget/struct/storage/errorForLog.dart';
 // import 'package:feature_discovery/feature_discovery.dart';
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
@@ -404,7 +405,7 @@ Future<bool> runAllCloudFunctions(BuildContext context,
     loadingIndeterminateKey.currentState?.setVisibility(true);
     exchangeRateUpdates.refresh();
   } catch (e, stackTrace) {
-    print("Error running sync functions on load: " + e.toString());
+    print("Error running sync functions on load: " + errorForLog(e));
     print(stackTrace);
     exchangeRateUpdates.refresh();
     loadingIndeterminateKey.currentState?.setVisibility(false);
@@ -489,7 +490,7 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
         entireAppLoaded &&
         runningCloudFunctions == false) {
       createBackupInBackground(context).catchError((Object error) {
-        print("Error backing up on resume: " + error.toString());
+        print("Error backing up on resume: " + errorForLog(error));
       });
     }
   }

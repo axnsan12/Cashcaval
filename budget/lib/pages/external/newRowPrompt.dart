@@ -27,6 +27,7 @@ import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/pickWithSuggestion.dart';
 import 'package:budget/widgets/tableEntry.dart';
 import 'package:budget/widgets/util/onAppResume.dart' show appLifecycleState;
+import 'package:budget/struct/storage/errorForLog.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
@@ -470,7 +471,7 @@ class NewRowPrompts {
         await Future.delayed(newRowPromptDelay);
       }
     } catch (e) {
-      print("Asking about new bank rows failed: $e");
+      print("Asking about new bank rows failed: ${errorForLog(e)}");
     } finally {
       _sheetFor = null;
       _asking = false;

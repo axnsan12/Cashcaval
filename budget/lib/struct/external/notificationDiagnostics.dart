@@ -5,6 +5,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
 import 'package:budget/struct/external/notificationSource.dart';
 import 'package:budget/struct/external/notificationTemplate.dart';
+import 'package:budget/struct/storage/errorForLog.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -49,7 +50,7 @@ class FileNotificationDiagnostics implements NotificationDiagnostics {
       await file.writeAsString("$line\n", mode: FileMode.append, flush: true);
     } catch (e) {
       // A full disk loses the event, never the drain.
-      debugPrint("Notification diagnostics: $e");
+      debugPrint("Notification diagnostics: ${errorForLog(e)}");
     }
   }
 

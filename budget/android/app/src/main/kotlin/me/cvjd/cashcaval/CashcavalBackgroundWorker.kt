@@ -180,7 +180,8 @@ class CashcavalBackgroundSchedule(context: Context, messenger: BinaryMessenger, 
             }
 
             override fun error(code: String, message: String?, details: Any?) {
-                Log.w(TAG, "$task failed in the UI: $message")
+                // The message is the text of a Dart error, which can quote the user's data.
+                Log.w(TAG, "$task failed in the UI: $code")
                 done.complete(null)
             }
 

@@ -9,6 +9,7 @@ import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/util/saveFile.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 LogService logService = LogService();
@@ -16,6 +17,14 @@ LogService logService = LogService();
 class LogService {
   static const int maxLogSize = 12500;
   static const int minLogSize = 10000;
+
+  /// Whether what the app prints also goes to the log of the system. A released app keeps it out, because a phone's bug
+  /// report includes that log, and an error can quote the user's data: a failed query names the values it wrote. The
+  /// browser's console stays with the user.
+  bool printsToSystemLog = !kReleaseMode || kIsWeb;
+
+  // Where the lines for the system's log go: the zone around `captureLogs`, which doesn't pass them back here.
+  Zone _outside = Zone.root;
 
   final List<String> _logs = [];
 
@@ -29,10 +38,7 @@ class LogService {
           !filterKeywords.any((keyword) => message.contains(keyword));
       if (shouldLog) _add(message);
     }
-
-    Zone.root.run(() {
-      print(message);
-    });
+    _printOutside(message);
   }
 
   // Records an error that nothing else shows. The log keeps errors also while Debug Logging is off, so one
@@ -40,9 +46,11 @@ class LogService {
   void logError(Object error, StackTrace? stackTrace) {
     String message = "Error: $error" + (stackTrace == null ? "" : "\n$stackTrace");
     _add(message);
-    Zone.root.run(() {
-      print(message);
-    });
+    _printOutside(message);
+  }
+
+  void _printOutside(String message) {
+    if (printsToSystemLog) _outside.print(message);
   }
 
   void _add(String message) {
@@ -59,7 +67,10 @@ class LogService {
   List<String> getLogs() => _logs;
 }
 
+/// Runs [body] with its printed lines and uncaught errors going to [logService]. Each entry point of the app runs in it,
+/// because lines printed outside go to the system's log.
 captureLogs(Function body) {
+  logService._outside = Zone.current;
   runZonedGuarded(
     () async {
       await body();
