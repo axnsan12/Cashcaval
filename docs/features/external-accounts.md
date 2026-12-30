@@ -256,10 +256,10 @@ system dialogs, which hold only text, go without the circle.
   "Notification Transactions" entry in `pages/settingsPage.dart`. Without an account, the page says what a shadow
   account is and that it doesn't need access to the bank, and names the ways to fill one in the order of EA-03. The
   bank connection adds "needs bank access".
-- **Settings search**: the name of any source, and "notification transactions" as Cashew calls them, find the button
-  to add one. That is Add Source of each external account, which opens the account's page with EA-06 on top. Add
-  Shadow Account comes after them, while a Cashcaval account has none yet, and starts §5.2 on the Shadow Accounts
-  page.
+- **Search on the More page and in the settings**: the name of any source, and "notification transactions" as Cashew
+  calls them, find the button to add one. That is Add Source of each external account,
+  which opens the account's page with EA-06 on top. Add Shadow Account comes after them, while a Cashcaval account has
+  none yet, and starts §5.2 on the Shadow Accounts page.
 - **Transaction page**: a box "Linked to Northbank card · Bank · Notif" (EA-30).
 - **Android notifications**: new transactions with Add and Edit actions, for the payments that Cashcaval
   asks about (EA-17), renewal reminders, sources that stopped working.

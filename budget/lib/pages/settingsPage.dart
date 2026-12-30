@@ -57,6 +57,7 @@ class MoreActionsPage extends StatefulWidget {
 
 class MoreActionsPageState extends State<MoreActionsPage> {
   GlobalKey<PageFrameworkState> pageState = GlobalKey();
+  final GlobalKey<SettingsSearchState> searchState = GlobalKey();
   bool editing = false;
 
   Future<void> resetPage() async {
@@ -89,7 +90,9 @@ class MoreActionsPageState extends State<MoreActionsPage> {
     setState(() {});
   }
 
+  /// Shows the start of the page: scrolls up and leaves the search.
   void scrollToTop() {
+    searchState.currentState?.clear();
     pageState.currentState?.scrollToTop();
   }
 
@@ -141,16 +144,18 @@ class MoreActionsPageState extends State<MoreActionsPage> {
               onReset: resetPage,
             )
           else
-            MorePages()
+            MorePages(searchKey: searchState)
         ],
       );
     });
   }
 }
 
-/// Shows the More page's entries in the user's order, without the hidden ones.
+/// Shows the More page's entries in the user's order, without the hidden ones,
+/// under a search of all of them and of the settings.
 class MorePages extends StatelessWidget {
-  const MorePages({super.key});
+  const MorePages({this.searchKey, super.key});
+  final GlobalKey<SettingsSearchState>? searchKey;
 
   @override
   Widget build(BuildContext context) {
@@ -163,20 +168,24 @@ class MorePages extends StatelessWidget {
             isMorePageEntryShown(appStateSettings, key))
           key
     ];
-    return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
-      child: Column(
-        children: [
-          for (List<String> row in layoutMoreEntries(shown))
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (String key in row)
-                  Expanded(child: morePageEntryTile(context, key)),
-              ],
-            ),
-          if (hasSideNavigation) SettingsPageContent(),
-        ],
+    return SettingsSearch(
+      key: searchKey,
+      onMorePage: true,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
+        child: Column(
+          children: [
+            for (List<String> row in layoutMoreEntries(shown))
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (String key in row)
+                    Expanded(child: morePageEntryTile(context, key)),
+                ],
+              ),
+            if (hasSideNavigation) SettingsRootCards(),
+          ],
+        ),
       ),
     );
   }
@@ -401,23 +410,29 @@ class SettingsPageFrameworkState extends State<SettingsPageFramework> {
   }
 }
 
-/// Shows the settings sections as one card of rows, then the tools, under a
-/// search of all settings.
+/// Shows the settings root under a search of all settings.
 class SettingsPageContent extends StatelessWidget {
   const SettingsPageContent({super.key});
 
   @override
+  Widget build(BuildContext context) =>
+      SettingsSearch(child: SettingsRootCards());
+}
+
+/// Shows the settings sections as one card of rows, then the tools.
+class SettingsRootCards extends StatelessWidget {
+  const SettingsRootCards({super.key});
+
+  @override
   Widget build(BuildContext context) {
-    return SettingsSearch(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.start,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SettingsCard(children: settingsSectionRows(context)),
-          SettingsHeader(title: "tools-and-extras".tr()),
-          SettingsCard(children: toolsAndExtrasRows(context)),
-        ],
-      ),
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SettingsCard(children: settingsSectionRows(context)),
+        SettingsHeader(title: "tools-and-extras".tr()),
+        SettingsCard(children: toolsAndExtrasRows(context)),
+      ],
     );
   }
 }

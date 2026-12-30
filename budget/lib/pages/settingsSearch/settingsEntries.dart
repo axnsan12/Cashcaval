@@ -24,6 +24,7 @@ import 'package:budget/pages/categoryRequestsPage.dart';
 import 'package:budget/pages/aiProviderPage.dart';
 import 'package:budget/pages/aiSettingsPage.dart';
 import 'package:budget/pages/homePage/homePageWalletSwitcher.dart';
+import 'package:budget/pages/morePageTiles.dart';
 import 'package:budget/pages/notificationsPage.dart';
 import 'package:budget/pages/pinnedTransactionsPage.dart';
 import 'package:budget/pages/renameRules/itemRenameRulesPage.dart';
@@ -39,6 +40,7 @@ import 'package:budget/struct/ai/aiPrompts.dart';
 import 'package:budget/struct/ai/aiProvider.dart';
 import 'package:budget/struct/ai/aiSettings.dart' show AiFeature;
 import 'package:budget/struct/languageMap.dart';
+import 'package:budget/struct/morePageEntries.dart' show defaultMorePageOrder;
 import 'package:budget/struct/navBarIconsData.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/storage/storageConnection.dart';
@@ -66,6 +68,7 @@ class SettingsEntry {
     this.isShown,
     this.settings = const [],
     this.isRepeat = false,
+    this.isMorePageTile = false,
   });
 
   /// A setting that also has an entry on another page. The search finds only
@@ -98,6 +101,10 @@ class SettingsEntry {
   final List<SettingsEntry> settings;
   final bool isRepeat;
 
+  /// Whether [morePageTiles] has an entry that opens the same. The search on the
+  /// More page finds only that one.
+  final bool isMorePageTile;
+
   String get title => name ?? titleKey.tr(namedArgs: titleArgs);
 
   String? get header => headerKey?.tr();
@@ -129,6 +136,7 @@ class SettingsPageEntry extends SettingsEntry {
     super.words,
     super.isShown,
     super.settings,
+    super.isMorePageTile,
     this.onOpen,
     this.onClosed,
   });
@@ -164,6 +172,20 @@ class SettingsActionEntry extends SettingsPageEntry {
     super.words,
     super.isShown,
   });
+}
+
+/// A tile of the More page that opens a sheet or a website.
+class SettingsTileEntry extends SettingsEntry {
+  const SettingsTileEntry(
+    super.titleKey, {
+    required this.icon,
+    required this.onTap,
+    super.description,
+    super.words,
+  });
+
+  final IconData Function() icon;
+  final void Function(BuildContext context) onTap;
 }
 
 IconData _icon(IconData outlined, IconData rounded) =>
@@ -313,6 +335,61 @@ List<SettingsPageEntry> settingsTools({
       ),
     ];
 
+/// The tiles of the More page that open a page of the settings below. The search
+/// finds them there, with the settings that they hold.
+const Set<String> _tilesInSettings = {
+  "morePageAboutApp",
+  "morePageGoogleAccountLogin",
+  "morePageNotifications",
+  "morePageActivityLog",
+  "morePageExternalAccounts",
+  "morePageBillSplitter",
+};
+
+/// Other words for the tiles of the More page.
+const Map<String, String> _tileWords = {
+  "morePageAllSpending": "search-words-all-spending",
+  "morePageFeedback": "search-words-feedback",
+  "morePageFAQ": "search-words-faq",
+  "morePageSubscriptions": "search-words-subscriptions",
+  "morePageScheduledTransactions": "search-words-scheduled",
+  "morePageGoals": "search-words-goals",
+  "morePageLoans": "search-words-loans",
+  "morePageAccountDetails": "search-words-accounts",
+  "morePageTransactionSearch": "search-words-transaction-search",
+  "morePageTags": "search-words-tags",
+};
+
+/// Returns the More page's tiles that are not settings, in their default order.
+/// The tiles that the user hid are among them, and the ones that the sidebar
+/// takes the place of.
+List<SettingsEntry> morePageTiles() => [
+      for (String key in defaultMorePageOrder)
+        // Transactions has no tile.
+        if (key != "morePageTransactions" && !_tilesInSettings.contains(key))
+          if (morePageEntryPage(key) == null)
+            SettingsTileEntry(
+              morePageEntryTitleKey(key),
+              description: key == "morePageEditDeleteAndReorderData"
+                  ? "edit-data-description"
+                  : null,
+              words: _tileWords[key],
+              icon: () => morePageEntryIcon(key),
+              onTap: (context) => openMorePageEntry(context, key),
+            )
+          else
+            SettingsPageEntry(
+              morePageEntryTitleKey(key),
+              words: _tileWords[key],
+              icon: () => morePageEntryIcon(key),
+              page: () => morePageEntryPage(key)!,
+              // With side navigation, the settings are on the More page.
+              isShown: key == "morePageSettings"
+                  ? (context) => getIsFullScreen(context) == false
+                  : null,
+            ),
+    ];
+
 /// Returns the settings that only the ⋮ menus of other pages have.
 List<SettingsPageEntry> settingsOfOtherPages() => [
       SettingsSheetEntry(
@@ -422,6 +499,7 @@ List<SettingsEntry> _general() => [
         "accounts",
         words: "search-words-accounts",
         page: () => EditWalletsPage(),
+        isMorePageTile: true,
       ),
       SettingsPageEntry("categories", page: () => EditCategoriesPage()),
       SettingsPageEntry(
@@ -429,7 +507,13 @@ List<SettingsEntry> _general() => [
         words: "search-words-titles",
         page: () => EditAssociatedTitlesPage(),
       ),
-      SettingsPageEntry("budgets", page: () => EditBudgetPage()),
+      SettingsPageEntry(
+        "budgets",
+        page: () => EditBudgetPage(),
+        // The tile can open the list of budgets instead.
+        isMorePageTile:
+            morePageEntryPage("morePageBudgetDetails") is EditBudgetPage,
+      ),
       SettingsPageEntry(
         "goals",
         page: () => EditObjectivesPage(objectiveType: ObjectiveType.goal),
@@ -953,8 +1037,12 @@ List<SettingsEntry> _gemini() => [
 
 List<SettingsEntry> _about() => [
       SettingsEntry("app-is-open-source", titleArgs: {"app": globalAppName}),
-      const SettingsEntry("guide-and-faq"),
-      const SettingsEntry("feedback", words: "search-words-feedback"),
+      const SettingsEntry("guide-and-faq", isMorePageTile: true),
+      const SettingsEntry(
+        "feedback",
+        words: "search-words-feedback",
+        isMorePageTile: true,
+      ),
       const SettingsEntry("changelog", words: "search-words-changelog"),
       const SettingsEntry("view-app-intro"),
       const SettingsEntry("privacy-policy"),

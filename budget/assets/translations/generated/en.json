@@ -4195,5 +4195,17 @@
   "notification-unplaced-one": "1 payment without an account",
   "notification-unplaced-choose": "Choose an Account",
   "changelog-notification-templates": "Notification Templates",
-  "changelog-notification-templates-description": "One app can fill several accounts, by card or currency. Templates have a list of their own, and read amounts such as RON12.50."
+  "changelog-notification-templates-description": "One app can fill several accounts, by card or currency. Templates have a list of their own, and read amounts such as RON12.50.",
+  "search-pages-and-settings": "Search pages and settings",
+  "no-pages-or-settings-found": "No pages or settings found.",
+  "search-words-all-spending": "statistics, reports, charts, spending",
+  "search-words-faq": "help, guides, questions",
+  "search-words-subscriptions": "recurring, monthly, bills",
+  "search-words-scheduled": "upcoming, overdue, due, bills",
+  "search-words-goals": "savings, target",
+  "search-words-loans": "debts, lent, borrowed, owed",
+  "search-words-transaction-search": "find transactions, filter",
+  "search-words-tags": "labels, hashtags",
+  "changelog-search-more": "Search on the More Page",
+  "changelog-search-more-description": "Find any page or setting from the top of the More page, also the tiles that you hid."
 }

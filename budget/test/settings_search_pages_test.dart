@@ -1,6 +1,7 @@
 import 'package:budget/database/tables.dart' show AllWallets, ExternalAccount;
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/addSourceSheet.dart';
+import 'package:budget/pages/external/externalAccountCards.dart' show ExternalOutlinedRow;
 import 'package:budget/pages/external/externalAccountPage.dart';
 import 'package:budget/pages/external/externalAccountsPage.dart';
 import 'package:budget/pages/external/linkExternalAccountSheet.dart';
@@ -10,6 +11,7 @@ import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart' show appStateSettings;
 import 'package:budget/widgets/accountAndBackup.dart';
+import 'package:budget/widgets/balanceNumbersCard.dart';
 import 'package:budget/widgets/noResults.dart';
 import 'package:budget/widgets/notificationsSettings.dart';
 import 'package:budget/widgets/settingHighlight.dart';
@@ -23,6 +25,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/memory_secret_store.dart';
 import 'helpers/external_pages_harness.dart';
+import 'helpers/settings_search.dart';
 import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
 
@@ -46,24 +49,6 @@ Future<void> openSettings(
     allWallets: allWallets,
   );
 }
-
-Future<void> search(WidgetTester tester, String query) async {
-  await tester.enterText(find.byType(TextFormField), query);
-  await settle(tester);
-}
-
-/// The titles of the results, with the place of each.
-List<(String, String)> results(WidgetTester tester) => [
-  for (SettingsSearchResultRow row
-      in tester.widgetList<SettingsSearchResultRow>(
-        find.byType(SettingsSearchResultRow),
-      ))
-    (row.result.title, row.result.place),
-];
-
-List<String> titles(WidgetTester tester) => [
-  for ((String, String) result in results(tester)) result.$1,
-];
 
 final Finder highlight = find.byKey(const ValueKey("setting-highlight"));
 

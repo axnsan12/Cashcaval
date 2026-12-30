@@ -65,52 +65,56 @@ bool isMorePageEntryAvailable(BuildContext context, String key) {
   return true;
 }
 
-String morePageEntryLabel(String key) {
+String morePageEntryLabel(String key) =>
+    morePageEntryTitleKey(key).tr(namedArgs: {"app": globalAppName});
+
+/// Returns the translation key of the title of the entry [key].
+String morePageEntryTitleKey(String key) {
   switch (key) {
     case "morePageSettings":
-      return navBarIconsData["settings"]!.labelLong.tr();
+      return navBarIconsData["settings"]!.labelLong;
     case "morePageAllSpending":
-      return navBarIconsData["allSpending"]!.labelLong.tr();
+      return navBarIconsData["allSpending"]!.labelLong;
     case "morePageAboutApp":
-      return "about-app".tr(namedArgs: {"app": globalAppName});
+      return "about-app";
     case "morePageFeedback":
-      return "feedback".tr();
+      return "feedback";
     case "morePageFAQ":
-      return "faq".tr();
+      return "faq";
     case "morePageGoogleAccountLogin":
-      return "sync-and-backup".tr();
+      return "sync-and-backup";
     case "morePageNotifications":
-      return navBarIconsData["notifications"]!.label.tr();
+      return navBarIconsData["notifications"]!.label;
     case "morePageCalendar":
-      return "calendar".tr();
+      return "calendar";
     case "morePageActivityLog":
-      return "activity-log".tr();
+      return "activity-log";
     case "morePageSubscriptions":
-      return navBarIconsData["subscriptions"]!.label.tr();
+      return navBarIconsData["subscriptions"]!.label;
     case "morePageScheduledTransactions":
-      return navBarIconsData["scheduled"]!.label.tr();
+      return navBarIconsData["scheduled"]!.label;
     case "morePageGoals":
-      return navBarIconsData["goals"]!.label.tr();
+      return navBarIconsData["goals"]!.label;
     case "morePageLoans":
-      return navBarIconsData["loans"]!.label.tr();
+      return navBarIconsData["loans"]!.label;
     case "morePageAccountDetails":
-      return navBarIconsData["accountDetails"]!.label.tr();
+      return navBarIconsData["accountDetails"]!.label;
     case "morePageBudgetDetails":
-      return navBarIconsData["budgetDetails"]!.label.tr();
+      return navBarIconsData["budgetDetails"]!.label;
     case "morePageTransactions":
-      return navBarIconsData["transactions"]!.label.tr();
+      return navBarIconsData["transactions"]!.label;
     case "morePageTransactionSearch":
-      return "search".tr();
+      return "search";
     case "morePageExternalAccounts":
-      return "external-accounts".tr();
+      return "external-accounts";
     case "morePageBillSplitter":
-      return "bill-splitter".tr();
+      return "bill-splitter";
     case "morePageEditDeleteAndReorderData":
-      return "edit-data".tr();
+      return "edit-data";
     case "morePageTags":
-      return "tags".tr();
+      return "tags";
     case "morePagePeople":
-      return "people".tr();
+      return "people";
   }
   return key;
 }
@@ -331,19 +335,7 @@ Widget morePageEntryTile(BuildContext context, String key) {
   return Padding(
     padding: EdgeInsetsDirectional.symmetric(vertical: 5, horizontal: 4),
     child: SettingsContainer(
-      onTap: () {
-        switch (key) {
-          case "morePageFeedback":
-            openBottomSheet(context, RatingPopup(), fullSnap: true);
-            break;
-          case "morePageFAQ":
-            openUrl("https://cashcaval.cvjd.me/faq.html");
-            break;
-          case "morePageEditDeleteAndReorderData":
-            openEditDataSheet(context);
-            break;
-        }
-      },
+      onTap: () => openMorePageEntry(context, key),
       title: morePageEntryLabel(key),
       icon: morePageEntryIcon(key),
       description: description,
@@ -351,4 +343,19 @@ Widget morePageEntryTile(BuildContext context, String key) {
       isWideOutlined: wide,
     ),
   );
+}
+
+/// Opens an entry of the More page that has no page ([morePageEntryPage]).
+void openMorePageEntry(BuildContext context, String key) {
+  switch (key) {
+    case "morePageFeedback":
+      openBottomSheet(context, RatingPopup(), fullSnap: true);
+      break;
+    case "morePageFAQ":
+      openUrl("https://cashcaval.cvjd.me/faq.html");
+      break;
+    case "morePageEditDeleteAndReorderData":
+      openEditDataSheet(context);
+      break;
+  }
 }

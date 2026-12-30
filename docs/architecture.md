@@ -122,9 +122,9 @@ Work after the first frame happens in `PageNavigationFrameworkState.initState`
   (`lib/struct/secureSecrets.dart`). Custom currencies, custom rates and pinned transactions live in
   synced tables, with a copy in the settings map for code that reads them synchronously
   (`lib/struct/settingsTables.dart`).
-- The search on the Settings page finds the settings listed in `lib/pages/settingsSearch/settingsEntries.dart`:
-  the section pages, the tools, the pages and pop-ups below them, and the ⋮ menus of the Transactions and
-  Calendar pages. The settings root builds its own rows from the same list. Every other new or removed row of
+- The search on the Settings page and on the More page finds the settings listed in
+  `lib/pages/settingsSearch/settingsEntries.dart`: the section pages, the tools, the pages and pop-ups below
+  them, and the ⋮ menus of the Transactions and Calendar pages. The settings root builds its own rows from the same list. Every other new or removed row of
   a settings page or pop-up needs a change of the list too, with the condition that hides the row.
   `test/settings_index_test.dart` opens the pages and pop-ups in several states of the app and fails when the
   two differ.
@@ -133,6 +133,10 @@ Work after the first frame happens in `PageNavigationFrameworkState.initState`
   built from another widget needs a `SettingHighlightTarget` around it.
 - A `SettingsActionEntry` is a button of a page, such as Add Source of a shadow account. Its result opens the page,
   which presses the button by itself.
+- On the More page the search also finds the tiles (`morePageTiles` in the same file), hidden ones too. A tile that
+  opens a page of the settings is found there. An entry with `isMorePageTile` opens the same as a tile, and the More page
+  finds only the tile. `test/more_page_search_test.dart` looks for every tile by its name. With side navigation the More
+  page holds the settings as well, under one field for both.
 
 ### Lists that grow with the user's data
 
@@ -191,8 +195,8 @@ more than the usual limits gets its own `ScreenLimits`, with the reason.
   closes the top route. The pages that save transactions take no taps while they save
   (`lib/widgets/util/savesOnce.dart`).
 - In Cashcaval the More page can be reordered and its entries hidden (`morePageOrder`,
-  `lib/struct/morePageEntries.dart`), a left-handed mode moves the add button and the bars
-  (`leftHandedFAB`, `leftHandedNavbar`, `leftHandedTabBar`), and Android can show a floating tab bar.
+  `lib/struct/morePageEntries.dart`). A left-handed mode moves the add button and the bars (`leftHandedFAB`, `leftHandedNavbar`, `leftHandedTabBar`),
+  and Android can show a floating tab bar.
 
 ### App links and automation entry points
 
@@ -228,7 +232,7 @@ serves the same links under `/app/`.
 | `lib/struct/ai/` | The clients of Gemini and OpenRouter, requests, retries, settings and prompts (the built-in system prompts and the user's own), used only on request with the user's own key, and by the category suggestions once they are turned on |
 | `lib/struct/diagnostics/` | The encrypted files a user can send to the developers ([diagnostics.md](diagnostics.md)) |
 | `lib/widgets/` | Reusable UI: page/popup frameworks, transaction rows, CSV and DB import/export, Export to Cashew, account and backup UI, app links, widget launch, notification settings, rating popup |
-| `lib/pages/` | Screens (below); `pages/external/` and `pages/renameRules/` hold the external-account and rename-rule screens, `pages/settingsSearch/` the search in the settings |
+| `lib/pages/` | Screens (below); `pages/external/` and `pages/renameRules/` hold the external-account and rename-rule screens, `pages/settingsSearch/` the search on the More page and in the settings |
 | `lib/modified/` | Forked Flutter widgets |
 | `packages/` | Vendored and modified `sliding_sheet-0.5.2`, `implicitly_animated_reorderable_list-0.4.2` |
 | `assets/` | Category icons, fonts, translations (`translations.csv` plus generated JSON), static currency/language JSON |
@@ -245,8 +249,8 @@ SQLite's `LIKE` and `NOCASE` know only the letters A to Z. `constructDb` registe
 connection. A test that searches a database of its own passes `setup: registerSearchFunctions` to its
 `NativeDatabase`.
 
-The search on the Settings page (§3) folds texts with `foldForSearch` too, but it compares them word by word:
-the typed words match in any order, and punctuation only separates words (`lib/struct/settingsSearch.dart`).
+The search on the More page and in the settings (§3) folds texts with `foldForSearch` too, but it compares them word by
+word: the typed words match in any order, and punctuation only separates words (`lib/struct/settingsSearch.dart`).
 
 `foldForSearch` folds the letters that Unicode writes as a base letter with marks, in the Latin, Greek and
 Cyrillic alphabets, and a few more such as `ß`. It builds on `foldDiacritics` (`lib/struct/merchantNames.dart`),

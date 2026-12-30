@@ -47,14 +47,17 @@ Color settingsCardColor(BuildContext context) {
 
 /// Groups settings rows on a rounded card, with a thin line between rows.
 class SettingsCard extends StatelessWidget {
-  const SettingsCard({required this.children, super.key});
+  const SettingsCard({required this.children, this.margin = 13, super.key});
   final List<Widget> children;
+
+  /// The space at the left and the right of the card.
+  final double margin;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: 13,
+      padding: EdgeInsetsDirectional.symmetric(
+        horizontal: margin,
         vertical: 5,
       ),
       child: ClipRRect(

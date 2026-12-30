@@ -3470,7 +3470,7 @@
   "changelog-settings-search-description": "Găsește o setare după nume sau după un cuvânt apropiat și deschide pagina în care se află.",
   "search-words-gemini": "AI, inteligență artificială, Google",
   "search-words-bill-splitter": "împarte nota, prieteni, restaurant, bacșiș",
-  "search-words-activity-log": "istoric, șterse, restaurare, anulare, coș",
+  "search-words-activity-log": "jurnalul de activitate, istoric, șterse, restaurare, anulare, coș",
   "search-words-external-accounts": "conturi externe, bancă, open banking, sincronizare, reconciliere",
   "search-words-rename-rules": "reguli de redenumire, magazin, beneficiar, curățare nume",
   "search-words-item-rename-rules": "reguli de redenumire, produs, cumpărături, linie de bon, curățare nume",
@@ -4195,5 +4195,17 @@
   "notification-unplaced-one": "O plată fără cont",
   "notification-unplaced-choose": "Alege un cont",
   "changelog-notification-templates": "Șabloane de notificări",
-  "changelog-notification-templates-description": "O aplicație poate alimenta mai multe conturi, după card sau monedă. Șabloanele au o listă proprie și citesc sume ca RON12.50."
+  "changelog-notification-templates-description": "O aplicație poate alimenta mai multe conturi, după card sau monedă. Șabloanele au o listă proprie și citesc sume ca RON12.50.",
+  "search-pages-and-settings": "Caută pagini și setări",
+  "no-pages-or-settings-found": "Nu s-au găsit pagini sau setări.",
+  "search-words-all-spending": "statistici, rapoarte, grafice, rezumat",
+  "search-words-faq": "întrebări frecvente, ghiduri, FAQ",
+  "search-words-subscriptions": "recurente, lunare, facturi",
+  "search-words-scheduled": "programate, viitoare, restante, scadență, facturi",
+  "search-words-goals": "economii, țintă",
+  "search-words-loans": "datorii, împrumutat, credite",
+  "search-words-transaction-search": "caută tranzacții, filtre",
+  "search-words-tags": "hashtaguri",
+  "changelog-search-more": "Căutare în pagina „Mai mult”",
+  "changelog-search-more-description": "Găsește orice pagină sau setare din partea de sus a paginii „Mai mult”, chiar și pe cele ascunse de tine."
 }
