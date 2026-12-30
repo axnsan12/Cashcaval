@@ -521,14 +521,16 @@ Cashcaval's, so a user who had it grants it again.
    notifications of all apps together, on the device only, and while a setup is in progress (for at
    most 24 hours) also the last 50 of each app. When the bank app is not listed yet: "Make a card
    payment or wait for a notification, then come back."
-3. **Template** (EA-16): pick a sample, then tap words to mark the amount (required), the merchant
-   (required), and optionally the currency, the card or account number, and direction words
-   ("paid", "received", "refund"). Cashcaval runs the template on every other sample from that app and
-   shows ✓ or ✗ with the reason. A "contains" filter keeps out notifications that are not
-   transactions, such as login codes and offers.
-4. **Route**: "Card ••4821 → Northbank card". Several external accounts can share one app, each with
-   its own number. Without a number field, every match goes to this account.
-5. **New transactions**: Add directly, Ask me, or Review later (the account setting of §5.3).
+3. **Template**: the user marks the amount, the merchant and the card in a sample. Cashcaval reads the
+   other samples of the app with it and shows what it read and which account gets it. The account is linked
+   to the template already.
+
+Then the account's Notifications page opens, with the setting for new transactions: Add directly, Ask me, or Review
+later (the account setting of §5.3).
+
+Templates are a feature of their own, in [notification-templates.md](notification-templates.md): how marks become a
+pattern, how one template fills several accounts and one account takes several templates, and the list of all
+templates. Its screen NT-01 is the one that this document calls EA-16.
 
 **New rows** (EA-17, EA-47). What happens to a row that isn't linked depends on the account's setting:
 
@@ -601,15 +603,14 @@ page on it; "Keep All Under Unmatched" keeps every one as a row to review later.
 system notification. When a new setup saves a source that has earlier notifications, the source page
 opens right after it.
 
-**Parse failures** (EA-35). A notification that passes the "contains" filter but yields no amount or
-merchant stays on the device for 30 days, never synced or backed up. The source shows "3 notifications couldn't be
-read. The format may have changed." A tap opens the template editor with those notifications as
-samples.
+**Parse failures** (EA-35). A payment that no template of its app can read stays on the device for 30
+days, never synced or backed up. The source shows "3 notifications couldn't be read. The format may
+have changed." A tap opens the template editor with those notifications as samples.
 
 **Diagnostics.** For tracing duplicate or missing rows, the listener logs every post and removal of
 an allowed app: the keys, ids, tags, post and `when` times, flags, group, channel, the text extras,
 and whether the notification was queued, repeated a queued one, or was skipped as ongoing, a group
-summary or empty. The drain logs, per notification, each template's parse, the sources it routed to,
+summary or empty. The drain logs, per notification, each template's parse, the sources it routed to and why,
 its source reference and outcome; per import, the counts and the stored row each reference now
 holds; and what it did with new rows. Each log keeps between 1 and 2 MB in the app's private files.
 One JSON report joins both logs with the device's notification sources and templates, their rows of
@@ -2100,7 +2101,8 @@ class ExternalSources extends Table {
   BoolColumn get paused => boolean().withDefault(const Constant(false))();
   // Settings without secrets, as JSON:
   // psd2 {"aspsp": "Northbank", "country": "RO"};
-  // notification {"packages": ["…"], "templatePk": "…", "number": "4821"};
+  // notification {"package": "…", "templatePk": "…", "number": "4821"}, the account's first link
+  // (notification-templates.md §5);
   // scan {"package": "…", "templatePk": "…", "readDays": ["2026-12-01/2026-12-14", "2026-12-15T11:30:05.000Z"]}:
   // the days that its scans show in full, and the moment up to which the latest one that saw the top of the list
   // shows its own day (§7.2.3). A templatePk that names no template, such as "" after the user removed it, keeps the
@@ -2673,24 +2675,10 @@ list payments by posting date (§7.7).
 
 #### 7.1.3 Templates
 
-A notification template's `definition`:
-
-```json
-{
-  "type": "marked",
-  "contains": ["Card ••", "paid at"],
-  "pattern": "Card ••(?<number>\\d{4}): (?<amount>[\\d.,]+) (?<currency>[A-Z]{3}) paid at (?<merchant>.+)",
-  "creditWords": ["received", "refund"],
-  "decimalSeparator": "auto",
-  "defaultCategoryFk": "12"
-}
-```
-
-The template builder (EA-16) writes `pattern` from the words the user marked, with the fixed words
-around them as anchors. `"type": "delimiters"` keeps Cashew's fields (§6.7). Amount parsing handles
-`1.234,56`, `1,234.56` and `1234,56`, a sign, and currency codes or symbols. With
-`"decimalSeparator": "auto"`, the decimal separator is the last `.` or `,` that is followed by
-exactly two digits.
+Notification templates are described in [notification-templates.md](notification-templates.md) §2 and §5. A template
+of type `"delimiters"` keeps Cashew's fields (§6.7). Amount parsing handles `1.234,56`, `1,234.56`, `1 234,56` and
+`1234,56`, a sign, and a currency code or symbol on either side. With `"decimalSeparator": "auto"`, the decimal
+separator is the last `.` or `,` that is followed by exactly two digits.
 
 Scan templates hold a regex per field with named groups, number separators,
 sign rules, void statuses, month names, and the view id and class of the list when the generic search
@@ -4281,7 +4269,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA5 The bank box of the transaction page (EA-30) | `bankChoice.dart`, `decisions.dart` (`linkChosen`, `keepAutomaticLinks`); `widgets/externalTransactionChip.dart`, `widgets/linkChip.dart`, `widgets/bankRowPicker.dart`, `widgets/pageBankLinks.dart`, `widgets/bankChoice.dart` | `test/bank_box_test.dart`, `test/external_transaction_chip_test.dart`, `test/link_from_entry_test.dart`, `test/split_links_test.dart` |
 | EA5 The link in transaction lists | `linkState.dart` (`watchLinkedEntries`); `widgets/watchAllWallets.dart`, `widgets/transactionEntry/transactionEntryTag.dart` (`AccountTag`), `widgets/transactionEntry/compositeRows.dart` | `test/linked_icon_test.dart` |
 | EA6 Balance check, offsets and readings | `reconcile.dart`; `widgets/balanceCheckCard.dart`, `shownBalancePage.dart`, `recordBalanceSheet.dart`, `balanceHistoryPage.dart` | `test/reconcile_test.dart`, `test/record_balance_test.dart` |
-| EA7 Notifications | `notificationTemplate.dart`, `notificationSource.dart`, `notificationRuntime.dart`, `newRowAsks.dart`, `notificationFailures.dart`, `notificationDiagnostics.dart`, `notificationDiagnosticsBundle.dart`, `struct/backgroundJobs.dart`; `notificationSetupPage.dart`, `notificationTemplatePage.dart`, `notificationSourcePage.dart`, `newRowPrompt.dart`; `CashcavalNotificationListener.kt`, `NotificationIntake.kt`, `NotificationStore.kt`, `CashcavalNotifications.kt`, `NotificationDiagnostics.kt`, `CashcavalBackgroundWorker.kt` | `test/notification_template_test.dart`, `test/notification_source_test.dart`, `test/notification_runtime_test.dart`, `test/notification_pages_test.dart`, `test/new_row_prompt_test.dart`; `NotificationStoreTest.kt`, `ProcessesTest.kt` |
+| EA7 Notifications | `notificationSource.dart`, `notificationRuntime.dart`, `newRowAsks.dart`, `notificationFailures.dart`, `notificationDiagnostics.dart`, `notificationDiagnosticsBundle.dart`, `struct/backgroundJobs.dart`; `notificationSetupPage.dart`, `notificationSourcePage.dart`, `newRowPrompt.dart`; the templates are in [notification-templates.md](notification-templates.md); `CashcavalNotificationListener.kt`, `NotificationIntake.kt`, `NotificationStore.kt`, `CashcavalNotifications.kt`, `NotificationDiagnostics.kt`, `CashcavalBackgroundWorker.kt` | `test/notification_source_test.dart`, `test/notification_runtime_test.dart`, `test/notification_pages_test.dart`, `test/new_row_prompt_test.dart`; `NotificationStoreTest.kt`, `ProcessesTest.kt` |
 | EA8 Enable Banking | `enableBanking/`; `enableBankingSetupPage.dart`, `bankConsentPage.dart`, `bankAccountsMappingPage.dart`, `bankAccountPicker.dart`, `bankSourcePage.dart`; `KeystoreSigner.kt`; the callback page and the IP echo in `server/cashcaval-site/` | `test/enable_banking_client_test.dart`, `test/enable_banking_fetch_test.dart`, `test/psd2_rows_test.dart`, `test/bank_pages_test.dart`, `test/bank_login_test.dart` |
 | EA9a Gemini templates for PDF statements | `statementTextTemplate.dart`, `statementTemplateSession.dart`, `statementTemplateChecks.dart`, `printedDates.dart`, `patternSafety.dart`, `struct/ai/digitMask.dart`, `struct/ai/schemaValidator.dart`; `statementTemplateFlow.dart` | `test/statement_template_test.dart`, `test/statement_template_flow_test.dart`, `test/printed_dates_test.dart`, `test/pattern_safety_test.dart` |
 | EA9a Sending a file to the developers ([../diagnostics.md](../diagnostics.md)) | `struct/diagnostics/`, `widgets/diagnosticsSheet.dart`, `statementDiagnostics.dart` | `test/diagnostics_envelope_test.dart`, `test/diagnostics_sheet_test.dart` |

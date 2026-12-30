@@ -216,8 +216,10 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
     return (await getSource(pk))!;
   }
 
-  Future<void> updateSource(ExternalSource source) => into(externalSources)
-      .insertOnConflictUpdate(source.copyWith(dateTimeModified: Value(DateTime.now())));
+  // Stores a source. With `keepTime`, the row keeps its time, for a change that every device makes by itself: a change
+  // by the user on another device then wins over it (storage.md §5.1).
+  Future<void> updateSource(ExternalSource source, {bool keepTime = false}) => into(externalSources)
+      .insertOnConflictUpdate(keepTime ? source : source.copyWith(dateTimeModified: Value(DateTime.now())));
 
   // Returns a source's settings. A config that doesn't parse reads as empty.
   Map<String, dynamic> configOf(ExternalSource source) {
@@ -229,7 +231,7 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
   }
 
   // Writes one setting of a source; a null value removes it.
-  Future<void> setSourceConfig(String sourcePk, String key, Object? value) async {
+  Future<void> setSourceConfig(String sourcePk, String key, Object? value, {bool keepTime = false}) async {
     ExternalSource? source = await getSource(sourcePk);
     if (source == null) return;
     Map<String, dynamic> config = configOf(source);
@@ -238,7 +240,7 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
     } else {
       config[key] = value;
     }
-    await updateSource(source.copyWith(config: jsonEncode(config)));
+    await updateSource(source.copyWith(config: jsonEncode(config)), keepTime: keepTime);
   }
 
   // Returns every source of `kind`, of every account.
@@ -302,14 +304,15 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
         ..orderBy([(t) => OrderingTerm.desc(t.dateCreated)]))
       .get();
 
-  // Saves a notification template: a new one when `templatePk` is null, else an update of it.
-  // Returns its key.
+  // Saves a notification template: a new one when `templatePk` is null, else an update of it. With `timeOf`, the row has
+  // the time of that template and not of now, for a change that every device makes by itself. Returns its key.
   Future<String> saveNotificationTemplate({
     String? templatePk,
     required String name,
-    required String appPackage,
+    required String? appPackage,
     required Map<String, Object?> definition,
     List<String> samples = const [],
+    ExternalParseTemplate? timeOf,
   }) async {
     DateTime now = DateTime.now();
     ExternalParseTemplate? old = templatePk == null ? null : await getTemplate(templatePk);
@@ -320,11 +323,11 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
       name: name,
       appPackage: Value(appPackage),
       definition: jsonEncode(definition),
-      samples: Value(samples.isEmpty ? old?.samples : jsonEncode(samples)),
+      samples: Value(samples.isEmpty ? (old ?? timeOf)?.samples : jsonEncode(samples)),
       origin: old?.origin ?? ExternalTemplateOrigin.user,
       scannerTemplateFk: Value(old?.scannerTemplateFk),
-      dateCreated: Value(old?.dateCreated ?? now),
-      dateTimeModified: Value(now),
+      dateCreated: Value((old ?? timeOf)?.dateCreated ?? now),
+      dateTimeModified: Value(timeOf == null ? now : timeOf.dateTimeModified ?? timeOf.dateCreated),
     ));
     return pk;
   }
@@ -1068,13 +1071,16 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
   // other copies of a scanner template's conversion, such as ones that sync brought from devices
   // that converted it under another key: sources that use a copy move to the derived template, and
   // the copy goes with a delete log. A migration passes `removeCopies: false`, since its tables
-  // follow an older schema and hold no copies yet. Returns how many templates it added.
+  // follow an older schema and hold no copies yet. A template that the user deleted stays deleted. Every device
+  // converts by itself, so a template has the time of the configuration, and a change on another device wins over it.
+  // Returns how many templates it added.
   Future<int> convertCashewScannerTemplates({bool removeCopies = true}) async {
     List<QueryRow> rows = await customSelect(
       "SELECT * FROM scanner_templates WHERE 'cashew-' || scanner_template_pk NOT IN "
-      "(SELECT external_parse_template_pk FROM external_parse_templates)",
+      "(SELECT external_parse_template_pk FROM external_parse_templates) AND 'cashew-' || scanner_template_pk NOT IN "
+      "(SELECT entry_pk FROM delete_logs WHERE type = ${DeleteLogType.ExternalParseTemplate.index})",
     ).get();
-    DateTime now = DateTime.now();
+    int now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     for (QueryRow row in rows) {
       Map<String, Object?> data = row.data;
       Map<String, Object?> definition = {
@@ -1099,8 +1105,8 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
           jsonEncode(definition),
           ExternalTemplateOrigin.cashewImport.index,
           data["scanner_template_pk"],
-          now.millisecondsSinceEpoch ~/ 1000,
-          now.millisecondsSinceEpoch ~/ 1000,
+          data["date_created"] ?? now,
+          data["date_time_modified"] ?? data["date_created"] ?? now,
         ],
       );
     }
@@ -1122,9 +1128,24 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
     List<ExternalSource> sources = await select(externalSources).get();
     for (ExternalParseTemplate copy in copies) {
       String derived = cashewTemplatePk(copy.scannerTemplateFk!);
+      // The links of a copy go with it, so the template that stays takes them when it has none.
+      ExternalParseTemplate? stays = await getTemplate(derived);
+      if (stays != null) {
+        Map<String, Object?> from = Map<String, Object?>.from(jsonDecode(copy.definition) as Map);
+        Map<String, Object?> to = Map<String, Object?>.from(jsonDecode(stays.definition) as Map);
+        if ((from["links"] as List? ?? const []).isNotEmpty && (to["links"] as List? ?? const []).isEmpty) {
+          await saveNotificationTemplate(
+            templatePk: derived,
+            name: stays.name,
+            appPackage: copy.appPackage ?? stays.appPackage,
+            definition: {...to, "links": from["links"], if (from["appLabel"] != null) "appLabel": from["appLabel"]},
+            timeOf: stays,
+          );
+        }
+      }
       for (ExternalSource source in sources) {
         if (configOf(source)["templatePk"] == copy.externalParseTemplatePk) {
-          await setSourceConfig(source.externalSourcePk, "templatePk", derived);
+          await setSourceConfig(source.externalSourcePk, "templatePk", derived, keepTime: true);
         }
       }
       await transaction(() async {

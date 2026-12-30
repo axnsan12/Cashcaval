@@ -4,52 +4,73 @@ import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
+import 'package:budget/pages/external/externalAccountPage.dart' show openTextSettingSheet;
 import 'package:budget/pages/external/externalWidgets.dart';
-import 'package:budget/pages/external/notificationSourcePage.dart';
+import 'package:budget/pages/external/notificationLinkWidgets.dart';
+import 'package:budget/pages/external/notificationTemplatesPage.dart' show pickNotificationApp;
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/notificationFailures.dart';
+import 'package:budget/struct/external/notificationLinks.dart';
+import 'package:budget/struct/external/notificationMarks.dart';
 import 'package:budget/struct/external/notificationRuntime.dart';
 import 'package:budget/struct/external/notificationSource.dart';
 import 'package:budget/struct/external/notificationTemplate.dart';
+import 'package:budget/struct/external/notificationText.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
+import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/selectChips.dart';
+import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
-import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
-import 'package:drift/drift.dart' show Value;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-// The template builder (EA-16): the user taps words in a sample to mark the amount, the merchant,
-// and optionally the currency, the card number and direction words. Cashcaval writes the pattern and
-// reads every other sample with it, live, showing ✓, ✗ with the reason, or – for a notification that
-// isn't a transaction. Below: the filter, the card number that routes rows to this account, and the
-// account's setting for new rows. Save writes the template and the account's notification source,
-// which listens on this phone. A template that exists already (one converted from Cashew, or the
-// source's own) can be kept as it is.
+// A notification template's page (NT-01, NT-02; docs/features/notification-templates.md §4). The user taps words in a
+// sample to mark the amount, the merchant, the card, the words that have to be there and the words for money in. The
+// chip that is on explains itself. Cashcaval writes the pattern and reads the sample and every other one with it, live: ✓
+// with what it read and the account that gets it, ✗ with the reason, or – for a notification that is no payment. Below are
+// the accounts of the template, and its name, its app and Delete.
+//
+// Save waits until the template reads the sample as it is marked. A stored template stays exactly as it is until the user
+// changes a mark, so a new name or account never changes what it reads. It can open without marks, such as a
+// configuration from Cashew. A tap on another sample takes the marks along to the same words there.
 
-enum _MarkMode { amount, merchant, currency, number, direction }
-
-// Opens the template builder for an account. Returns whether it saved.
+// Opens a template's page: that of `template`, or of a new one for the app `package`, which starts with `links`. `samples`
+// come first, then the payments that it read and no account takes, then those that the listener kept. Returns whether the
+// template was saved or deleted.
 Future<bool> openNotificationTemplatePage(
   BuildContext context, {
-  required ExternalAccount account,
-  required String package,
-  required String appLabel,
-  required List<CapturedNotification> samples,
-  ExternalParseTemplate? template,
-  String? initialNumber,
+  LinkedTemplate? template,
+  String? package,
+  String? appLabel,
+  List<CapturedNotification> samples = const [],
+  List<NotificationLink> links = const [],
 }) async {
+  String? app = package ?? template?.package;
+  List<LinkedTemplate> templates = await loadNotificationTemplates(database);
+  List<ExternalAccount> accounts = await database.externalAccountsDao.getAccounts();
+  Set<String> paused = {
+    for (ExternalSource s in await database.externalAccountsDao.sourcesOfKind(ExternalSourceKind.notification))
+      if (s.paused) s.externalAccountFk,
+  };
+  List<CapturedNotification> kept = [
+    if (template != null) ...await notificationFailures.of(template.pk),
+    if (app != null) ...await notificationBridge.samples(app),
+  ];
+  if (!context.mounted) return false;
   dynamic saved = await pushRoute(
     context,
     NotificationTemplatePage(
-      account: account,
-      package: package,
-      appLabel: appLabel,
-      samples: samples,
       template: template,
-      initialNumber: initialNumber,
+      package: app,
+      appLabel: appLabel ?? template?.appLabel ?? app,
+      samples: [...samples, ...kept],
+      links: links,
+      templates: templates,
+      accounts: accounts,
+      paused: paused,
     ),
   );
   return saved == true;
@@ -57,333 +78,538 @@ Future<bool> openNotificationTemplatePage(
 
 class NotificationTemplatePage extends StatefulWidget {
   const NotificationTemplatePage({
-    required this.account,
+    this.template,
     required this.package,
     required this.appLabel,
     required this.samples,
-    this.template,
-    this.initialNumber,
+    this.links = const [],
+    this.templates = const [],
+    required this.accounts,
+    this.paused = const {},
     super.key,
   });
 
-  final ExternalAccount account;
-  final String package;
-  final String appLabel;
+  final LinkedTemplate? template;
+  final String? package;
+  final String? appLabel;
   final List<CapturedNotification> samples;
-  // A template to keep as it is, unless the user marks a sample.
-  final ExternalParseTemplate? template;
-  final String? initialNumber;
+  // The links of a new template.
+  final List<NotificationLink> links;
+  // Every stored template, in their order. The ones of the same app can take a notification first.
+  final List<LinkedTemplate> templates;
+  final List<ExternalAccount> accounts;
+  // The accounts whose notification source is paused.
+  final Set<String> paused;
 
   @override
   State<NotificationTemplatePage> createState() => _NotificationTemplatePageState();
 }
 
-class _NotificationTemplatePageState extends State<NotificationTemplatePage> {
-  // The newest sample that prints an amount, else the newest.
-  late int sampleIndex = () {
-    int found = widget.samples.indexWhere(
-      (n) => RegExp(r'\d[.,]\d{2}(\D|$)').hasMatch(n.message),
-    );
-    return found == -1 ? 0 : found;
-  }();
-  _MarkMode mode = _MarkMode.amount;
-  Map<NotificationField, (int, int)> marks = {};
-  List<String> creditWords = [];
-  late final TextEditingController contains = TextEditingController(
-    text: existing?.contains.join(", ") ?? "",
-  );
-  late final TextEditingController number = TextEditingController(
-    text: widget.initialNumber ?? "",
-  );
-  bool containsEdited = false;
-  bool numberEdited = false;
-  late ExternalNewRowAction newRowAction = widget.account.newRowAction;
-  bool saving = false;
+// The id of the sample that a template was made from. Only its text is stored.
+const String _storedSample = "stored";
 
-  NotificationTemplate? get existing {
-    ExternalParseTemplate? t = widget.template;
-    if (t == null) return null;
-    try {
-      return NotificationTemplate.fromDefinition(
-        Map<String, Object?>.from(jsonDecode(t.definition) as Map),
-      );
-    } catch (_) {
-      return null;
-    }
-  }
+class _NotificationTemplatePageState extends State<NotificationTemplatePage> {
+  late List<CapturedNotification> samples;
+  int sampleIndex = 0;
+  NotificationMark mode = NotificationMark.amount;
+  NotificationMarks marks = const NotificationMarks();
+  // The sample and the marks that the stored template opened with. Null when it opened without marks.
+  ({String sample, NotificationMarks marks})? made;
+  // Whether the user tapped a word.
+  bool edited = false;
+  // The marks of the samples that the user left, by their text.
+  final Map<String, NotificationMarks> left = {};
+  late List<NotificationLink> links = [...widget.template?.links ?? widget.links];
+  late String? package = widget.package;
+  late String? appLabel = widget.appLabel;
+  // The name that the user gave. Null: the app and the words that tell its payments.
+  late String? name = widget.template?.name;
+  bool busy = false;
+
+  NotificationTemplate? get stored => widget.template?.template;
 
   @override
-  void dispose() {
-    contains.dispose();
-    number.dispose();
-    super.dispose();
-  }
-
-  CapturedNotification? get sample =>
-      widget.samples.isEmpty ? null : widget.samples[sampleIndex];
-
-  List<NotificationToken> get tokens =>
-      sample == null ? const [] : notificationTokens(sample!.message);
-
-  bool get marked =>
-      marks.containsKey(NotificationField.amount) && marks.containsKey(NotificationField.merchant);
-
-  // The template the page would save: the one built from the marks, else the existing one.
-  NotificationTemplate? get current {
-    if (marked && sample != null) {
-      return buildMarkedTemplate(
-        sample!.message,
-        marks,
-        creditWords: creditWords,
-        contains: containsEdited
-            ? [for (String c in contains.text.split(",")) if (c.trim().isNotEmpty) c.trim()]
-            : null,
-        defaultCategoryFk: existing?.defaultCategoryFk,
-      );
+  void initState() {
+    super.initState();
+    made = stored == null
+        ? null
+        : marksOfTemplate(stored!, [
+            for (Object? sample in _storedSamples(widget.template!.row)) sample.toString(),
+            for (CapturedNotification n in widget.samples) n.message,
+          ]);
+    samples = _distinct([if (made != null) _sampleOf(made!.sample), ...widget.samples]);
+    if (made != null) {
+      marks = made!.marks;
+    } else {
+      sampleIndex = _bestSample(samples);
     }
-    return existing;
   }
 
-  NotificationField? _fieldOf(_MarkMode m) => switch (m) {
-        _MarkMode.amount => NotificationField.amount,
-        _MarkMode.merchant => NotificationField.merchant,
-        _MarkMode.currency => NotificationField.currency,
-        _MarkMode.number => NotificationField.number,
-        _MarkMode.direction => null,
-      };
-
-  NotificationField? _markOf(int i) {
-    for (MapEntry<NotificationField, (int, int)> e in marks.entries) {
-      if (i >= e.value.$1 && i <= e.value.$2) return e.key;
-    }
-    return null;
+  // The newest sample that prints an amount with a currency or decimals, else the newest.
+  static int _bestSample(List<CapturedNotification> samples) {
+    int found = samples.indexWhere((n) =>
+        notificationTokens(n.message).any((t) => t.isAmount && (t.currency != null || !t.isDigits)));
+    return found == -1 ? 0 : found;
   }
 
-  void tapToken(int i) {
-    NotificationField? field = _fieldOf(mode);
-    setState(() {
-      if (field == null) {
-        String word = tokens[i].text.toLowerCase();
-        creditWords.contains(word) ? creditWords.remove(word) : creditWords.add(word);
-        return;
-      }
-      (int, int)? range = marks[field];
-      if (field == NotificationField.merchant && range != null) {
-        var (start, end) = range;
-        if (i == end + 1) {
-          marks[field] = (start, i);
-        } else if (i == start - 1) {
-          marks[field] = (i, end);
-        } else if (i == end && end > start) {
-          marks[field] = (start, end - 1);
-        } else if (i == start && end > start) {
-          marks[field] = (start + 1, end);
-        } else if (i == start && i == end) {
-          marks.remove(field);
-        } else {
-          marks[field] = (i, i);
-        }
-      } else if (range != null && range.$1 == i && range.$2 == i) {
-        marks.remove(field);
-      } else {
-        marks.removeWhere((f, r) => f != field && i >= r.$1 && i <= r.$2);
-        marks[field] = (i, i);
-      }
-      if (!containsEdited) {
-        NotificationTemplate? t = current;
-        contains.text = t?.contains.join(", ") ?? "";
-      }
-      if (!numberEdited && field == NotificationField.number && marks[field] != null) {
-        number.text = tokens[i].text;
-      }
-    });
+  // Leaves out samples with a text that an earlier one has.
+  static List<CapturedNotification> _distinct(List<CapturedNotification> all) {
+    Set<String> seen = {};
+    return [for (CapturedNotification n in all) if (seen.add(n.message)) n];
   }
 
+  CapturedNotification _sampleOf(String message) {
+    CapturedNotification? kept = widget.samples.where((n) => n.message == message).firstOrNull;
+    if (kept != null) return kept;
+    int cut = message.indexOf("\n");
+    return CapturedNotification(
+      id: _storedSample,
+      package: widget.package ?? "",
+      postTime: DateTime.fromMillisecondsSinceEpoch(0),
+      title: cut == -1 ? "" : message.substring(0, cut),
+      text: message.substring(cut + 1),
+    );
+  }
+
+  CapturedNotification? get sample => samples.isEmpty ? null : samples[sampleIndex];
+  List<NotificationToken> get tokens => sample == null ? const [] : notificationTokens(sample!.message);
+  bool get marked => sample != null && marks.amount != null;
+
+  // Whether the stored template is as it was opened: no word was tapped, or every tap was taken back.
+  bool get untouched =>
+      stored != null &&
+      (!edited ||
+          (made == null ? marks.isEmpty && left.isEmpty : sample?.message == made!.sample && marks.sameAs(made!.marks)));
+
+  // The template that Save stores: the stored one as long as it is untouched, else the one made of the marks. Null while
+  // the shown sample has no amount marked.
+  NotificationTemplate? get current => untouched
+      ? stored
+      : marked
+          ? buildMarkedTemplate(sample!.message, marks, defaultCategoryFk: stored?.defaultCategoryFk)
+          : null;
+
+  bool get canSave =>
+      !busy &&
+      package != null &&
+      current != null &&
+      (untouched || readMarkedSample(current!, sample!, marks).asMarked && readBy(current!, sample!).ok);
+
+  // Returns what a template reads from a notification, as the account that gets it sees it.
+  NotificationParse readBy(NotificationTemplate template, CapturedNotification n) {
+    NotificationParse parse = template.parse(n);
+    if (!parse.ok) return parse;
+    return linkFor(parse, open(links)) == null ? parse : parse.inAccount(linkFor(parse, open(links))!.$1.account.currency);
+  }
+
+  String get shownName {
+    if (name != null) return name!;
+    // One word, such as "with", says nothing about the payments.
+    String words = current?.contains.where((c) => c.trim().contains(" ")).firstOrNull ??
+        "notification-template-payments".tr();
+    return [?appLabel, words.capitalizeFirst].join(" · ");
+  }
+
+  ExternalAccount? accountOf(NotificationLink link) =>
+      widget.accounts.where((a) => a.externalAccountPk == link.accountPk).firstOrNull;
+
+  List<OpenLink> open(List<NotificationLink> links) => [
+        for (NotificationLink link in links)
+          if (accountOf(link) case ExternalAccount account)
+            (link: link, account: account, source: null, listens: !widget.paused.contains(link.accountPk)),
+      ];
+
+  // Every template of the app as it would be asked, with this one as it is on the page.
+  List<OpenTemplate> asked(NotificationTemplate? current) {
+    OpenTemplate own = (
+      linked: LinkedTemplate(
+        row: widget.template?.row ?? _newRow,
+        template: current,
+        package: package,
+        appLabel: appLabel,
+        links: links,
+      ),
+      links: open(links),
+    );
+    bool stays = widget.template != null && widget.template!.package == package;
+    return [
+      for (LinkedTemplate t in widget.templates)
+        if (stays && t.pk == widget.template!.pk && t.package == package)
+          own
+        else if (t.package == package && t.pk != widget.template?.pk && t.links.isNotEmpty)
+          (linked: t, links: open(t.links)),
+      if (!stays) own,
+    ];
+  }
+
+  static final ExternalParseTemplate _newRow = ExternalParseTemplate(
+    externalParseTemplatePk: "",
+    kind: ExternalTemplateKind.notification,
+    name: "",
+    definition: "{}",
+    origin: ExternalTemplateOrigin.user,
+    dateCreated: DateTime(0),
+  );
+
+  // Shows another sample with the marks on the same words. A sample that the template can't read has the marks that the
+  // user gave it before, or none.
   void pickSample(int index) {
+    String next = samples[index].message;
     setState(() {
+      if (!marks.isEmpty) left[sample!.message] = marks;
+      marks = marksMovedTo(next, sample: sample!.message, marks: marks) ?? left[next] ?? const NotificationMarks();
       sampleIndex = index;
-      marks = {};
-      creditWords = [];
-      if (!containsEdited) contains.text = existing?.contains.join(", ") ?? "";
     });
+  }
+
+  void tapWord(int i) => setState(() {
+        marks = marks.tapped(mode, i, tokens);
+        edited = true;
+      });
+
+  Future<void> changeApp() async {
+    CapturedApp? app = await pickNotificationApp(
+      context,
+      subtitle: shownName,
+      template: current,
+      selected: package,
+    );
+    if (app == null || app.package == package) return;
+    List<CapturedNotification> found = await notificationBridge.samples(app.package);
+    if (!mounted) return;
+    setState(() {
+      // A name that starts with the app takes the new one.
+      if (name != null && appLabel != null && name!.startsWith("$appLabel · ")) {
+        name = "${app.label}${name!.substring(appLabel!.length)}";
+      }
+      package = app.package;
+      appLabel = app.label;
+      CapturedNotification? shown = marked ? sample : null;
+      // The marks are on the words of a sample, and go with it.
+      if (shown == null) marks = const NotificationMarks();
+      left.clear();
+      samples = _distinct([?shown, ...found]);
+      sampleIndex = shown == null ? _bestSample(samples) : 0;
+    });
+  }
+
+  Future<void> rename() async {
+    String? typed = await openTextSettingSheet(context, title: "name".tr(), initialValue: shownName);
+    if (typed == null || !mounted) return;
+    setState(() => name = typed.trim().isEmpty ? null : typed.trim());
+  }
+
+  Future<void> addAccount({String? card}) async {
+    ExternalAccount? account = await pickShadowAccount(
+      context,
+      accounts: widget.accounts,
+      subtitle: card == null ? shownName : notificationCardText(card),
+    );
+    if (account == null || !mounted) return;
+    NotificationLink link = NotificationLink(accountPk: account.externalAccountPk, card: card);
+    if (!links.contains(link)) setState(() => links.add(link));
+  }
+
+  Future<void> editLink(int index, List<String> cards) async {
+    ExternalAccount? account = accountOf(links[index]);
+    if (account == null) return;
+    NotificationLinkChoice? choice = await openNotificationLinkSheet(
+      context,
+      link: links[index],
+      account: account,
+      templateName: shownName,
+      cards: cards,
+      readsCards: current?.readsCards ?? false,
+      accounts: widget.accounts,
+    );
+    if (choice == null || !mounted) return;
+    setState(() => links.replaceRange(index, index + 1, [?choice.link]));
   }
 
   Future<void> save() async {
     NotificationTemplate? template = current;
-    if (template == null || saving) return;
-    setState(() => saving = true);
-    String templatePk;
-    if (marked || widget.template == null) {
-      templatePk = await database.externalAccountsDao.saveNotificationTemplate(
-        templatePk: widget.template?.origin == ExternalTemplateOrigin.user
-            ? widget.template?.externalParseTemplatePk
-            : null,
-        name: "notification-template-name".tr(args: [widget.appLabel]),
-        appPackage: widget.package,
-        definition: template.toDefinition(),
-        samples: [if (sample != null) sample!.message],
-      );
-    } else {
-      templatePk = widget.template!.externalParseTemplatePk;
-    }
-    await saveNotificationSource(
-      account: widget.account,
-      config: NotificationSourceConfig(
-        package: widget.package,
-        templatePk: templatePk,
-        number: number.text.trim().isEmpty ? null : number.text.trim(),
-      ),
-      appLabel: widget.appLabel,
-      newRowAction: newRowAction,
+    if (template == null || !canSave) return;
+    setState(() => busy = true);
+    await saveLinkedTemplate(
+      database,
+      templatePk: widget.template?.pk,
+      name: shownName,
+      package: package!,
+      appLabel: appLabel ?? package!,
+      template: template,
+      links: links,
+      deviceId: _listeningDevice,
+      sourceLabel: "external-source-notifications".tr(),
+      samples: [if (!untouched) sample!.message],
     );
+    await _templatesChanged();
+    if (mounted) popRoute(context, true);
+  }
+
+  Future<void> delete() async {
+    List<String> names = {for (NotificationLink link in links) ?accountOf(link)?.name}.toList();
+    dynamic confirmed = await openPopup(
+      context,
+      icon: externalIcon(Icons.delete_outlined, Icons.delete_rounded),
+      title: "notification-template-delete-title".tr(),
+      subtitle: shownName,
+      description: names.isEmpty
+          ? "notification-template-delete-description".tr()
+          : "notification-template-delete-accounts".tr(args: [names.join(", ")]),
+      onCancel: () => popRoute(context, false),
+      onCancelLabel: "cancel".tr(),
+      onSubmit: () => popRoute(context, true),
+      onSubmitLabel: "delete".tr(),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => busy = true);
+    await deleteNotificationTemplate(database, widget.template!.pk);
+    await _templatesChanged();
     if (mounted) popRoute(context, true);
   }
 
   @override
   Widget build(BuildContext context) {
     NotificationTemplate? template = current;
+    List<OpenTemplate> templates = asked(template);
+    List<NotificationToken> tokens = this.tokens;
+    MarkedSampleParse? own =
+        template != null && marked && !untouched ? readMarkedSample(template, sample!, marks) : null;
+    // The cards that the samples name, with how many samples name each.
+    Map<String, int> cards = {};
+    if (template != null) {
+      for (CapturedNotification n in samples) {
+        String? card = template.parse(n).card;
+        if (card == null) continue;
+        String known = cards.keys.firstWhere((c) => sameNotificationCard(c, card), orElse: () => card);
+        cards[known] = (cards[known] ?? 0) + 1;
+      }
+    }
+    bool readsCards = template?.readsCards ?? false;
     return PageFramework(
       title: "notification-template-title".tr(),
       dragDownToDismiss: true,
       horizontalPaddingConstrained: true,
       listWidgets: [
         _Hint(
-          text: widget.samples.isEmpty
+          text: samples.isEmpty
               ? "notification-template-no-samples".tr()
               : "notification-template-hint".tr(),
         ),
         if (sample != null) ...[
           _SampleCard(
             sample: sample!,
-            appLabel: widget.appLabel,
+            appLabel: appLabel ?? "",
             tokens: tokens,
-            markOf: _markOf,
-            creditWords: creditWords,
-            onTap: tapToken,
+            marks: marks,
+            required: marked ? marks.requiredIn(tokens) : const {},
+            result: template == null
+                ? null
+                : _Result.of(
+                    context,
+                    own != null && !own.parse.ok ? own.parse : readBy(template, sample!),
+                    currencyFor(sample!, templates),
+                    otherWords: own != null && own.parse.ok && !own.asMarked,
+                  ),
+            onTap: tapWord,
           ),
-          SelectChips<_MarkMode>(
-            items: _MarkMode.values,
+          SizedBox(height: 10),
+          SelectChips<NotificationMark>(
+            items: NotificationMark.values,
             allowMultipleSelected: false,
             wrapped: true,
-            extraHorizontalPadding: 13,
+            padding: chipsBesideText,
             getSelected: (m) => m == mode,
             onSelected: (m) => setState(() => mode = m),
-            getLabel: (m) => switch (m) {
-              _MarkMode.amount => "notification-mark-amount".tr(),
-              _MarkMode.merchant => "notification-mark-merchant".tr(),
-              _MarkMode.currency => "notification-mark-currency".tr(),
-              _MarkMode.number => "notification-mark-number".tr(),
-              _MarkMode.direction => "notification-mark-direction".tr(),
-            },
-            getCustomSelectedColor: (m) => _markColor(context, _fieldOf(m)),
+            getLabel: (m) => "notification-mark-${m.name}".tr(),
+            getCustomSelectedColor: (m) => _markColor(context, m),
           ),
-          if (mode == _MarkMode.direction)
-            _Hint(text: "notification-mark-direction-hint".tr()),
+          _Hint(text: "notification-mark-${mode.name}-hint".tr()),
         ],
-        if (widget.samples.length > 1) ...[
+        if (samples.length > 1) ...[
           ExternalSectionHeader(title: "notification-template-other-samples".tr()),
-          for (int i = 0; i < widget.samples.length; i++)
+          for (int i = 0; i < samples.length; i++)
             if (i != sampleIndex)
               _SampleResult(
-                notification: widget.samples[i],
-                template: template,
+                notification: samples[i],
+                result: template == null
+                    ? null
+                    : _Result.of(context, readBy(template, samples[i]), currencyFor(samples[i], templates)),
+                destination: template == null ? null : destinationOf(samples[i], template, templates),
                 onTap: () => pickSample(i),
               ),
         ],
-        ExternalSectionHeader(title: "notification-template-filter".tr()),
-        Padding(
-          padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
-          child: TextInput(
-            key: const ValueKey("notification-template-contains"),
-            labelText: "notification-template-filter-hint".tr(),
-            controller: contains,
-            padding: EdgeInsetsDirectional.zero,
-            onChanged: (_) => setState(() => containsEdited = true),
+        ExternalSectionHeader(title: "accounts".tr()),
+        ReorderableLinkRows(
+          count: links.length,
+          keyOf: (i) => ValueKey("notification-template-link-$i-${links[i].hashCode}"),
+          onReorder: (from, to) => setState(() => links.insert(to, links.removeAt(from))),
+          rowBuilder: (i, handle) {
+            ExternalAccount? account = accountOf(links[i]);
+            return NotificationLinkRow(
+              key: ValueKey("notification-template-account-$i"),
+              title: account?.name ?? "",
+              detail: account == null ? null : notificationLinkText(links[i], account, readsCards: readsCards),
+              icon: shadowAccountIcon(),
+              handle: handle,
+              onTap: () => editLink(i, cards.keys.toList()),
+            );
+          },
+        ),
+        // When each account has a card of its own, the card alone decides.
+        if (links.length > 1 && !(readsCards && _eachHasItsCard(links)))
+          _Hint(
+            text: {for (NotificationLink link in links) ?accountOf(link)?.currency.toLowerCase()}.length > 1
+                ? "notification-accounts-by-currency".tr()
+                : "notification-accounts-first".tr(),
           ),
-        ),
-        ExternalSectionHeader(title: "notification-template-route".tr()),
-        Padding(
-          padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextInput(
-                  key: const ValueKey("notification-template-number"),
-                  labelText: "notification-template-number".tr(),
-                  controller: number,
-                  padding: EdgeInsetsDirectional.zero,
-                  keyboardType: TextInputType.number,
-                  onChanged: (_) => setState(() => numberEdited = true),
-                ),
-              ),
-              SizedBox(width: 12),
-              Flexible(
-                child: TextFont(
-                  text: "→ " + widget.account.name,
-                  fontSize: 15,
-                  maxLines: 2,
-                ),
-              ),
-            ],
+        // Cards that no account takes.
+        for (var MapEntry(key: card, value: count) in cards.entries)
+          if (!links.any((l) => l.card == null || sameNotificationCard(card, l.card!)))
+            NotificationLinkRow(
+              key: ValueKey("notification-template-card-$card"),
+              title: notificationCardText(card),
+              detail: count == 1
+                  ? "notification-card-found-one".tr()
+                  : "notification-card-found".tr(args: [count.toString()]),
+              icon: externalIcon(Icons.credit_card_outlined, Icons.credit_card_rounded),
+              bold: false,
+              onTap: () => addAccount(card: card),
+            ),
+        if (widget.accounts.isNotEmpty)
+          NotificationLinkRow(
+            key: const ValueKey("notification-template-add-account"),
+            title: "add-account".tr(),
+            icon: externalIcon(Icons.add_outlined, Icons.add_rounded),
+            bold: false,
+            chevron: false,
+            onTap: addAccount,
           ),
+        ExternalSectionHeader(title: "notification-source-manage".tr()),
+        SettingsContainer(
+          key: const ValueKey("notification-template-name"),
+          title: "name".tr(),
+          description: shownName,
+          icon: externalIcon(Icons.edit_outlined, Icons.edit_rounded),
+          onTap: rename,
         ),
-        _Hint(text: "notification-template-number-hint".tr()),
-        ExternalSectionHeader(title: "notification-new-rows".tr()),
-        NewRowActionChips(
-          selected: newRowAction,
-          onSelected: (a) => setState(() => newRowAction = a),
+        SettingsContainer(
+          key: const ValueKey("notification-template-app"),
+          title: "app".tr(),
+          description: appLabel ?? "notification-setup-choose-app-first".tr(),
+          icon: externalIcon(Icons.apps_outlined, Icons.apps_rounded),
+          onTap: notificationBridge.available ? changeApp : null,
         ),
+        if (widget.template != null)
+          SettingsContainer(
+            key: const ValueKey("notification-template-delete"),
+            title: "notification-template-delete".tr(),
+            description: "notification-template-delete-description".tr(),
+            icon: externalIcon(Icons.delete_outlined, Icons.delete_rounded),
+            onTap: busy ? null : delete,
+          ),
         Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(18, 18, 18, 30),
           child: Button(
             key: const ValueKey("notification-template-save"),
             label: "save".tr(),
             expandedLayout: true,
-            disabled: template == null || saving,
+            disabled: !canSave,
             onTap: save,
           ),
         ),
       ],
     );
   }
+
+  // Returns the currency of an amount that names none: that of the account that gets it, else of the first one.
+  String? currencyFor(CapturedNotification n, List<OpenTemplate> templates) =>
+      (readNotification(n, templates).route?.link.account ?? links.map(accountOf).nonNulls.firstOrNull)?.currency;
+
+  // Returns where a sample goes, and whether that is a place at all. Null for one that this template doesn't read.
+  (String, bool)? destinationOf(
+    CapturedNotification n,
+    NotificationTemplate template,
+    List<OpenTemplate> templates,
+  ) {
+    NotificationParse parse = readBy(template, n);
+    if (!parse.ok) return null;
+    NotificationRoute? route = readNotification(n, templates).route;
+    if (route != null) {
+      return identical(route.template.linked.template, template)
+          ? (
+              ["→ ${route.link.account.name}", if (!route.link.listens) "notification-source-paused".tr()].join(" · "),
+              route.link.listens,
+            )
+          : ("notification-result-read-by".tr(args: [route.template.linked.name]), true);
+    }
+    return (
+      parse.card == null || links.isEmpty
+          ? "notification-result-no-account".tr()
+          : "notification-result-card-no-account".tr(args: [notificationCardText(parse.card!)]),
+      false,
+    );
+  }
 }
 
-// Saves an account's notification source: its config, this phone as the listening device, and the
-// account's setting for new rows. Then the listener's allow-list follows, and the queue drains.
-Future<void> saveNotificationSource({
-  required ExternalAccount account,
-  required NotificationSourceConfig config,
-  required String appLabel,
-  ExternalNewRowAction? newRowAction,
-}) async {
-  ExternalSource source = await database.externalAccountsDao.sourceOfKind(
-    account.externalAccountPk,
-    ExternalSourceKind.notification,
-    label: "external-source-notifications".tr(),
-  );
-  await database.externalAccountsDao.updateSource(source.copyWith(
-    config: jsonEncode({...config.toJson(), "appLabel": appLabel}),
-    deviceId: Value(clientID),
-    paused: false,
-  ));
-  if (newRowAction != null && newRowAction != account.newRowAction) {
-    ExternalAccount? fresh = await database.externalAccountsDao.getAccount(account.externalAccountPk);
-    if (fresh != null) {
-      await database.externalAccountsDao.updateAccount(fresh.copyWith(newRowAction: newRowAction));
-    }
+// The texts that a template was made from, as they are stored with it.
+List<Object?> _storedSamples(ExternalParseTemplate row) {
+  try {
+    Object? samples = jsonDecode(row.samples ?? "[]");
+    return samples is List ? samples : const [];
+  } catch (_) {
+    return const [];
   }
+}
+
+// Adds an account to a template that exists, for the app `package`.
+Future<void> linkAccountToTemplate(
+  ExternalAccount account,
+  LinkedTemplate template, {
+  required String package,
+  required String appLabel,
+}) async {
+  List<NotificationLink> links = [
+    ...template.links,
+    NotificationLink(accountPk: account.externalAccountPk),
+  ];
+  await saveLinkedTemplate(
+    database,
+    templatePk: template.pk,
+    name: template.name,
+    package: package,
+    appLabel: appLabel,
+    template: template.template!,
+    links: links,
+    deviceId: _listeningDevice,
+    sourceLabel: "external-source-notifications".tr(),
+  );
+  await _templatesChanged();
+}
+
+// This device, when it can read notifications.
+String? get _listeningDevice => notificationBridge.available ? clientID : null;
+
+// Tells the listener which apps to keep notifications of, reads what waits in its queue, and drops the stored payments
+// that are none any more. Those that the templates can read now are among the account's earlier notifications.
+Future<void> _templatesChanged() async {
+  await settleNotificationFailures(database, notificationFailures);
   await syncNotificationAllowList(database);
   await notificationBridge.stopCapture();
   drainNotificationsNow();
 }
 
-Color _markColor(BuildContext context, NotificationField? field) => switch (field) {
-      NotificationField.amount => getColor(context, "expenseAmount").withValues(alpha: 0.35),
-      NotificationField.merchant => Theme.of(context).colorScheme.primary.withValues(alpha: 0.35),
-      NotificationField.currency => Colors.teal.withValues(alpha: 0.35),
-      NotificationField.number => Colors.amber.withValues(alpha: 0.35),
-      null => Colors.purple.withValues(alpha: 0.3),
+Color _markColor(BuildContext context, NotificationMark mark) => switch (mark) {
+      NotificationMark.amount => getColor(context, "expenseAmount").withValues(alpha: 0.35),
+      NotificationMark.merchant => Theme.of(context).colorScheme.primary.withValues(alpha: 0.35),
+      NotificationMark.card => Colors.amber.withValues(alpha: 0.35),
+      NotificationMark.required => Colors.teal.withValues(alpha: 0.35),
+      NotificationMark.income => Colors.purple.withValues(alpha: 0.3),
     };
+
+// Returns whether every link names a card, and no two of them the same one.
+bool _eachHasItsCard(List<NotificationLink> links) => links.every((link) =>
+    link.card != null && !links.any((other) => other != link && sameNotificationCard(link.card!, other.card ?? "")));
 
 class _Hint extends StatelessWidget {
   const _Hint({required this.text});
@@ -395,28 +621,31 @@ class _Hint extends StatelessWidget {
         child: TextFont(
           text: text,
           fontSize: 14,
-          maxLines: 6,
+          maxLines: 8,
           textColor: externalSecondaryText(context),
         ),
       );
 }
 
-// The sample to mark: its app and time, then each token as a chip in the color of its mark.
+// The sample to mark: its app and time, each word as a chip in the color of its mark, and what the template reads from it.
 class _SampleCard extends StatelessWidget {
   const _SampleCard({
     required this.sample,
     required this.appLabel,
     required this.tokens,
-    required this.markOf,
-    required this.creditWords,
+    required this.marks,
+    required this.required,
+    required this.result,
     required this.onTap,
   });
 
   final CapturedNotification sample;
   final String appLabel;
   final List<NotificationToken> tokens;
-  final NotificationField? Function(int) markOf;
-  final List<String> creditWords;
+  final NotificationMarks marks;
+  final Set<int> required;
+  // Null while there is no template to read the sample with.
+  final _Result? result;
   final void Function(int) onTap;
 
   @override
@@ -426,7 +655,10 @@ class _SampleCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           TextFont(
-            text: appLabel + " · " + getWordedTime(null, sample.postTime),
+            text: [
+              if (appLabel.isNotEmpty) appLabel,
+              if (sample.id != _storedSample) getWordedTime(null, sample.postTime),
+            ].join(" · "),
             fontSize: 13,
             textColor: externalSecondaryText(context),
           ),
@@ -437,76 +669,132 @@ class _SampleCard extends StatelessWidget {
             children: [
               for (int i = 0; i < tokens.length; i++)
                 () {
-                  NotificationField? field = markOf(i);
-                  bool direction = creditWords.contains(tokens[i].text.toLowerCase());
-                  Color? fill = field != null
-                      ? _markColor(context, field)
-                      : direction
-                          ? _markColor(context, null)
-                          : null;
+                  NotificationMark? mark = marks.markOf(i) ??
+                      (marks.income.contains(tokens[i].text.toLowerCase())
+                          ? NotificationMark.income
+                          : required.contains(i)
+                              ? NotificationMark.required
+                              : null);
                   return Tappable(
                     key: ValueKey("notification-token-$i"),
                     borderRadius: 8,
-                    color: fill ?? Theme.of(context).colorScheme.secondaryContainer.withValues(alpha: 0.4),
+                    color: mark == null
+                        ? Theme.of(context).colorScheme.secondaryContainer.withValues(alpha: 0.4)
+                        : _markColor(context, mark),
                     onTap: () => onTap(i),
                     child: Padding(
                       padding: const EdgeInsetsDirectional.symmetric(horizontal: 7, vertical: 5),
                       child: TextFont(
                         text: tokens[i].text,
                         fontSize: 15,
-                        fontWeight: field != null ? FontWeight.bold : FontWeight.normal,
+                        fontWeight: mark == null ? FontWeight.normal : FontWeight.bold,
                       ),
                     ),
                   );
                 }(),
             ],
           ),
+          if (result?.detail != null)
+            Padding(
+              key: const ValueKey("notification-sample-result"),
+              padding: const EdgeInsetsDirectional.only(top: 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _ResultMark(result: result!),
+                  Expanded(child: TextFont(text: result!.detail!, fontSize: 15, maxLines: 3)),
+                ],
+              ),
+            ),
         ],
       ),
     );
   }
 }
 
-// Another sample, read with the template: ✓ with what it read, ✗ with the reason, or – when the
-// filter leaves it out. A tap makes it the sample to mark.
+// How the page shows what a template made of a notification: ✓ with what it read, ✗ with the reason, or – when it takes
+// it for no payment.
+class _Result {
+  const _Result(this.mark, {this.color, this.detail});
+
+  // `currency` is that of an amount that names none. `otherWords` marks a sample that reads other words than the marked
+  // ones.
+  factory _Result.of(
+    BuildContext context,
+    NotificationParse parse,
+    String? currency, {
+    bool otherWords = false,
+  }) {
+    if (!parse.isTransaction) return _Result("–", detail: "notification-result-ignored".tr());
+    if (!parse.ok) {
+      return _Result(
+        "✗",
+        color: getColor(context, "expenseAmount"),
+        detail: switch (parse.problem!) {
+          NotificationParseProblem.noAmount => "notification-result-no-amount".tr(),
+          NotificationParseProblem.noMerchant => "notification-result-no-merchant".tr(),
+          NotificationParseProblem.unclearCurrency =>
+            "notification-result-unclear-currency".tr(args: [parse.printedCurrency ?? ""]),
+          _ => "notification-result-no-match".tr(),
+        },
+      );
+    }
+    String read = [
+      signedMoneyText(
+        Provider.of<AllWallets>(context, listen: false),
+        parse.signedAmount!,
+        currency: parse.currency ?? currency,
+      ),
+      if (parse.merchant != null) parse.merchant!,
+      if (parse.card != null) notificationCardText(parse.card!),
+    ].join(" · ");
+    return otherWords
+        ? _Result(
+            "✗",
+            color: getColor(context, "expenseAmount"),
+            detail: "notification-result-other-words".tr(args: [read]),
+          )
+        : _Result("✓", color: getColor(context, "incomeAmount"), detail: read);
+  }
+
+  final String mark;
+  final Color? color;
+  final String? detail;
+}
+
+class _ResultMark extends StatelessWidget {
+  const _ResultMark({required this.result});
+  final _Result? result;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: 24,
+        child: TextFont(
+          text: result?.mark ?? "·",
+          fontSize: 16,
+          fontWeight: FontWeight.bold,
+          textColor: result?.color,
+        ),
+      );
+}
+
+// Another sample, what the template reads from it and where it goes. A tap makes it the sample to mark.
 class _SampleResult extends StatelessWidget {
-  const _SampleResult({required this.notification, required this.template, required this.onTap});
+  const _SampleResult({
+    required this.notification,
+    required this.result,
+    required this.destination,
+    required this.onTap,
+  });
 
   final CapturedNotification notification;
-  final NotificationTemplate? template;
+  // Null while there is no template.
+  final _Result? result;
+  final (String, bool)? destination;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    NotificationParse? parse = template?.parse(notification);
-    String mark;
-    String? detail;
-    Color? color;
-    if (parse == null) {
-      mark = "·";
-    } else if (!parse.isTransaction) {
-      mark = "–";
-      detail = "notification-result-ignored".tr();
-    } else if (parse.ok) {
-      mark = "✓";
-      color = getColor(context, "incomeAmount");
-      detail = signedMoneyText(
-            Provider.of<AllWallets>(context, listen: false),
-            parse.signedAmount!,
-            currency: parse.currency,
-          ) +
-          " · ${parse.merchant}" +
-          (parse.number == null ? "" : " · ••${parse.number}");
-    } else {
-      mark = "✗";
-      color = getColor(context, "expenseAmount");
-      detail = switch (parse.problem!) {
-        NotificationParseProblem.noMatch => "notification-result-no-match".tr(),
-        NotificationParseProblem.noAmount => "notification-result-no-amount".tr(),
-        NotificationParseProblem.noMerchant => "notification-result-no-merchant".tr(),
-        NotificationParseProblem.filtered => "notification-result-ignored".tr(),
-      };
-    }
     return Tappable(
       color: Colors.transparent,
       onTap: onTap,
@@ -515,21 +803,27 @@ class _SampleResult extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SizedBox(
-              width: 24,
-              child: TextFont(text: mark, fontSize: 16, fontWeight: FontWeight.bold, textColor: color),
-            ),
+            _ResultMark(result: result),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   TextFont(text: notification.message.replaceAll("\n", " · "), fontSize: 14, maxLines: 3),
-                  if (detail != null)
+                  if (result?.detail != null)
                     TextFont(
-                      text: detail,
+                      text: result!.detail!,
                       fontSize: 13,
                       maxLines: 2,
                       textColor: externalSecondaryText(context),
+                    ),
+                  if (destination case (String text, bool known))
+                    TextFont(
+                      text: text,
+                      fontSize: 13,
+                      maxLines: 2,
+                      textColor: known
+                          ? Theme.of(context).colorScheme.primary
+                          : getColor(context, "warningOrange"),
                     ),
                 ],
               ),

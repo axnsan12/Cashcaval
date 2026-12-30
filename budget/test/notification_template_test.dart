@@ -1,11 +1,15 @@
+import 'dart:convert';
+
 import 'package:budget/database/externalEnums.dart';
+import 'package:budget/struct/external/notificationMarks.dart';
 import 'package:budget/struct/external/notificationTemplate.dart';
+import 'package:budget/struct/external/notificationText.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-// Notification templates (EA7, docs/features/external-accounts.md §7.1.3): amounts in every number
-// format, templates built from marked words, Cashew's converted configurations, credit words and the
-// contains filter. Every notification is invented.
+// Notification templates (docs/features/notification-templates.md): amounts in every number format, the words of a
+// sample and their marks, templates from before the marks, and Cashew's converted configurations. The wordings that are
+// easy to read wrong are in notification_wordings_test.dart. Every notification is invented.
 void main() {
   CapturedNotification note(String text, {String title = "Northbank", DateTime? at}) =>
       CapturedNotification(
@@ -16,15 +20,6 @@ void main() {
         title: title,
         text: text,
       );
-
-  // The tokens of `sample` as text, to find the ones to mark.
-  int tokenIndex(String sample, String token, {int from = 0}) {
-    List<NotificationToken> tokens = notificationTokens(sample);
-    for (int i = from; i < tokens.length; i++) {
-      if (tokens[i].text == token) return i;
-    }
-    throw StateError("No token $token in $sample");
-  }
 
   group('amounts and currencies', () {
     test('every separator style reads the same amount', () {
@@ -71,124 +66,317 @@ void main() {
       expect(template.parse(note("Paid 1.234,567 RON at COOP")).problem, NotificationParseProblem.noAmount);
     });
 
+    test('a currency attached to the amount, and a stop after it, leave the amount as it is', () {
+      expect(parseNotificationAmount("RON12.50"), 12.50);
+      expect(parseNotificationAmount("-RON12.50"), -12.50);
+      expect(parseNotificationAmount("RON-12.50"), -12.50);
+      expect(parseNotificationAmount("lei1.234,56"), 1234.56);
+      expect(parseNotificationAmount("12.50€"), 12.50);
+      expect(parseNotificationAmount("RON12.50."), 12.50);
+      expect(parseNotificationAmount("Rs.50"), 50);
+    });
+
     test('currencies read from codes and symbols', () {
       expect(notificationCurrency("RON"), "ron");
       expect(notificationCurrency("lei"), "ron");
       expect(notificationCurrency("€"), "eur");
       expect(notificationCurrency("EUR."), "eur");
+      expect(notificationCurrency("US\$"), "usd");
       expect(notificationCurrency("Card"), isNull);
       expect(notificationCurrency(null), isNull);
     });
+
+    test('a sign that several currencies share is the one of the account', () {
+      for (var (String sign, String account, String? meant) in [
+        ("\$", "ron", "usd"),
+        ("\$", "usd", "usd"),
+        ("\$", "cad", "cad"),
+        ("\$", "AUD", "aud"),
+        ("US\$", "cad", "usd"),
+        ("¥", "cny", "cny"),
+        ("¥", "ron", "jpy"),
+        ("£", "egp", "egp"),
+        ("lei", "mdl", "mdl"),
+        ("lei", "eur", "ron"),
+        ("kr", "nok", "nok"),
+        ("kr", "ron", null),
+        ("Rs.", "pkr", "pkr"),
+        ("€", "cad", "eur"),
+      ]) {
+        expect(notificationCurrency(sign, account: account), meant, reason: "$sign in $account");
+        expect(isUnclearCurrency(sign, account: account), meant == null, reason: "$sign in $account");
+      }
+      const MarkedNotificationTemplate template = MarkedNotificationTemplate(
+          pattern: r"Paid (?<currency>\$|kr )?(?<amount>[\d.,]+) at (?<merchant>.+)", contains: ["Paid"]);
+      NotificationParse read(String text, String account) => template.parse(note(text)).inAccount(account);
+      expect((read(r"Paid $24.50 at COOP", "cad").currency, read(r"Paid $24.50 at COOP", "cad").signedAmount),
+          ("cad", -24.50));
+      expect(read(r"Paid $24.50 at COOP", "ron").currency, "usd");
+      expect(read("Paid kr 45.00 at KIOSK", "sek").currency, "sek");
+      expect(read("Paid kr 45.00 at KIOSK", "ron").problem, NotificationParseProblem.unclearCurrency);
+      // Without a printed currency, the account's own says how many decimals an amount has.
+      expect(read("Paid 4.500 at KIOSK", "kwd").signedAmount, -4.5);
+      expect(read("Paid 1,234.500 at KIOSK", "kwd").signedAmount, -1234.5);
+      expect(read("Paid 1,234.500 at KIOSK", "ron").problem, NotificationParseProblem.noAmount);
+      expect(read("Paid 4.500 at KIOSK", "ron").signedAmount, -4500);
+    });
   });
 
-  group('marked templates', () {
+  // Splits `text` into its words, with the kind of each that is no plain word: "¤" an amount, "€" a currency that stands
+  // apart, "#" a date or a time.
+  List<String> words(String text) => [
+        for (NotificationToken t in notificationTokens(text))
+          t.text +
+              switch (t.kind) {
+                NotificationTokenKind.amount => "¤",
+                NotificationTokenKind.currency => "€",
+                NotificationTokenKind.date || NotificationTokenKind.time => "#",
+                _ => "",
+              },
+      ];
+
+  group('the words of a sample', () {
+    test('an amount is one word with its currency and its sign', () {
+      for (String amount in [
+        "RON12.50", "RON 12.50", "12.50RON", "12.50 RON", "RON\u00A012.50", "ron12.50", "lei12,50", "12,50 lei", //
+        "€12.50", "€ 12.50", "12,50 €", "US\$12.50", "US\$ 12.50", "12.50US\$", "Rs.450.00", "kr100", "100 kr", //
+        "RON1.234,56", "RON1,234.56", "1 234,56 RON", "RON 1 234,56", "1\u00A0234,56 lei", "RON12", "12 RON", //
+        "-RON12.50", "RON-12.50", "−12.50 RON", "+€12.50", "12.50", "4821",
+      ]) {
+        expect(words("You owe $amount. See"), ["You", "owe", "$amount¤", ".", "See"], reason: amount);
+        expect(words("($amount)"), ["(", "$amount¤", ")"], reason: amount);
+      }
+    });
+
+    test('names, people, dates and times are no amounts', () {
+      for (String name in ["A1", "H&M24", "Route66", "ALL4YOU", "EUR24H", "TOP10", "STORE12.50", "ZIPRIDE*TRIP"]) {
+        expect(words("at $name now"), ["at", name, "now"]);
+      }
+      expect(words("Ron 12.50"), ["Ron", "12.50¤"]);
+      expect(words("on 2026-12-03 at 18:42, 03.12.2026 9:05:10 or 3/12/26"),
+          ["on", "2026-12-03#", "at", "18:42#", ",", "03.12.2026#", "9:05:10#", "or", "3/12/26#"]);
+      expect(words("shop - 12.50 EUR"), ["shop", "-", "12.50 EUR¤"]);
+      expect(words("7-Eleven"), ["7¤", "-", "Eleven"]);
+    });
+
+    test('a currency belongs to the number beside it, or stands apart', () {
+      expect(words("RON 12.50 EUR 2.50"), ["RON 12.50¤", "EUR 2.50¤"]);
+      expect(words("12.50 RON 2.50 EUR"), ["12.50 RON¤", "2.50 EUR¤"]);
+      expect(words("EUR 2.50RON"), ["EUR€", "2.50RON¤"]);
+      expect(words("5.00 RON 3 items"), ["5.00 RON¤", "3¤", "items"]);
+      expect(words("spent EUR at"), ["spent", "EUR€", "at"]);
+      expect(words("Paid\nRON\n12.50"), ["Paid", "RON€", "12.50¤"]);
+    });
+
+    test('a line break ends a line of words', () {
+      expect([for (NotificationToken t in notificationTokens("A b\n\nc 5\nd")) t.line], [0, 0, 2, 2, 3]);
+    });
+  });
+
+  group('marks', () {
     const String sample = "Northbank\nCard ••4821: 23.40 RON paid at ZIPRIDE*TRIP";
+    final List<NotificationToken> tokens = notificationTokens(sample);
+    int at(String word) => tokens.indexWhere((t) => t.text == word);
+    List<String> required(NotificationMarks marks) =>
+        [for (int i in marks.requiredIn(tokens).toList()..sort()) tokens[i].text];
 
-    MarkedNotificationTemplate cardTemplate() => buildMarkedTemplate(sample, {
-          NotificationField.number: (tokenIndex(sample, "4821"), tokenIndex(sample, "4821")),
-          NotificationField.amount: (tokenIndex(sample, "23.40"), tokenIndex(sample, "23.40")),
-          NotificationField.currency: (tokenIndex(sample, "RON"), tokenIndex(sample, "RON")),
-          NotificationField.merchant: (
-            tokenIndex(sample, "ZIPRIDE*TRIP"),
-            tokenIndex(sample, "ZIPRIDE*TRIP"),
-          ),
-        });
-
-    test('the sample splits into words, numbers and punctuation', () {
-      expect(notificationTokens(sample).map((t) => t.text), [
-        "Northbank", "Card", "••", "4821", ":", "23.40", "RON", "paid", "at", "ZIPRIDE*TRIP", //
-      ]);
+    test('taps mark an amount and make a name longer, shorter or new', () {
+      NotificationMarks marks = const NotificationMarks();
+      void tap(NotificationMark mode, String word) => marks = marks.tapped(mode, at(word), tokens);
+      tap(NotificationMark.amount, "23.40 RON");
+      expect(marks.amount, at("23.40 RON"));
+      tap(NotificationMark.merchant, "at");
+      tap(NotificationMark.merchant, "ZIPRIDE*TRIP");
+      expect(marks.merchant, (at("at"), at("ZIPRIDE*TRIP")));
+      tap(NotificationMark.merchant, "at");
+      expect(marks.merchant, (at("ZIPRIDE*TRIP"), at("ZIPRIDE*TRIP")));
+      tap(NotificationMark.merchant, "Card");
+      expect(marks.merchant, (at("Card"), at("Card")));
+      // A word has one mark. The last one that it got counts.
+      tap(NotificationMark.card, "Card");
+      expect((marks.merchant, marks.card), (null, (at("Card"), at("Card"))));
+      tap(NotificationMark.card, "Card");
+      expect(marks.card, isNull);
+      tap(NotificationMark.card, "23.40 RON");
+      expect(marks.amount, isNull);
+      tap(NotificationMark.amount, "23.40 RON");
+      expect((marks.amount, marks.card), (at("23.40 RON"), null));
+      tap(NotificationMark.amount, "23.40 RON");
+      expect(marks.amount, isNull);
     });
 
-    test('the marked words read every notification in the same format', () {
-      MarkedNotificationTemplate template = cardTemplate();
-      expect(template.contains, ["paid at"]);
-
-      NotificationParse first = template.parse(note("Card ••4821: 23.40 RON paid at ZIPRIDE*TRIP"));
-      expect(first.ok, isTrue);
-      expect(first.signedAmount, -23.40);
-      expect(first.currency, "ron");
-      expect(first.number, "4821");
-      expect(first.merchant, "ZIPRIDE*TRIP");
-
-      NotificationParse other = template.parse(note("Card ••7730: 1.234,56 RON paid at CAFE LUNA"));
-      expect(other.signedAmount, -1234.56);
-      expect(other.number, "7730");
-      expect(other.merchant, "CAFE LUNA");
-    });
-
-    test('a notification without the filter words is not a transaction', () {
-      NotificationParse code = cardTemplate().parse(note("Your login code is 448210"));
-      expect(code.problem, NotificationParseProblem.filtered);
-      expect(code.isTransaction, isFalse);
-    });
-
-    test('a notification that passes the filter but no longer matches is a parse failure', () {
-      NotificationParse changed = cardTemplate().parse(note("Card ••4821 paid at ZIPRIDE*TRIP"));
-      expect(changed.isTransaction, isTrue);
-      expect(changed.problem, NotificationParseProblem.noMatch);
-    });
-
-    test('a merchant before the amount ends at the words after it', () {
-      const String text = "Plată la MEGA STORE 0423, suma 84,00 lei. Sold 1.204,10 lei";
-      MarkedNotificationTemplate template = buildMarkedTemplate(text, {
-        NotificationField.merchant: (tokenIndex(text, "MEGA"), tokenIndex(text, "0423")),
-        NotificationField.amount: (tokenIndex(text, "84,00"), tokenIndex(text, "84,00")),
-        NotificationField.currency: (tokenIndex(text, "lei"), tokenIndex(text, "lei")),
-      });
-      NotificationParse parse =
-          template.parse(note("Plată la CAFE LUNA, suma 18,50 lei. Sold 980,00 lei", title: ""));
-      expect(parse.merchant, "CAFE LUNA");
-      expect(parse.signedAmount, -18.50);
-      expect(parse.currency, "ron");
-    });
-
-    test('a merchant followed by more of the sentence stops before it', () {
-      const String text = "Card ••4821: 9.50 EUR paid at BOOKNOOK. Available: 1,204.10 EUR";
-      MarkedNotificationTemplate template = buildMarkedTemplate(text, {
-        NotificationField.amount: (tokenIndex(text, "9.50"), tokenIndex(text, "9.50")),
-        NotificationField.currency: (tokenIndex(text, "EUR"), tokenIndex(text, "EUR")),
-        NotificationField.merchant: (tokenIndex(text, "BOOKNOOK"), tokenIndex(text, "BOOKNOOK")),
-      });
-      NotificationParse parse = template.parse(
-        note("Card ••4821: 61.18 EUR paid at PETRO PLUS 112. Available: 1,142.92 EUR", title: ""),
+    test('the words that tell the amount and the names are required, and a tap changes that', () {
+      NotificationMarks marks = NotificationMarks(
+        amount: at("23.40 RON"),
+        merchant: (at("ZIPRIDE*TRIP"), at("ZIPRIDE*TRIP")),
+        card: (at("4821"), at("4821")),
       );
-      expect(parse.merchant, "PETRO PLUS 112");
-      expect(parse.signedAmount, -61.18);
+      expect(required(marks), ["Card", "paid", "at"]);
+      marks = marks.tapped(NotificationMark.required, at("paid"), tokens);
+      marks = marks.tapped(NotificationMark.required, at("Northbank"), tokens);
+      expect(required(marks), ["Northbank", "Card", "at"]);
+      // A marked word can't be required as well.
+      expect(marks.tapped(NotificationMark.required, at("4821"), tokens), same(marks));
+
+      NotificationMarks read = NotificationMarks.fromJson(marks.toJson(tokens), tokens);
+      expect((read.amount, read.merchant, read.card), (marks.amount, marks.merchant, marks.card));
+      expect(required(read), required(marks));
+      expect(read.added, marks.added);
+      expect(read.freed, marks.freed);
     });
 
-    test('credit words and a plus sign mean money came in', () {
-      const String text = "You received 500.00 RON from ANA POP";
-      MarkedNotificationTemplate template = buildMarkedTemplate(
-        text,
-        {
-          NotificationField.amount: (tokenIndex(text, "500.00"), tokenIndex(text, "500.00")),
-          NotificationField.currency: (tokenIndex(text, "RON"), tokenIndex(text, "RON")),
-          NotificationField.merchant: (tokenIndex(text, "ANA"), tokenIndex(text, "POP")),
-        },
-        creditWords: ["received"],
+    test('a stored template opens with its marks', () {
+      NotificationMarks marks = NotificationMarks(
+        amount: at("23.40 RON"),
+        merchant: (at("ZIPRIDE*TRIP"), at("ZIPRIDE*TRIP")),
+        freed: {at("Card")},
+        income: const {"refund"},
       );
-      NotificationParse parse = template.parse(note("You received 75.20 RON from LUMEN ENERGY"));
-      expect(parse.credit, isTrue);
-      expect(parse.signedAmount, 75.20);
-      expect(parse.merchant, "LUMEN ENERGY");
-
-      const String signed = "Card ••4821: +12.00 RON at ZIPRIDE";
-      MarkedNotificationTemplate plus = buildMarkedTemplate(signed, {
-        NotificationField.amount: (tokenIndex(signed, "12.00") - 1, tokenIndex(signed, "12.00")),
-        NotificationField.merchant: (tokenIndex(signed, "ZIPRIDE"), tokenIndex(signed, "ZIPRIDE")),
-      });
-      expect(plus.parse(note(signed, title: "")).signedAmount, 12.00);
-      expect(plus.parse(note("Card ••4821: -3.10 RON at ZIPRIDE", title: "")).signedAmount, -3.10);
+      MarkedNotificationTemplate built = buildMarkedTemplate(sample, marks, defaultCategoryFk: "12");
+      NotificationTemplate stored = NotificationTemplate.fromDefinition(built.toDefinition())!;
+      expect(stored.toDefinition(), built.toDefinition());
+      expect(stored.defaultCategoryFk, "12");
+      var opened = marksOfTemplate(stored, const [])!;
+      expect(opened.sample, sample);
+      expect((opened.marks.amount, opened.marks.merchant), (marks.amount, marks.merchant));
+      expect(opened.marks.freed, marks.freed);
+      expect(opened.marks.income, marks.income);
     });
 
-    test('the definition round-trips', () {
-      MarkedNotificationTemplate template = cardTemplate();
-      NotificationTemplate? read = NotificationTemplate.fromDefinition(template.toDefinition());
-      expect(read, isA<MarkedNotificationTemplate>());
-      expect((read as MarkedNotificationTemplate).pattern, template.pattern);
-      expect(read.contains, template.contains);
-      expect(NotificationTemplate.fromDefinition({"type": "unknown"}), isNull);
+    // The patterns that the template page wrote before the marks were stored.
+    const Map<String, Object?> earlier = {
+      "type": "marked",
+      "contains": ["paid at"],
+      "pattern": r"Northbank\s*Card\s*••(?<number>\d+):\s*(?<amount>[+\-−]?\d+(?:[.,]\d{1,2})?)\s*"
+          r"(?<currency>[^\s\d.,:;()]{1,4})\s*paid\s*at\s*(?<merchant>[^\n]+)",
+    };
+
+    test('an earlier template reads as before, and opens with the words that it finds in its sample', () {
+      NotificationTemplate template = NotificationTemplate.fromDefinition(earlier)!;
+      NotificationParse parse = template.parse(note("Card ••4821: 23.40 EUR paid at ZIPRIDE"));
+      expect((parse.merchant, parse.signedAmount, parse.currency, parse.card), ("ZIPRIDE", -23.40, "eur", "4821"));
+      expect(template.parse(note("Card ••4821 was paid at last")).problem, NotificationParseProblem.noMatch);
+      expect(template.parse(note("Your code is 448251")).problem, NotificationParseProblem.filtered);
+
+      var opened = marksOfTemplate(template, ["Another text", sample])!;
+      expect(opened.sample, sample);
+      expect((opened.marks.amount, opened.marks.merchant, opened.marks.card),
+          (at("23.40 RON"), (at("ZIPRIDE*TRIP"), at("ZIPRIDE*TRIP")), (at("4821"), at("4821"))));
+    });
+
+    // The patterns of 7.4.0 for samples that name a shop or a card twice.
+    const String amount =
+        r"(?<amount>[+\-−]?(?:\d{1,3}(?:[ \u00A0\u202F.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?))";
+    for (var (String text, String pattern, String merchant, String? card) in [
+      (
+        "CAFE LUNA\nPaid 12.00 RON at CAFE LUNA",
+        "CAFE\\s*LUNA\\s*Paid\\s*$amount\\s*(?<currency>[^\\s\\d.,:;()]{1,4})\\s*at\\s*(?<merchant>[^\\n]+)",
+        "CAFE LUNA",
+        null,
+      ),
+      (
+        "Card 4821\nCard 4821 paid 12.00 RON at KIOSK",
+        "Card\\s*[\\d.,]+\\s*Card\\s*(?<number>\\d+)\\s*paid\\s*$amount\\s*(?<currency>[^\\s\\d.,:;()]{1,4})\\s*at"
+            "\\s*(?<merchant>[^\\n]+)",
+        "KIOSK",
+        "4821",
+      ),
+    ]) {
+      test('an earlier template opens with the second ${card ?? merchant} marked: "$text"', () {
+        MarkedNotificationTemplate template = MarkedNotificationTemplate(pattern: pattern, contains: const ["paid"]);
+        NotificationMarks marks = marksOfTemplate(template, [text])!.marks;
+        List<NotificationToken> tokens = notificationTokens(text);
+        String? marked((int, int)? run) => run == null ? null : text.substring(tokens[run.$1].start, tokens[run.$2].end);
+        expect((marked(marks.merchant), marked(marks.card)), (merchant, card));
+        expect(tokens[(card == null ? marks.merchant! : marks.card!).$1].start, text.lastIndexOf(card ?? merchant));
+        CapturedNotification sample = note(text.split("\n").last, title: text.split("\n").first);
+        NotificationParse again = buildMarkedTemplate(text, marks).parse(sample);
+        expect((again.merchant, again.card, again.signedAmount, again.currency), (merchant, card, -12.00, "ron"));
+      });
+    }
+
+    test('the filter of an earlier template stays, while its words are required', () {
+      const String text = "Northbank\nPaid 12.00 RON at KIOSK. Status: approved";
+      MarkedNotificationTemplate template = MarkedNotificationTemplate(
+        pattern: "Paid\\s*$amount\\s*(?<currency>[^\\s\\d.,:;()]{1,4})\\s*at\\s*(?<merchant>.+?)\\s*Status",
+        contains: const ["Approved"],
+      );
+      NotificationMarks marks = marksOfTemplate(template, [text])!.marks;
+      MarkedNotificationTemplate built = buildMarkedTemplate(text, marks);
+      CapturedNotification declined = note("Paid 99.00 RON at KIOSK. Status: declined");
+      expect(built.parse(note("Paid 5.00 RON at COOP. Status: approved")).signedAmount, -5.00);
+      expect(built.parse(declined).problem, NotificationParseProblem.filtered);
+      // It is still there after the template was stored and opened again.
+      NotificationMarks opened = marksOfTemplate(
+          NotificationTemplate.fromDefinition(jsonDecode(jsonEncode(built.toDefinition())) as Map<String, Object?>)!,
+          const [])!.marks;
+      expect(opened.filter, {"Approved"});
+      List<NotificationToken> tokens = notificationTokens(text);
+      opened = opened.tapped(
+          NotificationMark.required, tokens.indexWhere((t) => t.text == "approved"), tokens);
+      expect(buildMarkedTemplate(text, opened).contains, isNot(contains("Approved")));
+      // A filter within a word can't be required, so the template opens without marks.
+      expect(marksOfTemplate(MarkedNotificationTemplate(pattern: template.pattern, contains: const ["approv"]), [text]),
+          isNull);
+    });
+
+    test('an earlier template reads an amount with apostrophes whole', () {
+      MarkedNotificationTemplate template = MarkedNotificationTemplate(
+          pattern: "at\\s*(?<merchant>.+?)\\s*CHF\\s*$amount", contains: const ["at"]);
+      expect(template.parse(note("Card payment at COOP CHF 1'234.50")).signedAmount, -1234.50);
+      expect(template.parse(note("Card payment at COOP CHF 24.50")).signedAmount, -24.50);
+    });
+
+    for (var (String text, String amount, String? merchant, String? card) in [
+      ("Card ••4821: 23.40 RON paid at KIOSK", "23.40 RON", "KIOSK", "4821"),
+      ("Paid RON 1.204,50 at KIOSK", "RON 1.204,50", "KIOSK", null),
+      ("spent EUR at KIOSK: 25.98", "25.98", "KIOSK", null),
+      ("Card 4821 EUR 41.50 KIOSK", "41.50", "KIOSK", "4821"),
+    ]) {
+      test('versions up to 7.4.0 read the definition too: "$text"', () {
+        String message = "Northbank\n$text";
+        List<NotificationToken> tokens = notificationTokens(message);
+        int of(String word) => tokens.indexWhere((t) => t.text == word);
+        NotificationMarks marks = NotificationMarks(
+          merchant: merchant == null ? null : (of(merchant), of(merchant)),
+          card: card == null ? null : (of(card), of(card)),
+        ).tapped(NotificationMark.amount, of(amount), tokens);
+        if (text.startsWith("spent")) marks = marks.tapped(NotificationMark.amount, of("EUR"), tokens);
+        MarkedNotificationTemplate built = buildMarkedTemplate(message, marks);
+        Map<String, Object?> definition = built.toDefinition();
+        // They know "pattern" with these groups, and nothing of the marks.
+        String pattern = definition["pattern"] as String;
+        expect({for (RegExpMatch m in RegExp(r"\(\?<([a-zA-Z]\w*)>").allMatches(pattern)) m[1]!}
+            .difference({"amount", "currency", "number", "merchant"}), isEmpty);
+        NotificationParse old =
+            MarkedNotificationTemplate(pattern: pattern, contains: built.contains).parse(note(text));
+        NotificationParse now = NotificationTemplate.fromDefinition(definition)!.parse(note(text));
+        for (NotificationParse parse in [old, now]) {
+          expect((parse.merchant, parse.card), (merchant, card));
+          expect((parse.signedAmount, parse.currency), (now.signedAmount, text.contains("EUR") ? "eur" : "ron"));
+        }
+      });
+    }
+
+    test('the marks move to the same words of another sample', () {
+      const String text = "CAFE LUNA\nPaid 12.00 RON at till 4. Status: approved";
+      List<NotificationToken> tokens = notificationTokens(text);
+      int of(String word) => tokens.indexWhere((t) => t.text == word);
+      NotificationMarks marks = NotificationMarks(amount: of("12.00 RON"), merchant: (of("CAFE"), of("LUNA")))
+          .tapped(NotificationMark.required, of("approved"), tokens);
+      const String other = "Shop approved 24\nPaid RON 5.00 at till 11. Today's status: approved";
+      NotificationMarks moved = marksMovedTo(other, sample: text, marks: marks)!;
+      List<NotificationToken> there = notificationTokens(other);
+      expect([for (int i in moved.requiredIn(there).toList()..sort()) there[i].text], ["Paid", "approved"]);
+      expect(there[moved.requiredIn(there).reduce((a, b) => a > b ? a : b)].start, other.lastIndexOf("approved"));
+      expect(marksMovedTo(text, sample: other, marks: moved)!.sameAs(marks), isTrue);
+      expect(marksMovedTo("Paid 99.00 RON at till 4. Status: declined", sample: text, marks: marks), isNull);
+    });
+
+    test('an earlier template that can\'t read its sample opens without marks', () {
+      NotificationTemplate template = NotificationTemplate.fromDefinition(earlier)!;
+      expect(marksOfTemplate(template, const []), isNull);
+      expect(marksOfTemplate(template, ["Northbank\nCard ••4821 paid at ZIPRIDE"]), isNull);
     });
   });
 
@@ -211,7 +399,21 @@ void main() {
       expect(parse.signedAmount, -1234.56);
       expect(parse.merchant, "TECHNOVA");
       expect(template.defaultCategoryFk, "12");
-      expect(template.parse(note("Your login code is 448210")).isTransaction, isFalse);
+      expect(template.parse(note("Your login code is 448251")).isTransaction, isFalse);
+    });
+
+    test('a converted configuration reads an amount with an attached currency and a stop after it', () {
+      NotificationTemplate template = NotificationTemplate.fromDefinition({
+        "type": "delimiters",
+        "contains": "You owe",
+        "titleBefore": "Notification Title: ",
+        "titleAfter": " (",
+        "amountBefore": "You owe ",
+        "amountAfter": " See",
+      })!;
+      NotificationParse parse =
+          template.parse(note("You owe RON18.10. See your total balance", title: "Picnic snacks (RON36.20)"));
+      expect((parse.merchant, parse.signedAmount), ("Picnic snacks", -18.10));
     });
 
     test('a configuration whose title isn\'t found uses its default title', () {

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
@@ -11,7 +10,7 @@ import 'package:budget/pages/external/notificationSourcePage.dart' show Notifica
 import 'package:budget/pages/external/notificationTemplatePage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/notificationSource.dart';
-import 'package:budget/struct/external/notificationTemplate.dart';
+import 'package:budget/struct/external/notificationLinks.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
@@ -23,14 +22,13 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
 // The notification setup (EA-15): notification access first, asked about before Android's
-// settings open; then the app, chosen from the apps whose notifications arrived since the setup
-// started. While the page is open, the listener keeps the recent notifications of every app, on the
-// phone only; leaving the page clears them. Next opens the template builder with the chosen app's
-// notifications. A template that exists already, such as a configuration imported from Cashew, can
-// be used instead of building one.
+// settings open; then the app, chosen from the apps whose notifications arrived recently. While the page is open, the
+// listener keeps the recent notifications of every app, on the phone only; leaving the page clears them. Next opens a new
+// template for the chosen app. An account can take a template that exists already instead, such as a configuration
+// imported from Cashew.
 
-// Opens the setup for an account. Returns whether it saved a source. When the phone holds earlier
-// notifications that the new source reads, the source page opens next, so they can be added.
+// Opens the setup for an account. Returns whether it got a template. Its notification source opens next: it has the
+// setting for new transactions, and the earlier notifications that can be added.
 Future<bool> openNotificationSetup(BuildContext context, ExternalAccount account) async {
   dynamic saved = await pushRoute(context, NotificationSetupPage(account: account));
   if (saved != true) return false;
@@ -39,21 +37,17 @@ Future<bool> openNotificationSetup(BuildContext context, ExternalAccount account
     ExternalSourceKind.notification,
     label: "external-source-notifications".tr(),
   );
-  List<EarlierNotification> earlier = await earlierNotifications(
-    database,
-    source,
-    bridge: notificationBridge,
-  );
-  if (earlier.isNotEmpty && context.mounted) {
+  if (context.mounted) {
     await pushRoute(context, NotificationSourcePage(externalSourcePk: source.externalSourcePk));
   }
   return true;
 }
 
 class NotificationSetupPage extends StatefulWidget {
-  const NotificationSetupPage({required this.account, super.key});
+  const NotificationSetupPage({this.account, super.key});
 
-  final ExternalAccount account;
+  // The account that gets the template. Null: a template without accounts.
+  final ExternalAccount? account;
 
   @override
   State<NotificationSetupPage> createState() => _NotificationSetupPageState();
@@ -63,7 +57,7 @@ class _NotificationSetupPageState extends State<NotificationSetupPage> with Widg
   bool? access;
   bool battery = true;
   List<CapturedApp> apps = [];
-  List<ExternalParseTemplate> templates = [];
+  List<LinkedTemplate> templates = [];
   String? chosen;
   Timer? timer;
 
@@ -72,9 +66,15 @@ class _NotificationSetupPageState extends State<NotificationSetupPage> with Widg
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     notificationBridge.startCapture().then((_) => refresh());
-    database.externalAccountsDao.notificationTemplates().then((t) {
-      if (mounted) setState(() => templates = t);
-    });
+    if (widget.account != null) {
+      loadNotificationTemplates(database).then((all) {
+        if (!mounted) return;
+        setState(() => templates = [
+              for (LinkedTemplate t in all)
+                if (t.template != null && !t.links.any((l) => l.accountPk == widget.account!.externalAccountPk)) t,
+            ]);
+      });
+    }
     timer = Timer.periodic(const Duration(seconds: 3), (_) => refresh());
   }
 
@@ -121,41 +121,39 @@ class _NotificationSetupPageState extends State<NotificationSetupPage> with Widg
 
   CapturedApp? get chosenApp => apps.where((a) => a.package == chosen).firstOrNull;
 
-  Future<void> next({ExternalParseTemplate? template}) async {
+  // Opens a new template for the chosen app.
+  Future<void> next() async {
     CapturedApp? app = chosenApp;
-    String? package = app?.package ?? template?.appPackage;
-    if (package == null) return;
-    List<CapturedNotification> samples = await notificationBridge.samples(package);
-    if (!mounted) return;
-    String label = app?.label ?? package;
+    if (app == null) return;
     bool saved = await openNotificationTemplatePage(
       context,
-      account: widget.account,
-      package: package,
-      appLabel: label,
-      samples: samples,
-      template: template,
+      package: app.package,
+      appLabel: app.label,
+      links: [
+        if (widget.account != null) NotificationLink(accountPk: widget.account!.externalAccountPk),
+      ],
     );
     if (saved && mounted) popRoute(context, true);
   }
 
-  // A template's one-line summary: its filter and, for Cashew's, the account it added to.
-  String templateSummary(ExternalParseTemplate t) {
-    try {
-      Map<String, Object?> d = Map<String, Object?>.from(jsonDecode(t.definition) as Map);
-      Object? contains = d["contains"];
-      String text = contains is List ? contains.join(", ") : (contains ?? "").toString();
-      return "notification-setup-template-match".tr(args: [text]);
-    } catch (_) {
-      return "";
-    }
+  // Links the account to a template that exists. A configuration from Cashew has no app yet and takes the chosen one.
+  Future<void> use(LinkedTemplate template) async {
+    String? package = template.package ?? chosenApp?.package;
+    if (package == null) return openSnackbarChooseApp(context);
+    await linkAccountToTemplate(
+      widget.account!,
+      template,
+      package: package,
+      appLabel: template.appLabel ?? chosenApp?.label ?? package,
+    );
+    if (mounted) popRoute(context, true);
   }
 
   @override
   Widget build(BuildContext context) {
-    List<ExternalParseTemplate> usable = [
-      for (ExternalParseTemplate t in templates)
-        if (t.appPackage == null || t.appPackage == chosen || chosen == null) t,
+    List<LinkedTemplate> usable = [
+      for (LinkedTemplate t in templates)
+        if (t.package == null || t.package == chosen || chosen == null) t,
     ];
     return PageFramework(
       title: "external-source-notifications".tr(),
@@ -225,20 +223,20 @@ class _NotificationSetupPageState extends State<NotificationSetupPage> with Widg
         ),
         if (usable.isNotEmpty) ...[
           ExternalSectionHeader(title: "notification-setup-existing".tr()),
-          for (ExternalParseTemplate t in usable)
+          for (LinkedTemplate t in usable)
             SettingsContainer(
-              key: ValueKey("notification-setup-template-" + t.externalParseTemplatePk),
+              key: ValueKey("notification-setup-template-" + t.pk),
               title: t.name,
-              description: templateSummary(t) +
-                  (t.origin == ExternalTemplateOrigin.cashewImport
-                      ? " · " + "notification-setup-from-cashew".tr()
-                      : ""),
-              icon: t.origin == ExternalTemplateOrigin.cashewImport
+              description: [
+                if (t.template!.contains.any((c) => c.trim().isNotEmpty))
+                  "notification-setup-template-match".tr(args: [t.template!.contains.join(", ")]),
+                if (t.row.origin == ExternalTemplateOrigin.cashewImport)
+                  "notification-setup-from-cashew".tr(),
+              ].join(" · "),
+              icon: t.row.origin == ExternalTemplateOrigin.cashewImport
                   ? Icons.download_outlined
                   : Icons.notifications_outlined,
-              onTap: chosen == null && t.appPackage == null
-                  ? () => openSnackbarChooseApp(context)
-                  : () => next(template: t),
+              onTap: () => use(t),
             ),
         ],
         if (!battery)

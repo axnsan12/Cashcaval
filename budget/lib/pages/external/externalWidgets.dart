@@ -178,9 +178,12 @@ Color externalCardFill(BuildContext context) => appStateSettings["materialYou"] 
 // A rounded card on the external account pages. With `borderColor`, an outlined card for a
 // warning.
 class ExternalCard extends StatelessWidget {
-  const ExternalCard({required this.child, this.borderColor, this.onTap, super.key});
+  const ExternalCard({required this.child, this.borderColor, this.onTap, this.padding = defaultPadding, super.key});
+
+  static const EdgeInsetsDirectional defaultPadding = EdgeInsetsDirectional.symmetric(horizontal: 15, vertical: 12);
 
   final Widget child;
+  final EdgeInsetsDirectional padding;
   final Color? borderColor;
   // Makes the whole card tappable.
   final VoidCallback? onTap;
@@ -189,7 +192,7 @@ class ExternalCard extends StatelessWidget {
   Widget build(BuildContext context) {
     Color? fill = borderColor != null ? null : externalCardFill(context);
     Widget content = Container(
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 15, vertical: 12),
+      padding: padding,
       decoration: BoxDecoration(
         color: onTap == null ? fill : null,
         border: borderColor == null ? null : Border.all(color: borderColor!, width: 1.2),

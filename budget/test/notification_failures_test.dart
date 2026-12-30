@@ -48,7 +48,10 @@ void main() {
     await failures.add("b", note(1, at: now.subtract(const Duration(days: 31))));
     expect(await idsOf("a"), [for (int i = 59; i >= 10; i--) "k$i"]);
     expect(await idsOf("b"), isEmpty);
-    await failures.clear("a");
+    expect((await failures.all()).length, 50);
+    await failures.keepWhere((n) => n.id == "k30");
+    expect(await idsOf("a"), ["k30"]);
+    await failures.keepWhere((n) => false);
     expect(await idsOf("a"), isEmpty);
   });
 

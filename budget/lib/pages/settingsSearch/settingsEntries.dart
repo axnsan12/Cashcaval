@@ -17,6 +17,7 @@ import 'package:budget/pages/editTagsPage.dart';
 import 'package:budget/pages/editWalletsPage.dart';
 import 'package:budget/pages/external/externalAccountPage.dart';
 import 'package:budget/pages/external/externalAccountsPage.dart';
+import 'package:budget/pages/external/notificationTemplatesPage.dart';
 import 'package:budget/pages/exchangeRatesPage.dart';
 import 'package:budget/pages/aiPromptsPage.dart';
 import 'package:budget/pages/categoryRequestsPage.dart';
@@ -299,6 +300,16 @@ List<SettingsPageEntry> settingsTools({
             },
           ),
         ],
+      ),
+      SettingsPageEntry(
+        "notification-templates",
+        description: "notification-templates-description",
+        words: "search-words-notification-templates",
+        icon: () => _icon(
+          Icons.notifications_active_outlined,
+          Icons.notifications_active_rounded,
+        ),
+        page: () => const NotificationTemplatesPage(),
       ),
     ];
 

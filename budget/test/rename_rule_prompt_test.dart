@@ -757,6 +757,10 @@ void main() {
       "templatePk",
       template,
     );
+    // Each payment names the template that read it.
+    await db
+        .update(db.externalSourceRows)
+        .write(ExternalSourceRowsCompanion(parserVersion: Value("notification:$template")));
   });
 
   testWidgets('a category that the notification template filled in is not offered', (

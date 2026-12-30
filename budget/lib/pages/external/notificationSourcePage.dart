@@ -4,16 +4,19 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/colors.dart';
 import 'package:budget/pages/external/addFromExternal.dart' show openAddFromExternal;
-import 'package:budget/pages/external/externalAccountPage.dart' show openTextSettingSheet;
 import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
 import 'package:budget/pages/external/externalWidgets.dart';
-import 'package:budget/pages/external/restrictedSettingsHint.dart';
+import 'package:budget/pages/external/notificationLinkWidgets.dart';
+import 'package:budget/pages/external/notificationSetupPage.dart';
 import 'package:budget/pages/external/notificationTemplatePage.dart';
+import 'package:budget/pages/external/notificationTemplatesPage.dart';
+import 'package:budget/pages/external/restrictedSettingsHint.dart';
 import 'package:budget/pages/external/unlinkSheets.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/notificationDiagnostics.dart';
 import 'package:budget/struct/external/notificationDiagnosticsBundle.dart';
 import 'package:budget/struct/external/notificationFailures.dart';
+import 'package:budget/struct/external/notificationLinks.dart';
 import 'package:budget/struct/external/notificationRuntime.dart';
 import 'package:budget/struct/external/notificationSource.dart';
 import 'package:budget/struct/external/notificationTemplate.dart';
@@ -32,11 +35,11 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-// The page of an account's notification source (EA-35): notifications that couldn't be read,
-// with Edit Template; notification access when Android turned it off; earlier notifications that
-// the template reads, to add one by one or all at once; the app, the template and the
-// card number; the listening device; the account's setting for new rows; the battery hint; Pause,
-// Send to the Developers and Remove Source.
+// The page of an account's notification source (NT-04, EA-35): payments that couldn't be read,
+// with Edit Template; payments that no account takes, with Choose an Account; earlier notifications that a template
+// reads, to add one by one or all at once; notification access when Android turned it off; the account's templates with
+// what it takes from each; its setting for new rows; the battery hint; the listening device, Pause, Send to the
+// Developers and Remove Source.
 
 // The three settings for new rows that matched nothing (EA-17), the default of new accounts first.
 class NewRowActionChips extends StatelessWidget {
@@ -59,7 +62,7 @@ class NewRowActionChips extends StatelessWidget {
           ],
           allowMultipleSelected: false,
           wrapped: true,
-          extraHorizontalPadding: 13,
+          padding: chipsBesideText,
           getSelected: (a) => a == selected,
           onSelected: onSelected,
           getLabel: newRowActionName,
@@ -93,6 +96,7 @@ String newRowActionDescription(ExternalNewRowAction action) => switch (action) {
 // The status line of a notification source on the account page.
 String notificationSourceStatusLine(ExternalSource source, ExternalImport? lastImport) {
   if (source.paused) return "notification-source-paused".tr();
+  if (source.deviceId == null) return "notification-source-no-device".tr();
   if (source.deviceId != clientID) return "notification-source-other-device".tr();
   if (lastImport == null) return "notification-source-waiting".tr();
   return "notification-source-last".tr(args: [getWordedDateShort(lastImport.dateTimeModified ?? lastImport.periodEnd, includeYear: false)]);
@@ -199,7 +203,7 @@ class _NotificationSourcePageState extends State<NotificationSourcePage>
   }
 }
 
-class _NotificationSourceDetails extends StatelessWidget {
+class _NotificationSourceDetails extends StatefulWidget {
   const _NotificationSourceDetails({
     required this.source,
     required this.access,
@@ -212,51 +216,98 @@ class _NotificationSourceDetails extends StatelessWidget {
   final bool? battery;
   final VoidCallback onChanged;
 
-  NotificationSourceConfig get config =>
-      NotificationSourceConfig.of(database.externalAccountsDao.configOf(source));
-  String get appLabel =>
-      (database.externalAccountsDao.configOf(source)["appLabel"] ?? config.package).toString();
+  @override
+  State<_NotificationSourceDetails> createState() => _NotificationSourceDetailsState();
+}
+
+class _NotificationSourceDetailsState extends State<_NotificationSourceDetails> {
+  late final Stream<ExternalAccount?> account =
+      database.externalAccountsDao.watchAccount(widget.source.externalAccountFk);
+  late final Stream<List<LinkedTemplate>> templates = watchNotificationTemplates(database);
+
+  ExternalSource get source => widget.source;
+  bool? get access => widget.access;
+  bool? get battery => widget.battery;
+  void onChanged() => widget.onChanged();
+
   bool get here => source.deviceId == clientID;
 
+  // Opens a template of the account. Its samples start with `failed`, the payments that couldn't be read.
   Future<void> editTemplate(
     BuildContext context,
+    LinkedTemplate template, [
+    List<CapturedNotification> failed = const [],
+  ]) async {
+    if (await openNotificationTemplatePage(context, template: template, samples: failed)) onChanged();
+  }
+
+  // Opens what the account takes from a template: the card, the currency, or nothing any more.
+  Future<void> editLink(
+    BuildContext context,
     ExternalAccount account,
-    List<CapturedNotification> extra,
+    LinkedTemplate template,
+    NotificationLink link,
   ) async {
-    List<CapturedNotification> samples = [
-      ...extra,
-      ...await notificationBridge.samples(config.package),
-    ];
-    ExternalParseTemplate? template = config.templatePk == null
-        ? null
-        : await database.externalAccountsDao.getTemplate(config.templatePk!);
+    List<String> cards = [];
+    for (CapturedNotification n in template.package == null
+        ? const <CapturedNotification>[]
+        : await notificationBridge.samples(template.package!)) {
+      String? card = template.template?.parse(n).card;
+      if (card != null && !cards.any((c) => sameNotificationCard(c, card))) cards.add(card);
+    }
     if (!context.mounted) return;
-    bool saved = await openNotificationTemplatePage(
+    NotificationLinkChoice? choice = await openNotificationLinkSheet(
       context,
+      link: link,
       account: account,
-      package: config.package,
-      appLabel: appLabel,
-      samples: samples,
-      template: template,
-      initialNumber: config.number,
+      templateName: template.name,
+      cards: cards,
+      readsCards: template.template?.readsCards ?? false,
+      onEditTemplate: () => editTemplate(context, template),
     );
-    if (!saved) return;
-    await notificationFailures.clear(source.externalSourcePk);
+    if (choice == null || choice.link == link) return;
+    await setTemplateLink(
+      database,
+      template.pk,
+      replaced: link,
+      link: choice.link,
+      deviceId: notificationBridge.available ? clientID : null,
+      sourceLabel: "external-source-notifications".tr(),
+    );
+    await syncNotificationAllowList(database);
     onChanged();
   }
 
-  Future<void> editNumber(BuildContext context) async {
-    String? number = await openTextSettingSheet(
-      context,
-      title: "notification-template-number".tr(),
-      initialValue: config.number ?? "",
-    );
-    if (number == null) return;
-    await database.externalAccountsDao.setSourceConfig(
-      source.externalSourcePk,
-      "number",
-      number.trim().isEmpty ? null : number.trim(),
-    );
+  Future<void> addTemplate(
+    BuildContext context,
+    ExternalAccount account,
+    List<LinkedTemplate> templates,
+  ) async {
+    List<LinkedTemplate> others = [
+      for (LinkedTemplate t in templates)
+        if (t.package != null && !t.links.any((l) => l.accountPk == account.externalAccountPk)) t,
+    ];
+    // Without another template, the only choice is a new one.
+    TemplateChoice? choice = others.isEmpty
+        ? const TemplateChoice(null)
+        : await pickNotificationTemplate(
+            context,
+            account: account,
+            templates: others,
+            accounts: await database.externalAccountsDao.getAccounts(),
+          );
+    if (choice == null || !context.mounted) return;
+    if (choice.template case LinkedTemplate template) {
+      await linkAccountToTemplate(
+        account,
+        template,
+        package: template.package!,
+        appLabel: template.appLabel ?? template.package!,
+      );
+    } else {
+      await pushRoute(context, NotificationSetupPage(account: account));
+    }
+    onChanged();
   }
 
   Future<void> listenHere() async {
@@ -290,73 +341,97 @@ class _NotificationSourceDetails extends StatelessWidget {
   Future<void> remove(BuildContext context) async {
     bool removed = await openRemoveSourceSheet(context, source);
     if (!removed) return;
+    // The links stay while the account has another notification source.
+    if (!(await database.externalAccountsDao.getSources(source.externalAccountFk))
+        .any((s) => s.kind == ExternalSourceKind.notification)) {
+      await removeAccountLinks(database, source.externalAccountFk);
+    }
     await syncNotificationAllowList(database);
     if (context.mounted) popRoute(context);
   }
 
-  // The notifications that the template couldn't read, or nothing when it reads them all.
-  Widget failuresCard(BuildContext context, ExternalAccount account, List<CapturedNotification> failed) {
+  // The payments that no template of the account could read, or nothing when they read them all.
+  Widget failuresCard(BuildContext context, List<LinkedTemplate> templates, List<CapturedNotification> failed) {
     if (failed.isEmpty) return const SizedBox.shrink();
-    return ExternalCard(
+    // The first template that takes the latest one for a payment is the one to look at.
+    LinkedTemplate? template = templates
+            .where((t) =>
+                t.package == failed.first.package && (t.template?.parse(failed.first).isTransaction ?? false))
+            .firstOrNull ??
+        templates.where((t) => t.package == failed.first.package).firstOrNull;
+    return _LeftCard(
       key: const ValueKey("notification-source-failures"),
-      borderColor: Theme.of(context).colorScheme.error,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TextFont(
-            text: failed.length == 1
-                ? "notification-failures-one".tr()
-                : "notification-failures".tr(args: [failed.length.toString()]),
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-            maxLines: 3,
-          ),
-          TextFont(
-            text: "notification-failures-description".tr(),
-            fontSize: 13,
-            maxLines: 4,
-            textColor: externalSecondaryText(context),
-          ),
-          SizedBox(height: 6),
-          for (CapturedNotification n in failed.take(3))
-            TextFont(text: "“${n.text}”", fontSize: 13, maxLines: 3),
-          SizedBox(height: 10),
-          Button(
-            key: const ValueKey("notification-source-edit-template"),
-            label: "notification-edit-template".tr(),
-            expandedLayout: true,
-            onTap: () => editTemplate(context, account, failed),
-          ),
-        ],
-      ),
+      title: failed.length == 1
+          ? "notification-failures-one".tr()
+          : "notification-failures".tr(args: [failed.length.toString()]),
+      description: "notification-failures-description".tr(),
+      notifications: failed,
+      buttonKey: const ValueKey("notification-source-edit-template"),
+      buttonLabel: "notification-edit-template".tr(),
+      onTap: template == null ? null : () => editTemplate(context, template, failed),
+    );
+  }
+
+  // The payments that a template of the account read and no account takes, such as those of a card without a link.
+  Widget unplacedCard(BuildContext context, List<(CapturedNotification, LinkedTemplate)> left) {
+    if (left.isEmpty) return const SizedBox.shrink();
+    return _LeftCard(
+      key: const ValueKey("notification-source-unplaced"),
+      title: left.length == 1
+          ? "notification-unplaced-one".tr()
+          : "notification-unplaced".tr(args: [left.length.toString()]),
+      notifications: [for (var (CapturedNotification n, _) in left) n],
+      buttonKey: const ValueKey("notification-source-place"),
+      buttonLabel: "notification-unplaced-choose".tr(),
+      onTap: () => editTemplate(context, left.first.$2),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<ExternalAccount?>(
-      stream: database.externalAccountsDao.watchAccount(source.externalAccountFk),
-      builder: (context, snapshot) {
-        ExternalAccount? account = snapshot.data;
-        if (account == null) return SizedBox.shrink();
+      stream: account,
+      builder: (context, snapshot) => StreamBuilder<List<LinkedTemplate>>(
+        stream: templates,
+        builder: (context, templates) => snapshot.data == null || !templates.hasData
+            ? SizedBox.shrink()
+            : details(context, snapshot.data!, templates.data!),
+      ),
+    );
+  }
+
+  Widget details(BuildContext context, ExternalAccount account, List<LinkedTemplate> all) {
+    // The account's links, in the order in which their templates are asked.
+    List<(LinkedTemplate, NotificationLink)> links = [
+      for (LinkedTemplate t in all)
+        for (NotificationLink link in t.links)
+          if (link.accountPk == account.externalAccountPk) (t, link),
+    ];
+    List<LinkedTemplate> templates = {for (var (LinkedTemplate t, _) in links) t}.toList();
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
               padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
               child: TextFont(
-                text: account.name + " · " + appLabel,
+                text: account.name,
                 fontSize: 14,
                 maxLines: 3,
                 textColor: externalSecondaryText(context),
               ),
             ),
             if (here)
-              FutureBuilder<List<CapturedNotification>>(
-                future: notificationFailures.of(source.externalSourcePk),
-                builder: (context, snapshot) => failuresCard(context, account, snapshot.data ?? const []),
+              FutureBuilder<LeftNotifications>(
+                future: leftNotifications(database, source, failures: notificationFailures),
+                builder: (context, snapshot) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    failuresCard(context, templates, snapshot.data?.unread ?? const []),
+                    unplacedCard(context, snapshot.data?.unplaced ?? const []),
+                  ],
+                ),
               ),
-            if (here && !source.paused) EarlierNotificationsSection(source: source),
+            if (here && !source.paused) EarlierNotificationsSection(source: source, templates: all),
             if (access == false && here)
               ExternalCard(
                 key: const ValueKey("notification-source-access-off"),
@@ -386,31 +461,22 @@ class _NotificationSourceDetails extends StatelessWidget {
                   ],
                 ),
               ),
-            ExternalSectionHeader(title: "notification-source-reading".tr()),
-            SettingsContainer(
-              key: const ValueKey("notification-source-template"),
-              title: "notification-source-template".tr(),
-              description: "notification-source-template-description".tr(args: [appLabel]),
-              icon: Icons.notifications_active_outlined,
-              onTap: here ? () => editTemplate(context, account, const []) : null,
-            ),
-            SettingsContainer(
-              key: const ValueKey("notification-source-number"),
-              title: "notification-template-number".tr(),
-              description: config.number == null
-                  ? "notification-source-every-number".tr()
-                  : "••" + config.number!,
-              icon: Icons.credit_card_outlined,
-              onTap: () => editNumber(context),
-            ),
-            SettingsContainer(
-              key: const ValueKey("notification-source-device"),
-              title: "notification-source-listening".tr(),
-              description: here
-                  ? "notification-source-this-phone".tr()
-                  : "notification-source-another-device".tr(),
-              icon: Icons.phone_android_outlined,
-              onTap: here || !notificationBridge.available ? null : listenHere,
+            ExternalSectionHeader(title: "notification-source-templates".tr()),
+            for (var (LinkedTemplate t, NotificationLink link) in links)
+              NotificationLinkRow(
+                key: ValueKey("notification-source-template-${t.pk}-${link.card ?? ""}"),
+                title: t.name,
+                detail: notificationLinkText(link, account, readsCards: t.template?.readsCards ?? false),
+                icon: Icons.notifications_outlined,
+                onTap: () => editLink(context, account, t, link),
+              ),
+            NotificationLinkRow(
+              key: const ValueKey("notification-source-add-template"),
+              title: "notification-template-add".tr(),
+              icon: externalIcon(Icons.add_outlined, Icons.add_rounded),
+              bold: false,
+              chevron: false,
+              onTap: () => addTemplate(context, account, all),
             ),
             ExternalSectionHeader(title: "notification-new-rows".tr()),
             NewRowActionChips(
@@ -433,6 +499,17 @@ class _NotificationSourceDetails extends StatelessWidget {
               ),
             ],
             ExternalSectionHeader(title: "notification-source-manage".tr()),
+            SettingsContainer(
+              key: const ValueKey("notification-source-device"),
+              title: "notification-source-listening".tr(),
+              description: here
+                  ? "notification-source-this-phone".tr()
+                  : source.deviceId == null
+                      ? "notification-source-no-device".tr()
+                      : "notification-source-another-device".tr(),
+              icon: Icons.phone_android_outlined,
+              onTap: here || !notificationBridge.available ? null : listenHere,
+            ),
             SettingsContainerSwitch(
               key: const ValueKey("notification-source-pause"),
               title: "notification-source-pause".tr(),
@@ -456,18 +533,64 @@ class _NotificationSourceDetails extends StatelessWidget {
             SizedBox(height: 30),
           ],
         );
-      },
-    );
   }
+}
+
+// Payments that made no row, with the latest texts and what can be done about them.
+class _LeftCard extends StatelessWidget {
+  const _LeftCard({
+    required this.title,
+    this.description,
+    required this.notifications,
+    required this.buttonKey,
+    required this.buttonLabel,
+    required this.onTap,
+    super.key,
+  });
+
+  final String title;
+  final String? description;
+  final List<CapturedNotification> notifications;
+  final Key buttonKey;
+  final String buttonLabel;
+  // Null leaves the button out.
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => ExternalCard(
+        borderColor: Theme.of(context).colorScheme.error,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextFont(text: title, fontSize: 16, fontWeight: FontWeight.bold, maxLines: 3),
+            if (description != null)
+              TextFont(
+                text: description!,
+                fontSize: 13,
+                maxLines: 4,
+                textColor: externalSecondaryText(context),
+              ),
+            SizedBox(height: 6),
+            for (CapturedNotification n in notifications.take(3))
+              TextFont(text: "“${n.text}”", fontSize: 13, maxLines: 3),
+            if (onTap != null) ...[
+              SizedBox(height: 10),
+              Button(key: buttonKey, label: buttonLabel, expandedLayout: true, onTap: onTap!),
+            ],
+          ],
+        ),
+      );
 }
 
 // The earlier notifications of a source: notifications the phone still holds from before the
 // template read them. A tap adds the notification's row and opens the add page on it; Add All
 // keeps every one as a row under Unmatched. Shows nothing when there are none.
 class EarlierNotificationsSection extends StatefulWidget {
-  const EarlierNotificationsSection({required this.source, super.key});
+  const EarlierNotificationsSection({required this.source, required this.templates, super.key});
 
   final ExternalSource source;
+  // All templates. Others can read others.
+  final List<LinkedTemplate> templates;
 
   @override
   State<EarlierNotificationsSection> createState() => _EarlierNotificationsSectionState();
@@ -486,7 +609,7 @@ class _EarlierNotificationsSectionState extends State<EarlierNotificationsSectio
   @override
   void didUpdateWidget(EarlierNotificationsSection old) {
     super.didUpdateWidget(old);
-    if (old.source != widget.source) load();
+    if (old.source != widget.source || !identical(old.templates, widget.templates)) load();
   }
 
   Future<void> load() async {
@@ -494,6 +617,7 @@ class _EarlierNotificationsSectionState extends State<EarlierNotificationsSectio
       database,
       widget.source,
       bridge: notificationBridge,
+      failures: notificationFailures,
     );
     if (mounted) setState(() => earlier = found);
   }
@@ -606,9 +730,13 @@ class _EarlierTile extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    TextFont(text: parse.merchant ?? "", fontSize: 16, maxLines: 2),
                     TextFont(
-                      text: when + (parse.number == null ? "" : " · ••${parse.number}"),
+                      text: parse.merchant ?? "external-transaction-unnamed".tr(),
+                      fontSize: 16,
+                      maxLines: 2,
+                    ),
+                    TextFont(
+                      text: when + (parse.card == null ? "" : " · " + notificationCardText(parse.card!)),
                       fontSize: 13,
                       maxLines: 2,
                       textColor: externalSecondaryText(context),

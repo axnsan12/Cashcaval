@@ -11,6 +11,7 @@ import 'package:budget/struct/external/matchRunner.dart';
 import 'package:budget/struct/external/newRowAsks.dart';
 import 'package:budget/struct/external/notificationDiagnostics.dart';
 import 'package:budget/struct/external/notificationFailures.dart';
+import 'package:budget/struct/external/notificationLinks.dart';
 import 'package:budget/struct/external/notificationTemplate.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:drift/drift.dart';
@@ -21,13 +22,12 @@ import 'package:flutter/services.dart';
 // bank and wallet apps, such as a bank's card alerts or a wallet app's payments. Cashcaval's own
 // listener (CashcavalNotificationListener.kt) keeps the notifications of the apps on its allow-list in a
 // queue on the device. `drainNotifications` takes the queue, reads each notification with the
-// templates of the sources listening to its app, routes it by card number, imports the rows, and
-// then applies each account's setting for new rows (EA-17). Notifications that pass a template's
-// filter but can't be read stay on the device as parse failures for 30 days (EA-35).
+// templates of its app, gives it to the account that a template links it to (notificationLinks.dart),
+// imports the rows, and then applies each account's setting for new rows (EA-17). Payments that no
+// template can read, and those that no account takes, stay on the device for 30 days (EA-35).
 //
-// A notification source's config: {"package": "<app>", "templatePk": "<template>", "number":
-// "4821"}. The number is optional; without it, the source takes every notification of its template.
-// Only the device whose clientID is the source's deviceId listens.
+// Only the device whose clientID is the source's deviceId listens, and only while the source isn't paused. A payment for
+// another account than those goes nowhere on this device.
 
 // An app whose notifications the listener kept during a setup.
 class CapturedApp {
@@ -145,67 +145,12 @@ class PlatformNotificationBridge implements NotificationBridge {
 
 NotificationBridge notificationBridge = const PlatformNotificationBridge();
 
-// A notification source's settings.
-class NotificationSourceConfig {
-  const NotificationSourceConfig({required this.package, this.templatePk, this.number});
-
-  factory NotificationSourceConfig.of(Map<String, dynamic> config) => NotificationSourceConfig(
-    package: (config["package"] ?? "").toString(),
-    templatePk: config["templatePk"]?.toString(),
-    number: (config["number"]?.toString().trim().isEmpty ?? true)
-        ? null
-        : config["number"].toString().trim(),
-  );
-
-  final String package;
-  final String? templatePk;
-  // The card or account number this source takes, as the notification prints it (usually the last
-  // four digits). Null: every notification of the template.
-  final String? number;
-
-  Map<String, Object?> toJson() => {
-    "package": package,
-    if (templatePk != null) "templatePk": templatePk,
-    if (number != null) "number": number,
-  };
-}
-
-// Returns whether a printed number names the same card as a source's number: one ends with the
-// other, so "4821" matches "••4821" and "5704821".
-bool notificationNumbersMatch(String printed, String configured) {
-  String a = printed.replaceAll(RegExp(r'\D'), "");
-  String b = configured.replaceAll(RegExp(r'\D'), "");
-  if (a.isEmpty || b.isEmpty) return false;
-  return a.endsWith(b) || b.endsWith(a);
-}
-
-// Picks the sources that take a notification of one template: those whose number matches the
-// printed number; else those without a number; else, when only one source uses the template, that
-// one.
-List<ExternalSource> routeNotification(
-  String? printedNumber,
-  List<(ExternalSource, NotificationSourceConfig)> sources,
-) {
-  if (printedNumber != null) {
-    List<ExternalSource> byNumber = [
-      for (var (s, c) in sources)
-        if (c.number != null && notificationNumbersMatch(printedNumber, c.number!)) s,
-    ];
-    if (byNumber.isNotEmpty) return byNumber;
-  }
-  List<ExternalSource> open = [
-    for (var (s, c) in sources)
-      if (c.number == null) s,
-  ];
-  if (open.isNotEmpty) return open;
-  return sources.length == 1 && printedNumber == null ? [sources.single.$1] : const [];
-}
-
 class NotificationDrainResult {
   const NotificationDrainResult({
     this.read = 0,
     this.newRows = 0,
     this.failures = 0,
+    this.unplaced = 0,
     this.ignored = 0,
     this.stopped = false,
   });
@@ -213,9 +158,11 @@ class NotificationDrainResult {
   final int read;
   // External transactions that the rows started.
   final int newRows;
-  // Notifications that passed a filter but couldn't be read.
+  // Payments that couldn't be read.
   final int failures;
-  // Notifications that no listening source's filter took.
+  // Payments that a template read and no account takes.
+  final int unplaced;
+  // Notifications that no template took for a payment, and payments of accounts that this device doesn't listen for.
   final int ignored;
   // Whether the drain stopped early because `shouldStop` said so.
   final bool stopped;
@@ -238,29 +185,31 @@ Future<NotificationDrainResult> drainNotifications(
   List<CapturedNotification> queue = await bridge.pending();
   if (queue.isEmpty) return const NotificationDrainResult();
 
-  List<(ExternalSource, NotificationSourceConfig)> listening = [
-    for (ExternalSource s in await db.externalAccountsDao.sourcesOfKind(
-      ExternalSourceKind.notification,
-    ))
-      if (!s.paused && s.deviceId == deviceId)
-        (s, NotificationSourceConfig.of(db.externalAccountsDao.configOf(s))),
-  ];
-  Map<String, NotificationTemplate?> templates = {};
-  for (var (_, c) in listening) {
-    if (c.templatePk == null || templates.containsKey(c.templatePk)) continue;
-    ExternalParseTemplate? t = await db.externalAccountsDao.getTemplate(c.templatePk!);
-    templates[c.templatePk!] = t == null ? null : _templateOf(t);
-  }
+  List<OpenTemplate> open = await openTemplates(db, (s) => !s.paused && s.deviceId == deviceId);
+  Map<String, NotificationTemplate?> templates = {
+    for (OpenTemplate t in open) t.linked.pk: t.linked.template,
+  };
+  Map<String, ExternalSource> sources = {
+    for (OpenTemplate t in open)
+      for (OpenLink l in t.links) l.source!.externalSourcePk: l.source!,
+  };
   await diagnostics?.record({
     "event": "drain",
     "queued": queue.length,
     "listening": [
-      for (var (s, c) in listening)
+      for (OpenTemplate t in open)
         {
-          "source": s.externalSourcePk,
-          "package": c.package,
-          "template": c.templatePk,
-          if (c.number != null) "number": c.number,
+          "template": t.linked.pk,
+          "package": t.linked.package,
+          "links": [
+            for (OpenLink l in t.links)
+              {
+                "source": l.source!.externalSourcePk,
+                "currency": l.account.currency,
+                "listens": l.listens,
+                ...l.link.toJson(),
+              },
+          ],
         },
     ],
   });
@@ -268,65 +217,61 @@ Future<NotificationDrainResult> drainNotifications(
   Map<String, List<ParsedRow>> rowsBySource = {};
   Map<String, List<String>> idsBySource = {};
   List<String> done = [];
-  int read = 0, failed = 0, ignored = 0;
+  int read = 0, failed = 0, unplaced = 0, ignored = 0;
   for (CapturedNotification n in queue) {
-    List<(ExternalSource, NotificationSourceConfig)> forApp = [
-      for (var entry in listening)
-        if (entry.$2.package == n.package) entry,
-    ];
-    bool taken = false;
-    List<Map<String, Object?>> parses = [];
-    List<String> repeats = [];
-    Set<String> byTemplate = {
-      for (var (_, c) in forApp)
-        if (c.templatePk != null) c.templatePk!,
-    };
-    for (String templatePk in byTemplate) {
-      NotificationTemplate? template = templates[templatePk];
-      if (template == null) continue;
-      List<(ExternalSource, NotificationSourceConfig)> users = [
-        for (var entry in forApp)
-          if (entry.$2.templatePk == templatePk) entry,
-      ];
-      NotificationParse parse = template.parse(n);
-      Map<String, Object?> parsed = parseDiagnostics(templatePk, parse);
-      parses.add(parsed);
-      if (!parse.isTransaction) continue;
-      taken = true;
-      if (!parse.ok) {
-        for (var (s, _) in users) {
-          await failures.add(s.externalSourcePk, n);
+    NotificationReading reading = readNotification(n, [
+      for (OpenTemplate t in open)
+        if (t.linked.package == n.package) t,
+    ]);
+    NotificationRoute? route = reading.route;
+    bool repeats = false;
+    String outcome;
+    if (route != null && !route.link.listens) {
+      // The user paused the account, or another device reads for it.
+      done.add(n.id);
+      ignored++;
+      outcome = route.link.source!.paused ? "paused" : "elsewhere";
+    } else if (route != null) {
+      outcome = "rows";
+      String sourcePk = route.link.source!.externalSourcePk;
+      List<ParsedRow> rows = rowsBySource.putIfAbsent(sourcePk, () => []);
+      // A repost in the same batch has the reference of the row it repeats.
+      repeats = rows.any((r) => r.sourceId == n.sourceRef);
+      if (!repeats) {
+        rows.add(
+          notificationRow(
+            n,
+            route.parse,
+            accountCurrency: route.link.account.currency,
+            parserVersion: "$_parserPrefix${route.template.linked.pk}",
+          ),
+        );
+      }
+      idsBySource.putIfAbsent(sourcePk, () => []).add(n.id);
+      read++;
+    } else {
+      // Notifications that make no row are done at once; the others once their rows are written.
+      done.add(n.id);
+      Set<String> failedFor = {
+        for (OpenTemplate t in reading.unreadBy)
+          for (OpenLink l in t.links)
+            if (l.listens) l.source!.externalSourcePk,
+      };
+      if (reading.unplaced case OpenTemplate template) {
+        await failures.add(template.linked.pk, n);
+        unplaced++;
+        outcome = "noAccount";
+      } else if (failedFor.isNotEmpty) {
+        for (String sourcePk in failedFor) {
+          await failures.add(sourcePk, n);
         }
         failed++;
-        continue;
+        outcome = "failed";
+      } else {
+        ignored++;
+        outcome = "ignored";
       }
-      List<ExternalSource> targets = routeNotification(parse.number, users);
-      parsed["sources"] = [for (ExternalSource s in targets) s.externalSourcePk];
-      for (ExternalSource s in targets) {
-        ExternalAccount? account = await db.externalAccountsDao.getAccount(s.externalAccountFk);
-        if (account == null) continue;
-        List<ParsedRow> rows = rowsBySource.putIfAbsent(s.externalSourcePk, () => []);
-        // A repost in the same batch has the reference of the row it repeats.
-        if (rows.any((r) => r.sourceId == n.sourceRef)) {
-          repeats.add(s.externalSourcePk);
-        } else {
-          rows.add(
-            notificationRow(
-              n,
-              parse,
-              accountCurrency: account.currency,
-              parserVersion: "notification:$templatePk",
-            ),
-          );
-        }
-        idsBySource.putIfAbsent(s.externalSourcePk, () => []).add(n.id);
-      }
-      if (targets.isNotEmpty) read++;
     }
-    if (!taken) ignored++;
-    // Notifications that make no rows are done at once; the others once their rows are written.
-    bool makesRows = idsBySource.values.any((ids) => ids.contains(n.id));
-    if (!makesRows) done.add(n.id);
     await diagnostics?.record({
       "event": "notification",
       "id": n.id,
@@ -336,15 +281,14 @@ Future<NotificationDrainResult> drainNotifications(
       "sourceRef": n.sourceRef,
       "title": n.title,
       "text": n.text,
-      "parses": parses,
-      if (repeats.isNotEmpty) "repeatInBatch": repeats,
-      "outcome": makesRows
-          ? "rows"
-          : !taken
-          ? "ignored"
-          : parses.any((p) => p["ok"] == false && p["transaction"] == true)
-          ? "failed"
-          : "noSource",
+      "parses": [
+        for (var (OpenTemplate t, NotificationParse parse) in reading.parses)
+          parseDiagnostics(t.linked.pk, parse),
+      ],
+      if (route != null) "source": route.link.source!.externalSourcePk,
+      if (route != null) "routedBy": route.reason.name,
+      if (repeats) "repeatInBatch": true,
+      "outcome": outcome,
     });
   }
   if (done.isNotEmpty) await bridge.ack(done);
@@ -358,11 +302,12 @@ Future<NotificationDrainResult> drainNotifications(
         read: read,
         newRows: newRows,
         failures: failed,
+        unplaced: unplaced,
         ignored: ignored,
         stopped: true,
       );
     }
-    ExternalSource source = listening.firstWhere((e) => e.$1.externalSourcePk == entry.key).$1;
+    ExternalSource source = sources[entry.key]!;
     // What came before. The listener gives a notification again only when the app ended before it acknowledged it, and
     // the account's setting may not have been applied then. A notification that its app posts again has another id in its
     // payload.
@@ -414,7 +359,13 @@ Future<NotificationDrainResult> drainNotifications(
       await bridge.ack(idsBySource[entry.key]!);
     }
   }
-  return NotificationDrainResult(read: read, newRows: newRows, failures: failed, ignored: ignored);
+  return NotificationDrainResult(
+    read: read,
+    newRows: newRows,
+    failures: failed,
+    unplaced: unplaced,
+    ignored: ignored,
+  );
 }
 
 // Returns the stored rows with the references of the given ones, by reference.
@@ -448,16 +399,13 @@ Future<List<Map<String, Object?>>> _storedRows(
   ];
 }
 
-NotificationTemplate? _templateOf(ExternalParseTemplate t) {
-  try {
-    Object? definition = jsonDecode(t.definition);
-    return definition is Map<String, Object?>
-        ? NotificationTemplate.fromDefinition(definition)
-        : null;
-  } catch (_) {
-    return null;
-  }
-}
+// The parser version of a row starts with this and ends with the key of the template that read it.
+const String _parserPrefix = "notification:";
+
+// Returns the key of the notification template that read a row, or null for a row of another kind.
+String? _templateOfRow(ExternalSourceRow row) => (row.parserVersion ?? "").startsWith(_parserPrefix)
+    ? row.parserVersion!.substring(_parserPrefix.length)
+    : null;
 
 // Returns the category for a payment that Cashcaval adds on its own, and its subcategory: the one its
 // merchant has, else the template's default. Returns null when neither is known or exists.
@@ -477,22 +425,17 @@ Future<Set<(String, String?)>> defaultCategoriesOf(
   FinanceDatabase db,
   String externalTransactionPk,
 ) async {
-  Set<String> sourcePks = {
+  Set<String> templatePks = {
     for (ExternalSourceRow row in await (db.select(db.externalSourceRows)
           ..where((r) => r.externalTransactionFk.equals(externalTransactionPk)))
         .get())
-      row.externalSourceFk,
+      ?_templateOfRow(row),
   };
   Set<(String, String?)> defaults = {};
-  for (ExternalSource source in await db.externalAccountsDao.sourcesOfKind(
-    ExternalSourceKind.notification,
-  )) {
-    if (!sourcePks.contains(source.externalSourcePk)) continue;
-    String? templatePk =
-        NotificationSourceConfig.of(db.externalAccountsDao.configOf(source)).templatePk;
-    if (templatePk == null) continue;
-    ExternalParseTemplate? stored = await db.externalAccountsDao.getTemplate(templatePk);
-    NotificationTemplate? template = stored == null ? null : _templateOf(stored);
+  for (String pk in templatePks) {
+    ExternalParseTemplate? stored = await db.externalAccountsDao.getTemplate(pk);
+    if (stored == null) continue;
+    NotificationTemplate? template = NotificationTemplate.fromDefinition(notificationDefinitionOf(stored));
     (String, String?)? category = await existingCategory(db, template?.defaultCategoryFk, null);
     if (category != null) defaults.add(category);
   }
@@ -561,8 +504,10 @@ Future<int> _actOnNewRows(
   if (account.newRowAction == ExternalNewRowAction.review || asks == null) return fresh.length;
   AccountLinkState state = await loadLinkState(db, account);
   Set<String> beforeSlate = await rowsBeforeSlate(db, account, linkState: state);
-  NotificationTemplate? template =
-      templates[NotificationSourceConfig.of(db.externalAccountsDao.configOf(source)).templatePk];
+  Map<String, NotificationTemplate?> templateOf = {
+    for (ExternalSourceRow r in rows)
+      if (r.externalTransactionFk != null) r.externalTransactionFk!: templates[_templateOfRow(r)],
+  };
   for (String pk in externals) {
     if (state.links.containsKey(pk)) {
       await diagnostics?.record({"event": "linked", "external": pk});
@@ -576,7 +521,7 @@ Future<int> _actOnNewRows(
     bool candidate = state.matches[pk]?.kind.isSuggestion ?? false;
     (String, String?)? category =
         account.newRowAction == ExternalNewRowAction.addAtOnce && !candidate
-        ? await _knownCategory(db, draft, template)
+        ? await _knownCategory(db, draft, templateOf[pk])
         : null;
     if (category == null) {
       await asks.ask(account, x, candidate: candidate);
@@ -599,16 +544,12 @@ Future<int> _actOnNewRows(
   return fresh.length;
 }
 
-// The device's allow-list: the apps of the notification sources that listen on this device.
+// The device's allow-list: the apps of the templates that link an account whose notification source listens on this device.
 Future<List<String>> notificationAllowList(FinanceDatabase db, String deviceId) async => {
-  for (ExternalSource s in await db.externalAccountsDao.sourcesOfKind(
-    ExternalSourceKind.notification,
-  ))
-    if (!s.paused && s.deviceId == deviceId)
-      NotificationSourceConfig.of(db.externalAccountsDao.configOf(s)).package,
-}.where((p) => p.isNotEmpty).toList()..sort();
+  for (OpenTemplate t in await openTemplates(db, (s) => !s.paused && s.deviceId == deviceId))
+    if ((t.linked.package ?? "").isNotEmpty && t.links.any((l) => l.listens)) t.linked.package!,
+}.toList()..sort();
 
-// A bridge that holds one notification, for messages given by hand.
 // A bridge whose queue holds the given notifications until the drain acknowledges them.
 class _GivenNotifications implements NotificationBridge {
   _GivenNotifications(List<CapturedNotification> notifications) : left = [...notifications];
@@ -675,65 +616,106 @@ Future<NotificationDrainResult> importManualNotification(
       failures: failures,
       diagnostics: diagnostics,
     );
-    if (result.read > 0 || result.failures > 0) return result;
+    if (result.read > 0 || result.failures > 0 || result.unplaced > 0) return result;
   }
   return result;
 }
 
-// A notification that the bridge still holds from before its source read it: the source's
-// template reads it and routes it to the source, and the source has no row for it.
+// A notification that this device still holds from before its account got it: a template reads it and links it to the
+// account, and the account's source has no row for it.
 class EarlierNotification {
   const EarlierNotification(this.notification, this.parse);
   final CapturedNotification notification;
   final NotificationParse parse;
 }
 
-// Returns the earlier notifications of a source, newest first: those of the source's app in the
-// bridge's recent list and samples that its template reads into it and that it has no row for.
-// Queued notifications are left out, since the next drain takes them.
+// Returns the earlier notifications of a source, newest first: those of its account's apps that the drain would give to it
+// and that no account has a row for. They are in the bridge's recent list and samples, and among the payments that couldn't be
+// read or placed when they came. Queued notifications are left out, since the next drain takes them.
 Future<List<EarlierNotification>> earlierNotifications(
   FinanceDatabase db,
   ExternalSource source, {
   required NotificationBridge bridge,
+  required NotificationFailures failures,
 }) async {
-  NotificationSourceConfig config = NotificationSourceConfig.of(
-    db.externalAccountsDao.configOf(source),
-  );
-  if (config.templatePk == null) return const [];
-  ExternalParseTemplate? stored = await db.externalAccountsDao.getTemplate(config.templatePk!);
-  NotificationTemplate? template = stored == null ? null : _templateOf(stored);
-  if (template == null) return const [];
-  List<(ExternalSource, NotificationSourceConfig)> users = [
-    for (ExternalSource s in await db.externalAccountsDao.sourcesOfKind(
-      ExternalSourceKind.notification,
-    ))
-      if (s.externalSourcePk == source.externalSourcePk || (!s.paused && s.deviceId == source.deviceId))
-        (s, NotificationSourceConfig.of(db.externalAccountsDao.configOf(s))),
-  ]..retainWhere((e) => e.$2.package == config.package && e.$2.templatePk == config.templatePk);
+  List<OpenTemplate> templates = await openTemplates(db, (s) => s.externalSourcePk == source.externalSourcePk);
+  Set<String> apps = {
+    for (OpenTemplate t in templates)
+      if (t.linked.package != null && t.links.any((l) => l.listens)) t.linked.package!,
+  };
 
   Set<String> queued = {for (CapturedNotification n in await bridge.pending()) n.id};
+  List<CapturedNotification> stored = apps.isEmpty ? const [] : await failures.all();
   Set<String> refs = {};
   List<EarlierNotification> found = [];
-  for (CapturedNotification n in await bridge.samples(config.package)) {
-    if (queued.contains(n.id) || !refs.add(n.sourceRef)) continue;
-    NotificationParse parse = template.parse(n);
-    if (!parse.ok) continue;
-    List<ExternalSource> targets = routeNotification(parse.number, users);
-    if (!targets.any((t) => t.externalSourcePk == source.externalSourcePk)) continue;
-    found.add(EarlierNotification(n, parse));
+  for (String app in apps) {
+    List<OpenTemplate> forApp = [for (OpenTemplate t in templates) if (t.linked.package == app) t];
+    for (CapturedNotification n in [
+      ...await bridge.samples(app),
+      for (CapturedNotification n in stored) if (n.package == app) n,
+    ]) {
+      if (queued.contains(n.id) || !refs.add(n.sourceRef)) continue;
+      NotificationRoute? route = readNotification(n, forApp).route;
+      if (route != null && route.link.listens) found.add(EarlierNotification(n, route.parse));
+    }
   }
   if (found.isEmpty) return found;
-  Set<String> kept = {
-    for (ExternalSourceRow r in await (db.select(db.externalSourceRows)..where(
-          (r) => r.externalSourceFk.equals(source.externalSourcePk) & r.sourceRef.isIn(refs),
-        ))
-        .get())
-      r.sourceRef,
-  };
+  Set<String> kept = await _refsWithRows(db, refs);
   return [
     for (EarlierNotification e in found)
       if (!kept.contains(e.notification.sourceRef)) e,
   ]..sort((a, b) => b.notification.postTime.compareTo(a.notification.postTime));
+}
+
+// Returns the references that a row of any source has.
+Future<Set<String>> _refsWithRows(FinanceDatabase db, Iterable<String> refs) async => {
+  for (ExternalSourceRow r in await (db.select(db.externalSourceRows)..where((r) => r.sourceRef.isIn(refs))).get())
+    r.sourceRef,
+};
+
+// The stored payments of a source's account that made no row.
+typedef LeftNotifications = ({
+  // Those that no template can read.
+  List<CapturedNotification> unread,
+  // Those that a template of the account reads and no account takes, each with that template.
+  List<(CapturedNotification, LinkedTemplate)> unplaced,
+});
+
+// Returns what the templates, as they are now, can't read or place of the payments that a source's account missed.
+Future<LeftNotifications> leftNotifications(
+  FinanceDatabase db,
+  ExternalSource source, {
+  required NotificationFailures failures,
+}) async {
+  List<OpenTemplate> templates = await openTemplates(db, (s) => s.externalSourcePk == source.externalSourcePk);
+  NotificationReading read(CapturedNotification n) => readNotification(n, [
+    for (OpenTemplate t in templates)
+      if (t.linked.package == n.package) t,
+  ]);
+  bool ofAccount(OpenTemplate t) => t.links.any((l) => l.listens);
+  return (
+    unread: [
+      for (CapturedNotification n in await failures.of(source.externalSourcePk))
+        if (read(n).unreadBy.any(ofAccount)) n,
+    ],
+    unplaced: [
+      for (CapturedNotification n in await failures.all())
+        if (read(n).unplaced case OpenTemplate t when ofAccount(t)) (n, t.linked),
+    ],
+  );
+}
+
+// Drops the stored payments that need no attention any more: those that have a row now, and those that the templates of
+// their app no longer take for a payment.
+Future<void> settleNotificationFailures(FinanceDatabase db, NotificationFailures failures) async {
+  List<CapturedNotification> all = await failures.all();
+  if (all.isEmpty) return;
+  Set<String> kept = await _refsWithRows(db, {for (CapturedNotification n in all) n.sourceRef});
+  List<OpenTemplate> templates = await openTemplates(db, (_) => true);
+  await failures.keepWhere((n) {
+    List<OpenTemplate> forApp = [for (OpenTemplate t in templates) if (t.linked.package == n.package) t];
+    return !kept.contains(n.sourceRef) && (forApp.isEmpty || readNotification(n, forApp).isPayment);
+  });
 }
 
 // Imports earlier notifications the way the drain imports new ones, but posts nothing: their rows
@@ -760,6 +742,7 @@ Future<Map<String, String>> importEarlierNotifications(
     failures: failures,
     diagnostics: diagnostics,
   );
+  await settleNotificationFailures(db, failures);
   List<String> refs = [for (CapturedNotification n in notifications) n.sourceRef];
   Map<String, String?> byRef = {
     for (ExternalSourceRow r in await (db.select(db.externalSourceRows)..where(

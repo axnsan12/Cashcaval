@@ -16,6 +16,7 @@ import 'package:budget/struct/external/matchRunner.dart' show runMatchingForAcco
 import 'package:budget/struct/external/newRowAsks.dart';
 import 'package:budget/struct/external/notificationDiagnostics.dart';
 import 'package:budget/struct/external/notificationFailures.dart';
+import 'package:budget/struct/external/notificationLinks.dart';
 import 'package:budget/struct/external/notificationSource.dart';
 import 'package:budget/struct/notificationsGlobal.dart';
 import 'package:budget/struct/settings.dart';
@@ -55,6 +56,28 @@ Future<void> syncNotificationAllowList(FinanceDatabase db, {NotificationBridge? 
   await b.setAllowList(await notificationAllowList(db, clientID));
 }
 
+// Writes the allow-list again shortly after a change of a template, a source or an account, also one that a sync brings
+// from another device.
+StreamSubscription<Object?> followNotificationTemplates(
+  FinanceDatabase db, {
+  NotificationBridge? bridge,
+  Duration delay = const Duration(milliseconds: 500),
+}) {
+  Timer? timer;
+  return db
+      .tableUpdates(TableUpdateQuery.onAllTables([
+        db.externalParseTemplates,
+        db.externalSources,
+        db.externalAccounts,
+      ]))
+      .listen((_) {
+    timer?.cancel();
+    timer = Timer(delay, () async {
+      if (!appDataClosed) await syncNotificationAllowList(db, bridge: bridge);
+    });
+  });
+}
+
 class _NotificationRuntime with WidgetsBindingObserver {
   _NotificationRuntime(this.db);
 
@@ -71,6 +94,7 @@ class _NotificationRuntime with WidgetsBindingObserver {
     });
     runBackgroundTaskInUi(backgroundTaskNotifications, drain);
     withdrawSettledRows(db);
+    followNotificationTemplates(db);
     try {
       await syncNotificationAllowList(db);
     } catch (e) {
@@ -122,6 +146,7 @@ Future<void> startNotificationSource(FinanceDatabase db) async {
   await notificationFailures.moveOutOfPreferences(sharedPreferences);
   try {
     await db.externalAccountsDao.convertCashewScannerTemplates();
+    await keepNotificationLinks(db);
   } catch (e) {
     print("Converting Cashew's notification configurations failed: $e");
   }

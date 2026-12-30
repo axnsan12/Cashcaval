@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
-import 'package:budget/struct/external/notificationSource.dart';
+import 'package:budget/struct/external/notificationLinks.dart';
 import 'package:budget/struct/external/notificationTemplate.dart';
 import 'package:budget/struct/storage/errorForLog.dart';
 import 'package:drift/drift.dart';
@@ -110,7 +110,7 @@ Map<String, Object?> parseDiagnostics(String templatePk, NotificationParse parse
   if (parse.amount != null) "amount": parse.signedAmount,
   if (parse.currency != null) "currency": parse.currency,
   if (parse.merchant != null) "merchant": parse.merchant,
-  if (parse.number != null) "number": parse.number,
+  if (parse.card != null) "card": parse.card,
 };
 
 // Returns each line of a JSON-lines log as a map. A line that doesn't parse becomes
@@ -142,23 +142,14 @@ Future<Map<String, Object?>> notificationDiagnosticsReport(
   List<ExternalSource> sources = await db.externalAccountsDao.sourcesOfKind(
     ExternalSourceKind.notification,
   );
-  Set<String> templatePks = {
-    for (ExternalSource s in sources)
-      if (NotificationSourceConfig.of(db.externalAccountsDao.configOf(s)).templatePk != null)
-        NotificationSourceConfig.of(db.externalAccountsDao.configOf(s)).templatePk!,
+  Map<String, ExternalParseTemplate> used = {
+    for (LinkedTemplate t in await loadNotificationTemplates(db))
+      if (t.links.isNotEmpty) t.pk: t.row,
   };
-  List<Map<String, Object?>> templates = [];
-  for (String pk in templatePks) {
-    ExternalParseTemplate? t = await db.externalAccountsDao.getTemplate(pk);
-    if (t == null) continue;
-    Object? definition;
-    try {
-      definition = jsonDecode(t.definition);
-    } catch (_) {
-      definition = t.definition;
-    }
-    templates.add({"pk": pk, "name": t.name, "definition": definition});
-  }
+  List<Map<String, Object?>> templates = [
+    for (var MapEntry(key: pk, value: t) in used.entries)
+      {"pk": pk, "name": t.name, "app": t.appPackage, "definition": notificationDefinitionOf(t)},
+  ];
 
   List<String> sourcePks = [for (ExternalSource s in sources) s.externalSourcePk];
   DateTime since = at.subtract(Duration(days: days));

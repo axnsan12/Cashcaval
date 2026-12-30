@@ -9,8 +9,11 @@ import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/notificationDiagnostics.dart';
 import 'package:budget/struct/external/newRowAsks.dart';
 import 'package:budget/struct/external/notificationFailures.dart';
+import 'package:budget/struct/external/notificationLinks.dart';
+import 'package:budget/struct/external/notificationMarks.dart';
 import 'package:budget/struct/external/notificationSource.dart';
 import 'package:budget/struct/external/notificationTemplate.dart';
+import 'package:budget/struct/external/notificationText.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/external/reviewQueue.dart'
     show ReviewQueue, SuggestionCard, loadReviewQueue;
@@ -100,14 +103,52 @@ void main() {
     );
   }
 
-  Future<void> listen(ExternalSource source, {String? number}) async {
+  Future<void> listen(
+    ExternalSource source, {
+    String? number,
+    String? template,
+    String package = app,
+  }) async {
     await f.db.externalAccountsDao.updateSource(source.copyWith(
       deviceId: Value(device),
-      config: jsonEncode(
-        NotificationSourceConfig(package: app, templatePk: templatePk, number: number).toJson(),
-      ),
+      config: jsonEncode({
+        "package": package,
+        "templatePk": template ?? templatePk,
+        if (number != null) "number": number,
+      }),
     ));
   }
+
+  // Adds a second account, in euros, and returns its notification source.
+  Future<ExternalSource> euroSource() async {
+    ExternalAccount euros = await f.db.externalAccountsDao.createAccount(
+      walletPk: "savings",
+      currency: "eur",
+      name: "Northbank euros",
+      kind: ExternalAccountKind.card,
+      matchFrom: DateTime(2026, 10, 1),
+    );
+    return f.db.externalAccountsDao.sourceOfKind(
+      euros.externalAccountPk,
+      ExternalSourceKind.notification,
+      label: "Notifications",
+    );
+  }
+
+  // Saves a template whose pattern is `pattern`, with its links, and returns its key.
+  Future<String> saveTemplate(String pattern, List<NotificationLink> links, {String name = "Another template"}) =>
+      saveLinkedTemplate(
+        f.db,
+        name: name,
+        package: app,
+        appLabel: "Northbank",
+        template: MarkedNotificationTemplate(pattern: pattern, contains: const ["paid at"]),
+        links: links,
+        deviceId: device,
+        sourceLabel: "Notifications",
+      );
+  NotificationLink linkTo(ExternalSource source, {String? card, bool ownCurrencyOnly = false}) =>
+      NotificationLink(accountPk: source.externalAccountFk, card: card, ownCurrencyOnly: ownCurrencyOnly);
 
   Future<void> setAction(ExternalNewRowAction action) async {
     await f.db.externalAccountsDao.updateAccount(f.account.copyWith(newRowAction: action));
@@ -155,12 +196,11 @@ void main() {
     int at(String t) => tokens.indexWhere((x) => x.text == t);
     MarkedNotificationTemplate template = buildMarkedTemplate(
       "Northbank\n$sample",
-      {
-        NotificationField.number: (at("4821"), at("4821")),
-        NotificationField.amount: (at("23.40"), at("23.40")),
-        NotificationField.currency: (at("RON"), at("RON")),
-        NotificationField.merchant: (at("ZIPRIDE*TRIP"), at("ZIPRIDE*TRIP")),
-      },
+      NotificationMarks(
+        amount: at("23.40 RON"),
+        merchant: (at("ZIPRIDE*TRIP"), at("ZIPRIDE*TRIP")),
+        card: (at("4821"), at("4821")),
+      ),
       defaultCategoryFk: "transport",
     );
     templatePk = await f.db.externalAccountsDao.saveNotificationTemplate(
@@ -301,7 +341,7 @@ void main() {
     bridge.queue = [
       note(sample, DateTime(2026, 12, 3, 18, 42)),
       note("Card ••7730: 61.18 RON paid at BOOKNOOK", DateTime(2026, 12, 3, 19, 0)),
-      note("Your login code is 448210", DateTime(2026, 12, 3, 19, 5)),
+      note("Your login code is 448251", DateTime(2026, 12, 3, 19, 5)),
       note("Card ••4821 paid at PETRO PLUS 112", DateTime(2026, 12, 3, 19, 10)),
       note("Card ••9999: 5.00 RON paid at UNKNOWN", DateTime(2026, 12, 3, 19, 20)),
     ];
@@ -316,6 +356,277 @@ void main() {
     List<CapturedNotification> kept = await failures.of(f.notifications.externalSourcePk);
     expect(kept.map((n) => n.text), ["Card ••4821 paid at PETRO PLUS 112"]);
     expect((await failures.of(second.externalSourcePk)).map((n) => n.text), kept.map((n) => n.text));
+  });
+
+  group('one notification goes to one account', () {
+    late ExternalSource euros;
+    DateTime at = DateTime(2026, 12, 3, 18, 42);
+    // Reads "Card ••4821: 9.50 EUR paid at BOOKNOOK", with and without its card.
+    const String withCard =
+        r"••(?<number>\d+): (?<amount>[\d.]+) (?<currency>[A-Z]{3} )?paid at (?<merchant>.+)";
+    const String withoutCard = r"(?<amount>[\d.]+) (?<currency>[A-Z]{3} )?paid at (?<merchant>.+)";
+
+    // Returns what each account received: the merchant, the amount and the original amount.
+    Future<List<(String?, double?, double?)>> rowsOf(ExternalSource source) async => [
+          for (ExternalTransaction x in await externalsOf(source.externalAccountFk))
+            (x.counterparty, x.amount, x.originalAmount),
+        ];
+    CapturedNotification payment(String amount, String merchant, {String card = "4821"}) =>
+        note("Card ••$card: $amount paid at $merchant", at);
+
+    setUp(() async {
+      await setAction(ExternalNewRowAction.review);
+      euros = await euroSource();
+      // The template of the other tests goes, so that only those of a test are asked.
+      await deleteNotificationTemplate(f.db, templatePk);
+    });
+
+    test('the account in the printed currency, else the first one', () async {
+      await saveTemplate(withoutCard, [linkTo(f.notifications), linkTo(euros)]);
+      bridge.queue = [
+        payment("23.40 RON", "ZIPRIDE"),
+        payment("9.50 EUR", "BOOKNOOK"),
+        payment("7.00 GBP", "MUSEUM"),
+        payment("5.00", "KIOSK"),
+      ];
+      MemoryDiagnostics log = MemoryDiagnostics();
+      NotificationDrainResult result = await drain(diagnostics: log);
+      expect((result.read, result.failures), (4, 0));
+      expect(await rowsOf(f.notifications),
+          unorderedEquals([("ZIPRIDE", -23.40, null), ("MUSEUM", null, -7.00), ("KIOSK", -5.00, null)]));
+      expect(await rowsOf(euros), [("BOOKNOOK", -9.50, null)]);
+      expect([for (Map<String, Object?> e in log.of("notification")) (e["source"], e["routedBy"])], [
+        (f.notifications.externalSourcePk, "currency"),
+        (euros.externalSourcePk, "currency"),
+        (f.notifications.externalSourcePk, "first"),
+        (f.notifications.externalSourcePk, "first"),
+      ]);
+    });
+
+    test('the order of the accounts decides what the currency doesn\'t', () async {
+      await saveTemplate(withoutCard, [linkTo(euros), linkTo(f.notifications)]);
+      bridge.queue = [payment("7.00 GBP", "MUSEUM"), payment("23.40 RON", "ZIPRIDE")];
+      await drain();
+      expect(await rowsOf(euros), [("MUSEUM", null, -7.00)]);
+      expect(await rowsOf(f.notifications), [("ZIPRIDE", -23.40, null)]);
+    });
+
+    test('a named card goes before the currency', () async {
+      await saveTemplate(withCard, [linkTo(euros), linkTo(f.notifications, card: "4821")]);
+      bridge.queue = [payment("12.00 EUR", "HOSTEL"), payment("3.00 EUR", "KIOSK", card: "7730")];
+      await drain();
+      expect(await rowsOf(f.notifications), [("HOSTEL", null, -12.00)]);
+      expect(await rowsOf(euros), [("KIOSK", -3.00, null)]);
+    });
+
+    test('the currency picks between two accounts with the same card', () async {
+      await saveTemplate(withCard, [linkTo(f.notifications, card: "4821"), linkTo(euros, card: "4821")]);
+      bridge.queue = [payment("23.40 RON", "ZIPRIDE"), payment("9.50 EUR", "BOOKNOOK")];
+      await drain();
+      expect(await rowsOf(f.notifications), [("ZIPRIDE", -23.40, null)]);
+      expect(await rowsOf(euros), [("BOOKNOOK", -9.50, null)]);
+    });
+
+    test('a card that no account takes stays out, and isn\'t a failure', () async {
+      await saveTemplate(withCard, [linkTo(f.notifications, card: "4821")]);
+      CapturedNotification other = payment("9.50 RON", "BOOKNOOK", card: "7730");
+      bridge.queue = [other];
+      MemoryDiagnostics log = MemoryDiagnostics();
+      NotificationDrainResult result = await drain(diagnostics: log);
+      expect((result.read, result.failures, result.unplaced, result.ignored), (0, 0, 1, 0));
+      expect(log.of("notification").single["outcome"], "noAccount");
+      expect(bridge.acked, [other.id]);
+      expect(await rowsOf(f.notifications), isEmpty);
+    });
+
+    test('cards are told apart by their names', () async {
+      const String wallet = r"^(?<merchant>.+)\n(?<amount>[\d.]+) (?<currency>[A-Z]{3}) paid at till with (?<number>.+)$";
+      await saveTemplate(wallet, [
+        linkTo(f.notifications, card: "northbank  direct"),
+        linkTo(euros, card: "Meridian Visa"),
+      ]);
+      CapturedNotification from(String shop, String card) => CapturedNotification(
+          id: shop, package: app, postTime: at, title: shop, text: "5.00 EUR paid at till with $card");
+      bridge.queue = [from("HOSTEL", "Northbank Direct"), from("MUSEUM", "Meridian Visa"), from("KIOSK", "Northbank")];
+      await drain();
+      expect(await rowsOf(f.notifications), [("HOSTEL", null, -5.00)]);
+      expect(await rowsOf(euros), [("MUSEUM", -5.00, null)]);
+    });
+
+    test('an account set to its own currency leaves the others out', () async {
+      await saveTemplate(withoutCard, [linkTo(euros, ownCurrencyOnly: true), linkTo(f.notifications)]);
+      bridge.queue = [payment("7.00 GBP", "MUSEUM"), payment("5.00", "KIOSK")];
+      await drain();
+      expect(await rowsOf(f.notifications), [("MUSEUM", null, -7.00)]);
+      expect(await rowsOf(euros), [("KIOSK", -5.00, null)]);
+    });
+
+    test('the first template that reads a notification and has an account for it takes it', () async {
+      String first = await saveTemplate(withCard, [linkTo(f.notifications, card: "4821")], name: "First");
+      String second = await saveTemplate(withoutCard, [linkTo(euros)], name: "Second");
+      bridge.queue = [payment("23.40 RON", "ZIPRIDE"), payment("9.50 RON", "BOOKNOOK", card: "7730")];
+      await drain();
+      expect(await rowsOf(f.notifications), [("ZIPRIDE", -23.40, null)]);
+      expect(await rowsOf(euros), [("BOOKNOOK", null, -9.50)]);
+
+      // In the other order, the second one takes everything.
+      await orderNotificationTemplates(f.db, [second, first]);
+      bridge.queue = [payment("4.00 RON", "KIOSK")];
+      await drain();
+      expect(await rowsOf(euros), unorderedEquals([("BOOKNOOK", null, -9.50), ("KIOSK", null, -4.00)]));
+      expect(await rowsOf(f.notifications), hasLength(1));
+    });
+
+    test('one account reads two wordings of an app, and only what no template reads is a failure', () async {
+      await saveTemplate(r"(?<amount>[\d.]+) RON paid at (?<merchant>.+)", [linkTo(f.notifications)]);
+      await saveTemplate(r"refund of (?<amount>[\d.]+) (?<currency>[A-Z]{3}) paid at (?<merchant>.+)", [linkTo(f.notifications)]);
+      bridge.queue = [
+        payment("23.40 RON", "ZIPRIDE"),
+        note("A refund of 9.50 EUR paid at BOOKNOOK", at),
+        note("Something else was paid at KIOSK 24", at),
+      ];
+      NotificationDrainResult result = await drain();
+      expect((result.read, result.failures), (2, 1));
+      expect(await rowsOf(f.notifications), unorderedEquals([("ZIPRIDE", -23.40, null), ("BOOKNOOK", null, -9.50)]));
+      expect((await failures.of(f.notifications.externalSourcePk)).map((n) => n.text), ["Something else was paid at KIOSK 24"]);
+    });
+
+    test('earlier notifications are offered in the account that would get them', () async {
+      await saveTemplate(withoutCard, [linkTo(f.notifications), linkTo(euros)]);
+      CapturedNotification ride = payment("23.40 RON", "ZIPRIDE");
+      CapturedNotification book = payment("9.50 EUR", "BOOKNOOK");
+      bridge.kept = [ride, book];
+      Future<List<String?>> earlier(ExternalSource source) async => [
+            for (EarlierNotification e in await earlierNotifications(
+              f.db,
+              (await f.db.externalAccountsDao.getSource(source.externalSourcePk))!,
+              bridge: bridge,
+              failures: failures,
+            ))
+              e.parse.merchant,
+          ];
+      expect(await earlier(f.notifications), ["ZIPRIDE"]);
+      expect(await earlier(euros), ["BOOKNOOK"]);
+
+      Map<String, String> added =
+          await importEarlierNotifications(f.db, euros, [book], deviceId: device, failures: failures);
+      expect(added.keys, [book.id]);
+      expect(await rowsOf(euros), [("BOOKNOOK", -9.50, null)]);
+      expect(await rowsOf(f.notifications), isEmpty);
+      expect(await earlier(euros), isEmpty);
+    });
+
+    test('"Add directly" takes the default category of the template that read the payment', () async {
+      Future<void> save(String pattern, String category) => saveLinkedTemplate(
+            f.db,
+            name: category,
+            package: app,
+            appLabel: "Northbank",
+            template: MarkedNotificationTemplate(
+                pattern: pattern, contains: const ["paid at"], defaultCategoryFk: category),
+            links: [linkTo(f.notifications)],
+            deviceId: device,
+            sourceLabel: "Notifications",
+          );
+      await setAction(ExternalNewRowAction.addAtOnce);
+      await save(r"refund of (?<amount>[\d.]+) RON paid at (?<merchant>.+)", "food");
+      await save(r"(?<amount>[\d.]+) RON paid at (?<merchant>.+)", "transport");
+      bridge.queue = [payment("23.40 RON", "ZIPRIDE"), note("A refund of 9.50 RON paid at BOOKNOOK", at)];
+      await drain();
+      expect({for (Transaction t in await f.db.select(f.db.transactions).get()) t.name.toLowerCase(): t.categoryFk},
+          {"zipride": "transport", "booknook": "food"});
+      expect(await defaultCategoriesOf(f.db, (await f.external("BOOKNOOK")).externalTransactionPk), {("food", null)});
+    });
+  });
+
+  group('links that only the sources name', () {
+    Future<Map<String, dynamic>> configOf(ExternalSource source) async => f.db.externalAccountsDao.configOf(
+        (await f.db.externalAccountsDao.getSource(source.externalSourcePk))!);
+    Future<LinkedTemplate> linked(String pk) async =>
+        (await loadNotificationTemplates(f.db)).firstWhere((t) => t.pk == pk);
+
+    test('are the template\'s links, and are written into it on the first change', () async {
+      expect((await linked(templatePk)).links, [linkTo(f.notifications, card: "4821")]);
+      ExternalSource euros = await euroSource();
+      await setTemplateLink(f.db, templatePk,
+          replaced: null, link: linkTo(euros), deviceId: device, sourceLabel: "Notifications");
+      LinkedTemplate stored = await linked(templatePk);
+      expect(stored.links, [linkTo(f.notifications, card: "4821"), linkTo(euros)]);
+      expect(notificationDefinitionOf(stored.row)["links"], hasLength(2));
+      // Older versions find each account's first link where they look for it.
+      Map<String, dynamic> named(Map<String, dynamic> config) => {...config}..remove("named");
+      expect(named(await configOf(euros)), {"package": app, "templatePk": templatePk});
+      expect(named(await configOf(f.notifications)), {"package": app, "templatePk": templatePk, "number": "4821"});
+      expect(await notificationAllowList(f.db, device), [app]);
+    });
+
+    test('come back when an older version saved the template', () async {
+      await saveLinkedTemplate(f.db,
+          templatePk: templatePk,
+          name: "Northbank card payments",
+          package: app,
+          appLabel: "Northbank",
+          template: const MarkedNotificationTemplate(pattern: "x"),
+          links: [linkTo(f.notifications, card: "7730")],
+          deviceId: device,
+          sourceLabel: "Notifications");
+      await f.db.externalAccountsDao.saveNotificationTemplate(
+          templatePk: templatePk, name: "Old", appPackage: app, definition: {"type": "marked", "pattern": "y"});
+      expect((await linked(templatePk)).links, [linkTo(f.notifications, card: "7730")]);
+    });
+
+    test('of two apps make two templates', () async {
+      ExternalSource euros = await euroSource();
+      await listen(euros, package: "com.meridian.app");
+      List<LinkedTemplate> both = await loadNotificationTemplates(f.db);
+      expect(both.map((t) => t.package), unorderedEquals([app, "com.meridian.app"]));
+      await orderNotificationTemplates(f.db, []);
+      both = await loadNotificationTemplates(f.db);
+      expect({for (LinkedTemplate t in both) t.package: t.links}, {
+        app: [linkTo(f.notifications, card: "4821")],
+        "com.meridian.app": [linkTo(euros)],
+      });
+      expect(both.map((t) => t.pk).toSet(), hasLength(2));
+      expect((await configOf(euros))["templatePk"], both.firstWhere((t) => t.package != app).pk);
+    });
+
+    test('go when the template or the account goes', () async {
+      ExternalSource euros = await euroSource();
+      await setTemplateLink(f.db, templatePk,
+          replaced: null, link: linkTo(euros), deviceId: device, sourceLabel: "Notifications");
+      await f.db.externalAccountsDao.unlinkAccount(euros.externalAccountFk);
+      expect((await linked(templatePk)).links, [linkTo(f.notifications, card: "4821")]);
+      await deleteNotificationTemplate(f.db, templatePk);
+      expect(await loadNotificationTemplates(f.db), isEmpty);
+      expect(await configOf(f.notifications), isEmpty);
+      expect(await f.db.externalAccountsDao.getSource(f.notifications.externalSourcePk), isNotNull);
+    });
+  });
+
+  test('the same card', () {
+    for (var (String printed, String named, bool same) in [
+      ("4821", "4821", true),
+      ("••4821", "4821", true),
+      ("5704821", "4821", true),
+      ("4821", "RO49 4821", true),
+      ("4821", "Visa 4821", true),
+      ("••4821", "x4821", true),
+      ("4821", "Visa 7730", false),
+      ("1", "Visa 4821", false),
+      ("Meridian 4821", "Visa 4821", false),
+      ("Visa ••4821", "4821", true),
+      ("7730", "4821", false),
+      ("Northbank Direct", "northbank direct", true),
+      ("Northbank-Direct", "Northbank  Direct", true),
+      ("Northbank", "Northbank Direct", false),
+      ("Northbank Direct", "Northbank", false),
+      ("Northbank Direct", "4821", false),
+      ("Căciulă Visa", "căciulă visa", true),
+      ("••", "4821", false),
+      ("4821", "", false),
+    ]) {
+      expect(sameNotificationCard(printed, named), same, reason: "$printed / $named");
+    }
   });
 
   test('with Review later, a new row stays in the external account and nothing is posted', () async {
@@ -630,7 +941,7 @@ void main() {
     bridge.queue = [
       note(sample, DateTime(2026, 12, 3, 18, 41)),
       note(sample, DateTime(2026, 12, 3, 18, 48)),
-      note("Your login code is 448210", DateTime(2026, 12, 3, 19, 5)),
+      note("Your login code is 448251", DateTime(2026, 12, 3, 19, 5)),
       note("Card ••4821 paid at PETRO PLUS 112", DateTime(2026, 12, 3, 19, 10)),
     ];
     await drain(diagnostics: log);
@@ -640,11 +951,11 @@ void main() {
     expect(notes.map((e) => e["outcome"]), ["rows", "rows", "ignored", "failed"]);
     expect(notes[0]["sourceRef"], notes[1]["sourceRef"]);
     expect(notes[0]["repeatInBatch"], isNull);
-    expect(notes[1]["repeatInBatch"], [f.notifications.externalSourcePk]);
+    expect(notes[1]["repeatInBatch"], isTrue);
     Map<String, Object?> parsed = (notes[0]["parses"] as List).single as Map<String, Object?>;
     expect(parsed["amount"], -23.40);
     expect(parsed["merchant"], "ZIPRIDE*TRIP");
-    expect(parsed["sources"], [f.notifications.externalSourcePk]);
+    expect((notes[0]["source"], notes[0]["routedBy"]), (f.notifications.externalSourcePk, "card"));
     expect(((notes[3]["parses"] as List).single as Map)["problem"], "noMatch");
 
     Map<String, Object?> import = log.of("import").single;
@@ -683,7 +994,7 @@ void main() {
     CapturedNotification imported = note(sample, DateTime(2026, 12, 3, 18, 42));
     CapturedNotification cafe = note("Card ••4821: 9.50 RON paid at CAFE LUNA", DateTime(2026, 12, 1, 8, 12));
     CapturedNotification otherCard = note("Card ••7730: 61.18 RON paid at BOOKNOOK", DateTime(2026, 12, 1, 9, 0));
-    CapturedNotification code = note("Your login code is 448210", DateTime(2026, 12, 1, 9, 5));
+    CapturedNotification code = note("Your login code is 448251", DateTime(2026, 12, 1, 9, 5));
     CapturedNotification queued = note("Card ••4821: 4.00 RON paid at KIOSK", DateTime(2026, 12, 4, 7, 0));
     bridge.kept = [
       CapturedNotification(
@@ -705,6 +1016,7 @@ void main() {
       f.db,
       (await f.db.externalAccountsDao.getSource(f.notifications.externalSourcePk))!,
       bridge: bridge,
+      failures: failures,
     );
     expect(earlier.map((e) => e.parse.merchant), ["CAFE LUNA"]);
 
@@ -729,6 +1041,7 @@ void main() {
         f.db,
         (await f.db.externalAccountsDao.getSource(f.notifications.externalSourcePk))!,
         bridge: bridge,
+        failures: failures,
       ),
       isEmpty,
     );

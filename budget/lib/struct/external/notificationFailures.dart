@@ -38,8 +38,9 @@ class NotificationFailuresFile {
 
 typedef _Failures = Map<String, List<CapturedNotification>>;
 
-// Notifications that passed a template's filter but couldn't be read, per source, on this device only (EA-35). They are
-// kept for 30 days, at most 50 per source. The web app has no notification sources, so it keeps none.
+// Payments that made no row, on this device only (EA-35): those that no template could read, by the source of each
+// account that a template of their app links, and those that no account takes, by the template that read them. They are
+// kept for 30 days, at most 50 per source or template. The web app has no notification sources, so it keeps none.
 class NotificationFailures {
   NotificationFailures({this.file = const NotificationFailuresFile(), DateTime Function()? clock})
       : _clock = clock ?? DateTime.now;
@@ -103,18 +104,30 @@ class NotificationFailures {
         }
       });
 
-  Future<List<CapturedNotification>> of(String sourcePk) =>
-      _locked(() async => (await _read())[sourcePk] ?? const []);
+  Future<List<CapturedNotification>> of(String pk) => _locked(() async => (await _read())[pk] ?? const []);
 
-  Future<void> add(String sourcePk, CapturedNotification n) => _change(() async {
+  // Every stored notification, each once.
+  Future<List<CapturedNotification>> all() => _locked(() async {
+        Set<String> seen = {};
+        return [
+          for (List<CapturedNotification> list in (await _read()).values)
+            for (CapturedNotification n in list) if (seen.add(n.id)) n,
+        ];
+      });
+
+  Future<void> add(String pk, CapturedNotification n) => _change(() async {
         _Failures all = await _read();
-        List<CapturedNotification> list = all.putIfAbsent(sourcePk, () => []);
+        List<CapturedNotification> list = all.putIfAbsent(pk, () => []);
         if (list.any((m) => m.id == n.id)) return;
         list.insert(0, n);
         await _write(all);
       });
 
-  Future<void> clear(String sourcePk) => _change(() async => _write(await _read()..remove(sourcePk)));
+  // Drops the notifications that `keep` returns false for.
+  Future<void> keepWhere(bool Function(CapturedNotification) keep) => _change(() async => _write({
+        for (MapEntry<String, List<CapturedNotification>> e in (await _read()).entries)
+          e.key: e.value.where(keep).toList(),
+      }));
 
   Future<void> deleteAll() => _change(file.delete);
 
