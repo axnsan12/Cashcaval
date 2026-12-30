@@ -682,6 +682,15 @@ ThemeData generateThemeDataWithExtension(
   );
 }
 
+// Gives the bars of a few choices the corners of the text fields, which they stand between.
+SegmentedButtonThemeData _segmentedButtonTheme() => SegmentedButtonThemeData(
+      style: ButtonStyle(
+        shape: WidgetStatePropertyAll(RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(getPlatform() == PlatformOS.isIOS ? 8 : 15),
+        )),
+      ),
+    );
+
 ThemeData getLightTheme() {
   Brightness brightness = Brightness.light;
   ThemeData themeData = ThemeData(
@@ -696,6 +705,7 @@ ThemeData getLightTheme() {
     fontFamilyFallback: ['Inter'],
     colorScheme: getColorScheme(brightness),
     useMaterial3: true,
+    segmentedButtonTheme: _segmentedButtonTheme(),
     applyElevationOverlayColor: false,
     typography: Typography.material2014(),
     splashColor: getPlatform() == PlatformOS.isIOS
@@ -730,6 +740,7 @@ ThemeData getDarkTheme() {
     fontFamilyFallback: ['Inter'],
     colorScheme: getColorScheme(brightness),
     useMaterial3: true,
+    segmentedButtonTheme: _segmentedButtonTheme(),
     typography: Typography.material2014(),
     splashColor: getPlatform() == PlatformOS.isIOS
         ? Colors.transparent
