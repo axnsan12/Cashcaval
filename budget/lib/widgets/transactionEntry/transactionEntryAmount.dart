@@ -53,6 +53,7 @@ class TransactionEntryAmount extends StatelessWidget {
             CountNumber(
               count: count,
               duration: Duration(milliseconds: 1000),
+              decimals: account?.decimals ?? 2,
               initialCount: count,
               textBuilder: (number) {
                 return Row(

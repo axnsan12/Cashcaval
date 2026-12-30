@@ -126,6 +126,7 @@ class TransactionItemRow extends StatelessWidget {
               " × " +
               convertToMoney(wallets, item.unitPrice!,
                   currencyKey: currency,
+                  decimals: decimals,
                   addCurrencyName: false,
                   allDecimals: true),
         ),

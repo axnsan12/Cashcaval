@@ -246,6 +246,7 @@ class _CorrectBalancePageState extends State<CorrectBalancePage>
                               iconSize: 18,
                               iconWidth: 12,
                               currencyKey: widget.wallet.currency,
+                              decimals: widget.wallet.decimals,
                             ),
                         ],
                       ),

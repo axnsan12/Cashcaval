@@ -5205,7 +5205,8 @@ Future<DeletePopupAction?> openCompositeDeletePopup(
   if (!context.mounted) return null;
   AllWallets wallets = Provider.of<AllWallets>(context, listen: false);
   String money(PartialDelete p, double amount) => convertToMoney(wallets, amount,
-      currencyKey: p.currency ?? wallets.indexedByPk[p.walletPk]?.currency);
+      currencyKey: p.currency ?? wallets.indexedByPk[p.walletPk]?.currency,
+      decimals: p.currency != null ? 2 : wallets.indexedByPk[p.walletPk]?.decimals);
   String nameOf(PartialDelete p) => p.name.trim() == "" ? "receipt".tr() : p.name;
   // Nothing goes when only Not itemized amounts are selected.
   Iterable<PartialDelete> losing = partial.where((p) => p.count > 0);

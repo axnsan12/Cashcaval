@@ -210,6 +210,7 @@ class SelectedTransactionsAppBar extends StatelessWidget {
                                 CountNumber(
                                   count: snapshot.hasData ? snapshot.data! : 0,
                                   duration: Duration(milliseconds: 250),
+                                  decimals: account?.decimals,
                                   initialCount: (0),
                                   textBuilder: (number) {
                                     return Transform.translate(

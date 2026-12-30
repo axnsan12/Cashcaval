@@ -348,10 +348,12 @@ Color externalRowAmountColor(BuildContext context, ExternalTransaction x) => get
 
 // What bank rows add up to, each with the amount that it shows.
 class ExternalRowsTotal {
-  const ExternalRowsTotal(this.value, this.format);
+  const ExternalRowsTotal(this.value, this.format, {this.decimals});
   final double value;
   // Formats an amount in the currency of the total.
   final String Function(double amount) format;
+  // The decimals of that currency. Null follows the selected account.
+  final int? decimals;
 
   String get text => format(value);
 }
@@ -385,6 +387,7 @@ ExternalRowsTotal? externalRowsTotal(
     (total) => account == null
         ? externalOriginalAmountText(context, total, currencies.single)
         : externalAmountText(context, total, account: account, plus: false),
+    decimals: wallets.indexedByPk[account?.walletFk]?.decimals ?? 2,
   );
 }
 

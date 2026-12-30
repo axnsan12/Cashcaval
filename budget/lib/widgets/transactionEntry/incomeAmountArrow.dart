@@ -83,6 +83,7 @@ class AmountWithColorAndArrow extends StatelessWidget {
     this.absoluteValueWhenNoArrow = false,
     this.customTextBuilder,
     this.currencyKey,
+    this.decimals,
     super.key,
   });
   final bool showIncomeArrow;
@@ -101,6 +102,8 @@ class AmountWithColorAndArrow extends StatelessWidget {
   final bool absoluteValueWhenNoArrow;
   final Widget Function(double amount, Color textColor)? customTextBuilder;
   final String? currencyKey;
+  // The decimals of the amount. Null follows the selected account.
+  final int? decimals;
 
   @override
   Widget build(BuildContext context) {
@@ -128,6 +131,7 @@ class AmountWithColorAndArrow extends StatelessWidget {
           Provider.of<AllWallets>(context),
           number,
           currencyKey: currencyKey,
+          decimals: decimals,
           finalNumber: finalNumber,
         ),
         fontSize: fontSize,
@@ -158,6 +162,7 @@ class AmountWithColorAndArrow extends StatelessWidget {
             ? CountNumber(
                 count: finalNumber,
                 duration: countNumberDuration,
+                decimals: decimals,
                 initialCount: (0),
                 textBuilder: (number) {
                   return textBuilder(number);

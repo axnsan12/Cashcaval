@@ -1257,6 +1257,7 @@ class _ReviewRow extends StatelessWidget {
                 " × " +
                 convertToMoney(wallets, item.unitPrice!,
                     currencyKey: currencyKey,
+                    decimals: decimals,
                     addCurrencyName: false,
                     allDecimals: true),
           ),

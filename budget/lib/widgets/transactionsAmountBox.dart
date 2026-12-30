@@ -111,6 +111,7 @@ class TransactionsAmountBox extends StatelessWidget {
                             CountNumber(
                               count: finalAmount,
                               duration: Duration(milliseconds: 1000),
+                              decimals: decimals,
                               initialCount: (0),
                               textBuilder: (number) {
                                 Color amountColor = getTextColor != null

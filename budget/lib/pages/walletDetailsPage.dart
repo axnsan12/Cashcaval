@@ -3196,6 +3196,7 @@ class AmountSpentEntryRow extends StatelessWidget {
                             lazyFirstRender: false,
                             count: totalSpent,
                             duration: Duration(milliseconds: 1000),
+                            decimals: account?.decimals,
                             initialCount: 0,
                             textBuilder: (number) {
                               return TextFont(

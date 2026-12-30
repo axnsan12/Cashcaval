@@ -946,7 +946,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
                       walletsForField(context, unitPrice),
                       unitPrice,
                       currencyKey: currency,
-                      decimals: item.unitPrice == null ? decimals : null,
+                      decimals: decimals,
                     ),
                     enterUnitPrice,
                   ),

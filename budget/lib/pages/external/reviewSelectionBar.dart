@@ -104,6 +104,7 @@ class ReviewSelectionBar extends StatelessWidget {
                         child: CountNumber(
                           count: total.value,
                           duration: const Duration(milliseconds: 250),
+                          decimals: total.decimals,
                           textBuilder: (number) => _text(total.format(number)),
                         ),
                       ),

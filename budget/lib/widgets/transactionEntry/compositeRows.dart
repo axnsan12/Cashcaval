@@ -557,6 +557,7 @@ class CompositeHeaderRow extends StatelessWidget {
                   wallets,
                   fullTotal,
                   currencyKey: account?.currency,
+                  decimals: account?.decimals,
                 ),
               ],
             ),
@@ -856,6 +857,9 @@ class CompositeItemRow extends StatelessWidget {
                 item.unitPrice!,
                 currencyKey: item.originalCurrency ??
                     wallets.indexedByPk[item.walletFk]?.currency,
+                decimals: item.originalCurrency != null
+                    ? 2
+                    : wallets.indexedByPk[item.walletFk]?.decimals,
                 addCurrencyName: false,
                 allDecimals: true,
               ),

@@ -918,6 +918,9 @@ Future<MainAndSubcategory> _pickCategoryForLink(
                   fields.amount ?? 0,
                   currencyKey: fields.currency ??
                       allWallets.indexedByPk[walletPk]?.currency,
+                  decimals: fields.currency != null
+                      ? 2
+                      : allWallets.indexedByPk[walletPk]?.decimals,
                 ),
                 if (fields.date != null) getWordedDate(fields.date!),
                 if (title != "") title,

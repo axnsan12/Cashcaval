@@ -27,7 +27,8 @@ Future<void> deleteItemizedPopup(
       if (t.isTransfer && t.transferWalletPk != null)
         "and-amount-in-account".tr(args: [
           convertToMoney(wallets, t.savedLegAmount ?? -t.amount,
-              currencyKey: wallets.indexedByPk[t.transferWalletPk]?.currency),
+              currencyKey: wallets.indexedByPk[t.transferWalletPk]?.currency,
+              decimals: wallets.indexedByPk[t.transferWalletPk]?.decimals),
           wallets.indexedByPk[t.transferWalletPk]?.name ?? "",
         ])
   ];
