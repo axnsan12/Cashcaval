@@ -1,58 +1,32 @@
-import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/pages/external/balanceForm.dart';
+import 'package:budget/pages/external/balanceLineRow.dart' show slateBlue;
+import 'package:budget/pages/external/cleanSlateSheet.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalTransactionsPage.dart' show externalTransactionName;
 import 'package:budget/pages/external/externalWidgets.dart';
-import 'package:budget/pages/external/shownBalancePage.dart';
+import 'package:budget/pages/external/slateIntroSheet.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/reconcile.dart';
+import 'package:budget/widgets/accountText.dart';
+import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/widgets/balanceCheckCard.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/tappable.dart';
-import 'package:budget/widgets/textInput.dart';
+import 'package:budget/widgets/textInput.dart' show minimizeKeyboard;
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/util/showDatePicker.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 // Recording a balance read in the bank's app (EA-39), and changing or deleting a reading from the
 // balance history (EA-40).
-
-// Reads an amount as the user typed it: "3,715.40", "3715,4", "−1 284.60". Of a dot and a comma, the
-// last one separates decimals; one of them alone does too, unless it repeats or a comma has three
-// digits after it. Returns null for text without a number.
-double? parseTypedAmount(String text) {
-  String t = text
-      .trim()
-      .replaceAll(RegExp('[\u2212\u2013]'), "-")
-      .replaceAll(RegExp("[\\s\u00A0']"), "");
-  bool negative = t.startsWith("-");
-  if (negative) t = t.substring(1);
-  if (t.isEmpty || !RegExp(r'^[0-9.,]+$').hasMatch(t)) return null;
-  int dot = t.lastIndexOf(".");
-  int comma = t.lastIndexOf(",");
-  String decimal = "";
-  if (dot >= 0 && comma >= 0) {
-    decimal = dot > comma ? "." : ",";
-  } else if (dot >= 0) {
-    decimal = t.indexOf(".") == dot ? "." : "";
-  } else if (comma >= 0) {
-    decimal = t.indexOf(",") == comma && t.length - comma - 1 != 3 ? "," : "";
-  }
-  if (decimal.isEmpty) {
-    t = t.replaceAll(RegExp(r'[.,]'), "");
-  } else {
-    t = t.replaceAll(decimal == "." ? "," : ".", "").replaceAll(",", ".");
-  }
-  double? value = double.tryParse(t);
-  if (value == null) return null;
-  return negative ? -value : value;
-}
 
 // Asks before a balance that the user entered is deleted, and deletes it. Returns whether it did.
 Future<bool> deleteBalancePopup(BuildContext context, ExternalBalance balance) async {
@@ -80,17 +54,20 @@ Future<void> openRecordBalanceSheet(
   if (!context.mounted) return;
   if (reading != null && !await unlockAmount(context, reading.amount, currency: current.currency)) return;
   if (!context.mounted) return;
-  await openBottomSheet(
+  dynamic result = await openBottomSheet(
     context,
     fullSnap: true,
     popupWithKeyboard: reading == null,
     RecordBalanceSheet(data: data, reading: reading),
   );
+  // The user went on to a clean slate.
+  if (result is BalanceRowInput) await saveCleanSlate(current, result);
 }
 
-// The Record Balance sheet. The user types the value the bank's app shows; before saving, the sheet
-// shows the balance it stands for, Cashcaval's balance at that time and the difference, with the most
-// likely cause. A value further from Cashcaval than the offset, or with the wrong sign for the setting,
+// The Record Balance sheet (docs/features/balance-checks.md, BC-04). The user types the value the bank's app shows; before
+// saving, the sheet shows the balance it stands for, Cashcaval's balance at that time and the difference, with the most
+// likely cause. A row under the difference turns the sheet into Clean Slate with the same amount, day and time, and it then
+// pops the clean slate to save. A value further from Cashcaval than the offset, or with the wrong sign for the setting,
 // asks whether the app showed available credit.
 class RecordBalanceSheet extends StatefulWidget {
   const RecordBalanceSheet({required this.data, this.reading, super.key});
@@ -104,115 +81,75 @@ class RecordBalanceSheet extends StatefulWidget {
   State<RecordBalanceSheet> createState() => _RecordBalanceSheetState();
 }
 
-class _RecordBalanceSheetState extends State<RecordBalanceSheet> {
-  late BalanceCheckData data = widget.data;
-  late BalanceReconciler reconciler = _reconcilerFor(data);
-  late final TextEditingController controller = TextEditingController(
-    text: widget.reading == null ? "" : widget.reading!.amount.toStringAsFixed(data.input.decimals),
-  );
-  late DateTime time = widget.reading?.referenceDate ?? _thisMinute();
-  // How the typed value is read: as the account's setting says, or as the balance.
-  late ExternalShownBalanceMode shownAs = data.input.shown.mode;
+class _RecordBalanceSheetState extends State<RecordBalanceSheet> with BalanceFormState {
   bool saving = false;
-
-  ExternalAccount get account => data.account;
-  ShownBalance get shown => data.input.shown;
-  ExternalBalanceType get type => widget.reading?.type ?? ExternalBalanceType.reading;
-  bool get isReading => type == ExternalBalanceType.reading;
-  // Whether it stands for the end of a day.
-  bool get wholeDay => isDayBalance(type);
-  String get when => wholeDay ? "balance-end-of-day".tr(args: [balanceDayText(time)]) : balanceTimeText(time);
-
-  static DateTime _thisMinute() {
-    DateTime now = DateTime.now();
-    return DateTime(now.year, now.month, now.day, now.hour, now.minute);
-  }
-
-  // A reconciler without the reading being changed, so the typed value takes its place.
-  BalanceReconciler _reconcilerFor(BalanceCheckData data) {
-    String? editing = widget.reading?.externalBalancePk;
-    return BalanceReconciler(
-      data.input.copyWith(
-        balances: [
-          for (BalanceRowInput b in data.input.balances)
-            if (b.key != editing) b,
-        ],
-      ),
-      now: DateTime.now(),
-    );
-  }
+  // What the user typed, once the sheet goes on as Clean Slate.
+  BalanceFormInput? correcting;
 
   @override
-  void dispose() {
-    controller.dispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    startForm(widget.data);
+    if (widget.reading case ExternalBalance reading) {
+      amount.text = reading.amount.toStringAsFixed(decimals);
+      time = reading.referenceDate;
+      asShown = converts && isReading;
+    }
   }
 
-  // Whether the account converts the value: its app shows something other than the balance.
-  bool get readingIsShown =>
-      shown.mode != ExternalShownBalanceMode.balance && shown.isShownType(type);
+  // A stored balance keeps its type.
+  @override
+  bool get booked => widget.reading == null ? super.booked : !isReading;
+  ExternalBalanceType get type => widget.reading?.type ?? typedType;
+  bool get isReading => widget.reading == null || widget.reading!.type == ExternalBalanceType.reading;
 
-  bool get convertsTyped => readingIsShown && shownAs == shown.mode;
+  // A reconciler without the reading being changed, so the typed value takes its place.
+  BalanceCheckData? _reconciled;
+  late BalanceReconciler _reconciler;
+  BalanceReconciler get reconciler {
+    if (!identical(_reconciled, data)) {
+      _reconciled = data;
+      _reconciler = BalanceReconciler(
+        data.input.copyWith(
+          balances: [
+            for (BalanceRowInput b in data.input.balances)
+              if (b.key != widget.reading?.externalBalancePk) b,
+          ],
+        ),
+        now: DateTime.now(),
+      );
+    }
+    return _reconciler;
+  }
 
-  double? get typed => parseTypedAmount(controller.text);
-
-  // The amount stored for `value`: a reading holds what the app shows, so a value typed as the
-  // balance gets the offset of its day added.
-  double storedAmount(double value) =>
-      readingIsShown && !convertsTyped ? value + shown.offsetAt(time) : value;
+  double? get typed => parseTypedAmount(amount.text);
 
   BalanceRowInput rowFor(double value) => BalanceRowInput(
         key: widget.reading?.externalBalancePk ?? "new-reading",
         type: type,
-        amount: storedAmount(value),
+        amount: typedAmount(value),
         referenceDate: time,
         enteredByUser: true,
       );
 
-  String fieldLabel() {
-    if (!isReading) return balanceTypeName(type);
-    if (!convertsTyped) return "balance-field-balance".tr();
-    return shown.mode == ExternalShownBalanceMode.availableCredit
-        ? "balance-field-available".tr()
-        : "balance-field-plus".tr();
-  }
-
-  String shownAsLabel() => switch (shownAs) {
-        ExternalShownBalanceMode.availableCredit => "balance-shown-as-available".tr(),
-        ExternalShownBalanceMode.balancePlusAmount => "balance-shown-as-plus".tr(),
-        ExternalShownBalanceMode.balance => "balance-shown-as-balance".tr(),
-      };
-
-  Future<void> pickTime() async {
-    if (wholeDay) {
-      DateTime? day = await showCustomDatePicker(context, time);
-      if (day != null && mounted) setState(() => time = slateTimeOn(day));
-      return;
-    }
-    DateTime? picked = await selectDateAndTimeSequence(context, time);
-    if (picked == null || !mounted) return;
-    DateTime now = _thisMinute();
-    setState(() => time = picked.isAfter(now) ? now : picked);
-  }
-
-  // Lets the sheet follow the height of what the amount adds to it.
-  void _typed() {
-    setState(() {});
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) bottomSheetControllerGlobal.snapToExtent(0);
-    });
+  // The balance for the end of a day has no time to pick.
+  @override
+  Future<void> pickDay() async {
+    if (isReading) return super.pickDay();
+    DateTime? day = await showCustomDatePicker(context, time);
+    if (day != null && mounted) setTime(slateTimeOn(day));
   }
 
   // Whether the value looks typed in the wrong form: available credit below zero, a balance further
   // from Cashcaval than the offset itself, or a card balance with the other sign than Cashcaval's.
   bool looksWrong(double value, BalancePoint point) {
-    if (!isReading) return false;
-    if (convertsTyped) {
+    if (booked) return false;
+    if (converts && asShown) {
       double offset = shown.offsetAt(time).abs();
       if (shown.mode == ExternalShownBalanceMode.availableCredit && value < 0) return true;
       return offset > 0 && (point.bank - point.cashcaval).abs() > offset;
     }
-    if (readingIsShown) return false;
+    if (converts) return false;
     return data.input.card && value > 0 && point.cashcaval < 0;
   }
 
@@ -237,40 +174,30 @@ class _RecordBalanceSheetState extends State<RecordBalanceSheet> {
     return answer is bool ? answer : null;
   }
 
-  Future<void> reload() async {
-    ExternalAccount? current =
-        await database.externalAccountsDao.getAccount(account.externalAccountPk);
-    if (current == null) return;
-    BalanceCheckData fresh = await loadBalanceCheck(database, current);
-    if (!mounted) return;
-    setState(() {
-      data = fresh;
-      reconciler = _reconcilerFor(fresh);
-      shownAs = fresh.input.shown.mode;
-    });
+  // Asks about a value that looks typed in the wrong form. Returns whether to go on with it.
+  Future<bool> checkForm(double value) async {
+    if (!looksWrong(value, reconciler.pointAt(rowFor(value)))) return true;
+    bool? showedOffset = await askShownForm(value);
+    if (showedOffset == null || !mounted) return false;
+    if (converts) {
+      if (!showedOffset) setState(() => asShown = false);
+    } else if (showedOffset) {
+      // The account reads the app's value as the balance: set up what the app shows first.
+      await setOffset();
+      return false;
+    }
+    return true;
   }
 
   Future<void> save() async {
     double? value = typed;
     if (value == null || saving) return;
-    BalancePoint point = reconciler.pointAt(rowFor(value));
-    if (looksWrong(value, point)) {
-      bool? showedOffset = await askShownForm(value);
-      if (showedOffset == null || !mounted) return;
-      if (readingIsShown) {
-        if (!showedOffset) setState(() => shownAs = ExternalShownBalanceMode.balance);
-      } else if (showedOffset) {
-        // The account reads the app's value as the balance: set up what the app shows first.
-        await openShownBalancePage(context, account);
-        await reload();
-        return;
-      }
-    }
+    if (!await checkForm(value) || !mounted) return;
     setState(() => saving = true);
     await database.externalAccountsDao.saveReading(
       balancePk: widget.reading?.externalBalancePk,
       accountPk: account.externalAccountPk,
-      amount: storedAmount(value),
+      amount: typedAmount(value),
       referenceDate: time,
       type: type,
     );
@@ -281,63 +208,53 @@ class _RecordBalanceSheetState extends State<RecordBalanceSheet> {
     if (await deleteBalancePopup(context, widget.reading!) && mounted) popRoute(context);
   }
 
+  // Turns the sheet into Clean Slate.
+  Future<void> correct() async {
+    double? value = typed;
+    if (value == null || !await checkForm(value) || !mounted) return;
+    if (!await passSlateIntro(context, account, overSheet: true) || !mounted) return;
+    minimizeKeyboard(context);
+    setState(() => correcting = input);
+    fitSheet();
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (correcting != null) return CleanSlateSheet(data: data, input: correcting);
     double? value = typed;
     return PopupFramework(
       title: widget.reading == null
           ? "balance-record".tr()
           : (isReading ? "balance-edit-reading" : "balance-line-change").tr(),
-      subtitle: isReading ? "balance-record-subtitle".tr() : null,
+      customSubtitleWidget: BalanceFormAccount(account: account),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TextInput(
+          amountField(
             key: const ValueKey("balance-reading-value"),
-            labelText: fieldLabel(),
-            controller: controller,
             autoFocus: widget.reading == null,
-            padding: EdgeInsetsDirectional.zero,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
-            onChanged: (_) => _typed(),
-            onSubmitted: (_) => save(),
+            label: isReading ? null : balanceTypeName(type),
+            onChanged: () => setState(() {}),
+            onSubmitted: save,
           ),
           SizedBox(height: 10),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
-              ExternalSheetChip(
-                key: const ValueKey("balance-reading-time"),
-                icon: externalIcon(Icons.schedule_outlined, Icons.schedule_rounded),
-                label: when,
-                onTap: pickTime,
-              ),
-              if (readingIsShown)
-                ExternalSheetChip(
+              dayChip(key: const ValueKey("balance-reading-day")),
+              if (isReading) ...[
+                timeChip(key: const ValueKey("balance-reading-time")),
+                offsetChip(
                   key: const ValueKey("balance-reading-shown-as"),
-                  icon: externalIcon(Icons.swap_horiz_outlined, Icons.swap_horiz_rounded),
-                  label: shownAsLabel(),
-                  onTap: () => setState(() => shownAs = shownAs == shown.mode
-                      ? ExternalShownBalanceMode.balance
-                      : shown.mode),
+                  onSwitch: () => setState(() => asShown = !asShown),
                 ),
+              ],
             ],
           ),
           if (value != null) ...[
-            SizedBox(height: 12),
-            _comparison(context, value),
-          ],
-          if (convertsTyped) ...[
-            SizedBox(height: 8),
-            TextFont(
-              text: shown.includesPendingSetting
-                  ? "balance-pending-note-on".tr()
-                  : "balance-pending-note-off".tr(),
-              fontSize: 12,
-              maxLines: 4,
-              textColor: externalSecondaryText(context),
-            ),
+            SizedBox(height: 10),
+            _box(context, value),
           ],
           SizedBox(height: 14),
           ExternalButtonRow(
@@ -375,64 +292,59 @@ class _RecordBalanceSheetState extends State<RecordBalanceSheet> {
     );
   }
 
-  // "Balance: 3,715.40 − limit 5,000.00 = −1,284.60 · Cashcaval at 09:30 −1,272.10 · Difference 12.50",
-  // with the most likely cause.
-  Widget _comparison(BuildContext context, double value) => BalancePreviewBox(
-        key: const ValueKey("balance-reading-comparison"),
-        children: [
-          BalanceComparison(
-            data: data,
-            reconciler: reconciler,
-            row: rowFor(value),
-            when: when,
-            label: convertsTyped
-                ? balanceConversionText(context, account, shown,
-                    value: value, offset: shown.offsetAt(time))
-                : "balance-conversion-none".tr(),
-          ),
-        ],
-      );
-}
-
-// "Balance: 3,715.40 − limit 5,000.00", or "Balance: 12,000.00 + 2,000.00" for an app that shows less than the
-// balance.
-String balanceConversionText(
-  BuildContext context,
-  ExternalAccount account,
-  ShownBalance shown, {
-  required double value,
-  required double offset,
-}) {
-  String key = shown.mode == ExternalShownBalanceMode.availableCredit
-      ? "balance-conversion-available"
-      : offset < 0
-          ? "balance-conversion-minus"
-          : "balance-conversion-plus";
-  return key.tr(args: [
-    balanceMoney(context, account, value),
-    shown.mode == ExternalShownBalanceMode.availableCredit
-        ? balanceMoney(context, account, offset)
-        : balanceDifferenceMoney(context, account, offset),
-  ]);
-}
-
-// The box in which a sheet shows what a balance means before it is saved.
-class BalancePreviewBox extends StatelessWidget {
-  const BalancePreviewBox({required this.children, super.key});
-
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 10),
-      decoration: BoxDecoration(
-        color: getColor(context, "lightDarkAccent"),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+  // "3,270.00 − limit 5,000.00 = −1,730.00 · ● Card at 2:05 PM −1,681.80 · Difference 48.20", with the most likely cause,
+  // and the way to a clean slate.
+  Widget _box(BuildContext context, double value) {
+    BalanceRowInput row = rowFor(value);
+    BalancePoint point = reconciler.pointAt(row);
+    return BalancePreviewBox(
+      key: const ValueKey("balance-reading-comparison"),
+      action: widget.reading != null || reconciler.agrees(point.bank, point.cashcaval)
+          ? null
+          : _correctRow(context, point.bank - point.cashcaval),
+      children: [
+        BalanceComparison(
+          data: data,
+          reconciler: reconciler,
+          row: row,
+          time: time,
+          conversion: booked ? null : conversionText(context, value),
+        ),
+      ],
     );
   }
+
+  Widget _correctRow(BuildContext context, double correction) => Tappable(
+        key: const ValueKey("balance-reading-correct"),
+        color: Colors.transparent,
+        onTap: correct,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.only(start: 14, end: 6, top: 15, bottom: 15),
+          child: Row(
+            children: [
+              Icon(
+                externalIcon(Icons.flag_outlined, Icons.flag_rounded),
+                size: MediaQuery.textScalerOf(context).scale(20),
+                color: slateBlue(context),
+              ),
+              SizedBox(width: 8),
+              Expanded(
+                child: AccountText(
+                  text: "balance-correct-by".tr(args: [
+                    accountName(Provider.of<AllWallets>(context).indexedByPk[account.walletFk]),
+                    externalAmountText(context, correction, account: account, plus: false),
+                  ]),
+                  fontSize: 14,
+                ),
+              ),
+              Icon(
+                externalIcon(Icons.chevron_right_outlined, Icons.chevron_right_rounded),
+                color: Theme.of(context).colorScheme.secondary,
+              ),
+            ],
+          ),
+        ),
+      );
 }
 
 // Compares the balance that `row` stands for with Cashcaval's at that time: both, and ✓ or the difference with the
@@ -442,58 +354,54 @@ class BalanceComparison extends StatelessWidget {
     required this.data,
     required this.reconciler,
     required this.row,
-    required this.when,
-    required this.label,
+    required this.time,
+    required this.conversion,
     super.key,
   });
 
   final BalanceCheckData data;
   final BalanceReconciler reconciler;
   final BalanceRowInput row;
-  // The time of `row`, as the sheet writes it.
-  final String when;
-  // How the balance comes from the value of `row`.
-  final String label;
+  final DateTime time;
+  // How the balance comes from the value of `row`. Null when the value is the balance.
+  final String? conversion;
+
+  // "Most likely: Monthly card fee −12.50 on Dec 1", or null when no single change explains the difference.
+  String? _cause(BuildContext context) {
+    BalanceCheck check = reconciler.checkAt(row);
+    if (check.earlier != null ||
+        check.explanations.length != 1 ||
+        check.explanations.single.length != 1) return null;
+    BalanceCandidate c = check.explanations.single.single;
+    ExternalTransaction? x = c.externalKeys.isEmpty ? null : data.external(c.externalKeys.first);
+    return "balance-most-likely-cause".tr(args: [
+      x != null ? externalTransactionName(x) : (data.entryNames[c.entryKey] ?? ""),
+      externalAmountText(
+          context, c.kind == BalanceCandidateKind.notAtBank ? -c.effect : c.effect,
+          account: data.account),
+      balanceDayText(c.date),
+    ]);
+  }
 
   @override
   Widget build(BuildContext context) {
     ExternalAccount account = data.account;
     BalancePoint point = reconciler.pointAt(row);
     bool agrees = reconciler.agrees(point.bank, point.cashcaval);
-    String? cause;
-    if (!agrees) {
-      BalanceCheck check = reconciler.checkAt(row);
-      if (check.earlier == null &&
-          check.explanations.length == 1 &&
-          check.explanations.single.length == 1) {
-        BalanceCandidate c = check.explanations.single.single;
-        ExternalTransaction? x =
-            c.externalKeys.isEmpty ? null : data.external(c.externalKeys.first);
-        String name = x != null ? externalTransactionName(x) : (data.entryNames[c.entryKey] ?? "");
-        double amount = c.kind == BalanceCandidateKind.notAtBank ? -c.effect : c.effect;
-        cause = "balance-most-likely-cause".tr(args: [
-          name,
-          externalAmountText(context, amount, account: account),
-          balanceDayText(c.date),
-        ]);
-      }
-    }
+    String? cause = agrees ? null : _cause(context);
+    TransactionWallet? wallet = Provider.of<AllWallets>(context).indexedByPk[account.walletFk];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        BalanceValueRow(label: label, value: balanceMoney(context, account, point.bank), bold: true),
+        if (conversion != null)
+          BalanceValueRow(label: conversion!, value: balanceMoney(context, account, point.bank)),
         BalanceValueRow(
-          label: "balance-cashcaval-at-time".tr(args: [when]),
+          label: cashcavalThenText(wallet, time),
           value: balanceMoney(context, account, point.cashcaval),
         ),
-        Divider(height: 14),
+        const BalanceSumLine(),
         if (agrees)
-          TextFont(
-            text: "✓ " + "balance-matches-cashcaval".tr(),
-            fontSize: 15,
-            maxLines: 3,
-            textColor: getColor(context, "incomeAmount"),
-          )
+          BalanceAgreesRow(text: "balance-matches-cashcaval".tr())
         else ...[
           BalanceValueRow(
             label: "balance-difference".tr(),
@@ -501,13 +409,13 @@ class BalanceComparison extends StatelessWidget {
             color: getColor(context, "warningOrange"),
             bold: true,
           ),
-          TextFont(
-            text: balanceSpentText(context, account, point.difference) +
-                (cause == null ? "" : " " + cause),
-            fontSize: 13,
-            maxLines: 6,
-            textColor: externalSecondaryText(context),
-          ),
+          if (cause != null)
+            TextFont(
+              text: cause,
+              fontSize: 13,
+              maxLines: 6,
+              textColor: externalSecondaryText(context),
+            ),
         ],
       ],
     );
@@ -567,36 +475,6 @@ class ShownFormQuestion extends StatelessWidget {
             onTap: () => popRoute(context, false),
           ),
         ],
-      ),
-    );
-  }
-}
-
-// A rounded chip of the sheet with an icon and a label.
-class ExternalSheetChip extends StatelessWidget {
-  const ExternalSheetChip({required this.icon, required this.label, required this.onTap, super.key});
-
-  final IconData icon;
-  final String label;
-  // Null for a value that can't change.
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tappable(
-      color: getColor(context, "lightDarkAccent"),
-      borderRadius: 20,
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(horizontal: 12, vertical: 8),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 18, color: Theme.of(context).colorScheme.secondary),
-            SizedBox(width: 6),
-            Flexible(child: TextFont(text: label, fontSize: 14, maxLines: 3)),
-          ],
-        ),
       ),
     );
   }

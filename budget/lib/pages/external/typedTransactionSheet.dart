@@ -2,6 +2,7 @@ import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/pages/external/balanceForm.dart';
 import 'package:budget/pages/external/cleanSlateSheet.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalTransactionsPage.dart' show externalTransactionName;

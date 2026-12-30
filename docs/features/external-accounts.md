@@ -1442,12 +1442,13 @@ can make the shown value differ for a few days; the check then reports timing wh
 payments explain it.
 
 **Recording a balance (EA-39).** "Record balance" on the external account page or the balance check
-opens a sheet. The user opens the bank's app and types the value it shows; the field's label follows
-the account's setting ("Available credit in the app"). The time defaults to now and can be set back.
-Before saving, the sheet shows the conversion and the comparison: "Balance: 3,715.40 − limit 5,000.00
-= −1,284.60 · Cashcaval at 09:30 −1,272.10 · Difference 12.50", with the most likely cause. "Save reading"
-stores it. A value that is further from Cashcaval than the offset itself, or that has the wrong sign for
-the setting, asks "Did the app show available credit?" before saving.
+opens a sheet with the form of [balance-checks.md](balance-checks.md) (BC-04), which Clean Slate has too. The user opens
+the bank's app and types the value it shows; the field's label follows
+the account's setting ("Available credit in the app"). The day and the time default to now and can be set back.
+Before saving, the sheet shows the conversion and the comparison: "3,715.40 − limit 5,000.00
+= −1,284.60 · ● Card at 09:30 −1,272.10 · Difference 12.50", with the most likely cause. "Save reading"
+stores it. "Correct ● Card by −12.50" goes on as a clean slate instead. A value that is further from Cashcaval than the
+offset itself, or that has the wrong sign for the setting, asks "Did the app show available credit?" before saving.
 
 **Balance history (EA-40).** The readings the user recorded and the balances sources reported
 (booked balances, statement closings, app scan headers, API balances), newest first, each with
@@ -1693,12 +1694,13 @@ above them says "48 to review • since Sep 2" and offers Set a clean slate. Hid
 account. In the combined queue the card names the account, and shows for the longest queue only. This is the
 only place where Cashcaval brings a clean slate up by itself.
 
-All of the entry points open the same sheet. For now, the default, it asks for the value the bank's app shows (EA-51). For
-an earlier day it offers "2,145.30 as in Cashcaval" or another amount (EA-61), like the link sheet does. From a
-line, it takes over the line's balance. Before saving it says what follows:
+All of the entry points open the same sheet, with the form of Record Balance ([balance-checks.md](balance-checks.md),
+BC-05). For now, the default, it asks for the value the bank's app shows (EA-51). For
+an earlier day it starts with Cashcaval's balance of then, and the chip "As in Cashcaval" is on. Typing another amount
+turns it off (BC-06). From a line, it takes over the line's balance. Before saving it says what follows:
 
-- "Balance Correction −12.50", only when there is one, and "Card −1,272.10 → −1,284.60", with the account's color
-  circle, only when the account's balance changes;
+- "● Card at 9:30 −1,272.10", "Balance Correction −12.50" and "● Card −1,284.60", or "No correction". For an earlier day
+  also "● Card now −1,272.10 → −1,284.60", when the balance of today changes with it;
 - "Left alone • 2 to review • 1 balance doesn't match";
 - "Back in the review • 3 to review", when a start without a balance goes that was dated later;
 - "Checked from here • 3 balances • 4 transactions • 1 balance doesn't match", in orange while a balance after it
@@ -1706,8 +1708,8 @@ line, it takes over the line's balance. Before saving it says what follows:
 - "Clean slate of Dec 14 stays in use", for one dated before the newest.
 
 For a clean slate that is there, the sheet shows what is stored, and Save without a change changes nothing. One in
-Cashcaval's balance that was corrected since has its own balance, "Corrected", above "as in Cashcaval", which takes the
-correction away.
+Cashcaval's balance that was corrected since shows its own balance, with the chip off. Turning "As in Cashcaval" on takes
+the correction away. The sheet for "Ignore everything before this date" has the chip "No Balance".
 
 **How the amount is stored.** A value for now is a reading (§5.7), so the offset of its day applies. An amount for
 the end of an earlier day comes from the bank, such as from a statement, and is stored as a booked closing
@@ -4338,7 +4340,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA5 The review queue | `reviewQueue.dart`, `duePayments.dart`, `openAmount.dart`; `reviewQueuePage.dart`, `reviewActions.dart`, `addFromExternal.dart`, `awaitingStatementPage.dart`, `pages/homePage/homePageReviewQueue.dart`, `widgets/externalMatchCard.dart` | `test/review_queue_test.dart`, `test/review_queue_queries_test.dart`, `test/review_others_test.dart`, `test/add_from_external_test.dart`, `test/pending_entry_links_test.dart`, `test/pending_entry_reach_test.dart`, `test/due_payments_test.dart`, `test/entry_ranking_test.dart`, `test/home_review_queue_test.dart` |
 | EA5 The bank box of the transaction page (EA-30) | `bankChoice.dart`, `decisions.dart` (`linkChosen`, `keepAutomaticLinks`); `widgets/externalTransactionChip.dart`, `widgets/linkChip.dart`, `widgets/bankRowPicker.dart`, `widgets/pageBankLinks.dart`, `widgets/bankChoice.dart` | `test/bank_box_test.dart`, `test/external_transaction_chip_test.dart`, `test/link_from_entry_test.dart`, `test/split_links_test.dart` |
 | EA5 The link in transaction lists | `linkState.dart` (`watchLinkedEntries`); `widgets/watchAllWallets.dart`, `widgets/transactionEntry/transactionEntryTag.dart` (`AccountTag`), `widgets/transactionEntry/compositeRows.dart` | `test/linked_icon_test.dart` |
-| EA6 Balance check, offsets and readings | `reconcile.dart`; `widgets/balanceCheckCard.dart`, `shownBalancePage.dart`, `recordBalanceSheet.dart`, `balanceHistoryPage.dart` | `test/reconcile_test.dart`, `test/record_balance_test.dart` |
+| EA6 Balance check, offsets and readings | `reconcile.dart`; `widgets/balanceCheckCard.dart`, `shownBalancePage.dart`, `balanceForm.dart`, `recordBalanceSheet.dart`, `balanceHistoryPage.dart` | `test/reconcile_test.dart`, `test/record_balance_test.dart`, `test/balance_form_test.dart` |
 | EA7 Notifications | `notificationSource.dart`, `notificationRuntime.dart`, `newRowAsks.dart`, `notificationFailures.dart`, `notificationDiagnostics.dart`, `notificationDiagnosticsBundle.dart`, `struct/backgroundJobs.dart`; `notificationSetupPage.dart`, `notificationSourcePage.dart`, `newRowPrompt.dart`; the templates are in [notification-templates.md](notification-templates.md); `CashcavalNotificationListener.kt`, `NotificationIntake.kt`, `NotificationStore.kt`, `CashcavalNotifications.kt`, `NotificationDiagnostics.kt`, `CashcavalBackgroundWorker.kt` | `test/notification_source_test.dart`, `test/notification_runtime_test.dart`, `test/notification_pages_test.dart`, `test/new_row_prompt_test.dart`; `NotificationStoreTest.kt`, `ProcessesTest.kt` |
 | EA8 Enable Banking | `enableBanking/`; `enableBankingSetupPage.dart`, `bankConsentPage.dart`, `bankAccountsMappingPage.dart`, `bankAccountPicker.dart`, `bankSourcePage.dart`; `KeystoreSigner.kt`; the callback page and the IP echo in `server/cashcaval-site/` | `test/enable_banking_client_test.dart`, `test/enable_banking_fetch_test.dart`, `test/psd2_rows_test.dart`, `test/bank_pages_test.dart`, `test/bank_login_test.dart` |
 | EA9a Gemini templates for PDF statements | `statementTextTemplate.dart`, `statementTemplateSession.dart`, `statementTemplateChecks.dart`, `printedDates.dart`, `patternSafety.dart`, `struct/ai/digitMask.dart`, `struct/ai/schemaValidator.dart`; `statementTemplateFlow.dart` | `test/statement_template_test.dart`, `test/statement_template_flow_test.dart`, `test/printed_dates_test.dart`, `test/pattern_safety_test.dart` |
@@ -4357,7 +4359,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 - **PDF text.** Text that a PDF draws several times over itself counts once, and a glyph taller than two
   lines joins one row without merging them.
 - **EA-51, EA-54, EA-57 and EA-61 depart from their mockups.** What a clean slate does shows as labels and values
-  instead of sentences (§5.11). EA-56 isn't built: the link sheet doesn't ask for a clean slate.
+  instead of sentences (§5.11). BC-04 to BC-06 of [balance-checks.md](balance-checks.md) replace EA-39, EA-51 and EA-61. EA-56 isn't built: the link sheet doesn't ask for a clean slate.
 - **EA-62, EA-65 and EA-66 depart from their mockups.** The drawn list in EA-62 has the newest transaction on top,
   like the list of external transactions. The rows under Unmatched look as in EA-25, and a tap opens their
   actions.

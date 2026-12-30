@@ -1,7 +1,7 @@
 # Balance checks
 
 How a shadow account works while it has balances and few or no bank transactions, and how Cashcaval reminds the user to
-check them. Status: part BC5 is built (§10). The other parts are in §8.
+check them. Status: the parts BC2 and BC5 are built (§10). The other parts are in §8.
 
 It builds on [external-accounts.md](external-accounts.md), cited as "external plan §n". Its screens are cited as EA-nn, and
 those of this document as BC-nn. Mockups: [mockups/balance-checks.html](mockups/balance-checks.html). All sample data is
@@ -122,8 +122,10 @@ and Delete Reading.
 
 Both sheets have the same form, in the same order:
 
-1. **Amount.** The label says what to read off the app.
-2. **Day and time**, as two chips. An earlier day starts at its end.
+1. **Amount.** The label above the field says what to read off the app.
+2. **Day and time**, as two chips. An earlier day starts at its end. An amount that is typed after such a day was picked is
+   the balance itself, such as from a statement, and the bank's booked balance of that day (external plan §5.11, "How the
+   amount is stored"). An amount that was typed before keeps its meaning.
 3. **The offset chip.** "Shown as: available credit" switches how the amount is read, as today. An account without an
    offset has a dashed chip in its place, "Set Balance Offset". It opens Balance in the Bank App (EA-38), and the form comes
    back with what was typed.
@@ -131,10 +133,16 @@ Both sheets have the same form, in the same order:
    correction.
 
 Record Balance has one more row in the box while the balance differs, "Correct ● Card by −48.20". It turns the sheet into
-Clean Slate with the same amount, day and time (BC-05).
+Clean Slate with the same amount, day and time (BC-05), and no reading is stored. A reading that the user changes doesn't
+have the row, because the clean slate would stand beside it. The most likely cause of the difference stays under it as a
+small line, which the mockup doesn't show.
 
 On an earlier day, Clean Slate fills the amount with Cashcaval's balance of then, and the chip "As in Cashcaval" is on
-(BC-06). Typing another amount turns it off. This replaces the two choices of EA-61.
+(BC-06). Typing another amount turns it off. This replaces the two choices of EA-61. While private mode hides that balance
+and the user doesn't confirm the screen lock, the field stays empty and the chip on.
+
+A clean slate of an earlier day also changes the balance of today, so the box then adds "● Cash now 264.50 → 253.00". What the
+clean slate leaves alone and what is checked from it on follows in the same box, as in external plan §5.11.
 
 The introduction to clean slates (EA-62) still opens before the first one.
 
@@ -377,4 +385,5 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 
 | Part | Code | Tests |
 |---|---|---|
+| BC2 One form for Record Balance and Clean Slate | `pages/external/balanceForm.dart` (the form), `pages/external/recordBalanceSheet.dart`, `pages/external/cleanSlateSheet.dart` | `test/balance_form_test.dart`, `test/record_balance_test.dart`, `test/clean_slate_sheet_test.dart` |
 | BC5 Order on Home and the Review Queue section | `struct/external/accountOrder.dart`, `database/externalAccountsDao.dart` (`reorderAccounts`); `pages/homePage/homeExternalSettings.dart` (both sheets), `pages/homePage/homePageExternalAccounts.dart`, `pages/homePage/homePageReviewQueue.dart`, `pages/external/externalAccountsPage.dart` | `test/shadow_accounts_order_test.dart`, `test/home_review_queue_test.dart`, `test/home_external_accounts_test.dart` |

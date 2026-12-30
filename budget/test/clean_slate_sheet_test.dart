@@ -1,9 +1,9 @@
-import 'package:budget/colors.dart' show getLightTheme;
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart' show pushRoute;
 import 'package:budget/pages/openTransaction.dart' show openStoredTransaction;
 import 'package:budget/pages/external/balanceHistoryPage.dart';
 import 'package:budget/pages/external/balanceLineRow.dart';
+import 'package:budget/pages/external/balanceForm.dart';
 import 'package:budget/pages/external/cleanSlateSheet.dart';
 import 'package:budget/pages/external/externalAccountCards.dart' show ExternalFact;
 import 'package:budget/pages/external/externalAccountPage.dart';
@@ -29,8 +29,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers/slate_fixture.dart';
 import 'helpers/statement_harness.dart';
-import 'helpers/text_baseline.dart';
-import 'helpers/widget_harness.dart' show dismissSnackbars, loadAppFonts, loadTestSettings;
+import 'helpers/widget_harness.dart' show dismissSnackbars, loadAppFonts;
 
 // Setting, changing and deleting a clean slate (EA-51, EA-54, EA-57 and EA-61), from every place that offers
 // it, with the account of the worked example 10. Data is invented.
@@ -158,9 +157,12 @@ void main() {
       expect(inKey("slate-effects", "1,297.21"), findsWidgets);
       expect(inKey("slate-effect-correction", "Balance Correction"), findsOneWidget);
       expect(inKey("slate-effect-correction", "12.50"), findsOneWidget);
-      expect(inKey("slate-effect-account", "1,284.71"), findsOneWidget);
-      expect(find.descendant(of: byKey("slate-effect-account"), matching: find.byType(AccountColorDot)),
+      expect(inKey("slate-effect-then", "1,284.71"), findsOneWidget);
+      expect(find.descendant(of: byKey("slate-effect-then"), matching: find.byType(AccountColorDot)),
           findsOneWidget);
+      expect(inKey("slate-effect-balance", "1,297.21"), findsOneWidget);
+      // The rows above say it all: the balance of now is the balance of the clean slate.
+      expect(byKey("slate-effect-account"), findsNothing);
       expect(inKey("slate-effect-left", "Left alone • 2 to review • 1 balance doesn't match"),
           findsOneWidget);
       expect(byKey("slate-effect-checked"), findsNothing);
@@ -262,35 +264,7 @@ void main() {
     expect(tester.getSize(find.byType(CleanSlateSheet)).height, height);
   });
 
-  for (double scale in [1.0, 1.5]) {
-    testWidgets("the note beside the balance stands on its baseline at text scale $scale",
-        (tester) async {
-      phoneScreen(tester, width: 360, height: 1900);
-      await loadTestSettings();
-      await tester.pumpWidget(MaterialApp(
-        theme: getLightTheme(),
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
-          child: child!,
-        ),
-        home: Scaffold(
-          body: SlateChoice(
-            selected: true,
-            text: "−1,284.71 RON",
-            detail: "As in app",
-            onTap: () {},
-          ),
-        ),
-      ));
-      Finder balance = find.text("−1,284.71 RON");
-      Finder note = find.text("As in app");
-      expect(tester.getTopLeft(note).dx, greaterThan(tester.getTopRight(balance).dx));
-      expectSameBaseline(tester, balance, note);
-      expect(tester.takeException(), isNull);
-    });
-  }
-
-  testWidgets("for an earlier day it offers what Cashcaval had then", (tester) async {
+  testWidgets("one from an older line takes its balance and its time", (tester) async {
     phoneScreen(tester, height: 1900);
     await seed(tester);
     await openList(tester);
@@ -298,7 +272,8 @@ void main() {
     await tapKey(tester, "external-balance-r1");
     expect(find.byType(BalanceLineSheet), findsOneWidget);
     await tapKey(tester, "balance-line-slate");
-    expect(find.text("No correction"), findsNothing);
+    expect(inKey("slate-effect-none", "No correction"), findsOneWidget);
+    expect(inKey("slate-effect-none", "1,096.40"), findsOneWidget);
     expect(inKey("slate-effect-checked", "Checked from here • 1 balance • 5 transactions"),
         findsOneWidget);
     await tapKey(tester, "slate-save");
@@ -383,7 +358,7 @@ void main() {
     expect(find.byType(CleanSlateSheet), findsOneWidget);
     expect(byKey("slate-delete"), findsOneWidget);
     // The user is at the correction already, so the box leads nowhere.
-    expect(tester.widget<ExternalCardFill>(byKey("slate-effects")).onTap, isNull);
+    expect(tester.widget<BalancePreviewBox>(byKey("slate-effects")).onTap, isNull);
   });
 
   for (double scale in [1.0, 1.5]) {
@@ -405,7 +380,7 @@ void main() {
       expect(tester.takeException(), isNull);
       // Another amount has no correction yet.
       await enterAmount(tester, "3700");
-      expect(tester.widget<ExternalCardFill>(byKey("slate-effects")).onTap, isNull);
+      expect(tester.widget<BalancePreviewBox>(byKey("slate-effects")).onTap, isNull);
       await enterAmount(tester, "3702.79");
       await tapKey(tester, "slate-effects");
       await settle(tester, rounds: 12);
@@ -546,8 +521,8 @@ void main() {
     });
     await openList(tester);
     await tapKey(tester, "external-balance-" + slate);
-    expect(inKey("slate-corrected", "1,284.71"), findsOneWidget);
-    expect(inKey("slate-as-in-cashcaval", "1,284.71"), findsOneWidget);
+    expect(inKey("slate-amount", "-1284.71"), findsOneWidget);
+    expect(tester.widget<ExternalSheetChip>(byKey("slate-as-in-cashcaval")).selected, isFalse);
     expect(byKey("slate-effect-correction"), findsNothing);
     await tapKey(tester, "slate-save");
     expect((await run(tester, () => db.externalAccountsDao.getBalance(slate)))!.amount, -1284.71);
@@ -620,11 +595,13 @@ void main() {
     });
     await openList(tester);
     await tapKey(tester, "external-balance-" + slate);
-    expect(inKey("slate-corrected", "1,290.00"), findsOneWidget);
+    expect(inKey("slate-amount", "-1290.00"), findsOneWidget);
     expect(inKey("slate-effect-correction", "5.29"), findsOneWidget);
     await tapKey(tester, "slate-as-in-cashcaval");
+    expect(tester.widget<ExternalSheetChip>(byKey("slate-as-in-cashcaval")).selected, isTrue);
+    expect(inKey("slate-amount", "-1284.71"), findsOneWidget);
     expect(byKey("slate-effect-correction"), findsNothing);
-    expect(inKey("slate-effect-account", "1,284.71"), findsOneWidget);
+    expect(inKey("slate-effect-none", "1,284.71"), findsOneWidget);
     await tapKey(tester, "slate-save");
     expect(await correctionOf(tester, slate), isNull);
     expect(inKey("external-balance-" + slate, "As in Cashcaval"), findsOneWidget);

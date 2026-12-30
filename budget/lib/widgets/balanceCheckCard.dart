@@ -122,12 +122,6 @@ class BalanceCheckActions {
   final Future<void> Function(BuildContext context, ExternalAccount account)? askAi;
 }
 
-// The name the balance texts give the bank: the institution, else the account's name.
-String balanceBankName(ExternalAccount account) {
-  String institution = (account.institution ?? "").trim();
-  return institution.isNotEmpty ? institution : account.name;
-}
-
 // Formats a balance of the account: "−1,284.60".
 String balanceMoney(BuildContext context, ExternalAccount account, double amount) =>
     externalAmountText(context, amount, account: account, plus: false);
@@ -175,12 +169,6 @@ String balanceTypeName(ExternalBalanceType type) => switch (type) {
       ExternalBalanceType.other => "balance-type-other".tr(),
       ExternalBalanceType.cashcaval => "slate-as-in-cashcaval".tr(),
     };
-
-// "Northbank shows 12.50 more spent." for a difference of bank − Cashcaval.
-String balanceSpentText(BuildContext context, ExternalAccount account, double difference) =>
-    (difference < 0 ? "balance-more-spent" : "balance-less-spent").tr(
-      args: [balanceBankName(account), balanceDifferenceMoney(context, account, difference)],
-    );
 
 // What the card doesn't show about a balance that differs: "Last match Nov 30".
 String balanceDifferenceText(BuildContext context, ExternalAccount account, BalanceCheck check) =>
@@ -241,6 +229,7 @@ class BalanceValueRow extends StatelessWidget {
     required this.value,
     this.color,
     this.bold = false,
+    this.boldValue = false,
     this.fontSize = 14,
     this.valueShare = 0.45,
     super.key,
@@ -250,6 +239,8 @@ class BalanceValueRow extends StatelessWidget {
   final String value;
   final Color? color;
   final bool bold;
+  // Makes only the value bold.
+  final bool boldValue;
   final double fontSize;
   // The most of the row's width that the value may take.
   final double valueShare;
@@ -272,7 +263,7 @@ class BalanceValueRow extends StatelessWidget {
           fontSize: fontSize,
           maxLines: 3,
           textAlign: TextAlign.end,
-          fontWeight: bold ? FontWeight.bold : FontWeight.normal,
+          fontWeight: bold || boldValue ? FontWeight.bold : FontWeight.normal,
           textColor: color,
         ),
       ),

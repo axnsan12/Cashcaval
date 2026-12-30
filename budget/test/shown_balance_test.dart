@@ -231,7 +231,7 @@ void main() {
       await settle(tester);
       // Cashcaval has 14,000, so the app should show 12,000, and the 12,000 that it did show stand for 14,000.
       expect(shows("The app should show"), findsOneWidget);
-      expect(shows("Balance: "), findsOneWidget);
+      expect(shows(" + "), findsOneWidget);
       expect(shows("14,000"), findsNWidgets(3));
       expect(shows("Matches Cashcaval"), findsOneWidget);
       expect(find.textContaining("Replaces "), findsOneWidget);

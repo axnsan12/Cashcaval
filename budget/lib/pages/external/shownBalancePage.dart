@@ -1,10 +1,10 @@
 import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/pages/external/balanceForm.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
-import 'package:budget/pages/external/recordBalanceSheet.dart'
-    show BalanceComparison, BalancePreviewBox, balanceConversionText, parseTypedAmount;
+import 'package:budget/pages/external/recordBalanceSheet.dart' show BalanceComparison;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/widgets/balanceCheckCard.dart';
@@ -561,8 +561,8 @@ class _OffsetSheetState extends State<OffsetSheet> {
             data: data,
             reconciler: reconciler,
             row: last,
-            when: balanceTimeText(last.referenceDate),
-            label: balanceConversionText(context, account, shown,
+            time: last.time,
+            conversion: balanceConversionText(context, account, shown,
                 value: last.amount, offset: shown.offsetAt(last.referenceDate)),
           ),
         ],

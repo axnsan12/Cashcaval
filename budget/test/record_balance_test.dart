@@ -98,7 +98,6 @@ void main() {
     Finder comparison = find.byKey(const ValueKey("balance-reading-comparison"));
     Finder inComparison(String text) =>
         find.descendant(of: comparison, matching: find.textContaining(text));
-    expect(inComparison("Balance: "), findsOneWidget);
     expect(inComparison("3,715.40"), findsOneWidget);
     expect(inComparison("limit "), findsOneWidget);
     expect(inComparison("1,284.60"), findsOneWidget);
@@ -106,7 +105,6 @@ void main() {
     expect(inComparison("Difference"), findsOneWidget);
     expect(inComparison("12.50"), findsWidgets);
     expect(inComparison("Most likely: Card fee"), findsOneWidget);
-    expect(find.textContaining("the app's value already subtracts them"), findsOneWidget);
 
     await tapInSheet(tester, find.byKey(const ValueKey("balance-reading-save")));
     List<ExternalBalance> saved = await run(tester, readings);
@@ -219,7 +217,7 @@ void main() {
     expect(find.text("Edit Reading"), findsOneWidget);
     await tester.enterText(valueField(), "3727.90");
     await settle(tester);
-    expect(find.text("✓ Matches Cashcaval"), findsOneWidget);
+    expect(find.text("Matches Cashcaval"), findsOneWidget);
     await tapInSheet(tester, find.byKey(const ValueKey("balance-reading-save")));
     List<ExternalBalance> saved = await run(tester, readings);
     expect(saved.single.externalBalancePk, readingPk);

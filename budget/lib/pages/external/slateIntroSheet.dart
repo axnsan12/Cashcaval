@@ -19,12 +19,14 @@ import 'package:provider/provider.dart';
 // What a clean slate is for (docs/features/external-accounts.md §5.11, EA-62): a drawn list with one in it, and
 // four points. It opens before the first clean slate is set, and from the info button of the form after that.
 
-// Shows the introduction before the first clean slate. Returns whether to go on.
-Future<bool> passSlateIntro(BuildContext context, ExternalAccount account) async {
+// Shows the introduction before the first clean slate. Returns whether to go on. With `overSheet`, it opens over a sheet
+// that stays.
+Future<bool> passSlateIntro(BuildContext context, ExternalAccount account, {bool overSheet = false}) async {
   if (appStateSettings[slateIntroSeenSetting] == true) return true;
   dynamic goOn = await openBottomSheet(
     context,
     fullSnap: true,
+    reAssignBottomSheetControllerGlobal: !overSheet,
     SlateIntroSheet(account: account, first: true),
   );
   if (goOn != true) return false;
