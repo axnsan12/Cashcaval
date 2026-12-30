@@ -242,7 +242,7 @@ class BalanceNumbersCard extends StatelessWidget {
                 ),
                 value: basis == null
                     ? TextFont(text: "–", fontSize: _labelSize, fontWeight: FontWeight.bold)
-                    : amount("balance-card-expected", check.bank!,
+                    : amount("balance-card-expected", check.expected!,
                         estimated: lines.expectedEstimated),
               ),
               if (basis != null && shown.mode != ExternalShownBalanceMode.balance)
@@ -253,7 +253,7 @@ class BalanceNumbersCard extends StatelessWidget {
                     balanceMoney(
                       context,
                       account,
-                      check.bank! + shown.offsetAt(check.rowsSince > 0 ? data.now : basis.time),
+                      check.expected! + shown.offsetAt(check.rowsSince > 0 ? data.now : basis.time),
                     ),
                     align: TextAlign.end,
                   ),
@@ -270,6 +270,23 @@ class BalanceNumbersCard extends StatelessWidget {
                 ),
             ],
           ),
+          if (stretch == null && lines.notBooked.isNotEmpty)
+            _NumberRow(
+              icon: icon(externalIcon(Icons.hourglass_top_outlined, Icons.hourglass_top_rounded)),
+              lines: [
+                _NumberLine(
+                  label: name("balance-not-booked".tr()),
+                  value: TextFont(
+                    key: const ValueKey("balance-card-not-booked"),
+                    text: externalAmountText(context, lines.notBookedSum, account: account),
+                    fontSize: _labelSize,
+                    maxLines: 2,
+                    textAlign: TextAlign.end,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
           // Without a source that lists them all, the bank's transactions add up to nothing that says more.
           if (lines.showsTransactions)
             _NumberRow(

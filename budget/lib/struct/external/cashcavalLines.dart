@@ -1,6 +1,7 @@
 import 'package:budget/database/tables.dart' show ExternalBalanceType;
 import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/completeDays.dart';
+import 'package:budget/struct/external/latePayments.dart';
 import 'package:budget/struct/external/reconcile.dart';
 
 // Checks balances by Cashcaval's transactions where no source lists all of the bank's (docs/features/balance-checks.md §2
@@ -54,7 +55,7 @@ BalanceLines checkedByCashcaval(BalanceReconciler reconciler, BalanceLines lines
   if (newer.isNotEmpty) {
     // As for a line, the bank's transactions can confirm Cashcaval's balance alone. Then Cashcaval has them all, also those
     // that nothing pairs with an entry yet.
-    double booked = lines.expected!;
+    double booked = lines.expected! + (checked.lastOrNull?.notBookedSum ?? 0);
     int off = reconciler.minorOf(booked) - reconciler.minorOf(reconciler.cashcavalAt(reconciler.now));
     bool agrees(int off) => off.abs() <= reconciler.minorOf(lines.expectedTolerance);
     if (agrees(off) && !agrees(off + reconciler.minorOf(sumOf(newer)))) newer = const {};
@@ -72,8 +73,12 @@ BalanceLines checkedByCashcaval(BalanceReconciler reconciler, BalanceLines lines
     lines: checked,
     slate: start < 0 ? null : checked[start],
     expected: expected,
+    // What the bank has yet to book isn't among its transactions, although the user typed it as one of them.
     transactions: lines.slate == null || expected == null
-        ? lines.transactions
+        ? lines.transactions -
+            (checked.lastOrNull?.notBooked ?? const [])
+                .where((e) => e.externalKey != null)
+                .fold<double>(0, (sum, e) => sum + e.amount)
         : expected + reconciler.ofMinor(gaps),
     offBy: reconciler.ofMinor(off),
     sinceComplete: sinceComplete,
@@ -102,6 +107,7 @@ BalanceLine _checked(
 ) {
   // Nothing says what the bank had at a start without a balance.
   BalanceLine? from = previous == null || previous.row.startOnly ? null : previous;
+  List<CashcavalLineEntry> late = from?.notBooked ?? const [];
   // The first balance has Cashcaval's transactions from the first one on before it, or those since a start without a
   // balance. A source that reaches back to a few months ago doesn't list all of them. Without any, a source that lists the
   // day of the balance leaves nothing to compare.
@@ -113,10 +119,11 @@ BalanceLine _checked(
           : first;
   if (reconciler.input.complete
       .covers(from?.row, line.time, since: since, scanned: _scanned(line.row))) {
-    return line.after(previous);
+    return settleLatePayments(reconciler, line.after(previous), late);
   }
-  if (from != null && line.status == BalanceLineStatus.matches && line.rows.isNotEmpty) {
-    return line.after(previous);
+  if (from != null) {
+    BalanceLine byBank = settleLatePayments(reconciler, line.after(previous), late);
+    if (byBank.status == BalanceLineStatus.matches && byBank.rows.isNotEmpty) return byBank;
   }
   Set<String> heldNow = _heldBy(reconciler.bankLines, line, held);
   List<CashcavalLineEntry> entries = reconciler.entriesBetween(
@@ -129,10 +136,14 @@ BalanceLine _checked(
   int gap = entries.fold(0, (sum, e) => sum + reconciler.minorOf(e.amount)) -
       reconciler.minorOf(line.balance) +
       (from == null ? 0 : reconciler.minorOf(from.balance));
-  return line.byEntries(
-    entries,
-    previous: from,
-    gap: reconciler.ofMinor(gap),
-    matches: gap == 0,
+  return settleLatePayments(
+    reconciler,
+    line.byEntries(
+      entries,
+      previous: from,
+      gap: reconciler.ofMinor(gap),
+      matches: gap == 0,
+    ),
+    late,
   );
 }

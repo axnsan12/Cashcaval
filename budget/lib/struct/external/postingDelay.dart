@@ -11,6 +11,10 @@ const int defaultPostingDelay = 5;
 // The longest delay that is learned from the account's rows.
 const int longestPostingDelay = 14;
 
+// How many days after it was made a payment between accounts may arrive, such as the repayment of a card. It covers a few
+// working days with a weekend and holidays in between (docs/features/balance-checks.md §5.6).
+const int longestBooking = 10;
+
 // How many rows with both dates the learned delay needs.
 const int postingDelaySampleSize = 20;
 

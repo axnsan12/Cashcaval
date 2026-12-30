@@ -4297,5 +4297,10 @@
   "changelog-balance-checks": "Reminders to Check Balances",
   "changelog-balance-checks-description": "Every two weeks, or as often as you choose, Cashcaval asks whether a shadow account's balance is still right. One page goes through all of them: confirm each amount, or type another one.",
   "balance-checks-time": "Check Time",
-  "balance-time-in-future": "The time can't be in the future."
+  "balance-time-in-future": "The time can't be in the future.",
+  "balance-not-booked": "Not booked yet",
+  "balance-line-waits": "{} not booked yet",
+  "balance-line-not-booked": "{} {} • not booked yet",
+  "changelog-late-payments": "Payments the Bank Books Later",
+  "changelog-late-payments-description": "A card repayment can take days to arrive. A shadow account's balances in between match now, and say how much isn't booked yet. When the statement lists the payment, it joins the one you typed."
 }

@@ -35,7 +35,7 @@ import 'package:provider/provider.dart';
 // is what Cashcaval has.
 double expectedInApp(BalanceCheckData data) => shownInApp(
       data,
-      data.check.bank ?? data.reconciler.cashcavalAt(data.now),
+      data.check.expected ?? data.reconciler.cashcavalAt(data.now),
       data.now,
     );
 

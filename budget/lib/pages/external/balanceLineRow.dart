@@ -86,7 +86,8 @@ String _slateText(BuildContext context, BalanceCheckData data, BalanceLine line)
     ].join(" • ");
 
 // Returns the status of a line in a few words: "Matches • 3 transactions • since Nov 30",
-// "−9.50 • 2 transactions • since Dec 13". The transactions are those that the line was checked with.
+// "−9.50 • 2 transactions • since Dec 13", "Matches • 3 transactions • +2,500.00 not booked yet". The transactions are
+// those that the line was checked with.
 String balanceLineStatusText(BuildContext context, BalanceCheckData data, BalanceLine line) {
   if (line.row.cleanSlate) return _slateText(context, data, line);
   ExternalAccount account = data.account;
@@ -106,7 +107,11 @@ String balanceLineStatusText(BuildContext context, BalanceCheckData data, Balanc
     BalanceLineStatus.matches => [
         "balance-line-ok".tr() + (line.estimated ? " ≈" : ""),
         transactions,
-        ?since(),
+        if (line.notBooked.isEmpty)
+          ?since()
+        else
+          "balance-line-waits".tr(
+              args: [externalAmountText(context, line.notBookedSum, account: account, symbol: false)]),
       ],
     BalanceLineStatus.differs => [
         (line.estimated ? "≈ " : "") + externalAmountText(context, line.gap, account: account, symbol: false),
@@ -389,6 +394,11 @@ class BalanceLineSheet extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _calculation(context),
+                for (CashcavalLineEntry e in line.notBooked)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(top: 6),
+                    child: _note(context, _notBookedText(context, e)),
+                  ),
                 for (ExternalRowInput x in line.moved)
                   Padding(
                     padding: const EdgeInsetsDirectional.only(top: 8),
@@ -503,6 +513,15 @@ class BalanceLineSheet extends StatelessWidget {
         : externalTransactionName(transaction);
   }
 
+  String _notBookedText(BuildContext context, CashcavalLineEntry e) => "balance-line-not-booked".tr(args: [
+        _entryName(e),
+        externalAmountText(context, e.amount, account: account),
+      ]);
+
+  String _entryName(CashcavalLineEntry e) => e.entryKey == null
+      ? _externalName(e.externalKey!)
+      : data.entryNames[e.entryKey] ?? "external-transaction-unnamed".tr();
+
   String _movedText(BuildContext context, ExternalRowInput x) => (line.rows
               .any((row) => row.key == x.key && !line.released.contains(x.key))
           ? "balance-line-moved-before"
@@ -523,9 +542,7 @@ class BalanceLineSheet extends StatelessWidget {
       return [
         for (CashcavalLineEntry e in line.entries)
           (
-            (e.entryKey == null
-                    ? _externalName(e.externalKey!)
-                    : data.entryNames[e.entryKey] ?? "external-transaction-unnamed".tr()) +
+            _entryName(e) +
                 ", " +
                 day(e.date),
             money(e.amount),

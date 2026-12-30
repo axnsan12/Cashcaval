@@ -4297,5 +4297,10 @@
   "changelog-balance-checks": "Memento pentru verificarea soldurilor",
   "changelog-balance-checks-description": "La două săptămâni, sau cât de des alegi, Cashcaval întreabă dacă soldul unui cont oglindă e încă bun. O singură pagină trece prin toate: confirmi fiecare sumă sau scrii alta.",
   "balance-checks-time": "Ora verificării",
-  "balance-time-in-future": "Ora nu poate fi în viitor."
+  "balance-time-in-future": "Ora nu poate fi în viitor.",
+  "balance-not-booked": "Încă neînregistrat",
+  "balance-line-waits": "{} încă neînregistrat",
+  "balance-line-not-booked": "{} {} • încă neînregistrat",
+  "changelog-late-payments": "Plăți înregistrate mai târziu de bancă",
+  "changelog-late-payments-description": "Rambursarea unui card poate dura câteva zile. Soldurile dintre timp ale unui cont oglindă se potrivesc acum și spun cât nu e încă înregistrat. Când extrasul listează plata, ea se unește cu cea scrisă de tine."
 }

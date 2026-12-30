@@ -32,6 +32,9 @@ asks for a new balance from time to time. Nothing on its pages is about bank tra
    December 27, so they look at one week and not at a year.
 6. A user knows the balances of June 30 and September 30 from old statements. They add both, and see that nearly
    everything that is missing dates from after September.
+7. A user pays off a credit card in three transfers. The bank's app doesn't list them, books them one by one over the next
+   days, and only the statement of next month shows them. The balances that the user types in between are right, and the app
+   says so.
 
 ### Without this design (7.5.0)
 
@@ -133,7 +136,8 @@ transactions check has the result of its line.
 Both sheets have the same form, in the same order:
 
 1. **Amount.** The label above the field says what to read off the app.
-2. **Day and time**, as two chips. An earlier day starts at its end. An amount that is typed after such a day was picked is
+2. **Day and time**, as two chips. The day picker ends today, and a later time today is refused with "The time can't be in
+   the future." An earlier day starts at its end. An amount that is typed after such a day was picked is
    the balance itself, such as from a statement, and the bank's booked balance of that day (external plan §5.11, "How the
    amount is stored"). An amount that was typed before keeps its meaning.
 3. **The offset chip.** "Shown as: available credit" switches how the amount is read, as today. An account without an
@@ -334,6 +338,9 @@ Moving unsure rows to the other side of a line (external plan §7.9.2) stays a m
     Cashcaval's don't count in `E`.
 - **Difference** = `E` − `K(now)`. The newer transactions are on both sides, so the line "without 2 newer transactions" is
   only for accounts whose sources are complete.
+- **Not booked yet** = the payments that the last balance waits for (§5.6). The card has a row for them under Expected
+  balance while there are any, and the difference is `E` + them − `K(now)`. So `E` stays what the bank's app shows today,
+  also on the Balance Checks page, and they are no difference.
 - **Transactions ±** = `E` + the gaps of the lines that the bank's transactions decided. The row shows when there is at least
   one such line after the clean slate, or while a source is complete up to now.
 - **Most likely** (external plan §7.5.2) names no Cashcaval transaction as missing at the bank while the account has no
@@ -394,6 +401,43 @@ December 2, and nobody knows of a transfer of 100.00 on December 14.
 The user can insert the transfer as a bank transaction, as soon as they know of it. The December statement joins it, and from
 then on decides all of December.
 
+### 5.6 Payments that the bank books later
+
+The repayment of a card, or a transfer between two banks, can take a few working days to arrive. Until then the bank's
+balance lacks it, and the bank's app may not list it at all before the statement. Cashcaval has it from the day it was made,
+and so has a transaction that the user inserted by hand (EA-52).
+
+A line that doesn't match therefore looks for payments that may still be on their way:
+
+- a bank transaction that **only the user typed**;
+- **money that comes in** and only Cashcaval has. What goes out leaves at once, so it counts only where the balance leaves
+  out pending payments (EA-38).
+
+A payment qualifies up to 10 days after its date (`longestBooking`), which covers a few working days with a weekend and
+holidays. When one, two or three of them make up the whole gap, or those that the line before was still waiting for, the
+line matches without them: "Matches • 3 transactions • +5,000.00 not booked yet". Nothing is left out for a part of a gap.
+Fewer come first, then the newest. Which payment it was doesn't matter for the sums, and the statement tells later.
+
+The next line starts with them. Those that have arrived count there, and the others go on waiting. After the 10 days, the
+line is red by what never came.
+
+Record Balance shows the sum as "Not booked yet" between Cashcaval's balance and the result, and doesn't offer to correct
+the account then: a correction would take the payments out of it again. A clean slate still holds every payment by its date.
+
+When the statement or the bank connection lists the money by the day it arrived, up to 10 days after the typed one and with
+the same amount, the two become one transaction, whatever their names. From then on the bank's day counts.
+
+Three repayments of Dec 28 on a card that owed 5,000.00 on Dec 26, with 60.20 spent on the 27th and 211.83 on the 29th:
+
+| Balance | V | Line |
+|---|---|---|
+| Dec 29, 00:35 | −5,060.20 | Matches • 1 transaction • +5,000.00 not booked yet |
+| Dec 30, 19:59 | −2,772.03 | Matches • 4 transactions • +2,500.00 not booked yet |
+| Dec 30, 20:04 | −272.03 | Matches • 1 transaction • since 19:59 |
+
+The bank had booked 2,500.00 by 19:59, and the other two, of 1,800.00 and 700.00, have the same sum. Nothing tells which
+came first, so the line takes the single one for the one that waits.
+
 ---
 
 ## 6. Risks
@@ -403,6 +447,9 @@ then on decides all of December.
   account.
 - **A mistake can hide in a green line.** A forgotten payment and a wrong amount of the same size cancel each other out. The
   bank's transactions had the same limit.
+- **A wrong entry can pass for a payment on its way.** Money that Cashcaval has twice, or that never comes, stays green for
+  up to 10 days when a balance is off by exactly its amount. The line says that it isn't booked yet, and turns red after
+  that.
 - **Up to Date without looking.** One tap records a balance that nobody read. The page shows the amount in large type
   beside the button, and Undo stays there.
 - **Too many reminders.** Each account that was never checked is due right after the update. They share one banner and one
@@ -427,6 +474,8 @@ then on decides all of December.
    switches as a whole would bring back everything for one transaction typed by hand.
 7. **Checks that fall on one day [BC4].** **Decided:** they stay together. Keeping each account's own rhythm would bring a
    notification every few days, for a page that is made for going through all of them at once.
+8. **Payments that arrive days later [BC1].** They are left out of a balance when that settles it exactly (§5.6). The
+   alternative is a mark that the user sets on each payment, and takes off when it arrives.
 
 ---
 
@@ -463,7 +512,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 
 | Part | Code | Tests |
 |---|---|---|
-| BC1 Balances checked by Cashcaval's transactions | `struct/external/completeDays.dart` (§5.1), `struct/external/cashcavalLines.dart` (§5.2 and §5.3), `struct/external/reconcile.dart` (`lines`, `bankLines`, `entriesBetween`), `struct/external/balanceLines.dart`; `pages/external/balanceLineRow.dart`, `pages/external/balanceHistoryPage.dart`, `widgets/balanceNumbersCard.dart` | `test/cashcaval_lines_test.dart`, `test/balance_by_cashcaval_test.dart`, `test/balance_mixed_sources_test.dart` (a year of transactions, statements of six months, a scan, notifications, and the next statement) |
+| BC1 Balances checked by Cashcaval's transactions | `struct/external/completeDays.dart` (§5.1), `struct/external/cashcavalLines.dart` (§5.2 and §5.3), `struct/external/reconcile.dart` (`lines`, `bankLines`, `entriesBetween`), `struct/external/balanceLines.dart`, `struct/external/latePayments.dart` (§5.6), `struct/external/merge.dart` (`arrived`); `pages/external/balanceLineRow.dart`, `pages/external/balanceHistoryPage.dart`, `widgets/balanceNumbersCard.dart` | `test/cashcaval_lines_test.dart`, `test/balance_by_cashcaval_test.dart`, `test/late_payments_test.dart`, `test/balance_mixed_sources_test.dart` (a year of transactions, statements of six months, a scan, notifications, and the next statement) |
 | BC2 One form for Record Balance and Clean Slate | `pages/external/balanceForm.dart` (the form), `pages/external/recordBalanceSheet.dart`, `pages/external/cleanSlateSheet.dart` | `test/balance_form_test.dart`, `test/record_balance_test.dart`, `test/clean_slate_sheet_test.dart` |
 | BC3 The page without bank transactions, and working back | `pages/external/externalAccountPage.dart` (the sections and `LastBalances`), `widgets/balanceCheckCard.dart` (`byHand`), `pages/external/slateReview.dart` (`StretchBalances`), `pages/external/reviewQueuePage.dart`, `pages/external/linkExternalAccountSheet.dart`, `pages/settingsSearch/settingsEntries.dart` | `test/account_by_hand_test.dart` |
 | BC4 Reminders: due dates | `database/externalAccountsDao.dart` (`watchLastBalances`, `setCheckDays`), `struct/external/balanceDue.dart` (§5.4), `struct/syncRegistry.dart` | `test/balance_due_test.dart`, `test/migration_test.dart` |

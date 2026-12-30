@@ -307,9 +307,12 @@ class _RecordBalanceSheetState extends State<RecordBalanceSheet> with BalanceFor
   Widget _box(BuildContext context, double value) {
     BalanceRowInput row = rowFor(value);
     BalancePoint point = reconciler.pointAt(row);
+    bool agrees = reconciler.agrees(point.bank, point.cashcaval);
+    double late = agrees ? 0 : reconciler.notBookedIn(row);
     return BalancePreviewBox(
       key: const ValueKey("balance-reading-comparison"),
-      action: widget.reading != null || reconciler.agrees(point.bank, point.cashcaval)
+      // A correction would take payments out of the account that are still on their way.
+      action: widget.reading != null || agrees || late != 0
           ? null
           : _correctRow(context, point.bank - point.cashcaval),
       children: [
@@ -319,6 +322,7 @@ class _RecordBalanceSheetState extends State<RecordBalanceSheet> with BalanceFor
           row: row,
           time: time,
           conversion: booked ? null : conversionText(context, value),
+          notBooked: late,
         ),
       ],
     );
@@ -366,6 +370,7 @@ class BalanceComparison extends StatelessWidget {
     required this.row,
     required this.time,
     required this.conversion,
+    this.notBooked = 0,
     super.key,
   });
 
@@ -375,6 +380,8 @@ class BalanceComparison extends StatelessWidget {
   final DateTime time;
   // How the balance comes from the value of `row`. Null when the value is the balance.
   final String? conversion;
+  // What Cashcaval has of the payments that the bank books later.
+  final double notBooked;
 
   // "Most likely: Monthly card fee −12.50 on Dec 1", or null when no single change explains the difference.
   String? _cause(BuildContext context) {
@@ -397,8 +404,9 @@ class BalanceComparison extends StatelessWidget {
   Widget build(BuildContext context) {
     ExternalAccount account = data.account;
     BalancePoint point = reconciler.pointAt(row);
-    bool agrees = reconciler.agrees(point.bank, point.cashcaval);
-    String? cause = agrees ? null : _cause(context);
+    double cashcaval = point.cashcaval - notBooked;
+    bool agrees = reconciler.agrees(point.bank, cashcaval);
+    String? cause = agrees || notBooked != 0 ? null : _cause(context);
     TransactionWallet? wallet = Provider.of<AllWallets>(context).indexedByPk[account.walletFk];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -409,13 +417,19 @@ class BalanceComparison extends StatelessWidget {
           label: cashcavalThenText(wallet, time),
           value: balanceMoney(context, account, point.cashcaval),
         ),
+        if (notBooked != 0)
+          BalanceValueRow(
+            key: const ValueKey("balance-reading-not-booked"),
+            label: "balance-not-booked".tr(),
+            value: externalAmountText(context, -notBooked, account: account),
+          ),
         const BalanceSumLine(),
         if (agrees)
           BalanceAgreesRow(text: "balance-matches-cashcaval".tr())
         else ...[
           BalanceValueRow(
             label: "balance-difference".tr(),
-            value: balanceDifferenceMoney(context, account, point.difference),
+            value: balanceDifferenceMoney(context, account, point.bank - cashcaval),
             color: getColor(context, "warningOrange"),
             bold: true,
           ),

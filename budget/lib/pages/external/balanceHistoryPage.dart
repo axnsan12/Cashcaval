@@ -72,13 +72,13 @@ class BalanceHistoryPage extends StatelessWidget {
                   label: "balance-history-change-since".tr(),
                   value: externalAmountText(
                     context,
-                    check.bank! - check.basisBalance!,
+                    check.expected! - check.basisBalance!,
                     account: data.account,
                   ),
                 ),
                 BalanceValueRow(
                   label: "balance-expected-now".tr(),
-                  value: balanceMoney(context, data.account, check.bank!),
+                  value: balanceMoney(context, data.account, check.expected!),
                   bold: true,
                 ),
               ],

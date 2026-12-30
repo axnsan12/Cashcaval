@@ -231,6 +231,7 @@ class ExternalRowInput {
     this.status = ExternalRowStatus.booked,
     this.confirmed = false,
     this.statusUnknown = false,
+    this.byHand = false,
     this.linkKey,
     this.pairKey,
     this.pendingKey,
@@ -257,6 +258,8 @@ class ExternalRowInput {
   final bool confirmed;
   // Only notifications or the user reported it, so its status says nothing about the bank.
   final bool statusUnknown;
+  // Only the user typed it, so nothing says yet when the bank booked it.
+  final bool byHand;
   // The stored ref of the Cashcaval entry it is linked to.
   final String? linkKey;
   // The other half of a payment and the refund that cancels it out (cancelledPairs.dart).
@@ -288,6 +291,7 @@ class ExternalRowInput {
           status: status,
           confirmed: confirmed,
           statusUnknown: statusUnknown,
+          byHand: byHand,
           linkKey: linkKey,
           pairKey: pairKey,
           pendingKey: pendingKey,
@@ -571,7 +575,7 @@ class BalanceCheck {
   // when no source is complete since.
   final int rowsSince;
   final DateTime? comparedAt;
-  // The expected balance: the basis with those transactions.
+  // The basis with those transactions, and with the payments that the bank has yet to book.
   final double? bank;
   final double? cashcaval;
   // The last moment both sides agreed. Null when they haven't since Match from.
@@ -596,6 +600,9 @@ class BalanceCheck {
   double get newerSum => newerEntries.values.fold(0.0, (sum, amount) => sum + amount);
 
   double get difference => (bank ?? 0) - (cashcaval ?? 0);
+
+  // The expected balance: what the bank should show now, without the payments that it has yet to book.
+  double? get expected => bank == null ? null : bank! - (lines?.notBookedSum ?? 0);
 
   // The part of the difference that isn't only waiting for a newer balance.
   double get differenceToExplain =>
@@ -1074,6 +1081,17 @@ class BalanceReconciler {
     return total;
   }
 
+  // What Cashcaval has of the payments that `b`, a balance that isn't saved yet, doesn't have because the bank books them
+  // later (latePayments.dart). 0 when they don't explain how far it is off.
+  double notBookedIn(BalanceRowInput b) {
+    BalanceReconciler then =
+        BalanceReconciler(input.copyWith(balances: [...input.balances, b]), now: now);
+    BalanceLine? line = then.lines.lines.where((line) => line.row.key == b.key).firstOrNull;
+    return line?.status != BalanceLineStatus.matches
+        ? 0
+        : line!.notBooked.fold(0.0, (sum, e) => e.entryKey == null ? sum : sum + e.amount);
+  }
+
   // Compares `b` with Cashcaval at `b`'s time.
   BalancePoint pointAt(BalanceRowInput b) {
     var (entries, waiting) = _leftOutOf(b);
@@ -1145,7 +1163,7 @@ class BalanceReconciler {
   BalanceCheck _check(BalanceRowInput b, {required bool carried}) {
     DateTime comparedAt = carried ? now : b.time;
     BalancePoint at = pointAt(b);
-    double bank = carried ? lines.expected! : at.bank;
+    double bank = carried ? lines.expected! + lines.notBookedSum : at.bank;
     double cashcaval = carried ? cashcavalAt(now) : at.cashcaval;
     // Without a complete source since `b`, they count on both sides (docs/features/balance-checks.md §5.3).
     Map<String, double> newer = carried && lines.sinceComplete ? _newerEntries(b.time) : const {};
@@ -1760,18 +1778,25 @@ Future<BalanceCheckData> loadBalanceCheck(
   for (_LinkedTransaction t in transactions) {
     if (payments[t.entryKey] case double sum) payments[t.entryKey] = sum + t.amount;
   }
+  // Money that comes in counts from the day that the bank booked it, when the day before that is only what the user typed
+  // (docs/features/balance-checks.md §5.6).
+  bool arrived(ExternalTransaction x) =>
+      x.sourceKinds & (1 << ExternalSourceKind.manual.index) != 0 &&
+      (x.amount ?? 0) > 0 &&
+      (x.bookingDate?.isAfter(x.eventDate) ?? false);
   List<ExternalRowInput> externals = [
     for (ExternalTransaction x in state.transactions.values)
       ExternalRowInput(
         key: x.externalTransactionPk,
         amount: x.amount,
-        eventDate: x.eventDate,
+        eventDate: arrived(x) ? x.bookingDate! : x.eventDate,
         bookingDate: x.bookingDate ?? postedFrom[x.externalTransactionPk],
         status: markedVoid(state.decisions[x.externalTransactionPk])
             ? ExternalRowStatus.voided
             : x.status,
         confirmed: confirmedByCompleteSource(x),
         statusUnknown: statusUnknown(x),
+        byHand: typedOnly(x),
         linkKey: state.links[x.externalTransactionPk]?.key,
         pairKey: state.pairs[x.externalTransactionPk],
         pendingKey: decisionSettles(state.decisions[x.externalTransactionPk])
@@ -1783,9 +1808,10 @@ Future<BalanceCheckData> loadBalanceCheck(
         estimate: x.amount == null
             ? (payments[state.links[x.externalTransactionPk]?.key] ?? estimateOf(x, account.currency))
             : null,
-        timeKnown: x.eventTimeKnown,
-        dateFromBooking: datedByBooking.contains(x.externalTransactionPk) &&
-            editedValuesOf(state.decisions[x.externalTransactionPk]?.rejectedEntryRefs).date == null,
+        timeKnown: x.eventTimeKnown && !arrived(x),
+        dateFromBooking: arrived(x) ||
+            datedByBooking.contains(x.externalTransactionPk) &&
+                editedValuesOf(state.decisions[x.externalTransactionPk]?.rejectedEntryRefs).date == null,
       ),
   ];
   BalanceCheckInput input = BalanceCheckInput(

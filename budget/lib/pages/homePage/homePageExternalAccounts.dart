@@ -151,7 +151,7 @@ class HomeExternalAccountCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    double? balance = check.bank;
+    double? balance = check.expected;
     var (String line, Color? lineColor) = _status(context);
     Widget withClock(Widget amount) => !_isDue
         ? amount

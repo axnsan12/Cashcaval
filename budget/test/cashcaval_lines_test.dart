@@ -569,6 +569,30 @@ void main() {
       }
     });
 
+    test("doesn't look like money that is still on its way", () {
+      // The bank booked the repayment a day after the balance, and nobody confirmed yet that it is the user's.
+      BalanceCheckData data = of(
+        [x("arrived", 400, dec(10), proposed: ["repayment"])],
+        [k("repayment", 400, dec(8, 9)), k("taxi", -20, dec(7))],
+        balances: [balance("typed", 980, dec(9, 9))],
+      );
+      expect(data.reconciler.lines.lines.last.notBooked, isEmpty);
+      expect(card(data), (BalanceCheckKind.ok, 1380, 0, 1));
+      // Once the bank told of it, a balance without it is wrong, linked or not.
+      for (bool linked in [true, false]) {
+        BalanceLine line = of(
+          [
+            linked
+                ? x("arrived", 400, dec(8), link: "repayment")
+                : x("arrived", 400, dec(8), proposed: ["repayment"]),
+          ],
+          [k("repayment", 400, dec(8, 9)), k("taxi", -20, dec(7))],
+          balances: [balance("typed", 980, dec(9, 9))],
+        ).reconciler.lines.lines.last;
+        expect((line.status, line.gap, line.notBooked.length), (differs, 400.0, 0), reason: "$linked");
+      }
+    });
+
     test("without a suggestion, the bank's transactions alone can confirm Cashcaval's balance", () {
       CashcavalRowInput lunch = k("lunch", -50, dec(10, 13));
       expect(card(of([x("bistro", -50, dec(10))], [lunch])), (BalanceCheckKind.ok, 950, 0, 1));

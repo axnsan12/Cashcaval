@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:budget/database/externalEnums.dart';
 import 'package:budget/struct/external/editedValues.dart';
 import 'package:budget/struct/external/scannedDays.dart';
+import 'package:budget/struct/external/postingDelay.dart' show longestBooking;
 import 'package:budget/struct/merchantNames.dart';
 
 // Merging source rows into external transactions (docs/features/external-accounts.md §7.2). Rows
@@ -550,7 +551,8 @@ int dayGap(DateTime a, DateTime b) => _dayOf(b) - _dayOf(a);
 // Returns how a row fits an external transaction (§7.2.1), or null when it doesn't: same direction,
 // no row of the row's source yet, amounts and dates that agree, and merchants that agree. A row that the
 // user inserted fits only what Cashcaval saw later, whatever the merchants say, when the amounts are equal
-// and both event dates are true (§7.9.7).
+// and both event dates are true (§7.9.7). Money that comes in also fits when the bank's own books have it up to
+// `longestBooking` days later.
 //
 // With `anyName`, a payment of a scan and one of the bank's own books fit whatever their merchants say, when
 // the amounts are equal and neither is voided. The pair is `proven` when the scan read all the days in full on
@@ -614,7 +616,18 @@ MergeFit? fits(MergeRow r, MergeCandidate e, MergeContext context, {bool anyName
   int delay = max(context.postingDelayDays, mergeMinimumPostingDelay);
   bool proven = true;
   int gap;
-  if (!r.eventDateFromBooking && !v.eventDateFromBooking) {
+  // The user types the day on which money was sent, and the bank's own books have the day on which it arrived.
+  int arrival = dayGap(v.eventDate, r.eventDate);
+  bool arrived = !anyName &&
+      exact &&
+      v.onlyTyped &&
+      r.fromBank &&
+      r.directionAmount > 0 &&
+      arrival >= 0 &&
+      arrival <= longestBooking;
+  if (arrived) {
+    gap = arrival;
+  } else if (!r.eventDateFromBooking && !v.eventDateFromBooking) {
     gap = dayGap(v.eventDate, r.eventDate);
     if (anyName) {
       if (gap != 0) return null;
@@ -651,6 +664,7 @@ MergeFit? fits(MergeRow r, MergeCandidate e, MergeContext context, {bool anyName
   bool noMerchant = (r.merchantKey ?? "") == "" || (v.merchantKey ?? "") == "";
   bool anyMerchant = exact &&
       (noMerchant ||
+          arrived ||
           ((r.typed || v.onlyTyped) && !r.eventDateFromBooking && !v.eventDateFromBooking));
   if (anyName) {
     if (!exact) return null;

@@ -3793,7 +3793,8 @@ gap(b) = (Σ x held by b − Σ x held by p) − (V(b) − V(p))
 This is the gap where a source lists all of the bank's transactions between `p` and `b`. Elsewhere,
 [balance-checks.md](balance-checks.md) §5.2 decides.
 
-- `gap` = 0: green. Otherwise red, with the gap as its amount: "−9.50" when the transactions come to 9.50
+- `gap` = 0, or it is made up of payments that the bank books later ([balance-checks.md](balance-checks.md) §5.6): green.
+  Otherwise red, with the gap as its amount: "−9.50" when the transactions come to 9.50
   more spent than the balance shows, "+9.50" when they come to 9.50 less.
 - The number of transactions on the line is how many rows are held by one of `b` and `p` only.
 - Grey when there is no line before it, or when that is a start without a balance.
@@ -3961,7 +3962,9 @@ slates set in the same minute can look like an old transfer without a link, so t
   the user, or the user and notifications, reported as they treat one that only notifications reported.
 - `fits` applies with two changes: the merchants needn't agree when the amounts are equal and both dates
   are true and at most a day apart, and only a row that Cashcaval first saw after the typed one can join
-  it. Nobody types a merchant the way a bank prints it. Once another source has joined the typed row, further
+  it. Nobody types a merchant the way a bank prints it. Money that comes in may arrive later than the day the user typed:
+  a statement or the bank connection joins it up to 10 days after ([balance-checks.md](balance-checks.md) §5.6). Once
+  another source has joined the typed row, further
   rows need a merchant that agrees with that source's.
 - In the merged values (§7.2.4) they come last for the amount, the event date and the counterparty.
 - They are not a complete source. One that the bank or the statements never list becomes "Not confirmed

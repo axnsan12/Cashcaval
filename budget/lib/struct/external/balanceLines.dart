@@ -40,6 +40,7 @@ class BalanceLine {
     this.byCashcaval = false,
     this.entries = const [],
     this.entriesBefore,
+    this.notBooked = const [],
   });
 
   final BalanceRowInput row;
@@ -74,6 +75,10 @@ class BalanceLine {
   // How many Cashcaval entries a clean slate holds that is the first balance of the account. Null for any other line, and
   // where the bank's transactions do the checks.
   final int? entriesBefore;
+  // The payments that this balance doesn't have yet, although their date says so (latePayments.dart). They count in the
+  // line after it.
+  final List<CashcavalLineEntry> notBooked;
+  double get notBookedSum => notBooked.fold(0.0, (sum, e) => sum + e.amount);
 
   DateTime get time => row.time;
 
@@ -103,6 +108,31 @@ class BalanceLine {
         estimated: estimated,
         withoutAmount: withoutAmount,
         workedBackFrom: workedBackFrom,
+        notBooked: notBooked,
+      );
+
+  // The same line with other transactions between it and the line before, because the bank books some payments later.
+  BalanceLine booking({
+    required List<ExternalRowInput> rows,
+    required List<CashcavalLineEntry> entries,
+    required List<CashcavalLineEntry> notBooked,
+    required double gap,
+    required bool matches,
+  }) =>
+      BalanceLine(
+        row: row,
+        balance: balance,
+        status: matches ? BalanceLineStatus.matches : BalanceLineStatus.differs,
+        previous: previous,
+        gap: gap,
+        rows: rows,
+        released: released,
+        moved: moved,
+        estimated: estimated,
+        withoutAmount: withoutAmount,
+        byCashcaval: byCashcaval,
+        entries: entries,
+        notBooked: notBooked,
       );
 
   // The same clean slate with the number of Cashcaval entries that lie before it.
@@ -222,6 +252,10 @@ class BalanceLines {
   }
 
   BalanceLine? get last => lines.lastOrNull;
+
+  // The payments that the last line doesn't have yet. With `expected`, they are what the bank has once it booked them.
+  List<CashcavalLineEntry> get notBooked => last?.notBooked ?? const [];
+  double get notBookedSum => last?.notBookedSum ?? 0;
 
   // The lines that don't match the bank's transactions, the oldest first.
   Iterable<BalanceLine> get differing => allDiffering.where((line) => !line.byCashcaval);

@@ -1,6 +1,8 @@
 import 'package:budget/database/tables.dart';
+import 'package:budget/functions.dart' show pushRoute;
 import 'package:budget/pages/external/balanceForm.dart';
 import 'package:budget/pages/external/cleanSlateSheet.dart';
+import 'package:budget/pages/external/externalAccountPage.dart';
 import 'package:budget/pages/external/recordBalanceSheet.dart';
 import 'package:budget/pages/external/shownBalancePage.dart';
 import 'package:budget/pages/external/slateIntroSheet.dart';
@@ -119,6 +121,52 @@ void main() {
       run(tester, () => db.select(db.externalBalances).get());
 
   bool selected(WidgetTester tester, String chip) => tester.widget<ExternalSheetChip>(byKey(chip)).selected;
+
+  for (double scale in [1.0, 1.3]) {
+    testWidgets("payments that the bank books later are no difference, at text scale $scale", (tester) async {
+      phoneScreen(tester, width: 360, height: 1400);
+      await seed(tester);
+      await run(
+          tester,
+          () => db.into(db.transactions).insert(TransactionsCompanion.insert(
+                transactionPk: const Value("repaid"),
+                name: "Card repayment",
+                amount: 500,
+                note: "",
+                categoryFk: "food",
+                walletFk: const Value("card"),
+                dateCreated: Value(daysAgo(2, 12)),
+                paid: const Value(true),
+              )));
+      await openRecord(tester, textScale: scale);
+      await type(tester, "balance-reading-value", "-1272.10");
+      expect(inKey("balance-reading-not-booked", "Not booked yet"), findsOneWidget);
+      expect(inKey("balance-reading-not-booked", "−500.00"), findsOneWidget);
+      expect(inKey("balance-reading-comparison", "Difference"), findsNothing);
+      // A correction would take the payment out of the account.
+      expect(byKey("balance-reading-correct"), findsNothing);
+      // Another amount is off, and they explain nothing.
+      await type(tester, "balance-reading-value", "-1272.20");
+      expect(byKey("balance-reading-not-booked"), findsNothing);
+      expect(byKey("balance-reading-correct"), findsOneWidget);
+      await type(tester, "balance-reading-value", "-1272.10");
+      await tapKey(tester, "balance-reading-save");
+
+      await pumpAndOpen(
+          tester, (context) => pushRoute(context, ExternalAccountPage(externalAccountPk: account.externalAccountPk)),
+          textScale: scale);
+      await settle(tester);
+      expect(find.text("Balance matches"), findsOneWidget);
+      expect(inKey("balance-card-expected", "−1,272.10"), findsOneWidget);
+      expect(inKey("balance-card-not-booked", "+500.00"), findsOneWidget);
+      expect(find.textContaining("Matches • 2 transactions • +500.00 not booked yet"), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.textContaining("+500.00 not booked yet").last);
+      await settle(tester);
+      expect(find.textContaining(RegExp(r"Card repayment \+500\.00.*not booked yet")), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   for (bool slate in [false, true]) {
     testWidgets("no day or time in the future can be picked, in ${slate ? "Clean Slate" : "Record Balance"}",

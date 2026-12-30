@@ -78,6 +78,11 @@ const List<CashcavalChange> nextVersionChanges = [
     "changelog-balance-checks-description",
     Icons.schedule_rounded,
   ),
+  CashcavalChange(
+    "changelog-late-payments",
+    "changelog-late-payments-description",
+    Icons.hourglass_top_rounded,
+  ),
 ];
 
 /// The releases after [cashewComparisonVersion] that have cards, newest first.
