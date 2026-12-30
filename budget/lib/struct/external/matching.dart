@@ -21,12 +21,17 @@ const int amountDiffersPass = 5;
 // amount in the account's currency is linked to already.
 const int estimatePass = 9;
 const int openEntryPass = 10;
+// The pass for a payment that only one side states in another currency, when nothing else fits.
+const int otherCurrencyPass = 11;
 // Whether a suggestion of a pass has another amount than the external transaction.
 bool proposesAnotherAmount(int? pass) =>
-    pass == amountDiffersPass || pass == estimatePass || pass == openEntryPass;
+    pass == amountDiffersPass || pass == estimatePass || pass == openEntryPass || pass == otherCurrencyPass;
 
 // How far a bank's amount may be from an estimate that it is suggested for.
 const double estimateShare = 0.10;
+// How far the amounts may be apart when one side states another currency and the names agree: the margin of a card that
+// converts for the shop, and a tip.
+const double otherCurrencyShare = 0.25;
 const int otherAccountDays = 4;
 const int transferPairDays = 3;
 // How far the due date of a pending entry may lie from the payment, before or after it: within
@@ -91,6 +96,7 @@ class MatchExternal {
     this.suggestOnly = false,
     this.originalAmount,
     this.originalCurrency,
+    this.estimate,
   });
   final String pk;
   final DateTime eventDate;
@@ -112,6 +118,8 @@ class MatchExternal {
   // What was paid, when a source names it, and its lower-case currency.
   final double? originalAmount;
   final String? originalCurrency;
+  // What that is worth in the account's currency at the rate of its day, while `amount` is null.
+  final double? estimate;
 
   String get text => [displayName, counterparty, note].whereType<String>().join(" ");
 
@@ -274,8 +282,8 @@ class MatchInput {
   // Qualifying entries of other wallets in the account's currency that no external transaction
   // links, for pass 6.
   final List<MatchEntry> otherEntries;
-  // Payments in another currency that only rows without an amount in the account's currency are linked to, such as a
-  // notification in euros. The row that the bank books still belongs to them.
+  // Entries that only rows without an amount in the account's currency are linked to, such as a notification in euros.
+  // The row that the bank books still belongs to them.
   final List<MatchEntry> openEntries;
   final List<MatchDue> dues;
   final List<MatchOtherExternal> otherExternals;
@@ -505,15 +513,19 @@ class _Engine {
       p.e.total.isNegative == p.x.amount!.isNegative &&
       p.amountGap.abs() <= share * p.e.total.abs();
 
-  _Pair? pair(MatchExternal x, MatchEntry e, {bool taken = false}) {
+  // Compares a row with an entry. Returns null when their amounts don't compare, when the user turned the entry down, or
+  // when another row has it, unless `taken` is set. With `worth`, a row without an amount in the account's currency
+  // compares by what it is worth.
+  _Pair? pair(MatchExternal x, MatchEntry e, {bool taken = false, bool worth = false}) {
     bool same = sameOriginal(x, e);
-    if (x.amount == null && !same) return null;
+    double? amount = x.amount ?? (worth ? x.estimate : null);
+    if (amount == null && !same) return null;
     if (x.rejected.contains(e.key) || (!taken && usedEntries.contains(e.key))) return null;
     int gap = dayGap(x.eventDate, e.date);
     String display = (x.displayName ?? "").trim().toLowerCase();
     bool namesEqual = display.isNotEmpty && display == e.name.trim().toLowerCase();
     double similarity = textSimilarity(e.text, x.text);
-    return _Pair(x, e, gap, similarity, namesEqual, same ? 0 : x.amount! - e.total, same);
+    return _Pair(x, e, gap, similarity, namesEqual, same ? 0 : amount! - e.total, same);
   }
 
   List<_Pair> exactPairs(int days, {Iterable<MatchEntry>? entries, MatchExternal? of}) => [
@@ -604,6 +616,7 @@ class _Engine {
     greedy([...duePairs(closeDue), ...duePairs((p) => !closeDue(p) && namedDue(p))])
         .forEach(recordDue);
     refundPass();
+    otherCurrencyPassOf();
 
     return {
       for (MatchExternal x in externals) x.pk: results[x.pk] ?? MatchOutcome.none,
@@ -708,6 +721,38 @@ class _Engine {
     for (_Pair p in pairs) {
       if (done(p.x) || !settledEntries.add(p.e.key)) continue;
       record(p, ExternalMatchKind.suggested, openEntryPass);
+    }
+  }
+
+  // Pass 11: a row and an entry of one name, of which only one states the payment in another currency. The other one has
+  // what somebody made of it in the account's currency: the bank with its margin, or the user when they typed it. So the
+  // amounts may be further apart than for two of one currency. It comes after everything else, also the pending entries
+  // and the refunds, because it says less than any of them. It keeps the user from adding a payment that Cashcaval has.
+  // An open entry has the other currency from the rows that are linked to it.
+  void otherCurrencyPassOf() {
+    bool comparable(MatchExternal x, MatchEntry e, bool open) =>
+        (open ? x.originalAmount == null : (x.originalAmount != null) != (e.originalAmount != null)) &&
+        e.total != 0 &&
+        dayGap(x.eventDate, e.date).abs() <= exactNearDays;
+    bool fits(_Pair p) =>
+        p.amountGap.abs() <= otherCurrencyShare * p.e.total.abs() &&
+        (p.namesEqual || p.similarity >= autoLinkSimilarity);
+    Set<String> proposed = {...usedEntries, for (MatchOutcome outcome in results.values) ?outcome.entryKey};
+    List<_Pair> pairs = [
+      for (MatchExternal x in externals)
+        if (!done(x))
+          for (var (List<MatchEntry> entries, bool open) in [
+            (input.entries, false),
+            if (x.amount != null) (input.openEntries, true),
+          ])
+            for (MatchEntry e in entries)
+              if (comparable(x, e, open) && !proposed.contains(e.key))
+                if (pair(x, e, taken: true, worth: true) case _Pair p when fits(p)) p,
+    ]..sort(_comparePairs);
+    for (_Pair p in pairs) {
+      if (done(p.x) || !proposed.add(p.e.key)) continue;
+      usedEntries.add(p.e.key);
+      record(p, ExternalMatchKind.suggested, otherCurrencyPass);
     }
   }
 

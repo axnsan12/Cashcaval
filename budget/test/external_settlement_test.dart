@@ -191,6 +191,118 @@ void main() {
     expect((await amounts()).sublist(2), [-64.1, AccountAmountSource.bankBooked]);
   });
 
+  group("a payment that only one side states in another currency", () {
+    Future<(ExternalMatchKind, int?, String?)?> matched([String name = "TAVERNA"]) async {
+      ExternalMatch? match = await f.matchOf(name);
+      return match == null
+          ? null
+          : (match.kind, match.pass, match.entryRef == null ? null : entryKey(match.entryRef!));
+    }
+
+    const (ExternalMatchKind, int?, String?) suggested =
+        (ExternalMatchKind.suggested, otherCurrencyPass, "t:dinner");
+
+    // Adds the dinner as the user typed it in lei.
+    Future<void> typedInLei() async {
+      await f.cashcaval("dinner", "Taverna Lisboa", -59.64, DateTime(2026, 11, 12, 20));
+    }
+
+    test("is suggested up to 25 % off, and never linked by itself", () async {
+      await dinner();
+      for (double amount in [-67.0, -74.5, -46.0]) {
+        await book([bank(amount)]);
+        expect(await matched(), suggested, reason: "$amount");
+        expect((await queue()).unmatched, isEmpty, reason: "$amount");
+      }
+      for (double amount in [-74.6, -44.0, 59.64]) {
+        await book([bank(amount)]);
+        expect((await matched())?.$1 ?? ExternalMatchKind.none, ExternalMatchKind.none, reason: "$amount");
+      }
+    });
+
+    test("is suggested when the bank dates it four days later", () async {
+      await dinner();
+      ParsedRow late = bank(-64.1)..eventDate = DateTime(2026, 11, 16);
+      await book([late]);
+      expect(await matched(), suggested);
+    });
+
+    test("is suggested when the user typed it in lei and a source names the euros", () async {
+      await typedInLei();
+      await book([bank(-64.1, euros: -12)]);
+      expect(await matched(), suggested);
+      await linkExternal(f.db, await pkOf("TAVERNA"), dinnerRef);
+      ReviewQueue after = await queue();
+      expect(after.unmatched, isEmpty);
+      expect(after.conflicts.single.kind, ExternalConflict.amountsDiffer);
+    });
+
+    test("is suggested when a notification gives only the euros, and then waits for the bank's row", () async {
+      await typedInLei();
+      await f.notify([bank(null, euros: -12)]);
+      await f.run();
+      expect(await matched(), suggested);
+      await linkExternal(f.db, await pkOf("TAVERNA"), dinnerRef);
+      await book([bank(-64.1)]);
+      ExternalTransaction row = (await externals()).firstWhere((x) => x.amount != null);
+      ExternalMatch match = await (f.db.select(f.db.externalMatches)
+            ..where((m) => m.externalTransactionFk.equals(row.externalTransactionPk)))
+          .getSingle();
+      expect((match.kind, match.pass), (ExternalMatchKind.suggested, otherCurrencyPass));
+      await linkExternal(f.db, row.externalTransactionPk, dinnerRef);
+      expect(await externals(), hasLength(1));
+    });
+
+    // Links notifications of -12.00 euros, and one of a fee, to an entry in lei, and then the bank's row of -64.00.
+    Future<int> rowsAfterLinking(double entry, List<ParsedRow> notified) async {
+      await f.cashcaval("dinner", "Taverna Lisboa", entry, DateTime(2026, 11, 12, 20));
+      await f.notify(notified);
+      for (ExternalTransaction x in await externals()) {
+        await linkExternal(f.db, x.externalTransactionPk, dinnerRef);
+      }
+      await book([bank(-64)]);
+      ExternalTransaction row = (await externals()).firstWhere((x) => x.amount != null);
+      await linkExternal(f.db, row.externalTransactionPk, dinnerRef);
+      return (await externals()).length;
+    }
+
+    test("keeps two payments of one entry apart when the bank's row of one is linked", () async {
+      ParsedRow second = bank(null, euros: -12)
+        ..eventDate = DateTime(2026, 11, 13)
+        ..sourceId = "second";
+      expect(await rowsAfterLinking(-120, [bank(null, euros: -12), second]), 3);
+    });
+
+    test("merges only the row of the payment when a fee is linked too", () async {
+      ParsedRow fee = bank(null, euros: -0.5, name: "TAVERNA LISBOA FEE");
+      expect(await rowsAfterLinking(-60, [fee, bank(null, euros: -12)]), 2);
+      expect({for (ExternalTransaction x in await externals()) (x.amount, x.originalAmount)}, {(-64, -12), (null, -0.5)});
+    });
+
+    test("isn't suggested under another name, for other euros, or without a sign of another currency", () async {
+      await dinner();
+      await book([bank(-67, name: "SUNRISE RESTAURANTS")]);
+      expect((await matched("SUNRISE"))?.$1 ?? ExternalMatchKind.none, ExternalMatchKind.none);
+      await book([bank(-68.83, euros: -13.5)]);
+      expect((await matched())?.$1 ?? ExternalMatchKind.none, ExternalMatchKind.none);
+      await f.db.deleteTransaction("dinner");
+      await typedInLei();
+      await book([bank(-67)]);
+      expect((await matched())?.$1 ?? ExternalMatchKind.none, ExternalMatchKind.none);
+    });
+
+    test("leaves the payment to a row that fits it better", () async {
+      await dinner();
+      await book([bank(-67), bank(-61.18)]);
+      ExternalTransaction near = (await externals()).firstWhere((x) => x.amount == -61.18);
+      ExternalMatch match = await (f.db.select(f.db.externalMatches)
+            ..where((m) => m.entryRef.isNotNull()))
+          .getSingle();
+      expect((match.externalTransactionFk, match.kind), (near.externalTransactionPk, ExternalMatchKind.autoLinked));
+      expect((await queue()).unmatched, hasLength(1));
+    });
+  });
+
   test("an estimate without a similar name is only suggested", () async {
     await dinner();
     await book([bank(-61.18, name: "SUNRISE RESTAURANTS")]);
@@ -265,6 +377,20 @@ void main() {
       expect(await amounts(pk), [-12, "eur", -64.1, AccountAmountSource.bankBooked]);
     });
 
+    test("a row 12.3 % off is suggested, and Link merges the rows and asks about the amount", () async {
+      String pk = await added();
+      await book([bank(-67)]);
+      ExternalTransaction row = (await externals()).firstWhere((x) => x.amount != null);
+      ReviewQueue before = await queue();
+      expect(before.unmatched, isEmpty);
+      expect(before.suggested.single.row.pk, row.externalTransactionPk);
+
+      await linkExternal(f.db, row.externalTransactionPk, CashcavalEntryRef(transactionPk: pk));
+      expect(await externals(), hasLength(1));
+      expect((await queue()).conflicts.single.kind, ExternalConflict.amountsDiffer);
+      expect(await amounts(pk), [-12, "eur", -59.64, AccountAmountSource.dayRate]);
+    });
+
     test("a rate that the user typed decides what the notification is worth", () async {
       String pk = await added();
       await setTransactionCurrency(f.db, await stored(pk),
@@ -274,9 +400,9 @@ void main() {
       expect(await amounts(pk), [-12, "eur", -64.1, AccountAmountSource.bankBooked]);
     });
 
-    test("a row 12.3 % off stays unmatched", () async {
+    test("a row 27.4 % off stays unmatched", () async {
       await added();
-      await book([bank(-67)]);
+      await book([bank(-76)]);
       ExternalTransaction row = (await externals()).firstWhere((x) => x.amount != null);
       ExternalMatch? match = await (f.db.select(f.db.externalMatches)
             ..where((m) => m.externalTransactionFk.equals(row.externalTransactionPk)))

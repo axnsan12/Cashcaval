@@ -188,8 +188,9 @@ raw text stays as the bank wrote it.
   ≈ −lei59.64", and Undo. The estimate is worked out for the row, so nothing is stored for it. Matched lists automatic
   links of the last 14 days today. It also lists a payment that settled in that time, whoever made the link, such as one
   that "Add directly" added.
-- **It has no original amount, and is further off than the merge threshold but at most 10 %** (TC-08): a card under
-  Suggested pairs the bank row with the transaction. Its reason reads "−€12.00 · lei4.46 over the estimate · same day".
+- **It has no original amount, and is further off than the merge threshold but at most 10 %**, or at most 25 % under
+  the same name (TC-08): a card under Suggested pairs the bank row with the transaction. Its reason reads
+  "−€12.00 · lei4.46 over the estimate · same day".
 - **It contradicts a final amount** (TC-09): "Amounts differ", with Use Bank Amount and Keep Mine.
 - **A notification in another currency** (TC-10) is added directly when the account is set to that. It no longer
   waits under Unmatched. The bank's side shows −€12.00 alone, as today, because nobody reported RON yet.
@@ -356,7 +357,9 @@ The merge threshold is `softAmountTolerance`, 5 % in the examples.
    payment typed as 12.00 EUR links by itself to a notification or a booked row of 12.00 EUR.
 2. **An estimate within the merge threshold** of a bank row without an original amount counts as a soft match. It
    links by itself on the terms of §7.4.3 with a similarity of at least 0.5. Else it is a suggestion.
-3. **An estimate between the threshold and 10 %** is a suggestion (TC-08), in place of pass 5's 5 %.
+3. **An estimate between the threshold and 10 %** is a suggestion (TC-08), in place of pass 5's 5 %. When only one of
+   the bank row and the entry states another currency and the names agree, the amounts may be 25 % apart (pass 11). That
+   covers the margin of a card that converts for the shop, a tip, and an entry that the user typed in RON.
 4. **An entry stays open for its settlement.** While everything that is linked to an estimate has no booked
    amount, the entry stays a candidate for a booked row. Linking that row also merges the two external
    transactions, as "Merge with…" does. The payment then has one external transaction and one entry.
@@ -443,7 +446,8 @@ books a row without the 12.00 EUR:
 | −61.18 | 2.6 % | The two bank rows merge. The transaction takes 61.18 |
 | −64.10 | 7.5 % | Suggested: the row with "−€12.00 · ≈ −lei59.64". Link merges the rows and settles |
 | −64.10, and the user had typed the rate 5.3000 | 0.8 % off ≈ 63.60 | The two bank rows merge. The transaction takes 64.10 |
-| −67.00 | 12.3 %, a rate 11.0 % off | Unmatched. Link to Existing offers the transaction |
+| −67.00 | 12.3 %, a rate 12.3 % off | Suggested, because the names agree. Link merges the rows, and "Amounts differ" asks |
+| −76.00 | 27.4 % | Unmatched. Link to Existing offers the transaction |
 
 **5. A final amount.** The user typed Amount charged 61.00, and the bank books −61.18. "Amounts differ": Use Bank Amount
 writes 61.18, `bankBooked`. Keep Mine leaves 61.00.

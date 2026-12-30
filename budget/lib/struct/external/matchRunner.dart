@@ -177,6 +177,10 @@ Future<MatchInput?> loadMatchInput(
         kindHint: primary[x.primaryRowFk]?.kindHint,
         originalAmount: namedOriginal(x, account.currency)?.amount,
         originalCurrency: namedOriginal(x, account.currency)?.currency,
+        estimate: switch (x.amount == null ? estimateOf(x, account.currency) : null) {
+          double worth => roundAmount(worth, wallet.decimals),
+          null => null,
+        },
         rejected: {...?decisions[x.externalTransactionPk]?.rejectedEntryRefs},
         // Only the user ends a pair, so no link takes its place by itself.
         suggestOnly: namesCounterpart(decisions[x.externalTransactionPk]),
@@ -249,11 +253,11 @@ Future<MatchInput?> loadMatchInput(
     for (MatchEntry e in allEntries)
       if (e.walletPk == wallet.walletPk && !linked.contains(e.key)) e,
   ];
-  // The payments that wait for the bank: everything linked to them has no amount in the account's currency.
+  // The entries that wait for the bank: everything linked to them has no amount in the account's currency.
   AccountLinkState linksBefore = balances.linkState;
   List<MatchEntry> openEntries = [
     for (MatchEntry e in allEntries)
-      if (e.walletPk == wallet.walletPk && e.estimated)
+      if (e.walletPk == wallet.walletPk)
         if (linksBefore.externalsByEntry[e.key] case List<String> pks
             when pks.every((pk) => linksBefore.transactions[pk]?.amount == null))
           e,

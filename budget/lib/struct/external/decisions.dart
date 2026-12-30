@@ -19,10 +19,13 @@ import 'package:budget/struct/external/externalImporter.dart' show ExternalImpor
 import 'package:budget/struct/external/linkState.dart' show AccountLinkState, loadLinkState;
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matchRunner.dart';
-import 'package:budget/struct/external/matching.dart' show estimateShare, pairRejectionKey;
+import 'package:budget/struct/external/matching.dart'
+    show autoLinkSimilarity, estimateShare, exactNearDays, otherCurrencyShare, pairRejectionKey;
+import 'package:budget/struct/external/merge.dart' show dayGap;
 import 'package:budget/struct/external/reconcile.dart' show estimateOf;
 import 'package:budget/struct/external/settlement.dart';
 import 'package:budget/struct/external/statementRates.dart';
+import 'package:budget/struct/merchantNames.dart' show textSimilarity;
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionLinks.dart'
     show addAsRefund, mainTransaction, wholeCompositeKey;
@@ -120,18 +123,45 @@ Future<void> _mergeRowsWithoutAmount(FinanceDatabase db, ExternalTransaction x, 
   if (x.amount == null) return;
   ExternalAccount? account = await db.externalAccountsDao.getAccount(x.externalAccountFk);
   ResolvedEntry? entry = await resolveEntry(db, ref);
-  if (account == null || entry == null || !entry.estimated) return;
+  if (account == null || entry == null) return;
+  AccountLinkState state = await loadLinkState(db, account);
+  List<ExternalTransaction> open = [
+    for (String pk in [...?state.externalsByEntry[entryKey(ref)]])
+      if (state.transactions[pk] case ExternalTransaction other when other.amount == null) other,
+  ];
   // A fee of the payment has another amount and stays a row of its own.
   var named = namedOriginal(x, account.currency);
-  bool isPayment(ExternalTransaction o) => named != null && o.originalAmount != null
-      ? named.currency == o.originalCurrency?.toLowerCase() &&
-          (named.amount - o.originalAmount!).abs() <= 0.005
-      : (x.amount! - entry.total).abs() <= estimateShare * entry.total.abs();
-  AccountLinkState state = await loadLinkState(db, account);
-  for (String pk in [...?state.externalsByEntry[entryKey(ref)]]) {
-    ExternalTransaction? other = state.transactions[pk];
-    if (other == null || other.amount != null || !isPayment(other)) continue;
-    await ExternalImporter(db).mergeByHand(x.externalTransactionPk, pk);
+  bool near(double? worth, double share) => worth != null && (x.amount! - worth).abs() <= share * worth.abs();
+  bool? sameOriginal(ExternalTransaction o) => named == null || o.originalAmount == null
+      ? null
+      : named.currency == o.originalCurrency?.toLowerCase() && (named.amount - o.originalAmount!).abs() <= 0.005;
+  List<ExternalTransaction> same = [
+    if (entry.estimated)
+      for (ExternalTransaction o in open)
+        if (sameOriginal(o) ?? near(entry.total, estimateShare)) o,
+  ];
+  if (same.isEmpty) {
+    // Further off, or with an amount that the user typed, the entry can hold other payments too. Then only one row is
+    // the same payment: the nearest one of the name, when the entry and that row are both worth about as much as `x`.
+    double similarity(ExternalTransaction o) => (o.displayName ?? "") != "" && o.displayName == x.displayName
+        ? 1
+        : textSimilarity(o.merchantKey ?? "", x.merchantKey ?? "");
+    int days(ExternalTransaction o) => dayGap(o.eventDate, x.eventDate).abs();
+    open.removeWhere((o) =>
+        sameOriginal(o) == false ||
+        !near(entry.total, otherCurrencyShare) ||
+        !near(estimateOf(o, account.currency), otherCurrencyShare) ||
+        days(o) > exactNearDays ||
+        similarity(o) < autoLinkSimilarity);
+    open.sort((a, b) {
+      int c = days(a).compareTo(days(b));
+      if (c == 0) c = similarity(b).compareTo(similarity(a));
+      return c != 0 ? c : a.externalTransactionPk.compareTo(b.externalTransactionPk);
+    });
+    same = open.take(1).toList();
+  }
+  for (ExternalTransaction other in same) {
+    await ExternalImporter(db).mergeByHand(x.externalTransactionPk, other.externalTransactionPk);
   }
 }
 

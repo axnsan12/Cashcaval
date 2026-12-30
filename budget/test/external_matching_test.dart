@@ -545,4 +545,51 @@ void main() {
         entries: entries.reversed.toList()));
     expect(a, b);
   });
+
+  group("a payment that only one side states in another currency", () {
+    // 12.00 euros that the user paid at Streambox, at about 59.64 lei.
+    MatchEntry euros(int day, {double sign = -1}) => MatchEntry(
+          key: "t:euros",
+          walletPk: "w",
+          date: DateTime(2026, 11, day, 12),
+          total: 59.64 * sign,
+          name: "Streambox",
+          originalAmount: 12 * sign,
+          originalCurrency: "eur",
+          estimated: true,
+        );
+
+    test("is suggested up to 25 % off", () {
+      MatchOutcome? result = runMatching(MatchInput(
+        account: current,
+        externals: [x("X", 11, 12, -67, name: "Streambox")],
+        entries: [euros(12)],
+      ))["X"];
+      expect((result!.kind, result.pass, result.entryKey),
+          (ExternalMatchKind.suggested, otherCurrencyPass, "t:euros"));
+    });
+
+    test("comes after a pending bill of the exact amount", () {
+      MatchOutcome? result = runMatching(MatchInput(
+        account: current,
+        externals: [x("X", 11, 12, -67, name: "Streambox")],
+        entries: [euros(12)],
+        dues: [MatchDue(key: "t:bill", date: DateTime(2026, 11, 16), amount: -67, name: "Streambox")],
+      ))["X"];
+      expect((result!.kind, result.entryKey), (ExternalMatchKind.markPaidSuggested, "t:bill"));
+    });
+
+    test("comes after the refund of an earlier payment", () {
+      MatchOutcome? result = runMatching(MatchInput(
+        account: current,
+        externals: [x("X", 11, 12, 67, name: "Streambox", merchantKey: "streambox")],
+        entries: [euros(12, sign: 1)],
+        pastDebits: [
+          MatchPastDebit(
+              merchantKey: "streambox", eventDate: DateTime(2026, 11, 2), amount: -67, entryKey: "t:paid"),
+        ],
+      ))["X"];
+      expect((result!.kind, result.entryKey), (ExternalMatchKind.refundSuggested, "t:paid"));
+    });
+  });
 }

@@ -1081,9 +1081,16 @@ itself once that arrives, so nothing asks. Without an exchange rate, a row witho
 added, and Cashcaval says so.
 
 When the bank lists such a payment without the 12.00 EUR and more than 5 % off the estimate, the two rows don't
-merge (§7.2.1). Up to 10 % off, Suggested then pairs the bank's row with the payment: "−€12.00 · lei4.46 over the
-estimate · same day". Link gives the payment the bank's amount and merges the two rows. Further off, the row waits
-under Unmatched, and Link to Existing does the same.
+merge (§7.2.1). Suggested then pairs the bank's row with the payment: "−€12.00 · lei4.46 over the
+estimate · same day". Up to 10 % off, the amounts are enough. Up to 25 %, the names have to agree too (pass 11 of
+§7.4.2). Link merges the two rows, and gives the payment the bank's amount when that is at most 10 % off the day's rate.
+Otherwise "Amounts differ" asks. Further off, the row waits under Unmatched, and Link to Existing does the same. More than
+10 % off, or for an entry whose amount the user typed, Link merges at most one row: the nearest one of the same name,
+within 4 days, when it and the whole entry are each worth the bank's amount to within 25 %. Several payments of one
+entry therefore stay apart.
+
+The same goes for a payment that the user typed in RON while the bank or a notification names the 12.00 EUR. So a payment
+in another currency that Cashcaval has isn't offered for adding: "Add directly" asks "Already in Cashcaval?" first (§5.4).
 
 A tap on a row under Unmatched opens the row actions sheet, which offers:
 
@@ -2963,7 +2970,7 @@ entry nearest to it.
 
 An entry in another currency and a row that names an original amount in the same currency have **the same amount**
 when those agree within half a minor unit, whatever the amounts in the account's currency are. The amount gap is
-then 0. A row without an amount in the account's currency matches only like this.
+then 0. A row without an amount in the account's currency matches only like this, or in pass 11.
 
 | # | Rule | Gap window | Output kind |
 |---|---|---|---|
@@ -2977,7 +2984,8 @@ then 0. A row without an amount in the account's currency matches only like this
 | 5 | Same direction, amount within 5 % (at least 1.00), or within 10 % of an entry's estimate | −2 to +2 | `suggested`, "amount differs" |
 | 6 | Exact amount in another wallet | −4 to +4 | `otherAccountSuggested` |
 | 7 | Leftover rules: opposite amounts in two linked accounts within 3 days, or exchange pairs on the same day; a pending entry (below); a credit whose merchant key matches an earlier debit of at least that amount within 90 days, unless the row is from a person: the debit of exactly that amount, else the newest one | As stated | `transferSuggested`, `markPaidSuggested`, `refundSuggested` (the last only once linked transactions exist) |
-| 10 | An estimate that only rows without an amount in the account's currency are linked to: the same original amount, or within 10 % of the estimate | −4 to +4 | `suggested`. Linking merges the rows |
+| 10 | An entry that only rows without an amount in the account's currency are linked to: the same original amount, or within 10 % of its estimate | −4 to +4 | `suggested`. Linking merges the rows |
+| 11 | Only one side states another currency, the names agree (similarity ≥ 0.5), and the amounts in the account's currency are within 25 %. A row without such an amount counts with the rate of its day. Takes the entries of pass 10 too, for a row that names no original amount. Runs last, after the pending entries and the refunds of pass 7 | −4 to +4 | `suggested`, "amount differs" |
 | — | Nothing found | | `none` |
 
 Pass 5 runs after the group passes: run earlier, it takes rows that belong to an exact group.
