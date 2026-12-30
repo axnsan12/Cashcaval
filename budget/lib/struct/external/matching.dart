@@ -23,6 +23,8 @@ const int estimatePass = 9;
 const int openEntryPass = 10;
 // The pass for a payment that only one side states in another currency, when nothing else fits.
 const int otherCurrencyPass = 11;
+// The pass for a row that has the amount of an entry together with its fees and what came back.
+const int netPass = 12;
 // Whether a suggestion of a pass has another amount than the external transaction.
 bool proposesAnotherAmount(int? pass) =>
     pass == amountDiffersPass || pass == estimatePass || pass == openEntryPass || pass == otherCurrencyPass;
@@ -144,6 +146,7 @@ class MatchEntry {
     this.estimated = false,
     this.fromBank = false,
     this.income,
+    this.linked = const [],
   });
   final String key;
   final String walletPk;
@@ -161,6 +164,8 @@ class MatchEntry {
   final bool fromBank;
   // The direction of an entry whose amount is still 0. Null follows the amount's sign.
   final bool? income;
+  // The fees and the money that came back that day (entryNet.dart): the key of each one's own entry, and its amount.
+  final List<(String, double)> linked;
 
   String get text => note.isEmpty ? name : "$name $note";
 }
@@ -307,6 +312,7 @@ class MatchReason {
     this.amountDifference,
     this.otherExternal,
     this.walletPk,
+    this.net,
   });
   final int? gap;
   final double? similarity;
@@ -317,6 +323,8 @@ class MatchReason {
   final String? otherExternal;
   // The wallet of an other-account suggestion.
   final String? walletPk;
+  // What the entry comes to with its fees and what came back, when that is the bank's amount.
+  final double? net;
 
   String encode() => [
         if (gap != null) "gap=$gap",
@@ -325,6 +333,7 @@ class MatchReason {
         if (amountDifference != null) "diff=${amountDifference!.toStringAsFixed(4)}",
         if (otherExternal != null) "other=$otherExternal",
         if (walletPk != null) "wallet=$walletPk",
+        if (net != null) "net=${net!.toStringAsFixed(4)}",
       ].join(";");
 
   static MatchReason decode(String? text) {
@@ -339,6 +348,7 @@ class MatchReason {
       amountDifference: double.tryParse(parts["diff"] ?? ""),
       otherExternal: parts["other"],
       walletPk: parts["wallet"],
+      net: double.tryParse(parts["net"] ?? ""),
     );
   }
 }
@@ -399,7 +409,7 @@ double pairCost(int gap, double amountGap, double similarity) =>
 
 // The comparison of one external transaction with one entry.
 class _Pair {
-  _Pair(this.x, this.e, this.gap, this.similarity, this.namesEqual, this.amountGap, this.sameOriginal)
+  _Pair(this.x, this.e, this.gap, this.similarity, this.namesEqual, this.amountGap, this.sameOriginal, {this.net})
       : cost = pairCost(gap, amountGap, similarity);
   final MatchExternal x;
   final MatchEntry e;
@@ -410,6 +420,8 @@ class _Pair {
   // Whether both say that the same was paid in the same currency. Then the account's amounts don't matter: one of them
   // is an estimate, or "Amounts differ" asks.
   final bool sameOriginal;
+  // What the entry comes to with its fees and what came back, when the pair compares that with the row.
+  final double? net;
   final double cost;
 
   // The seconds between the payment and the entry, for pairs of equal cost. Pairs without a known
@@ -422,6 +434,7 @@ class _Pair {
         similarity: similarity,
         namesEqual: namesEqual,
         amountDifference: amountGap.abs() < 1e-9 ? null : amountGap,
+        net: net,
       );
 }
 
@@ -470,6 +483,13 @@ bool _sameMerchant(MatchExternal a, MatchExternal b) {
 double _merchantSimilarity(MatchExternal a, MatchExternal b) =>
     textSimilarity(a.merchantKey ?? a.counterparty ?? "", b.merchantKey ?? b.counterparty ?? "");
 
+// Returns the keys of the fees and of what came back that are in a row for the entry's net, so that no other row takes
+// them. An item of a receipt isn't among them, because the receipt can have a row for the rest.
+Iterable<String> wholeParts(MatchEntry e) => [
+      for ((String, double) part in e.linked)
+        if (!part.$1.startsWith("c:")) part.$1,
+    ];
+
 // Returns how `rejected` names an external transaction that isn't the other half of a pair.
 String pairRejectionKey(String externalTransactionPk) => "x:" + externalTransactionPk;
 
@@ -517,8 +537,8 @@ class _Engine {
 
   // Compares a row with an entry. Returns null when their amounts don't compare, when the user turned the entry down, or
   // when another row has it, unless `taken` is set. With `worth`, a row without an amount in the account's currency
-  // compares by what it is worth.
-  _Pair? pair(MatchExternal x, MatchEntry e, {bool taken = false, bool worth = false}) {
+  // compares by what it is worth. With `net`, the entry counts with that amount.
+  _Pair? pair(MatchExternal x, MatchEntry e, {bool taken = false, bool worth = false, double? net}) {
     bool same = sameOriginal(x, e);
     double? amount = x.amount ?? (worth ? x.estimate : null);
     if (amount == null && !same) return null;
@@ -527,7 +547,8 @@ class _Engine {
     String display = (x.displayName ?? "").trim().toLowerCase();
     bool namesEqual = display.isNotEmpty && display == e.name.trim().toLowerCase();
     double similarity = textSimilarity(e.text, x.text);
-    return _Pair(x, e, gap, similarity, namesEqual, same ? 0 : amount! - e.total, same);
+    double amountGap = same || net != null && equal(amount!, net) ? 0 : amount! - (net ?? e.total);
+    return _Pair(x, e, gap, similarity, namesEqual, amountGap, same, net: net);
   }
 
   // Comparing the names takes long, so the amounts go first.
@@ -683,6 +704,8 @@ class _Engine {
           estimatePass);
     }
 
+    netPairs();
+
     // Pass 2: exact amount, far.
     for (_Pair p in greedy(exactPairs(exactFarDays))) {
       record(p, ExternalMatchKind.suggested, 2);
@@ -726,6 +749,31 @@ class _Engine {
 
     transferPass();
     openEntryPassOf();
+  }
+
+  // Pass 12: a row that has the amount of an entry together with its fees and what came back that day, because the bank
+  // took them at once. It comes before the splits, which would combine the entry with its fee. The ones that another row
+  // takes don't count, since the bank lists those apart. It only proposes.
+  void netPairs() {
+    double? netOf(MatchEntry e) {
+      List<double> open = [
+        for ((String, double) part in e.linked)
+          if (!usedEntries.contains(part.$1)) part.$2,
+      ];
+      return open.isEmpty ? null : open.fold<double>(e.total, (sum, amount) => sum + amount);
+    }
+
+    List<_Pair> pairs = [
+      for (MatchEntry e in input.entries)
+        if (netOf(e) case double net when !equal(net, 0) && net.isNegative == e.total.isNegative)
+          for (MatchExternal x in externals)
+            if (!done(x) && x.amount != null && equal(x.amount!, net))
+              if (pair(x, e, net: net) case _Pair p when p.gap.abs() <= exactNearDays) p,
+    ];
+    for (_Pair p in greedy(pairs)) {
+      record(p, ExternalMatchKind.suggested, netPass);
+      usedEntries.addAll(wholeParts(p.e));
+    }
   }
 
   // Pass 10: the row that the bank booked for a payment that a row without an amount is linked to. Close ones merge
@@ -1041,7 +1089,7 @@ class _Engine {
         // name.
         return ahead > 0.0001 &&
             (exact ||
-                rival!.pass != 1 ||
+                rival!.pass != 1 && rival.pass != netPass ||
                 p.similarity > (MatchReason.decode(rival.reason).similarity ?? 0));
       case ExternalMatchKind.otherAccountSuggested:
         // The pending entry is in the right account.

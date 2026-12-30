@@ -10,6 +10,7 @@ import 'package:budget/struct/external/backgroundReads.dart';
 import 'package:budget/struct/external/cancelledPairs.dart' show namesCounterpart, pairableEntries;
 import 'package:budget/struct/external/cleanSlates.dart';
 import 'package:budget/struct/external/entryCallbacks.dart';
+import 'package:budget/struct/external/entryNet.dart' show linkedParts;
 import 'package:budget/struct/external/linkState.dart'
     show AccountLinkState, existingEntryKeys, loadLinkState, openWithoutEntry;
 import 'package:budget/struct/external/links.dart';
@@ -56,11 +57,12 @@ Future<Set<String>> linkedEntryKeys(FinanceDatabase db, {String? exceptAccountPk
 }
 
 // Builds the engine's entries from the transactions of some wallets: one per plain transaction and
-// one per composite, with its total.
+// one per composite, with its total. `linked` has the fees and what came back of each (linkedParts).
 Future<List<MatchEntry>> matchEntriesOf(
   FinanceDatabase db,
   List<Transaction> rows, {
   required Set<String> legKeys,
+  Map<String, List<(String, double)>> linked = const {},
 }) async {
   List<MatchEntry> entries = [];
   Map<String, List<Transaction>> byComposite = {};
@@ -82,6 +84,7 @@ Future<List<MatchEntry>> matchEntriesOf(
       originalCurrency: t.originalCurrency,
       estimated: hasEstimatedAmount(t),
       fromBank: isBankSource(t.amountSource),
+      linked: linked["t:" + t.transactionPk] ?? const [],
     ));
   }
   if (byComposite.isNotEmpty) {
@@ -117,6 +120,7 @@ Future<List<MatchEntry>> matchEntriesOf(
         estimated: isEstimateSource(currency?.source),
         fromBank: isBankSource(currency?.source),
         income: isIncomeAsWhole(total, items),
+        linked: linked["c:" + entry.key] ?? const [],
       ));
     }
   }
@@ -266,8 +270,17 @@ Future<MatchInput?> loadMatchInput(
             t.dateCreated.isBiggerOrEqualValue(from) &
             t.dateCreated.isSmallerThanValue(to)))
       .get();
+  // The fees and what came back, without those that have a bank row of their own.
+  Map<String, List<(String, double)>> parts = {
+    for (MapEntry<String, List<(String, double)>> e in (await linkedParts(db, wallet.walletPk)).entries)
+      e.key: [
+        for ((String, double) part in e.value)
+          if (!linked.contains(part.$1)) part,
+      ],
+  };
   List<MatchEntry> allEntries =
-      await matchEntriesOf(db, qualifying, legKeys: await transferSideKeys(db));
+      await matchEntriesOf(db, qualifying, legKeys: await transferSideKeys(db), linked: parts);
+  linked.addAll(_inNetRows(allEntries, balances.linkState));
   Map<String, String> currencyOfWallet = {
     for (TransactionWallet w in await db.getAllWallets()) w.walletPk: w.currency ?? "",
   };
@@ -458,6 +471,25 @@ Future<MatchInput?> loadMatchInput(
     pairableEntries: pairable,
     previous: previous,
   );
+}
+
+// Returns the fees and what came back that are in the bank rows of their entry already: those rows add up to its net
+// (entryNet.dart) and not to its total.
+Set<String> _inNetRows(List<MatchEntry> entries, AccountLinkState links) {
+  Set<String> found = {};
+  for (MatchEntry e in entries) {
+    List<String>? rows = links.externalsByEntry[e.key];
+    if (e.linked.isEmpty || rows == null) continue;
+    double sum = 0;
+    double net = e.total;
+    for (String pk in rows) sum += links.transactions[pk]?.amount ?? double.nan;
+    for ((String, double) part in e.linked) {
+      if (!links.externalsByEntry.containsKey(part.$1)) net += part.$2;
+    }
+    // A row without an amount makes both comparisons false.
+    if ((sum - e.total).abs() >= 0.005 && (sum - net).abs() < 0.005) found.addAll(wholeParts(e));
+  }
+  return found.difference(links.externalsByEntry.keys.toSet());
 }
 
 // Leaves out those of `rows` that the clean slate of `other`, their account, holds, since nothing asks about them there.

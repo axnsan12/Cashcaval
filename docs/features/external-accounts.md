@@ -1075,14 +1075,15 @@ grey, and tinted when the entry is in another account than the one that the shad
 A card has two buttons: the action of its kind in the table, and Others, which links the card's rows to
 an entry from the picker of Link to existing. Others leaves out only the entry that the first button links the rows to,
 as in Link, Link all, Move and link, and Mark paid. The entries of a split are all in it, because Combine links the row
-to a new receipt. So is the purchase of a refund, whose amount in Cashcaval can have the refund in it already. A transfer has
-Link to existing instead, and a payment with its refund has buttons of its own. ⋮ has Add
-instead, Go to Transaction, Go to Candidate and Ignore. A wrong suggestion goes away once the user links
-the row to another entry, adds it or ignores it. Kinds:
+to a new receipt. So is the purchase of a refund, whose amount in Cashcaval can have the refund in it already. A transfer
+has Link to existing instead, and a payment with its refund has buttons of its own. ⋮ has Add instead, Go to Transaction,
+Go to Candidate and Ignore. A wrong suggestion goes away once the user links the row to another entry, adds it or ignores
+it. Kinds:
 
 | Kind | Example | Action |
 |---|---|---|
 | One to one | "−23.40 ZipRide ↔ ZipRide −23.40, same day" | Link |
+| A payment with its fee or what came back, in one bank row | "−1,201.50 EasyPay ↔ To savings −1,200.00, which has a fee of −1.50. Net −1,201.50 · same day" | Link |
 | Several bank rows, one Cashcaval entry | "Interest +10.00 and Interest tax −1.50 make 'Interest' +8.50" | Link all |
 | Other account | "FreshMart −84.00 is in Cashcaval under Cash on the same day" | Move and link. The button doesn't name the account, whose name can be long; the reason above it does |
 | Transfer between linked accounts | "−500.00 from Current and +500.00 into Savings on Dec 1" | Create transfer (both legs linked), or link to an existing one |
@@ -1147,7 +1148,7 @@ A tap on a row under Unmatched opens the row actions sheet, which offers:
     comes to with those (`entryNet.dart`). A bank can take a fee together with the payment, or book cashback at once. An
     entry of 500 with a fee of 2 and 3 back fits a row of 499, and shows "net −lei499.00". A linked transaction with a
     bank row of its own doesn't count. A row that is the net of its entry is no conflict (§7.4.6), and AI suggestions
-    leave the pair alone.
+    leave the pair alone. Suggested proposes such a link by itself (pass 12 of §7.4.2).
   - "Best match" has the entries whose open amount is the row's, and those within 7 days whose name shares a word with
     the row, whatever their amount: a bill can have another amount every month. The same amount goes first, then the
     nearest day.
@@ -2978,7 +2979,9 @@ For external account A, linked to wallet W:
     balance correction, from either side (`transferSideKeys`). The legs of a plain transfer, a transfer
     item inside a composite, and the paired leg that another account's transfer item keeps in W all
     count, so settle-ups and friends' shares can be matched;
-  - in an entry that no other external transaction links (§7.4.4), except inside a group.
+  - in an entry that no other external transaction links (§7.4.4), except inside a group;
+  - not a fee or money that came back which is in the row of its main entry already, because that row is linked for the
+    net (§5.6). An item of a receipt still qualifies with its receipt.
 - **Pending entries**: the upcoming, subscription and repetitive transactions of W that are neither paid
   nor skipped, by due date, from the clean slate minus 12 days to 7 days after the newest external
   transaction. Today's date plays no part, so a payment finds a bill that is due later on the day it is
@@ -3008,6 +3011,7 @@ then 0. A row without an amount in the account's currency matches only like this
 | 0 | Keep earlier automatic links that still pass the test of pass 1 or 9, and those of an entry whose amount came from the bank | −4 to +4 | `autoLinked` |
 | 8 | A payment and the refund that cancels it out ([cancelled-pairs.md §3](cancelled-pairs.md#3-rules)) | — | `pairSuggested`, on both rows, or on the refund alone when a transaction is linked to the payment |
 | 1 | Exact amount | −4 to +4 | `autoLinked` when §7.4.3 holds, else `suggested` |
+| 12 | The amount of an entry together with its fees and what came back, on the same day and in the same account (`entryNet.dart`), in the entry's direction. What another row takes doesn't count. Runs after pass 9 | −4 to +4 | `suggested`, "net −1,201.50". The fees and what came back go to no other row |
 | 2 | Exact amount | −12 to +12 | `suggested` |
 | 3 | 2–3 external transactions sum to one Cashcaval transaction. Mixed signs only when all were booked the same day. Rows that share a `groupRef` go first. Skipped above 14 candidates in the window | ±3 around the Cashcaval date; ±12 when all were booked the same day, such as interest and its tax | `groupSuggested`: one match row per external transaction, with one `groupId` |
 | 4 | One external transaction equals 2–4 plain transactions of W, transfer legs included | ±3 | `splitSuggested`, only once composite transactions exist. "Combine" calls `combineIntoComposite` (§9) |
@@ -3019,7 +3023,8 @@ then 0. A row without an amount in the account's currency matches only like this
 | 11 | Only one side states another currency, the names agree (similarity ≥ 0.5), and the amounts in the account's currency are within 25 %. A row without such an amount counts with the rate of its day. Takes the entries of pass 10 too, for a row that names no original amount. Runs last, after the pending entries and the refunds of pass 7 | −4 to +4 | `suggested`, "amount differs" |
 | — | Nothing found | | `none` |
 
-Pass 5 runs after the group passes: run earlier, it takes rows that belong to an exact group.
+Pass 5 runs after the group passes: run earlier, it takes rows that belong to an exact group. Pass 12 runs before them:
+run later, pass 4 would combine a payment with its own fee.
 
 **Transfers between two linked accounts** are found by the run of each account. The other account's rows count while no
 link, pair or decision settles them and its clean slate doesn't hold them. The review of what lies before a clean slate
@@ -3045,7 +3050,7 @@ A pending entry with a close amount goes before what the other passes propose wh
 |---|---|
 | An automatic link | Never. Cashcaval already has a paid entry with that amount and name |
 | A payment and its refund | Never |
-| Pass 1, a suggestion | At a lower cost, when its amount is exact as well or its name agrees better |
+| Pass 1 or 12, a suggestion | At a lower cost, when its amount is exact as well or its name agrees better |
 | Pass 2 or pass 5 | At a lower cost |
 | A group or a split | With the exact amount within 4 days, as pass 1 goes before the groups |
 | An entry of another account | At the same cost or a lower one |
@@ -4324,8 +4329,8 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA3 The external account screens | `externalAccountsPage.dart`, `externalAccountPage.dart`, `externalAccountCards.dart`, `linkExternalAccountSheet.dart`, `addSourceSheet.dart`, `externalTransactionsPage.dart`, `externalTransactionPage.dart`, `unlinkSheets.dart` | `test/external_accounts_pages_test.dart`, `test/external_link_flow_test.dart`, `test/external_transactions_page_test.dart`, `test/external_unlink_test.dart` |
 | EA3 The home section (EA-58) | `pages/homePage/homePageExternalAccounts.dart`, `pages/homePage/homeExternalData.dart` (one load for this section and the review queue's), `widgets/accountCard.dart` (the card shared with the accounts), `struct/homeLayoutDefaults.dart` | `test/home_external_accounts_test.dart`, `test/home_layout_update_test.dart` |
 | EA4 PDF statements and saved passwords | `pdfText.dart`, `pdfiumText.dart`, `issuers/`, `statementPasswords.dart`; `statementPasswordSheet.dart` | `test/statement_pdf_parsers_test.dart`, `test/statement_pdf_import_test.dart`, `test/statement_pdfium_test.dart`, `test/statement_passwords_test.dart`, `test/statement_password_sheet_test.dart` |
-| EA5 Matching | `matching.dart`, `matchRunner.dart`, `links.dart`, `linkState.dart`, `decisions.dart`, `entryCallbacks.dart`, `postingDelay.dart`, `statementRates.dart`, `settlement.dart` | `test/external_matching_test.dart`, `test/pending_entry_matching_test.dart`, `test/external_match_runner_test.dart`, `test/posting_delay_test.dart`, `test/statement_rates_test.dart` |
-| EA5 The review queue | `reviewQueue.dart`, `duePayments.dart`, `openAmount.dart`; `reviewQueuePage.dart`, `reviewActions.dart`, `addFromExternal.dart`, `awaitingStatementPage.dart`, `pages/homePage/homePageReviewQueue.dart`, `widgets/externalMatchCard.dart` | `test/review_queue_test.dart`, `test/review_queue_queries_test.dart`, `test/add_from_external_test.dart`, `test/pending_entry_links_test.dart`, `test/pending_entry_reach_test.dart`, `test/due_payments_test.dart`, `test/entry_ranking_test.dart`, `test/home_review_queue_test.dart` |
+| EA5 Matching | `matching.dart`, `matchRunner.dart`, `entryNet.dart`, `links.dart`, `linkState.dart`, `decisions.dart`, `entryCallbacks.dart`, `postingDelay.dart`, `statementRates.dart`, `settlement.dart` | `test/external_matching_test.dart`, `test/pending_entry_matching_test.dart`, `test/net_matching_test.dart`, `test/external_match_runner_test.dart`, `test/posting_delay_test.dart`, `test/statement_rates_test.dart` |
+| EA5 The review queue | `reviewQueue.dart`, `duePayments.dart`, `openAmount.dart`; `reviewQueuePage.dart`, `reviewActions.dart`, `addFromExternal.dart`, `awaitingStatementPage.dart`, `pages/homePage/homePageReviewQueue.dart`, `widgets/externalMatchCard.dart` | `test/review_queue_test.dart`, `test/review_queue_queries_test.dart`, `test/review_others_test.dart`, `test/add_from_external_test.dart`, `test/pending_entry_links_test.dart`, `test/pending_entry_reach_test.dart`, `test/due_payments_test.dart`, `test/entry_ranking_test.dart`, `test/home_review_queue_test.dart` |
 | EA5 The bank box of the transaction page (EA-30) | `bankChoice.dart`, `decisions.dart` (`linkChosen`, `keepAutomaticLinks`); `widgets/externalTransactionChip.dart`, `widgets/linkChip.dart`, `widgets/bankRowPicker.dart`, `widgets/pageBankLinks.dart`, `widgets/bankChoice.dart` | `test/bank_box_test.dart`, `test/external_transaction_chip_test.dart`, `test/link_from_entry_test.dart`, `test/split_links_test.dart` |
 | EA5 The link in transaction lists | `linkState.dart` (`watchLinkedEntries`); `widgets/watchAllWallets.dart`, `widgets/transactionEntry/transactionEntryTag.dart` (`AccountTag`), `widgets/transactionEntry/compositeRows.dart` | `test/linked_icon_test.dart` |
 | EA6 Balance check, offsets and readings | `reconcile.dart`; `widgets/balanceCheckCard.dart`, `shownBalancePage.dart`, `recordBalanceSheet.dart`, `balanceHistoryPage.dart` | `test/reconcile_test.dart`, `test/record_balance_test.dart` |

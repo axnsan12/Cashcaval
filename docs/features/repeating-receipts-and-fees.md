@@ -381,6 +381,7 @@ are pending entries as today, each with its own amount.
 | −66.20 for the phone bill | Mark Paid, "amount differs by 1.20". The Rest takes it |
 | −1,000.00 and −0.51 for a transfer and its fee | A card for each. Mark Paid on the first pays both sides and the fee (§3.9). The second row then fits the paid fee exactly, and links as any such row does |
 | The fee's row first | Mark Paid pays only the fee |
+| −1,000.51 for a transfer and its fee, both paid | Link, "net −1,000.51" |
 
 - **A receipt that was paid automatically** matches as any paid composite does.
 - **Use Bank Amount**, under Conflicts, works for a receipt too, by the same rule.
@@ -389,7 +390,7 @@ are pending entries as today, each with its own amount.
 - **A bank can list one amount for a payment with its fee and what came back.** Such a row fits what the paid entry
   comes to with what is linked to it on the same day and in the same account. Link to Existing and Link Bank Transactions put it
   among the best matches and show "net", and it raises no "Amounts differ". A linked transaction with a bank row of its
-  own doesn't count, because the bank lists it apart. The engine doesn't suggest such a link by itself.
+  own doesn't count, because the bank lists it apart. The review suggests such a link too, and never makes it by itself.
 
 ### 4.7 App links
 
@@ -746,7 +747,7 @@ one (§5.2).
 
 ## 12. Out of scope
 
-- Suggesting one bank row for a payment and its fee together. A user can link them (§4.6).
+- Suggesting to mark a payment and its fee paid with one bank row. Only paid ones are suggested together (§4.6).
 - Items that belong to a loan, such as the principal and the interest of a mortgage payment.
 - Fees that are computed, such as 0.5 % of the transfer.
 - A receipt that is paid in several payments.

@@ -6,6 +6,7 @@ import 'package:budget/struct/external/links.dart' show entryKey;
 import 'package:budget/struct/external/notificationRuntime.dart' show newRowNotifier;
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/globalSnackbar.dart' show SnackbarMessage;
 import 'package:budget/widgets/navigationFramework.dart' show snackbarKey;
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
@@ -65,45 +66,67 @@ void main() {
     await settleLong(tester, rounds: 24);
   }
 
+  String? reason(WidgetTester tester) =>
+      tester.widget<AccountText>(find.byKey(const ValueKey("review-card-reason"))).text;
+
   void expectSettled(ReviewQueue queue) {
     expect(queue.suggested, isEmpty);
     expect(queue.unmatched, isEmpty);
     expect(queue.conflicts, isEmpty);
   }
 
-  testWidgets("a split card lists its own entries, the transfer whose net is the row's amount first", (tester) async {
+  testWidgets("a payment with its fee in one bank row is a Link, and Others lists the fee", (tester) async {
     MatchingFixture f = await openReviewFixture(tester);
     await dbWork(tester, () async {
       await transferWithFee(f);
-      await f.cashcaval("other", "Rent", -1210, daysAgo(3));
       await f.notify([MatchingFixture.row(daysAgo(3), -1201.50, "EASYPAY TRANSFER")]);
       await f.run();
     });
-    SuggestionCard card = (await queueOf(tester, f)).suggested.single;
-    expect(card.kind, ExternalMatchKind.splitSuggested);
-    expect([for (ReviewEntry e in card.entries) e.key], unorderedEquals(["t:out", "t:fee"]));
+    Future<void> expectCard() async {
+      SuggestionCard card = (await queueOf(tester, f)).suggested.single;
+      expect((card.kind, card.entry?.key), (ExternalMatchKind.suggested, "t:out"));
+      expect(reason(tester), "Net −1,201.50 RON · same day · names differ");
+    }
 
-    await pumpAndPush(tester, ReviewQueuePage(externalAccountPk: f.accountPk));
+    await pumpAndPush(tester, ReviewQueuePage(externalAccountPk: f.accountPk), size: const Size(360, 740), textScale: 1.3);
+    await expectCard();
+    expect(find.text("Combine"), findsNothing);
     await tapKey(tester, "review-card-others");
-    expect(listed(tester).first, "t:out");
-    expect(listed(tester), unorderedEquals(["t:out", "t:other", "t:fee"]));
-    expect(inEntry("t:out", "same amount"), findsOneWidget);
-    expect(inEntry("t:out", "net "), findsOneWidget);
+    expect(listed(tester), ["t:fee"]);
+    await tester.tapAt(const Offset(180, 10));
+    await settleLong(tester);
 
-    await tapKey(tester, "review-entry-t:out");
-    await tapKey(tester, "review-link-confirm");
+    await tapKey(tester, "review-card-primary");
     expect(await linkedTo(tester, f, "EASYPAY"), "t:out");
     expectSettled(await queueOf(tester, f));
-    expect(find.text("Combine"), findsNothing);
+    // The next run leaves it so.
+    await dbWork(tester, f.run);
+    expectSettled(await queueOf(tester, f));
 
     await undo(tester);
     expect(await linkedTo(tester, f, "EASYPAY"), isNull);
-    card = (await queueOf(tester, f)).suggested.single;
-    expect(card.kind, ExternalMatchKind.splitSuggested);
-    expect([for (ReviewEntry e in card.entries) e.key], unorderedEquals(["t:out", "t:fee"]));
-    expect(find.text("Combine"), findsOneWidget);
+    await expectCard();
     expect(tester.takeException(), isNull);
     await dismissSnackbars(tester);
+  });
+
+  testWidgets("Others puts the entry whose net is the row's amount first", (tester) async {
+    MatchingFixture f = await openReviewFixture(tester);
+    await dbWork(tester, () async {
+      await transferWithFee(f);
+      // The same amount in two parts, too far from the transfer for a suggestion.
+      await f.cashcaval("chairs", "Chairs", -1000, daysAgo(20));
+      await f.cashcaval("lamp", "Lamp", -201.50, daysAgo(20));
+      await f.notify([MatchingFixture.row(daysAgo(18), -1201.50, "FURNITURE HOUSE")]);
+      await f.run();
+    });
+    expect((await queueOf(tester, f)).suggested.single.kind, ExternalMatchKind.splitSuggested);
+    await pumpAndPush(tester, ReviewQueuePage(externalAccountPk: f.accountPk));
+    await tapKey(tester, "review-card-others");
+    expect(listed(tester), ["t:out", "t:chairs", "t:lamp", "t:fee"]);
+    expect(inEntry("t:out", "same amount"), findsOneWidget);
+    expect(inEntry("t:out", "net "), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets("a split card lists its parts, and one of them can be linked alone", (tester) async {
@@ -127,7 +150,7 @@ void main() {
     await dismissSnackbars(tester);
   });
 
-  testWidgets("with cashback on the same day, Link takes the transfer without a conflict, and Others leaves it out",
+  testWidgets("cashback on the same day counts too, and Others leaves the transfer out",
       (tester) async {
     MatchingFixture f = await openReviewFixture(tester);
     await dbWork(tester, () async {
@@ -141,6 +164,7 @@ void main() {
     expect((card.kind, card.entry?.key), (ExternalMatchKind.suggested, "t:out"));
 
     await pumpAndPush(tester, ReviewQueuePage(externalAccountPk: f.accountPk));
+    expect(reason(tester), "Net −1,199.40 RON · same day · names differ");
     await tapKey(tester, "review-card-others");
     expect(listed(tester), isNot(contains("t:out")));
     expect(listed(tester), containsAll(["t:other", "t:fee"]));

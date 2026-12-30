@@ -4237,5 +4237,7 @@
   "changelog-ai-errors": "AI Errors and Pauses",
   "changelog-ai-errors-description": "The AI settings list failed requests, and show when category suggestions pause and let you resume them. A busy Gemini is asked less often, which saves your quota.",
   "changelog-slate-links": "Automatic Links before a Clean Slate",
-  "changelog-slate-links-description": "Older bank transactions that clearly match yours are linked for you there too, for example after you import an old statement. No balance changes, and the rest waits for your review."
+  "changelog-slate-links-description": "Older bank transactions that clearly match yours are linked for you there too, for example after you import an old statement. No balance changes, and the rest waits for your review.",
+  "changelog-net-match": "A Payment and Its Fee in One Bank Row",
+  "changelog-net-match-description": "When the bank lists a payment together with its fee or cashback, the review suggests to link the row to the payment."
 }

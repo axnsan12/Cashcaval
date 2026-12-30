@@ -41,8 +41,9 @@ import 'package:provider/provider.dart';
 // (EA-27).
 
 // Returns the words for why the engine paired a bank row and an entry: "Same amount · 1 day apart ·
-// names partly agree". `money` formats the amount difference; `separator` joins the parts. With `estimate`, what an
-// entry in another currency paid and whether it is an expense, the difference is one from its estimate.
+// names partly agree". `money` formats the amount difference, or the net of the entry that the bank's amount is; `separator`
+// joins the parts. With `estimate`, what an entry in another currency paid and whether it is an expense, the difference is
+// one from its estimate.
 String matchReasonWords(
   MatchReason reason, {
   required String Function(double amount) money,
@@ -54,7 +55,9 @@ String matchReasonWords(
   double? difference = reason.amountDifference;
   List<String> parts = [
     if (difference != null && estimate != null) estimate.$1,
-    difference == null
+    reason.net != null
+        ? "links-net".tr(args: [money(reason.net!)])
+        : difference == null
         ? "review-reason-same-amount".tr()
         : (estimate == null
                 ? "review-reason-amount-differs"
