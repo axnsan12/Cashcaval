@@ -20,6 +20,7 @@ import 'package:budget/struct/external/slateHints.dart';
 import 'package:budget/struct/external/slateKeys.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/balanceCheckCard.dart' show balanceDayText, openBalanceCheckPage;
+import 'package:budget/widgets/balanceNumbersCard.dart' show AccountColorDot;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
@@ -155,8 +156,11 @@ void main() {
       // What the app shows, less the limit: −1,297.21, while Cashcaval has −1,284.71.
       await enterAmount(tester, "3702.79");
       expect(inKey("slate-effects", "1,297.21"), findsWidgets);
+      expect(inKey("slate-effect-correction", "Balance Correction"), findsOneWidget);
       expect(inKey("slate-effect-correction", "12.50"), findsOneWidget);
       expect(inKey("slate-effect-account", "1,284.71"), findsOneWidget);
+      expect(find.descendant(of: byKey("slate-effect-account"), matching: find.byType(AccountColorDot)),
+          findsOneWidget);
       expect(inKey("slate-effect-left", "Left alone • 2 to review • 1 balance doesn't match"),
           findsOneWidget);
       expect(byKey("slate-effect-checked"), findsNothing);
@@ -204,7 +208,13 @@ void main() {
       await tapKey(tester, "slate-delete");
       expect(find.text("Its balance stays in the list"), findsOneWidget);
       expect(inKey("slate-delete-correction", "Correction of "), findsOneWidget);
-      expect(inKey("slate-delete-account", "1,284.71"), findsOneWidget);
+      expect(
+        find.descendant(
+            of: byKey("slate-delete-account"), matching: find.textContaining("1,284.71", findRichText: true)),
+        findsOneWidget,
+      );
+      expect(find.descendant(of: byKey("slate-delete-account"), matching: find.byType(AccountColorDot)),
+          findsOneWidget);
       // An icon is centred on its text, however many lines that has.
       for (Element fact in find.byType(ExternalFact).evaluate()) {
         Finder within(Type type) => find.descendant(of: find.byWidget(fact.widget), matching: find.byType(type));
@@ -466,7 +476,7 @@ void main() {
       await openList(tester, textScale: scale);
       expect(inKey("external-balance-" + slate, "Differs by 2.00"), findsOneWidget);
       await tapKey(tester, "external-balance-" + slate);
-      expect(inKey("slate-effect-correction", "–"), findsOneWidget);
+      expect(byKey("slate-effect-correction"), findsNothing);
       expect(inKey("slate-difference", "2.00"), findsOneWidget);
       expect(tester.takeException(), isNull);
       // Save changes nothing while the form is as it was.
@@ -538,7 +548,7 @@ void main() {
     await tapKey(tester, "external-balance-" + slate);
     expect(inKey("slate-corrected", "1,284.71"), findsOneWidget);
     expect(inKey("slate-as-in-cashcaval", "1,284.71"), findsOneWidget);
-    expect(inKey("slate-effect-correction", "–"), findsOneWidget);
+    expect(byKey("slate-effect-correction"), findsNothing);
     await tapKey(tester, "slate-save");
     expect((await run(tester, () => db.externalAccountsDao.getBalance(slate)))!.amount, -1284.71);
     // The box leads to the correction that is there.
@@ -613,7 +623,7 @@ void main() {
     expect(inKey("slate-corrected", "1,290.00"), findsOneWidget);
     expect(inKey("slate-effect-correction", "5.29"), findsOneWidget);
     await tapKey(tester, "slate-as-in-cashcaval");
-    expect(inKey("slate-effect-correction", "–"), findsOneWidget);
+    expect(byKey("slate-effect-correction"), findsNothing);
     expect(inKey("slate-effect-account", "1,284.71"), findsOneWidget);
     await tapKey(tester, "slate-save");
     expect(await correctionOf(tester, slate), isNull);

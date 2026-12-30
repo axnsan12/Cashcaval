@@ -1653,7 +1653,8 @@ All of the entry points open the same sheet. For now, the default, it asks for t
 an earlier day it offers "2,145.30 as in Cashcaval" or another amount (EA-61), like the link sheet does. From a
 line, it takes over the line's balance. Before saving it says what follows:
 
-- "Correction in Card −12.50" and "Card −1,272.10 → −1,284.60";
+- "Balance Correction −12.50", only when there is one, and "Card −1,272.10 → −1,284.60", with the account's color
+  circle, only when the account's balance changes;
 - "Left alone • 2 to review • 1 balance doesn't match";
 - "Back in the review • 3 to review", when a start without a balance goes that was dated later;
 - "Checked from here • 3 balances • 4 transactions • 1 balance doesn't match", in orange while a balance after it

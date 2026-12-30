@@ -8,6 +8,7 @@ import 'package:budget/struct/external/statementFiles.dart' show statementExtens
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/external/reviewStore.dart';
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/balanceCheckCard.dart';
 import 'package:budget/widgets/balanceNumbersCard.dart' show LinkedAccountName;
 import 'package:budget/widgets/button.dart';
@@ -204,7 +205,7 @@ class ExternalFact extends StatelessWidget {
         children: [
           Icon(icon, size: MediaQuery.textScalerOf(context).scale(20), color: color),
           SizedBox(width: 10),
-          Expanded(child: TextFont(text: text, fontSize: 15, maxLines: 6)),
+          Expanded(child: AccountText(text: text, fontSize: 15, maxLines: 6)),
         ],
       ),
     );

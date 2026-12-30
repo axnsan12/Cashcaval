@@ -28,9 +28,12 @@ const Duration balanceFreshFor = Duration(days: 1);
 
 // The circle in the color of a Cashcaval account.
 class AccountColorDot extends StatelessWidget {
-  const AccountColorDot({required this.wallet, this.size = 14, super.key});
+  AccountColorDot({required TransactionWallet? wallet, this.size = 14, super.key}) : colour = wallet?.colour;
 
-  final TransactionWallet? wallet;
+  const AccountColorDot.of({required this.colour, this.size = 14, super.key});
+
+  // Null for the accent color.
+  final String? colour;
   final double size;
 
   @override
@@ -41,7 +44,7 @@ class AccountColorDot extends StatelessWidget {
       height: scaled,
       decoration: BoxDecoration(
         color: HexColor(
-          wallet?.colour,
+          colour,
           defaultColor: Theme.of(context).colorScheme.primary,
         ),
         shape: BoxShape.circle,

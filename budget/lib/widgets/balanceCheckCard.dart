@@ -28,6 +28,7 @@ import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/struct/external/reviewQueue.dart' show ReviewSegment;
 import 'package:budget/struct/external/slateActions.dart' show correctToSlate;
 import 'package:budget/widgets/aiFeatureGate.dart';
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/balanceNumbersCard.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
@@ -259,7 +260,7 @@ class BalanceValueRow extends StatelessWidget {
       padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
       child: ExternalAmountRow(
         trailingShare: valueShare,
-        leading: TextFont(
+        leading: AccountText(
           text: label,
           fontSize: fontSize,
           maxLines: 4,

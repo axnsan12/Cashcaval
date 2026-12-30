@@ -1,3 +1,4 @@
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
@@ -156,10 +157,6 @@ String slateWhenText(BalanceRowInput slate) => slate.endOfItsDay || slate.startO
 
 String externalDayAndTime(DateTime time) => balanceDayText(time) + ", " + getWordedTime(null, time);
 
-// The name of the Cashcaval account that an external account mirrors.
-Future<String> _walletName(ExternalAccount account) async =>
-    (await database.getWalletInstanceOrNull(account.walletFk))?.name ?? "";
-
 // Where the balance of a clean slate comes from. `corrected` is one of Cashcaval's own that the user corrected since.
 enum SlateBalance { typed, cashcaval, corrected, line, none }
 
@@ -198,7 +195,8 @@ class _CleanSlateSheetState extends State<CleanSlateSheet> {
   // Whether the user changed the form since it showed the stored clean slate.
   bool edited = false;
   late final TextEditingController amount;
-  late final Future<String> wallet = _walletName(account);
+  // The Cashcaval account.
+  late final Future<TransactionWallet?> wallet = database.getWalletInstanceOrNull(account.walletFk);
 
   BalanceCheckData get data => widget.data;
   ExternalAccount get account => data.account;
@@ -474,15 +472,14 @@ class _CleanSlateSheetState extends State<CleanSlateSheet> {
           ],
           if (row != null) ...[
             SizedBox(height: 12),
-            FutureBuilder<String>(
+            FutureBuilder<TransactionWallet?>(
               future: wallet,
-              initialData:
-                  Provider.of<AllWallets>(context, listen: false).indexedByPk[account.walletFk]?.name,
-              builder: (context, name) => SlateEffects(
+              initialData: Provider.of<AllWallets>(context, listen: false).indexedByPk[account.walletFk],
+              builder: (context, wallet) => SlateEffects(
                 data: data,
                 slate: row,
                 editing: widget.editing?.key,
-                wallet: name.data ?? "",
+                wallet: wallet.data,
                 stored: editing && !changed(row),
                 // With another day or amount in the form, the box tells of a correction that isn't there yet.
                 onTap: widget.correction == null || changed(row)
@@ -639,7 +636,8 @@ class SlateChoice extends StatelessWidget {
 }
 
 // What a clean slate does, before it is saved: its balance when the typed value isn't it, the balance
-// correction with the account's balance before and after, what it leaves alone, and what is checked from it on.
+// correction with the account's balance before and after, what it leaves alone, and what is checked from it on. Takes no
+// space when none of it applies.
 class SlateEffects extends StatelessWidget {
   const SlateEffects({
     required this.data,
@@ -654,8 +652,8 @@ class SlateEffects extends StatelessWidget {
   final BalanceCheckData data;
   final BalanceRowInput slate;
   final String? editing;
-  // The name of the Cashcaval account.
-  final String wallet;
+  // The Cashcaval account.
+  final TransactionWallet? wallet;
   // Whether `slate` is the clean slate as it is stored.
   final bool stored;
   // Opens the stored balance correction.
@@ -669,60 +667,58 @@ class SlateEffects extends StatelessWidget {
     double balance = data.input.shown.balanceOf(slate);
     bool applies = outcome.slate?.row.key == slate.key;
     String money(double value) => balanceMoney(context, account, value);
-    Widget effects = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (!slate.startOnly) ...[
-          if (balance != slate.amount)
-            BalanceValueRow(label: "balance-line".tr(), value: money(balance)),
+    List<Widget> lines = [
+      if (!slate.startOnly) ...[
+        if (balance != slate.amount)
+          BalanceValueRow(label: "balance-line".tr(), value: money(balance)),
+        if (outcome.correction != 0)
           BalanceValueRow(
             key: const ValueKey("slate-effect-correction"),
-            label: "slate-correction-in".tr(args: [wallet]),
-            value: outcome.correction == 0
-                ? "–"
-                : externalAmountText(context, outcome.correction, account: account),
-            bold: outcome.correction != 0,
+            label: "balance-correction".tr().capitalizeFirstofEach,
+            value: externalAmountText(context, outcome.correction, account: account),
+            bold: true,
           ),
-          if (data.reconciler.minorOf(outcome.accountAfter - outcome.accountBefore) != 0)
-            BalanceValueRow(
-              key: const ValueKey("slate-effect-account"),
-              label: wallet,
-              valueShare: 0.7,
-              value: money(outcome.accountBefore) + " → " + money(outcome.accountAfter),
-            ),
-        ],
-        if (!applies && outcome.slate != null)
-          ExternalFact(
-            key: const ValueKey("slate-effect-newer"),
-            icon: externalIcon(Icons.flag_outlined, Icons.flag_rounded),
-            color: externalSecondaryText(context),
-            text: "slate-stays-in-use".tr(args: [balanceDayText(outcome.slate!.time)]),
-          )
-        else ...[
-          if (!outcome.leftAlone.isEmpty)
-            _workFact(context, "slate-effect-left", "slate-left-alone", outcome.leftAlone),
-          if (!outcome.back.isEmpty)
-            _workFact(context, "slate-effect-back", "slate-comes-back", outcome.back),
-        ],
-        if (applies && (outcome.checkedRows > 0 || outcome.checkedBalances > 0))
-          ExternalFact(
-            key: const ValueKey("slate-effect-checked"),
-            icon: externalIcon(Icons.fact_check_outlined, Icons.fact_check_rounded),
-            color: outcome.checkedDiffering > 0
-                ? getColor(context, "warningOrange")
-                : slateBlue(context),
-            text: [
-              "slate-checked".tr(),
-              if (outcome.checkedBalances > 0)
-                externalCount("slate-balances", outcome.checkedBalances),
-              if (outcome.checkedRows > 0)
-                externalCount("balance-line-transactions", outcome.checkedRows),
-              if (outcome.checkedDiffering > 0)
-                externalCount("balance-lines-off", outcome.checkedDiffering),
-            ].join(" • "),
+        if (data.reconciler.minorOf(outcome.accountAfter - outcome.accountBefore) != 0)
+          BalanceValueRow(
+            key: const ValueKey("slate-effect-account"),
+            label: accountName(wallet),
+            valueShare: 0.7,
+            value: money(outcome.accountBefore) + " → " + money(outcome.accountAfter),
           ),
       ],
-    );
+      if (!applies && outcome.slate != null)
+        ExternalFact(
+          key: const ValueKey("slate-effect-newer"),
+          icon: externalIcon(Icons.flag_outlined, Icons.flag_rounded),
+          color: externalSecondaryText(context),
+          text: "slate-stays-in-use".tr(args: [balanceDayText(outcome.slate!.time)]),
+        )
+      else ...[
+        if (!outcome.leftAlone.isEmpty)
+          _workFact(context, "slate-effect-left", "slate-left-alone", outcome.leftAlone),
+        if (!outcome.back.isEmpty)
+          _workFact(context, "slate-effect-back", "slate-comes-back", outcome.back),
+      ],
+      if (applies && (outcome.checkedRows > 0 || outcome.checkedBalances > 0))
+        ExternalFact(
+          key: const ValueKey("slate-effect-checked"),
+          icon: externalIcon(Icons.fact_check_outlined, Icons.fact_check_rounded),
+          color: outcome.checkedDiffering > 0
+              ? getColor(context, "warningOrange")
+              : slateBlue(context),
+          text: [
+            "slate-checked".tr(),
+            if (outcome.checkedBalances > 0)
+              externalCount("slate-balances", outcome.checkedBalances),
+            if (outcome.checkedRows > 0)
+              externalCount("balance-line-transactions", outcome.checkedRows),
+            if (outcome.checkedDiffering > 0)
+              externalCount("balance-lines-off", outcome.checkedDiffering),
+          ].join(" • "),
+        ),
+    ];
+    if (lines.isEmpty) return const SizedBox.shrink();
+    Widget effects = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: lines);
     return ExternalCardFill(
       key: const ValueKey("slate-effects"),
       onTap: onTap,
@@ -755,9 +751,9 @@ Widget _workFact(BuildContext context, String key, String label, SlateWork work)
       ].join(" • "),
     );
 
-// "Card 930.00 → 950.00": how the Cashcaval account changes with a clean slate.
+// "● Card 930.00 → 950.00", for an `AccountText`: how the Cashcaval account changes with a clean slate.
 String slateAccountText(BuildContext context, ExternalAccount account, SlateOutcome outcome) => [
-      Provider.of<AllWallets>(context, listen: false).indexedByPk[account.walletFk]?.name ?? "",
+      accountName(Provider.of<AllWallets>(context, listen: false).indexedByPk[account.walletFk]),
       balanceMoney(context, account, outcome.accountBefore),
       "→",
       balanceMoney(context, account, outcome.accountAfter),
