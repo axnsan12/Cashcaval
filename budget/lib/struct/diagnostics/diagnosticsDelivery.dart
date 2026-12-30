@@ -69,11 +69,12 @@ abstract class DiagnosticsDelivery {
     required String body,
   });
 
-  // Saves the file for the user: the Downloads folder on Android and desktop, or on Android a folder that the
-  // user picks when that one can't be written, a download in the browser, or the share sheet on iOS.
+  // Saves the file for the user: to `folder` on Android, or to one that the user picks when it is null, to the
+  // Downloads folder on desktop, as a download in the browser, or through the share sheet on iOS.
   Future<DiagnosticsDeliveryResult> saveFile({
     required String fileName,
     required Uint8List bytes,
+    required UserFolder? folder,
   });
 }
 
@@ -125,6 +126,7 @@ class PlatformDiagnosticsDelivery extends DiagnosticsDelivery {
     DiagnosticsDeliveryResult saved = await saveFile(
       fileName: fileName,
       bytes: bytes,
+      folder: null,
     );
     if (!saved.ok) return saved;
     bool opened = false;
@@ -143,6 +145,7 @@ class PlatformDiagnosticsDelivery extends DiagnosticsDelivery {
   Future<DiagnosticsDeliveryResult> saveFile({
     required String fileName,
     required Uint8List bytes,
+    required UserFolder? folder,
   }) async {
     try {
       if (kIsWeb) {
@@ -168,11 +171,10 @@ class PlatformDiagnosticsDelivery extends DiagnosticsDelivery {
             : const DiagnosticsDeliveryResult(error: "share");
       }
       if (savesToFolder) {
-        UserFolder? folder =
-            await userFolders.canWriteToDownloads() ? UserFolder.downloads : await userFolders.pick();
-        if (folder == null) return const DiagnosticsDeliveryResult.cancelled();
+        UserFolder? target = folder ?? await userFolders.pick();
+        if (target == null) return const DiagnosticsDeliveryResult.cancelled();
         return DiagnosticsDeliveryResult(
-          savedTo: await userFolders.write(folder, fileName: fileName, bytes: bytes),
+          savedTo: await userFolders.write(target, fileName: fileName, bytes: bytes),
         );
       }
       Directory downloads = await getDownloadsDirectory() ?? await getApplicationDocumentsDirectory();

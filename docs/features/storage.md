@@ -662,8 +662,9 @@ change to a row.
 - When the file is nowhere, the message names the provider of the row, or says that the file was never uploaded.
 - When another file is in its place, or the user changed the file there, it never opens and never goes to another storage.
   The message says that the file isn't the one that was saved (ST-17).
-- An image opens in the app, any other file in the app that Android has for it. The web app downloads it. A file that is
-  open already doesn't open again, because Android can hand over a link twice.
+- An image opens in the app, any other file in the app that Android has for it. Without such an app, Cashcaval says so and
+  asks where to save the file. The web app downloads it. A file that is open already doesn't open again, because Android
+  can hand over a link twice.
 - Copies take at most 200 MB on a phone and 50 MB in a browser. The ones that nobody opened for the longest time go first.
 
 **Files in Google Drive from before.**

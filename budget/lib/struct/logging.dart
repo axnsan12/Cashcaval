@@ -4,6 +4,7 @@ import 'package:budget/struct/languageMap.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/exportCSV.dart';
+import 'package:budget/widgets/folderField.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/settingsContainers.dart';
@@ -84,16 +85,23 @@ captureLogs(Function body) {
   );
 }
 
-/// Writes the logs to a text file through the app's save path.
-Future<bool> saveLogs(BuildContext boxContext) {
-  String time = cleanFileNameString(DateTime.now().toString());
-  return saveFile(
-    boxContext: boxContext,
-    dataStore: null,
-    dataString: logService.exportLogs(),
-    fileName: "cashcaval-logs-" + time + ".txt",
-    successMessage: "logs-saved-success".tr(),
-    errorMessage: "error-saving".tr(),
+/// Writes the logs to a text file in the folder that the user chooses.
+Future<void> saveLogs(BuildContext boxContext) {
+  String fileName = "cashcaval-logs-" +
+      cleanFileNameString(DateTime.now().toString()) +
+      ".txt";
+  return askToSaveFile(
+    boxContext,
+    fileName: fileName,
+    onSave: (folder) => saveFile(
+      boxContext: boxContext,
+      dataStore: null,
+      dataString: logService.exportLogs(),
+      fileName: fileName,
+      successMessage: "logs-saved-success".tr(),
+      errorMessage: "error-saving".tr(),
+      folder: folder,
+    ),
   );
 }
 

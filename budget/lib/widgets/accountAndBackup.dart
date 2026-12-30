@@ -19,6 +19,8 @@ import 'package:budget/widgets/importDB.dart';
 import 'package:budget/widgets/moreIcons.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/navigationSidebar.dart';
+import 'package:budget/struct/userFolders.dart';
+import 'package:budget/widgets/folderField.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/openSnackbar.dart';
@@ -1778,9 +1780,33 @@ class LoadingShimmerDriveFiles extends StatelessWidget {
   }
 }
 
-Future<bool> saveCloudBackupToDevice({
+Future<void> saveCloudBackupToDevice({
   required BuildContext boxContext,
   required CloudBackup backup,
+}) {
+  String fileName = "cashcaval-" +
+      (backup.name +
+              cleanFileNameString(
+                  (backup.createdAt ?? DateTime.now()).toString()))
+          .replaceAll(".sqlite", "") +
+      ".sql";
+  return askToSaveFile(
+    boxContext,
+    fileName: fileName,
+    onSave: (folder) => _downloadCloudBackup(
+      boxContext: boxContext,
+      backup: backup,
+      fileName: fileName,
+      folder: folder,
+    ),
+  );
+}
+
+Future<void> _downloadCloudBackup({
+  required BuildContext boxContext,
+  required CloudBackup backup,
+  required String fileName,
+  required UserFolder? folder,
 }) async {
   Uint8List content;
   try {
@@ -1793,22 +1819,16 @@ Future<bool> saveCloudBackupToDevice({
           ? Icons.error_outlined
           : Icons.error_rounded,
     ));
-    return false;
+    return;
   }
-  String fileName = "cashcaval-" +
-      (backup.name +
-              cleanFileNameString(
-                  (backup.createdAt ?? DateTime.now()).toString()))
-          .replaceAll(".sqlite", "") +
-      ".sql";
-
-  return await saveFile(
+  await saveFile(
     boxContext: boxContext,
     dataStore: content,
     dataString: null,
     fileName: fileName,
     successMessage: "backup-downloaded-success".tr(),
     errorMessage: "error-downloading".tr(),
+    folder: folder,
   );
 }
 

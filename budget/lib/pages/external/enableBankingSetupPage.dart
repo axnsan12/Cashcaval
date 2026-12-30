@@ -136,6 +136,7 @@ class _EnableBankingSetupPageState extends State<EnableBankingSetupPage> {
       fileName: "cashcaval-enablebanking-certificate.pem",
       successMessage: "eb-setup-certificate-ready",
       errorMessage: "eb-setup-certificate-failed",
+      folder: null,
       shareFile: true,
     );
   }

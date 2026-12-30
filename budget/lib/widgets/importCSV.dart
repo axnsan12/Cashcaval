@@ -19,6 +19,7 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/exportCSV.dart';
+import 'package:budget/widgets/folderField.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/importCSVDateFormat.dart';
 import 'package:budget/widgets/openSnackbar.dart';
@@ -775,40 +776,29 @@ getGoogleSheetTemplate(BuildContext context) {
   );
 }
 
-Future saveSampleCSV({required BuildContext boxContext}) async {
-  await openLoadingPopupTryCatch(() async {
-    List<List<dynamic>> csvData = [];
-    csvData.add([
-      "Date",
-      "Amount",
-      "Category",
-      "Title",
-      "Note",
-      "Account",
-    ]); // Add first row headers
-    csvData.add([
+// Saves a small file with the columns that an import reads, in the folder that the user chooses.
+Future<void> saveSampleCSV({required BuildContext boxContext}) {
+  String csv = Csv().encode([
+    ["Date", "Amount", "Category", "Title", "Note", "Account"],
+    [
       DateTime.now(),
       "-50",
       "Groceries",
       "Fruits and Vegetables",
       "Paid with cash",
       "",
-    ]);
-    csvData.add([
-      DateTime.now(),
-      "250",
-      "Bills & Fees",
-      "Monthly Income",
-      "",
-      "",
-    ]);
-    String csv = Csv().encode(csvData);
-    String fileName = "cashcaval-import-template" +
-        DateTime.now().millisecondsSinceEpoch.toString() +
-        ".csv";
-    return saveCSV(boxContext: boxContext, csv: csv, fileName: fileName);
-  });
-  return;
+    ],
+    [DateTime.now(), "250", "Bills & Fees", "Monthly Income", "", ""],
+  ]);
+  String fileName = "cashcaval-import-template" +
+      DateTime.now().millisecondsSinceEpoch.toString() +
+      ".csv";
+  return askToSaveFile(
+    boxContext,
+    fileName: fileName,
+    onSave: (folder) => saveCSV(
+        boxContext: boxContext, csv: csv, fileName: fileName, folder: folder),
+  );
 }
 
 class ImportingEntriesPopup extends StatefulWidget {

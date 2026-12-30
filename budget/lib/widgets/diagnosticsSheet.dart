@@ -7,7 +7,9 @@ import 'package:budget/struct/diagnostics/diagnosticsBundle.dart';
 import 'package:budget/struct/diagnostics/diagnosticsDelivery.dart';
 import 'package:budget/struct/diagnostics/diagnosticsKey.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/userFolders.dart';
 import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/folderField.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -93,6 +95,14 @@ class _SendToDevelopersSheetState extends State<SendToDevelopersSheet> {
   _Delivery? delivery;
   bool working = false;
   DiagnosticsDeliveryResult? result;
+  // Where both files that the user can save go.
+  final FolderChoice folder = FolderChoice();
+
+  @override
+  void dispose() {
+    folder.dispose();
+    super.dispose();
+  }
 
   Color get secondary => getColor(context, "black").withValues(alpha: 0.7);
 
@@ -123,10 +133,12 @@ class _SendToDevelopersSheetState extends State<SendToDevelopersSheet> {
         _Delivery.encryptedFile => diagnosticsDelivery.saveFile(
             fileName: bundle.encryptedFileName,
             bytes: await encrypted(),
+            folder: folder.value,
           ),
         _Delivery.plainFile => diagnosticsDelivery.saveFile(
             fileName: bundle.plainFileName,
             bytes: bundle.toZip(),
+            folder: folder.value,
           ),
       };
     } catch (e) {
@@ -221,6 +233,7 @@ class _SendToDevelopersSheetState extends State<SendToDevelopersSheet> {
           ),
         ),
         const SizedBox(height: 10),
+        FolderField(choice: folder, padding: const EdgeInsetsDirectional.only(bottom: 10)),
         // For a look at the files, so it stands with them and not with the buttons that are for the developers.
         Center(
           child: LowKeyButton(
@@ -374,7 +387,10 @@ class _SendToDevelopersSheetState extends State<SendToDevelopersSheet> {
     };
     String message;
     if (!delivered.ok) {
-      message = "diagnostics-failed".tr();
+      UserFolder? folder = this.folder.value;
+      message = delivery == _Delivery.mail || folder == null
+          ? "diagnostics-failed".tr()
+          : FolderNotWritable(folder.name).toString();
     } else if (delivered.mailOpened && delivered.attached) {
       message = "diagnostics-mail-opened-attached".tr();
     } else if (delivered.mailOpened) {

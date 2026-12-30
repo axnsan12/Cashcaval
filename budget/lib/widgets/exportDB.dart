@@ -12,7 +12,7 @@ import 'dart:async';
 Future saveDBFileToDevice({
   required BuildContext boxContext,
   required String fileName,
-  UserFolder? folder,
+  required UserFolder? folder,
 }) async {
   try {
     await backupSettings();

@@ -12,6 +12,7 @@ import 'package:budget/struct/storage/errorForLog.dart';
 import 'package:budget/struct/storage/storageErrorText.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
 import 'package:budget/struct/storage/storageConnection.dart';
+import 'package:budget/widgets/folderField.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -220,12 +221,18 @@ Future<void> openInOtherApp(BuildContext context, Uint8List bytes, NamedFileName
     }
   }
   if (!context.mounted) return;
-  await saveFile(
-    boxContext: context,
-    dataStore: bytes,
-    dataString: null,
+  await askToSaveFile(
+    context,
     fileName: file.name,
-    successMessage: "file-saved".tr(),
-    errorMessage: "error-saving".tr(),
+    child: TextFont(text: "no-app-opens-file".tr(), fontSize: 15, maxLines: 5),
+    onSave: (folder) => saveFile(
+      boxContext: context,
+      dataStore: bytes,
+      dataString: null,
+      fileName: file.name,
+      successMessage: "file-saved".tr(),
+      errorMessage: "error-saving".tr(),
+      folder: folder,
+    ),
   );
 }

@@ -21,6 +21,7 @@ import 'package:budget/struct/receiptScanRecord.dart';
 import 'package:budget/struct/receiptSum.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/userFolders.dart';
 import 'package:budget/widgets/compositeItemSheet.dart';
 import 'package:budget/widgets/diagnosticsSheet.dart';
 import 'package:budget/widgets/receiptScanFlow.dart';
@@ -117,7 +118,8 @@ class _Delivery extends DiagnosticsDelivery {
   }
 
   @override
-  Future<DiagnosticsDeliveryResult> saveFile({required String fileName, required Uint8List bytes}) async {
+  Future<DiagnosticsDeliveryResult> saveFile(
+      {required String fileName, required Uint8List bytes, required UserFolder? folder}) async {
     sent.add(bytes);
     return DiagnosticsDeliveryResult(savedTo: fileName);
   }

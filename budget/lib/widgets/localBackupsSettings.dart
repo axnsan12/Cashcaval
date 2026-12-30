@@ -3,6 +3,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/struct/localBackups.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/folderField.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
@@ -170,16 +171,19 @@ class _LocalBackupsPopupState extends State<LocalBackupsPopup> {
                       icon: Icon(appStateSettings["outlinedIcons"]
                           ? Icons.download_outlined
                           : Icons.download_rounded),
-                      onPressed: () async {
-                        await saveFile(
+                      onPressed: () => askToSaveFile(
+                        boxContext,
+                        fileName: backup.fileName,
+                        onSave: (folder) async => saveFile(
                           boxContext: boxContext,
                           dataStore: await backup.file.readAsBytes(),
                           dataString: null,
                           fileName: backup.fileName,
                           successMessage: "backup-downloaded-success".tr(),
                           errorMessage: "error-saving".tr(),
-                        );
-                      },
+                          folder: folder,
+                        ),
+                      ),
                     ),
                     IconButton(
                       tooltip: "delete".tr(),

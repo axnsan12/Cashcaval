@@ -11,6 +11,7 @@ import 'package:budget/struct/diagnostics/diagnosticsEnvelope.dart';
 import 'package:budget/struct/external/notificationDiagnosticsBundle.dart';
 import 'package:budget/struct/external/notificationFailures.dart';
 import 'package:budget/struct/external/notificationSource.dart';
+import 'package:budget/struct/userFolders.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -42,10 +43,11 @@ class _Delivery extends DiagnosticsDelivery {
     required Uint8List bytes,
     required String subject,
     required String body,
-  }) => saveFile(fileName: fileName, bytes: bytes);
+  }) => saveFile(fileName: fileName, bytes: bytes, folder: null);
 
   @override
-  Future<DiagnosticsDeliveryResult> saveFile({required String fileName, required Uint8List bytes}) async {
+  Future<DiagnosticsDeliveryResult> saveFile(
+      {required String fileName, required Uint8List bytes, required UserFolder? folder}) async {
     this.fileName = fileName;
     this.bytes = bytes;
     return DiagnosticsDeliveryResult(savedTo: "/Downloads/$fileName");

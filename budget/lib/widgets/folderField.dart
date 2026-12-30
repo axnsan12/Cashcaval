@@ -143,3 +143,25 @@ Future<void> openSaveSheet(
   );
   if (confirmed == true) await openLoadingPopupTryCatch(() => onSave(choice.value));
 }
+
+// Asks where to save a file that a single tap saves, such as a backup to download. `child` stands under its name. Saves it
+// at once where files go to no folder.
+Future<void> askToSaveFile(
+  BuildContext context, {
+  required String fileName,
+  Widget? child,
+  required Future<void> Function(UserFolder? folder) onSave,
+}) async {
+  if (!savesToFolder) {
+    await openLoadingPopupTryCatch(() => onSave(null));
+    return;
+  }
+  await openSaveSheet(
+    context,
+    title: "save-file".tr(),
+    subtitle: fileName,
+    child: child,
+    saveLabel: "save".tr(),
+    onSave: onSave,
+  );
+}

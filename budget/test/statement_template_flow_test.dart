@@ -11,6 +11,7 @@ import 'package:budget/struct/external/statementTemplateSession.dart'
     show statementTemplateFromAnswer;
 import 'package:budget/struct/ai/geminiClient.dart';
 import 'package:budget/struct/ai/aiSettings.dart';
+import 'package:budget/struct/userFolders.dart';
 import 'package:budget/widgets/navigationFramework.dart' show navigatorKey;
 import 'package:budget/struct/recognizedLanguages.dart';
 import 'package:budget/struct/secureSecrets.dart';
@@ -49,6 +50,7 @@ class FakeDelivery extends DiagnosticsDelivery {
   Future<DiagnosticsDeliveryResult> saveFile({
     required String fileName,
     required Uint8List bytes,
+    required UserFolder? folder,
   }) async {
     saved.add((fileName, bytes));
     return const DiagnosticsDeliveryResult(

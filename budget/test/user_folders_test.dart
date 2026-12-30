@@ -10,7 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fakes/fake_user_folders.dart';
 
-// What the app says to UserFolders.kt when it saves a file, and what a diagnostics file does without a Downloads folder.
+// What the app says to UserFolders.kt when it saves a file, and where a diagnostics file goes.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   EasyLocalization.logger.enableBuildModes = [];
@@ -117,28 +117,26 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     });
 
-    Future<DiagnosticsDeliveryResult> save() =>
-        const PlatformDiagnosticsDelivery().saveFile(fileName: "report.ccdg", bytes: bytes);
+    Future<DiagnosticsDeliveryResult> save(UserFolder? folder) =>
+        const PlatformDiagnosticsDelivery().saveFile(fileName: "report.ccdg", bytes: bytes, folder: folder);
 
-    test('goes to Downloads without a question', () async {
-      DiagnosticsDeliveryResult result = await save();
+    test('goes to the chosen folder without a question', () async {
+      DiagnosticsDeliveryResult result = await save(FakeUserFolders.folder("Documents"));
       expect(folders.asked, 0);
-      expect(result.savedTo, "downloads-folder/report.ccdg");
+      expect(result.ok, isTrue);
+      expect(result.savedTo, "Documents/report.ccdg");
       expect(folders.files[result.savedTo], bytes);
     });
 
-    test('goes to the folder that the user picks when Downloads is out of reach', () async {
-      folders
-        ..hasDownloads = false
-        ..picks.add(FakeUserFolders.folder("Documents"));
-      DiagnosticsDeliveryResult result = await save();
-      expect(result.ok, isTrue);
+    test('goes to the folder that the user picks when none was chosen', () async {
+      folders.picks.add(FakeUserFolders.folder("Documents"));
+      DiagnosticsDeliveryResult result = await save(null);
+      expect(folders.asked, 1);
       expect(result.savedTo, "Documents/report.ccdg");
     });
 
     test('is not saved when the user closes the picker, without an error', () async {
-      folders.hasDownloads = false;
-      DiagnosticsDeliveryResult result = await save();
+      DiagnosticsDeliveryResult result = await save(null);
       expect(folders.asked, 1);
       expect(result.cancelled, isTrue);
       expect(result.error, isNull);
@@ -147,7 +145,7 @@ void main() {
 
     test('that cannot be written is an error', () async {
       folders.broken.add(UserFolder.downloads.name);
-      DiagnosticsDeliveryResult result = await save();
+      DiagnosticsDeliveryResult result = await save(UserFolder.downloads);
       expect(result.cancelled, isFalse);
       expect(result.error, isNotNull);
     });

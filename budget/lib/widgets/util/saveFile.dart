@@ -12,7 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:universal_html/html.dart' show AnchorElement;
 
-// On Android -> Save the file to `folder`, by default Downloads -> Save it to a folder that the user picks -> Share file
+// On Android -> Save the file to `folder`, or to one that the user picks when it is null or can't be written -> Share file
 // On Web -> Download file via web
 // On iOS -> Share file
 
@@ -25,7 +25,8 @@ Future<bool> saveFile({
   required String fileName,
   required String successMessage,
   required String errorMessage,
-  UserFolder? folder,
+  // Null when the user has picked none, and where files go to no folder.
+  required UserFolder? folder,
   bool shareFile = false,
 }) async {
   if (dataStore == null && dataString == null) {
@@ -164,21 +165,21 @@ Future<bool> saveFile({
       fileName: fileName,
       successMessage: successMessage,
       errorMessage: errorMessage,
+      folder: null,
       shareFile: true,
     );
   }
 }
 
-// Writes the file and returns where it is. The user picks another folder when the file can't be written to this one.
-// Returns null when they pick none.
+// Writes the file and returns where it is. Without a folder, and when the file can't be written to it, the user picks
+// another one. Returns null when they pick none.
 Future<String?> _writeToFolder(
   UserFolder? folder, {
   required String fileName,
   required List<int> bytes,
   required String errorTitle,
 }) async {
-  UserFolder? target = folder ??
-      (await userFolders.canWriteToDownloads() ? UserFolder.downloads : null);
+  UserFolder? target = folder;
   while (true) {
     String failed;
     try {

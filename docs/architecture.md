@@ -391,10 +391,13 @@ which `PixelCopy` doesn't see. It is off by default, and Cashcaval leaves it off
 
 ### Files saved for the user
 
-An export asks for its folder in the sheet that confirms it (`FolderField` in `lib/widgets/folderField.dart`). The field
-starts with Downloads each time, and a tap opens Android's own folder picker. Without a file permission, Android 10 and
-later let an app write to few folders by their path, and never to an SD card or a cloud folder. So
-`lib/struct/userFolders.dart` leaves the writing to `UserFolders.kt`:
+Every file that Cashcaval saves for the user asks for its folder first: exports, downloaded backups, the CSV template, logs,
+diagnostics files and attachments that no other app opens. The sheet that confirms it has a `FolderField`
+(`lib/widgets/folderField.dart`), which starts with Downloads each time. A tap opens Android's own folder picker. A file
+that a single tap saves gets such a sheet from `askToSaveFile`.
+
+Without a file permission, Android 10 and later let an app write to few folders by their path, and never to an SD card or a
+cloud folder. So `lib/struct/userFolders.dart` leaves the writing to `UserFolders.kt`:
 
 - **Downloads** is written through the media store. It finds the folder of the phone's current user, who may not be the
   owner. On Android 9 and older, Downloads needs a permission that Cashcaval doesn't ask for, so the field starts empty.

@@ -106,9 +106,10 @@ nowhere in it.
 - **Web, desktop and iOS:** the encrypted file is saved (a browser download, the downloads folder, or
   the share sheet on iOS), then a `mailto:` link starts an email. A link can't carry a file, so the
   sheet says where the file is and that the user attaches it.
-- **Save Encrypted File:** always offered, for any mail app or a later send. On Android it goes to Downloads,
-  or to a folder that the user picks where the app can't write there
-  ([architecture.md §6](architecture.md#files-saved-for-the-user)). Closing the picker leaves the sheet as it was.
+- **Save Encrypted File:** always offered, for any mail app or a later send. On Android the sheet has a field
+  for the folder of both files that it can save, which starts with Downloads
+  ([architecture.md §6](architecture.md#files-saved-for-the-user)). Closing the folder picker leaves the sheet as
+  it was. When the folder can't be written, the sheet names it, and Try Again leads back to the field.
 - **Save Unencrypted File:** always offered, saved in the same place under the same name, as a `.zip`.
 
 ## 4. Encryption
@@ -171,8 +172,8 @@ outside the output folder.
 - `test/diagnostics_sheet_test.dart`: the plain-statement warning, the confirmation that gates the
   buttons for the developers and not the unencrypted file, what the sheet says about sending on Android and on
   desktop, a bundle that never holds the password, and the sheet at 360 dp and text scale 1.5.
-- `test/user_folders_test.dart`: saving where Downloads can't be written, with a folder picked and with the
-  picker closed.
+- `test/user_folders_test.dart`: the folder that a file goes to, a closed picker, and a folder that can't be
+  written.
 - `test/receipt_diagnostics_test.dart`: the bundle of a receipt scan from the menu of the review, with
   failed tries and the user's changes, and of a scan that failed; what it leaves out, its size with three
   photos, and that nothing of it is stored.

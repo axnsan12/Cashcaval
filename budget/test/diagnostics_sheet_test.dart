@@ -8,6 +8,7 @@ import 'package:budget/struct/diagnostics/diagnosticsDelivery.dart';
 import 'package:budget/struct/diagnostics/diagnosticsEnvelope.dart';
 import 'package:budget/struct/external/statementDiagnostics.dart';
 import 'package:budget/struct/external/statementImport.dart';
+import 'package:budget/struct/userFolders.dart';
 import 'package:budget/widgets/diagnosticsSheet.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
@@ -17,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'diagnostics_envelope_test.dart' show testPrivateKey, testPublicKey;
 import 'fakes/fake_pdf_reader.dart';
+import 'fakes/fake_user_folders.dart';
 import 'ai_ui_test.dart' show phone;
 import 'helpers/app_harness.dart';
 import 'helpers/template_statement_fixtures.dart';
@@ -32,6 +34,9 @@ class _Delivery extends DiagnosticsDelivery {
   );
   // Whether the user closes the folder picker.
   bool pickerClosed = false;
+  // Whether the folder takes no file.
+  bool saveFails = false;
+  UserFolder? folder;
 
   @override
   Future<DiagnosticsDeliveryResult> sendByMail({
@@ -49,12 +54,15 @@ class _Delivery extends DiagnosticsDelivery {
   Future<DiagnosticsDeliveryResult> saveFile({
     required String fileName,
     required Uint8List bytes,
+    required UserFolder? folder,
   }) async {
     calls.add("save:$fileName");
     this.bytes = bytes;
+    this.folder = folder;
     if (pickerClosed) return const DiagnosticsDeliveryResult.cancelled();
+    if (saveFails) return const DiagnosticsDeliveryResult(error: "x");
     return DiagnosticsDeliveryResult(
-      savedTo: "C:/Users/test/Downloads/$fileName",
+      savedTo: "${folder?.name ?? "C:/Users/test/Downloads"}/$fileName",
     );
   }
 }
@@ -196,13 +204,18 @@ void main() {
   group('the confirmation sheet', () {
     late _Delivery delivery;
     late DiagnosticsBundle bundle;
+    late FakeUserFolders folders;
 
     setUp(() async {
       delivery = _Delivery();
       diagnosticsDelivery = delivery;
+      userFolders = folders = FakeUserFolders();
       bundle = await passwordProtectedBundle();
     });
-    tearDown(() => diagnosticsDelivery = const PlatformDiagnosticsDelivery());
+    tearDown(() {
+      diagnosticsDelivery = const PlatformDiagnosticsDelivery();
+      userFolders = const PlatformUserFolders();
+    });
 
     Future<Widget> sheet() async => SendToDevelopersSheet(
       bundle: bundle,
@@ -381,11 +394,61 @@ void main() {
       Archive zip = ZipDecoder().decodeBytes(delivery.bytes!);
       expect(zip.files.map((f) => f.name), bundle.files.map((f) => f.name));
       expect(zip.findFile("statement.pdf")!.readBytes(), bundle.files[1].bytes);
-      expect(find.textContaining("Saved to C:/Users/test/Downloads/${bundle.plainFileName}"), findsOneWidget);
+      expect(find.textContaining("Saved to Downloads/${bundle.plainFileName}"), findsOneWidget);
       expect(find.textContaining("Anyone who gets this file can read everything in it"), findsOneWidget);
       // Neither the address of the developers nor the word on who can open the encrypted file stands beside it.
       expect(find.textContaining("cashcaval@cvjd.me"), findsNothing);
       expect(find.textContaining("Only the developers can open"), findsNothing);
+    });
+
+    for (double textScale in [1.0, 1.3]) {
+      testWidgets('both files go to the folder that the user picks, at text scale $textScale', (tester) async {
+        phone(tester, height: 3000);
+        await pumpApp(tester, Scaffold(body: SingleChildScrollView(child: await sheet())), textScale: textScale);
+        expect(tester.takeException(), isNull);
+        Finder field = find.byKey(const ValueKey("folder-field"));
+        Finder plain = find.byKey(const ValueKey("diagnostics-save-plain-file"));
+        Finder encrypted = find.byKey(const ValueKey("diagnostics-save-file"));
+        expect(find.descendant(of: field, matching: find.text("Downloads")), findsOneWidget);
+        // The user reads where the files go before the buttons that save them.
+        expect(tester.getRect(field).bottom, lessThanOrEqualTo(tester.getRect(plain).top));
+        expect(tester.getRect(field).bottom, lessThan(tester.getRect(encrypted).top));
+
+        folders.picks.add(FakeUserFolders.folder("Documents"));
+        await tester.tap(field);
+        await settle(tester);
+        await tester.tap(find.byKey(const ValueKey("diagnostics-understood")));
+        await tester.pump(const Duration(milliseconds: 200));
+        delivery.pickerClosed = true;
+        for (Finder button in [plain, encrypted]) {
+          delivery.folder = null;
+          await tester.tap(button);
+          await settleIo(tester, until: () async => delivery.folder != null);
+          expect(delivery.folder?.name, "Documents");
+        }
+      });
+    }
+
+    testWidgets('a folder that takes no file is named, and another try goes to another folder', (tester) async {
+      phone(tester, height: 2400);
+      delivery.saveFails = true;
+      folders.picks.addAll([FakeUserFolders.folder("Card"), FakeUserFolders.folder("Documents")]);
+      await pumpApp(tester, Scaffold(body: SingleChildScrollView(child: await sheet())));
+      Finder field = find.byKey(const ValueKey("folder-field"));
+      Finder plain = find.byKey(const ValueKey("diagnostics-save-plain-file"));
+      await tester.tap(field);
+      await settle(tester);
+      await tester.tap(plain);
+      await settleIo(tester, until: appears(find.byKey(const ValueKey("diagnostics-outcome"))));
+      expect(find.text("Files can't be saved in Card"), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey("diagnostics-try-again")));
+      await settle(tester);
+      delivery.saveFails = false;
+      await tester.tap(field);
+      await settle(tester);
+      await tester.tap(plain);
+      await settleIo(tester, until: appears(find.byKey(const ValueKey("diagnostics-outcome"))));
+      expect(find.text("Saved to Documents/${bundle.plainFileName}."), findsOneWidget);
     });
 
     testWidgets('closing the folder picker leaves the sheet as it was', (tester) async {
@@ -426,7 +489,7 @@ void main() {
       expect(delivery.calls.single, startsWith("save:cashcaval-statement-"));
       expect(
         find.textContaining(
-          "Saved to C:/Users/test/Downloads/cashcaval-statement-",
+          "Saved to Downloads/cashcaval-statement-",
         ),
         findsOneWidget,
       );
