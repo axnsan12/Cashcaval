@@ -50,13 +50,14 @@ class AiAnswer<T> {
   final T value;
 }
 
-// Why a request failed, as the Ask AI sheet shows it, with one button at most.
+// Why a request failed, as the Ask AI sheet shows it, with what the user can do about it.
 class AiSheetError {
   const AiSheetError({
     this.title,
     required this.message,
     this.actionLabel,
     this.onAction,
+    this.onSendToDevelopers,
   });
 
   // The sheet's `failedTitle` without it.
@@ -65,6 +66,8 @@ class AiSheetError {
   final String? actionLabel;
   // Runs with the sheet's context, so it can close the sheet or open a page over it.
   final void Function(BuildContext context)? onAction;
+  // Opens the page that sends the failed request to the developers. Null when they can't help with it.
+  final void Function(BuildContext context)? onSendToDevelopers;
 }
 
 // Sends a request that the user confirmed. It keeps nothing of an answer once `cancellation` is
@@ -882,23 +885,33 @@ class _AiErrorCard extends StatelessWidget {
                     SizedBox(height: 2),
                   ],
                   TextFont(text: error.message, fontSize: 14, maxLines: 10),
-                  if (error.actionLabel != null)
-                    InkWell(
-                      key: const ValueKey("gemini-error-action"),
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: () => error.onAction?.call(context),
-                      child: Padding(
-                        padding: const EdgeInsetsDirectional.only(
-                            top: 10, bottom: 6, end: 10),
-                        child: TextFont(
-                          text: error.actionLabel!,
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          maxLines: 2,
-                          textColor: Theme.of(context).colorScheme.primary,
+                  for (var (String key, String? label, action) in [
+                    ("gemini-error-action", error.actionLabel, error.onAction),
+                    (
+                      "gemini-error-send",
+                      error.onSendToDevelopers == null
+                          ? null
+                          : "diagnostics-send-to-developers".tr(),
+                      error.onSendToDevelopers,
+                    ),
+                  ])
+                    if (label != null)
+                      InkWell(
+                        key: ValueKey(key),
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () => action?.call(context),
+                        child: Padding(
+                          padding: const EdgeInsetsDirectional.only(
+                              top: 10, bottom: 6, end: 10),
+                          child: TextFont(
+                            text: label,
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                            maxLines: 2,
+                            textColor: Theme.of(context).colorScheme.primary,
+                          ),
                         ),
                       ),
-                    ),
                 ],
               ),
             ),

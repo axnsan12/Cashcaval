@@ -366,7 +366,7 @@ class OpenRouterClient implements AiClient {
     try {
       return AiResponse(text: text, json: jsonDecode(text), finishReason: finishReason);
     } catch (e) {
-      throw _malformed("answer is not JSON" + cutOff);
+      throw _malformed("answer is not JSON" + cutOff, answer: text);
     }
   }
 

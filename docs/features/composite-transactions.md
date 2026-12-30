@@ -471,7 +471,10 @@ Flow:
    three with OpenRouter. Cancel and Back close the connection and bring the Ask AI sheet back as it was. A
    swipe or a tap outside does nothing while the request runs, and the sheet has no close button then.
 4. **Review Receipt** page (screen 7):
-   - App bar: back, title, ⋮ with "Keep Discounts as Separate Lines" and "Show Prompt".
+   - App bar: back, title, ⋮ with "Keep Discounts as Separate Lines", "Show Prompt" and "Send to the
+     Developers". The last one opens the sheet that sends this scan, encrypted: the photos, the requests with
+     their answers, and the items as the page shows them ([../diagnostics.md](../diagnostics.md)). The data for
+     it lives only while the page is open.
    - Header card: the icon and the name of the receipt's category, which follows the lines until a tap
      picks another one; merchant (becomes the title, see [The shop's name](#the-shops-name)), date and time read from the receipt (editable;
      default to the existing transaction's date when scanning into one), the account, and the check
@@ -625,7 +628,9 @@ States (screen 8):
   the sheet is off, it opens with the error.
 - **No key:** the Ask AI sheet says so and offers to add one. The editor stays usable by hand.
 - **Unreadable photo:** "Couldn't read a receipt in this photo" on the Ask AI sheet, with "Pick
-  Another Photo". Send tries the same photo again.
+  Another Photo". Send tries the same photo again. "Send to the Developers" under it sends the photo and the
+  answer ([../diagnostics.md](../diagnostics.md)), also after an answer that can't be read or a request that
+  the provider refused.
 - **A scan that was closed:** the photos stay in memory, and the next scan offers them again. They go
   once a receipt uses them ("Use Items"), once the transaction that the scan was started in is saved,
   with items from the scan or typed by hand, or when a new scan replaces them.
@@ -1148,6 +1153,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | C6 Selection, bulk edit, duplicate, delete | `struct/compositeSelection.dart`, `struct/bulkEdit.dart`, `widgets/selectedTransactionsAppBar.dart` | `test/composite_selection_test.dart`, `test/kept_total_test.dart`, `test/bulk_edit_test.dart` |
 | C7 CSV and Export to Cashew | `struct/compositeExport.dart`, `widgets/exportCSV.dart`, `widgets/importCSV.dart` | `test/composite_export_test.dart` |
 | C8 Receipt scan | `struct/receiptScan.dart`, `struct/receiptDate.dart`, `struct/receiptPhotos.dart`, `struct/receiptSum.dart`, `struct/receiptShop.dart`, `struct/receiptMatch.dart`, `widgets/receiptScanFlow.dart`, `widgets/existingTransactionBox.dart`, `pages/receiptReviewPage.dart` | `test/receipt_scan_test.dart`, `test/receipt_date_test.dart`, `test/receipt_sum_test.dart`, `test/receipt_shop_test.dart`, `test/receipt_match_test.dart`, `test/receipt_scan_flow_test.dart` |
+| C8 Sending a scan to the developers ([../diagnostics.md](../diagnostics.md)) | `struct/receiptScanRecord.dart`, `struct/receiptDiagnostics.dart`, `widgets/sendReceiptScan.dart` | `test/receipt_diagnostics_test.dart` |
 | C8 Saving a scanned receipt: the photos, the date question | `struct/uploadAttachment.dart`, `struct/files/attachFiles.dart`, `struct/unusualDate.dart`, `widgets/unusualDatePopup.dart` | `test/file_uploads_test.dart`, `test/unusual_date_test.dart`, `test/receipt_scan_flow_test.dart` |
 | C8 Scanning an attachment | `struct/attachedReceipts.dart`, `widgets/attachedReceiptSources.dart` | `test/attached_receipts_test.dart`, `test/attached_receipt_scan_test.dart` |
 | C8 Gemini requests, shared with external accounts | `struct/ai/`, `widgets/askAiSheet.dart`, `pages/promptPreviewPage.dart`, `pages/aiSettingsPage.dart` | `test/gemini_client_test.dart`, `test/ai_retry_test.dart`, `test/ai_ui_test.dart` |
@@ -1178,7 +1184,8 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
   user's own API quota, and Gemini runs only when the user asks.
 - **Privacy.** Receipt photos can show a card's last digits, a loyalty number or a name. The Ask
   AI sheet and the prompt preview show exactly what goes out, and nothing is sent without Send
-  unless the user turned the sheet off. Attached photos go to the user's own storage.
+  unless the user turned the sheet off. Attached photos go to the user's own storage. A scan goes to
+  the developers only when the user sends it, from the review or after a failure.
 - **Rounding.** Folding lines by category, scaling to a charged total and quantity × unit price produce
   sums that can be one cent off; the rest absorbs it.
 - **Sync of the repair.** Two devices repairing the same composite write different modified times; the

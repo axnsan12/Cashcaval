@@ -470,7 +470,8 @@ class GeminiClient implements AiClient {
     } catch (e) {
       throw AiException(AiErrorKind.malformedAnswer,
           detail: "answer is not JSON" +
-              (finishReason == "MAX_TOKENS" ? " (cut off)" : ""));
+              (finishReason == "MAX_TOKENS" ? " (cut off)" : ""),
+          answer: text);
     }
   }
 

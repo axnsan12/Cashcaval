@@ -16,8 +16,8 @@ import 'package:flutter/material.dart';
 
 // The confirmation before a diagnostics bundle leaves the app (docs/diagnostics.md). It says in plain
 // words what is sent, lists the files, and does nothing until the user ticks the acknowledgement
-// and presses a button. Statements, the accessibility scan, the reconciliation and the notification
-// log all use it.
+// and presses a button. Statements, the accessibility scan, the reconciliation, the notification
+// log and the receipt scan all use it.
 
 // The words a bundle's mail carries. They hold no data from the bundle: the developers read them
 // before they open the file.

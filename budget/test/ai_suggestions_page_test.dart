@@ -673,7 +673,7 @@ void main() {
 
       // What would go to the developers holds the names too, and the sheet says so.
       expect(find.text("Send to the Developers"), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey("gemini-error-action")));
+      await tester.tap(find.byKey(const ValueKey("gemini-error-send")));
       await settleLong(tester);
       expect(find.textContaining("You turned off hiding"), findsOneWidget);
       expect(find.textContaining("People's names are replaced"), findsNothing);

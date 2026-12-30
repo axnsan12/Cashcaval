@@ -4129,5 +4129,19 @@
   "receipt-existing-gone": "Transaction No Longer Available",
   "receipt-existing-gone-description": "The items are in a new transaction instead",
   "changelog-receipt-existing": "Receipts for Saved Transactions",
-  "changelog-receipt-existing-description": "After a scan, Cashcaval offers to add the items to the transaction that is there already"
+  "changelog-receipt-existing-description": "After a scan, Cashcaval offers to add the items to the transaction that is there already",
+  "diagnostics-warning-receipt": "This sends the whole receipt, with any name, loyalty number or card digits on it. The model's answer, the items on this page and their categories are in the file too. People and automated tools, including AI coding assistants, may read it.",
+  "diagnostics-warning-receipt-categories": "This sends the whole receipt, with any name, loyalty number or card digits on it. The model's answer, the items on this page and the names of all your categories are in the file too. People and automated tools, including AI coding assistants, may read it.",
+  "diagnostics-understood-receipt": "I understand that people and automated tools, including AI, may read my receipt",
+  "diagnostics-never-included-receipt": "Never included: your API keys, sign-in tokens, the names of your accounts, or your other transactions.",
+  "diagnostics-file-receipt-report": "The app version and platform, the model, how long it took, any errors, and whether the items add up. No key.",
+  "diagnostics-file-receipt-photo": "The receipt as it was sent to the model.",
+  "diagnostics-file-receipt-requests": "The instructions and data sent to the model, and its answers.",
+  "diagnostics-file-receipt-requests-categories": "The instructions and data sent to the model, with the names of all your categories, and its answers.",
+  "diagnostics-file-receipt-preview": "The items with their amounts and categories, the total, and what you changed.",
+  "changelog-send-receipt": "Send a Receipt to the Developers",
+  "changelog-send-receipt-description": "When a receipt is read wrong or not at all, send the scan, encrypted so that only the developers can open it",
+  "diagnostics-warning-receipt-failed": "This sends the photos or the file you picked, with everything they show, such as names, loyalty numbers or card digits. The model's answer is in the file too. People and automated tools, including AI coding assistants, may read it.",
+  "diagnostics-warning-receipt-failed-categories": "This sends the photos or the file you picked, with everything they show, such as names, loyalty numbers or card digits. The model's answer and the names of all your categories are in the file too. People and automated tools, including AI coding assistants, may read it.",
+  "diagnostics-file-receipt-report-failed": "The app version and platform, the model, how long it took, and the errors. No key."
 }

@@ -6,6 +6,7 @@ import 'package:budget/pages/renameRules/editRenameRulePage.dart';
 import 'package:budget/struct/ai/categoryRequestStore.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/receiptScan.dart';
+import 'package:budget/struct/receiptScanRecord.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/notificationRuntime.dart' show newRowNotifier;
 import 'package:budget/widgets/categoryIcon.dart';
@@ -128,6 +129,7 @@ void main() {
             ReceiptReviewPage(
               result: receipt(food),
               request: categoryRequestAbout("a receipt"),
+              record: ReceiptScanRecord(),
               draft: CompositeDraft(walletPk: "card", date: DateTime(2026, 12, 20)),
               keys: keys,
               fallback: const ReceiptCategoryChoice("food"),

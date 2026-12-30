@@ -10,12 +10,14 @@ import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/dateFormats.dart';
+import 'package:budget/struct/ai/aiClient.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/ai/aiSettings.dart' show AiFeature;
 import 'package:budget/struct/labels.dart' show UnsavedLabels;
 import 'package:budget/struct/phoneBars.dart';
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/receiptScan.dart';
+import 'package:budget/struct/receiptScanRecord.dart';
 import 'package:budget/struct/receiptShop.dart';
 import 'package:budget/struct/receiptSum.dart';
 import 'package:budget/struct/settings.dart';
@@ -29,6 +31,7 @@ import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/outlinedButtonStacked.dart';
+import 'package:budget/widgets/sendReceiptScan.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionItems/pageItems.dart' show StartWithItems;
 import 'package:drift/drift.dart' hide Column;
@@ -111,6 +114,7 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
     if (!context.mounted) return null;
     bool dayFirst = prefersDayFirst(appStateSettings, context.locale.toString());
     bool otherPhoto = false;
+    ReceiptScanRecord record = ReceiptScanRecord();
     AiAnswer<ReceiptScanResult>? answer = await askAi(
       context,
       subtitle: "scan-receipt".tr(),
@@ -146,20 +150,32 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
           request,
           read: (response) => parseReceipt(response.json, dayFirst: dayFirst),
           cancellation: cancellation,
+          ask: record.ask,
           onCheck: () => cancellation.progress.value = "checking-receipt-total".tr(),
         );
       },
-      describeError: (error, request) => error is ReceiptParseException
-          ? AiSheetError(
-              title: "couldnt-read-receipt".tr(),
-              message: "couldnt-read-receipt-description".tr(),
-              actionLabel: "receipt-other-photo".tr(),
-              onAction: (context) {
-                otherPhoto = true;
-                popRoute(context);
-              },
-            )
-          : null,
+      describeError: (error, request) {
+        if (!receiptErrorForDevelopers(error)) return null;
+        void send(BuildContext context) => sendReceiptScan(context, record);
+        if (error is ReceiptParseException) {
+          return AiSheetError(
+            title: "couldnt-read-receipt".tr(),
+            message: "couldnt-read-receipt-description".tr(),
+            actionLabel: "receipt-other-photo".tr(),
+            onAction: (context) {
+              otherPhoto = true;
+              popRoute(context);
+            },
+            onSendToDevelopers: send,
+          );
+        }
+        return AiSheetError(
+          message: error is AiException
+              ? error.message(model: request.model)
+              : error.toString(),
+          onSendToDevelopers: send,
+        );
+      },
     );
     if (!context.mounted) return null;
     if (otherPhoto) continue;
@@ -189,6 +205,7 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
       ReceiptReviewPage(
         result: result,
         request: request,
+        record: record,
         draft: draft,
         keys: shared ? keys : null,
         rules: rules,

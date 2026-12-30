@@ -15,8 +15,10 @@ import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/ai/categoryQuestion.dart';
 import 'package:budget/struct/ai/categorySuggester.dart';
 import 'package:budget/struct/labels.dart' show LabelHolder;
+import 'package:budget/struct/receiptDiagnostics.dart';
 import 'package:budget/struct/receiptMatch.dart';
 import 'package:budget/struct/receiptScan.dart';
+import 'package:budget/struct/receiptScanRecord.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/bottomButtonBar.dart';
 import 'package:budget/widgets/categoryHeading.dart';
@@ -27,6 +29,7 @@ import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/existingTransactionBox.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/pickWithSuggestion.dart';
+import 'package:budget/widgets/sendReceiptScan.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -97,6 +100,7 @@ class ReceiptReviewPage extends StatefulWidget {
   const ReceiptReviewPage({
     required this.result,
     required this.request,
+    required this.record,
     required this.draft,
     this.keys,
     this.rules = const [],
@@ -111,6 +115,8 @@ class ReceiptReviewPage extends StatefulWidget {
   final ReceiptScanResult result;
   // The request that was sent, for Show Prompt.
   final AiRequest request;
+  // What the scan sent and got, for the diagnostics that the user can send. Only this page holds it.
+  final ReceiptScanRecord record;
   // The composite the items go to. Its account, its date and its kept total frame the review.
   final CompositeDraft draft;
   // The category keys the request shared, or null when it shared no names.
@@ -340,42 +346,46 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
       ? account(wallets)?.decimals ?? 2
       : 2;
 
-  List<ReceiptItemLine> lineRows(AllWallets wallets) {
-    List<ReceiptItemLine> rows = receiptItemLines(
-      widget.result,
-      categoryFor: (line) => switch (suggestionOf(line)) {
-        CategorySuggestion(:CategoryOption option, :bool sure) =>
-          ResolvedReceiptCategory(
-              ReceiptCategoryChoice(
-                  option.main.categoryPk, option.sub?.categoryPk),
-              guessed: !sure),
-        null => resolveCategory(line),
-      },
-      mergeDiscounts: mergeDiscounts,
-      receiptDiscounts: receiptDiscounts,
-      decimals: decimals(wallets),
-      deposits: widget.deposits,
-      categoryOverrides: categoryOverrides,
-      removed: removed,
-      discountName: "receipt-discount".tr(),
-      discountNote: (gross, discount) => "line-with-discount".tr(args: [
-        noteMoney(wallets, gross),
-        "−" + noteMoney(wallets, discount.abs()),
-      ]),
-    );
-    return [
-      for (ReceiptItemLine row in rows)
-        edited[row.sourceIndex] == null
-            ? row
-            : ReceiptItemLine(
-                item: edited[row.sourceIndex]!.copy(),
-                sourceIndex: row.sourceIndex,
-                sourceText: row.sourceText,
-                discount: row.discount,
-                grossAmount: row.grossAmount,
-              ),
-    ];
-  }
+  // The rows before the edits of the lines, with the categories that the user corrected or, without `corrected`, with
+  // the ones that the scan gave.
+  List<ReceiptItemLine> readRows(AllWallets wallets, {bool corrected = true}) => receiptItemLines(
+        widget.result,
+        categoryFor: (line) => switch (suggestionOf(line)) {
+          CategorySuggestion(:CategoryOption option, :bool sure) =>
+            ResolvedReceiptCategory(
+                ReceiptCategoryChoice(
+                    option.main.categoryPk, option.sub?.categoryPk),
+                source: ReceiptCategorySource.suggestion,
+                guessed: !sure),
+          null => resolveCategory(line),
+        },
+        mergeDiscounts: mergeDiscounts,
+        receiptDiscounts: receiptDiscounts,
+        decimals: decimals(wallets),
+        deposits: widget.deposits,
+        categoryOverrides: corrected ? categoryOverrides : const {},
+        removed: removed,
+        discountName: "receipt-discount".tr(),
+        discountNote: (gross, discount) => "line-with-discount".tr(args: [
+          noteMoney(wallets, gross),
+          "−" + noteMoney(wallets, discount.abs()),
+        ]),
+      );
+
+  // The rows as the user left them.
+  List<ReceiptItemLine> lineRows(AllWallets wallets) => [
+        for (ReceiptItemLine row in readRows(wallets))
+          edited[row.sourceIndex] == null
+              ? row
+              : ReceiptItemLine(
+                  item: edited[row.sourceIndex]!.copy(),
+                  sourceIndex: row.sourceIndex,
+                  sourceText: row.sourceText,
+                  discount: row.discount,
+                  grossAmount: row.grossAmount,
+                  categorySource: row.categorySource,
+                ),
+      ];
 
   List<ReceiptItemLine> shownRows(AllWallets wallets,
       Map<String, TransactionCategory> categories) {
@@ -514,6 +524,76 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
     );
   }
 
+  // Opens the sheet that sends this scan to the developers. Only the sheet holds the files.
+  Future<void> sendDiagnostics(
+      AllWallets wallets, Map<String, TransactionCategory> categories) async {
+    List<ReceiptItemLine> shown = lineRows(wallets);
+    ReceiptScanResult result = widget.result;
+    ReceiptScanTurn? turn = widget.record.turnOf(result);
+    double sum = itemsAmount([for (ReceiptItemLine row in shown) row.item]);
+    double? goal = target(wallets);
+    bool ownGoal = !currencyDiffers(wallets) && ownAmount(wallets) != null;
+    String? categoryName(String? main, String? sub) => main == null
+        ? null
+        : [
+            categories[main]?.name ?? "",
+            if (categories[sub]?.name case String name) name,
+          ].join(" › ");
+    await sendReceiptScan(
+      context,
+      widget.record,
+      preview: receiptPreviewJson(
+        result: result,
+        read: readRows(wallets, corrected: false),
+        shown: shown,
+        removed: removed,
+        categoryName: categoryName,
+        receipt: {
+          // Which request the page shows the answer of, from 1.
+          "request": turn == null ? null : widget.record.turns.indexOf(turn) + 1,
+          // As printed. The page shows the user's own name for the shop, which stays on the device.
+          "merchant": turn?.result?.merchant,
+          "shopHasOwnName": turn != null && turn.result!.merchant != result.merchant,
+          "currency": result.currency,
+          "printedTotal": result.total,
+          "dateRead": result.date?.toIso8601String().substring(0, 10),
+          "timeRead": result.hasTime
+              ? "${result.hour}:${result.minute.toString().padLeft(2, "0")}"
+              : null,
+          // The date of a saved transaction is not from the receipt.
+          if (!existing) "dateShown": date.toIso8601String().substring(0, 16),
+          "categoryPickedByUser":
+              categoryName(pickedCategory?.categoryPk, pickedCategory?.subCategoryPk),
+        },
+        settings: {
+          "detail": detail.name,
+          "mergeDiscounts": mergeDiscounts,
+          "receiptDiscounts": receiptDiscounts.name,
+          "decimals": decimals(wallets),
+        },
+        check: {
+          "itemsSum": sum,
+          "paid": amountPaid(wallets),
+          "target": goal,
+          "targetFrom": goal == null
+              ? null
+              : !ownGoal
+                  ? "receipt"
+                  : existing
+                      ? "transaction"
+                      : "typed",
+          "difference": goal == null
+              ? null
+              : roundToDecimals(goal - sum, decimals(wallets)),
+          "intoExisting": existing,
+          // A saved transaction that fits the receipt. Only its amount goes in, once the user takes it.
+          "existingOffered": found != null,
+          "otherCurrency": currencyDiffers(wallets),
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     AllWallets wallets = Provider.of<AllWallets>(context);
@@ -554,6 +634,14 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
                       : Icons.description_rounded,
                   action: () => pushRoute(
                       context, PromptPreviewPage(request: widget.request)),
+                ),
+                DropdownItemMenu(
+                  id: "send-diagnostics",
+                  label: "diagnostics-send-to-developers".tr(),
+                  icon: outlined
+                      ? Icons.bug_report_outlined
+                      : Icons.bug_report_rounded,
+                  action: () => sendDiagnostics(wallets, categories),
                 ),
               ],
             ),

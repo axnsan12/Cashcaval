@@ -44,14 +44,15 @@ ReceiptScanResult withoutRepeatedLines(ReceiptScanResult result) {
   double gap = receiptGap(result) ?? 0;
   if (gap == 0) return result;
   List<ReceiptLine> lines = [...result.lines];
+  List<ReceiptLine> repeated = [];
   for (int i = lines.length - 1; i > 0; i--) {
     ReceiptLine line = lines[i];
     // A voucher and a rounding line are printed under the total too, among the repeats.
     if (line.kind == ReceiptLineKind.depositRefund || line.kind == ReceiptLineKind.rounding) continue;
     if (line.kind != ReceiptLineKind.discount && line.kind != ReceiptLineKind.deposit) break;
     if (line.amount.sign != gap.sign || !_repeatsEarlierLines(lines, i)) break;
-    lines.removeAt(i);
-    ReceiptScanResult rest = result.copyWith(lines: lines);
+    repeated.insert(0, lines.removeAt(i));
+    ReceiptScanResult rest = result.copyWith(lines: lines, repeated: repeated);
     if (receiptGap(rest) == 0) return rest;
   }
   return result;
@@ -133,7 +134,7 @@ Future<ReceiptScanResult> scanReceipt(
   onCheck?.call();
   AiCancellation check = AiCancellation();
   unawaited(cancellation.whenCancelled.then((_) => check.cancel()));
-  Timer limit = Timer(checkTime, check.cancel);
+  Timer limit = Timer(checkTime, () => check.cancel(tooSlow: true));
   try {
     ReceiptScanResult second = await ask(
       receiptCheckRequest(request, answer: answer, result: first),

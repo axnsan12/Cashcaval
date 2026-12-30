@@ -3,13 +3,14 @@
 Some files Cashcaval cannot read: a PDF statement in a layout no parser knows and no Gemini template
 fits, or one that does not open at all. The user can send such a file to the developers, who look
 into it, also with automated tools such as AI coding assistants, and add support for it. PDF
-statements, the app scan, the reconciliation with Gemini and the notification log share the module,
-each with its own files and report.
+statements, the app scan, the reconciliation with Gemini, the notification log and the receipt scan
+share the module, each with its own files and report.
 
 Code: `budget/lib/struct/diagnostics/` (key, envelope, bundle, delivery),
 `budget/lib/widgets/diagnosticsSheet.dart` (the confirmation sheet), and
 `budget/lib/struct/external/statementDiagnostics.dart` (the statement's bundle). Where each kind is
-offered is in [features/external-accounts.md](features/external-accounts.md) (§5.4, §5.6, §11).
+offered is in [features/external-accounts.md](features/external-accounts.md) (§5.4, §5.6, §11), and for
+receipts in [features/composite-transactions.md](features/composite-transactions.md#receipt-scan-screens-7-8-12-13).
 
 ## 1. What the user sees
 
@@ -58,6 +59,33 @@ sources' rows of the last 60 days and the linked transactions. A chosen app also
 aren't payments, such as sign-in codes, and the sheet's warning says so. Its report holds only counts. It
 covers all notification sources of the phone, so the sheet's sentence on what is never included is one of
 its own. `struct/external/notificationDiagnosticsBundle.dart` builds the bundle.
+
+The `receipt` kind (C8) holds one receipt scan. The user sends it from the menu of Review Receipt, or from
+the Ask AI sheet when the scan failed:
+
+| File | Content |
+|---|---|
+| `report.json` | Environment, the photos' sizes, whether the category names were shared, whether the items add up, and one stage per request with its model, its time and its error |
+| `receipt-1.jpg` … | The photos or the PDF as the model got them |
+| `requests.json` | Every request of the scan in order, also the failed ones: the instructions, the data parts, the schema, the model and its settings, the raw answer, why it ended and the error. The photos are named, not repeated. A second look at the receipt ([the sum check](features/composite-transactions.md#the-sum-check)) also has the first answer and the message that went with it, and one that ran out of time has the error `tooSlow` |
+| `preview.json` | Which request's answer the review shows, the lines as the app read them, the ones it left out as repeated, and the items: amounts, discounts, categories and where each came from, the total and the difference. A changed item also has its values from before |
+
+A failed scan has no review, so its bundle has no `preview.json`. The sheet offers it when the answer holds
+no receipt or can't be read, and when the provider refused the request itself. Errors of the key, the quota
+or the connection are not for the developers.
+
+The photo shows everything on the receipt, and the request holds the names of all categories when the user
+shares them, so the sheet says both. A changed item can carry the user's note, tags, people, goal, budgets
+or another account; the preview only names these fields. The bundle has neither the account's name nor
+another transaction. A scan into a saved transaction adds its amount, which the items must make up. The same
+goes for one that the review found and that takes the items; its name, note, date and account stay out. The
+shop stands as printed: when the user has a name of their own for it, the bundle only says so.
+
+The data of a receipt scan is never stored. `ReceiptScanRecord` lives as long as the Ask AI sheet and the
+review page of the scan, and the bundle as long as its own sheet. Three photos at the size they are sent,
+1600 px on the long side, fit in an email. A PDF goes in as it is, so a very large one can be too big for an
+email. The encrypted file can still be saved then.
+`struct/receiptDiagnostics.dart` builds the bundle, and `widgets/sendReceiptScan.dart` opens the sheet.
 
 Never in the bundle: the statement's password, the Gemini key, any token, and the data of other
 accounts. The report is built from facts the parser states, and the tests check that the password appears
@@ -138,6 +166,9 @@ outside the output folder.
 - `test/diagnostics_sheet_test.dart`: the plain-statement warning, the confirmation that gates
   both buttons, what the sheet says about sending on Android and on desktop, a bundle that never holds
   the password, and the sheet at 360 dp and text scale 1.5.
+- `test/receipt_diagnostics_test.dart`: the bundle of a receipt scan from the menu of the review, with
+  failed tries and the user's changes, and of a scan that failed; what it leaves out, its size with three
+  photos, and that nothing of it is stored.
 - `test/fixtures/diagnostics/` holds a throwaway **test-only** private key and an envelope made to
   its public half. The key protects nothing: it only lets the Python script's test run. See the
   README there. The production private key is never in the repository.

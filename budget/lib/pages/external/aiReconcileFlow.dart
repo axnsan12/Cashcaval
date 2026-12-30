@@ -360,7 +360,6 @@ AiSheetError? _describeFailure(Object error, AiRequest request, String accountPk
   if (!(reconcileAttempts.of(accountPk)?.hasProblem ?? false)) return null;
   return AiSheetError(
     message: gemini ? error.message(model: request.model) : error.toString(),
-    actionLabel: "diagnostics-send-to-developers".tr(),
-    onAction: (context) => sendReconcileToDevelopers(context, accountPk),
+    onSendToDevelopers: (context) => sendReconcileToDevelopers(context, accountPk),
   );
 }

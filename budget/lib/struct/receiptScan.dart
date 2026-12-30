@@ -191,7 +191,13 @@ class ReceiptCategoryKeys {
 // The data part that shares category names. Its first line, which the Ask AI sheet shows, says
 // how many there are.
 String receiptCategoriesDataPart(ReceiptCategoryKeys keys) =>
-    "${keys.byKey.length} categories, as key: name\n" + keys.listing;
+    "${keys.byKey.length}$_categoriesHeading\n" + keys.listing;
+
+const String _categoriesHeading = " categories, as key: name";
+
+// Whether `request` shares the names of the user's categories.
+bool sharesReceiptCategories(AiRequest request) =>
+    request.data.any((part) => part.split("\n").first.endsWith(_categoriesHeading));
 
 const List<String> _weekdays = [
   "Monday",
@@ -288,6 +294,7 @@ class ReceiptScanResult {
     this.currency,
     this.total,
     required this.lines,
+    this.repeated = const [],
   });
 
   final String? merchant;
@@ -300,10 +307,14 @@ class ReceiptScanResult {
   // As printed, positive. receiptAmountPaid takes the deposit vouchers used as payment off it.
   final double? total;
   final List<ReceiptLine> lines;
+  // The lines of the answer that withoutRepeatedLines left out of `lines`.
+  final List<ReceiptLine> repeated;
 
   bool get hasTime => hour != null && minute != null;
 
-  ReceiptScanResult copyWith({String? merchant, List<ReceiptLine>? lines}) => ReceiptScanResult(
+  ReceiptScanResult copyWith(
+          {String? merchant, List<ReceiptLine>? lines, List<ReceiptLine>? repeated}) =>
+      ReceiptScanResult(
         merchant: merchant ?? this.merchant,
         date: date,
         hour: hour,
@@ -311,6 +322,7 @@ class ReceiptScanResult {
         currency: currency,
         total: total,
         lines: lines ?? this.lines,
+        repeated: repeated ?? this.repeated,
       );
 
   double get linesSum =>
@@ -592,11 +604,32 @@ ReceiptCategoryChoice? categoryFromTitles(
   return best?.category;
 }
 
-// A line's category and whether it is only a guess, which the review marks.
+// Where a line's category comes from.
+enum ReceiptCategorySource {
+  // An associated title that equals the printed text.
+  title,
+  // The key that the model chose.
+  model,
+  // An associated title found inside the printed text.
+  titleInText,
+  // The category suggestions.
+  suggestion,
+  // The transaction's own category or the last used one, when nothing else places the line.
+  fallback,
+  // The Deposits category, for a deposit or a deposit refund.
+  deposits,
+  // The lines that a discount belongs to.
+  discountedLine,
+  // The user's correction in the review.
+  user,
+}
+
+// A line's category, where it comes from, and whether it is only a guess, which the review marks.
 class ResolvedReceiptCategory {
-  const ResolvedReceiptCategory(this.choice, {this.guessed = false});
+  const ResolvedReceiptCategory(this.choice, {required this.source, this.guessed = false});
 
   final ReceiptCategoryChoice? choice;
+  final ReceiptCategorySource source;
   final bool guessed;
 }
 
@@ -609,14 +642,20 @@ ResolvedReceiptCategory resolveReceiptCategory(
   ReceiptCategoryChoice? fallback,
 }) {
   ReceiptCategoryChoice? exact = categoryFromTitles(line.text, rules);
-  if (exact != null) return ResolvedReceiptCategory(exact);
+  if (exact != null) {
+    return ResolvedReceiptCategory(exact, source: ReceiptCategorySource.title);
+  }
   ReceiptCategoryChoice? chosen =
       line.categoryKey == null ? null : keys?.byKey[line.categoryKey];
-  if (chosen != null) return ResolvedReceiptCategory(chosen);
+  if (chosen != null) {
+    return ResolvedReceiptCategory(chosen, source: ReceiptCategorySource.model);
+  }
   ReceiptCategoryChoice? partial =
       categoryFromTitles(line.text, rules, partial: true);
-  if (partial != null) return ResolvedReceiptCategory(partial);
-  return ResolvedReceiptCategory(fallback, guessed: true);
+  if (partial != null) {
+    return ResolvedReceiptCategory(partial, source: ReceiptCategorySource.titleInText);
+  }
+  return ResolvedReceiptCategory(fallback, source: ReceiptCategorySource.fallback, guessed: true);
 }
 
 // One row of the review: the item a printed line becomes, with what the review shows about it.
@@ -628,6 +667,7 @@ class ReceiptItemLine {
     this.discount,
     this.grossAmount,
     this.flagged = false,
+    this.categorySource,
   });
 
   final CompositeItemDraft item;
@@ -639,6 +679,8 @@ class ReceiptItemLine {
   final double? grossAmount;
   // A weak category guess, a hard-to-read amount, or a quantity that disagrees with the amount.
   final bool flagged;
+  // Where the item's category comes from. Null for the item of a folded category.
+  final ReceiptCategorySource? categorySource;
 }
 
 // Returns what was paid for the receipt that `rows` hold, positive, or null without a printed total.
@@ -691,6 +733,7 @@ ReceiptItemLine _withDiscount(ReceiptItemLine row, double discount, int decimals
     discount: total,
     grossAmount: gross,
     flagged: row.flagged || lowConfidence,
+    categorySource: row.categorySource,
   );
 }
 
@@ -777,15 +820,16 @@ List<ReceiptItemLine> receiptItemLines(
     ReceiptCategoryChoice? override = categoryOverrides[index];
     ResolvedReceiptCategory resolved;
     if (override != null) {
-      resolved = ResolvedReceiptCategory(override);
+      resolved = ResolvedReceiptCategory(override, source: ReceiptCategorySource.user);
     } else if (isDeposit && deposits != null) {
-      resolved = ResolvedReceiptCategory(deposits);
+      resolved = ResolvedReceiptCategory(deposits, source: ReceiptCategorySource.deposits);
     } else if (line.kind == ReceiptLineKind.discount &&
         above != null &&
         above.item.categoryPk != null) {
       // A separate discount line counts in the category of the line it belongs to.
-      resolved = ResolvedReceiptCategory(ReceiptCategoryChoice(
-          above.item.categoryPk!, above.item.subCategoryPk));
+      resolved = ResolvedReceiptCategory(
+          ReceiptCategoryChoice(above.item.categoryPk!, above.item.subCategoryPk),
+          source: ReceiptCategorySource.discountedLine);
     } else {
       resolved = categoryFor(line);
     }
@@ -805,6 +849,7 @@ List<ReceiptItemLine> receiptItemLines(
       sourceIndex: index,
       sourceText: line.text,
       flagged: line.lowConfidence || resolved.guessed || line.quantityDisagrees,
+      categorySource: resolved.source,
     ));
   }
   if (pending.isEmpty) return _withDiscountNotes(rows, decimals, discountNote);
@@ -892,6 +937,7 @@ List<ReceiptItemLine> receiptItemLines(
       sourceIndex: -n,
       sourceText: name,
       flagged: category == null,
+      categorySource: ReceiptCategorySource.discountedLine,
     ));
   }
   return _withDiscountNotes(rows, decimals, discountNote);

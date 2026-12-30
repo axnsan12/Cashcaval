@@ -4129,5 +4129,19 @@
   "receipt-existing-gone": "Tranzacția nu mai este disponibilă",
   "receipt-existing-gone-description": "Articolele sunt într-o tranzacție nouă",
   "changelog-receipt-existing": "Bonuri pentru tranzacții salvate",
-  "changelog-receipt-existing-description": "După scanare, Cashcaval propune să adauge articolele la tranzacția care există deja"
+  "changelog-receipt-existing-description": "După scanare, Cashcaval propune să adauge articolele la tranzacția care există deja",
+  "diagnostics-warning-receipt": "Aceasta trimite bonul întreg, cu orice nume, număr de fidelitate sau cifre ale cardului de pe el. Răspunsul modelului, articolele din această pagină și categoriile lor sunt și ele în fișier. Poate fi citit de oameni și de instrumente automate, inclusiv de asistenți AI pentru programare.",
+  "diagnostics-warning-receipt-categories": "Aceasta trimite bonul întreg, cu orice nume, număr de fidelitate sau cifre ale cardului de pe el. Răspunsul modelului, articolele din această pagină și numele tuturor categoriilor tale sunt și ele în fișier. Poate fi citit de oameni și de instrumente automate, inclusiv de asistenți AI pentru programare.",
+  "diagnostics-understood-receipt": "Înțeleg că bonul meu poate fi citit de oameni și de instrumente automate, inclusiv AI",
+  "diagnostics-never-included-receipt": "Nu se include niciodată: cheile tale API, jetoanele de autentificare, numele conturilor tale sau celelalte tranzacții.",
+  "diagnostics-file-receipt-report": "Versiunea aplicației și platforma, modelul, cât a durat, eventualele erori și dacă articolele dau totalul. Fără cheie.",
+  "diagnostics-file-receipt-photo": "Bonul așa cum a fost trimis modelului.",
+  "diagnostics-file-receipt-requests": "Instrucțiunile și datele trimise modelului și răspunsurile lui.",
+  "diagnostics-file-receipt-requests-categories": "Instrucțiunile și datele trimise modelului, cu numele tuturor categoriilor tale, și răspunsurile lui.",
+  "diagnostics-file-receipt-preview": "Articolele cu sumele și categoriile lor, totalul și ce ai modificat.",
+  "changelog-send-receipt": "Trimite un bon dezvoltatorilor",
+  "changelog-send-receipt-description": "Când un bon este citit greșit sau deloc, trimite scanarea, criptată astfel încât doar dezvoltatorii să o poată deschide",
+  "diagnostics-warning-receipt-failed": "Aceasta trimite fotografiile sau fișierul pe care l-ai ales, cu tot ce se vede în ele, cum ar fi nume, numere de fidelitate sau cifre ale cardului. Răspunsul modelului este și el în fișier. Poate fi citit de oameni și de instrumente automate, inclusiv de asistenți AI pentru programare.",
+  "diagnostics-warning-receipt-failed-categories": "Aceasta trimite fotografiile sau fișierul pe care l-ai ales, cu tot ce se vede în ele, cum ar fi nume, numere de fidelitate sau cifre ale cardului. Răspunsul modelului și numele tuturor categoriilor tale sunt și ele în fișier. Poate fi citit de oameni și de instrumente automate, inclusiv de asistenți AI pentru programare.",
+  "diagnostics-file-receipt-report-failed": "Versiunea aplicației și platforma, modelul, cât a durat și erorile. Fără cheie."
 }

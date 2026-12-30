@@ -284,8 +284,14 @@ class AiCancellation {
   bool get isCancelled => _cancelled.isCompleted;
   Future<void> get whenCancelled => _cancelled.future;
 
-  void cancel() {
-    if (!isCancelled) _cancelled.complete();
+  // Whether the app gave up on a slow answer, and not the user.
+  bool get wasTooSlow => _wasTooSlow;
+  bool _wasTooSlow = false;
+
+  void cancel({bool tooSlow = false}) {
+    if (isCancelled) return;
+    _wasTooSlow = tooSlow;
+    _cancelled.complete();
   }
 }
 

@@ -19,6 +19,7 @@ import 'package:budget/struct/files/fileUploads.dart';
 import 'package:budget/struct/files/namedFile.dart';
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/receiptScan.dart';
+import 'package:budget/struct/receiptScanRecord.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
@@ -1161,6 +1162,7 @@ void main() {
               result: parseReceipt(answer),
               request: buildReceiptRequest([],
                   categories: keys, model: "m", dayFirst: true),
+              record: ReceiptScanRecord(),
               draft: draft,
               keys: keys,
               fallback: const ReceiptCategoryChoice("food"),

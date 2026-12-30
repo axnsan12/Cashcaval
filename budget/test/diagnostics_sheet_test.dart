@@ -415,6 +415,10 @@ void main() {
       "diagnostics-warning-reconcile": "diagnostics-understood-reconcile",
       "diagnostics-warning-reconcile-shown": "diagnostics-understood-reconcile",
       "diagnostics-warning-notifications": "diagnostics-understood-notifications",
+      "diagnostics-warning-receipt": "diagnostics-understood-receipt",
+      "diagnostics-warning-receipt-categories": "diagnostics-understood-receipt",
+      "diagnostics-warning-receipt-failed": "diagnostics-understood-receipt",
+      "diagnostics-warning-receipt-failed-categories": "diagnostics-understood-receipt",
     };
     for (var (String language, String readers, String tools) in [
       ("en", "People and automated tools, including AI coding assistants", "people and automated tools, including AI"),
