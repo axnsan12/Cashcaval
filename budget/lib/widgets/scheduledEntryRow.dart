@@ -34,6 +34,7 @@ class ScheduledEntryRow extends StatelessWidget {
           routesToPopAfterDelete: RoutesToPopAfterDelete.One,
         ),
         transaction: transaction,
+        otherSideChip: otherSideChipLabel(context, allCompositesOf(context), transaction),
         listID: listID,
       );
 

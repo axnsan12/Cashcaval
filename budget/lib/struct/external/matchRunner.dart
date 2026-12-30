@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:budget/database/tables.dart';
 import 'package:budget/database/transferLinks.dart' show transferSideKeys;
 import 'package:budget/struct/compositeCurrency.dart' show currencyOfItems;
-import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, isIncomeAsWhole;
+import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, isIncomeAsWhole, purchaseNamesOfLegs;
 import 'package:budget/struct/databaseErrors.dart';
 import 'package:budget/struct/databaseGlobal.dart' show database;
 import 'package:budget/struct/external/backgroundReads.dart';
@@ -65,6 +65,7 @@ Future<List<MatchEntry>> matchEntriesOf(
   Map<String, List<(String, double)>> linked = const {},
 }) async {
   List<MatchEntry> entries = [];
+  Map<String, String> purchases = legKeys.isEmpty ? const {} : await purchaseNamesOfLegs(db);
   Map<String, List<Transaction>> byComposite = {};
   for (Transaction t in rows) {
     if (isSlateCorrection(t.transactionPk)) continue;
@@ -78,7 +79,8 @@ Future<List<MatchEntry>> matchEntriesOf(
       walletPk: t.walletFk,
       date: t.dateCreated,
       total: t.amount,
-      name: t.name,
+      // The bank names the shop on the part that this account paid.
+      name: t.name.trim() == "" ? purchases[t.transactionPk] ?? "" : t.name,
       note: t.note,
       originalAmount: t.originalAmount,
       originalCurrency: t.originalCurrency,
@@ -329,6 +331,10 @@ Future<MatchInput?> loadMatchInput(
     [for (Transaction t in waiting) if (t.compositeFk != null) t],
     legKeys: const {},
   );
+  Map<String, String> purchases = await purchaseNamesOfLegs(db, legPks: {
+    for (Transaction t in waiting)
+      if (t.compositeFk == null && t.categoryFk == "0" && t.name.trim() == "") t.transactionPk,
+  });
   List<MatchDue> dues = [
     for (MatchEntry e in composites)
       if (!linked.contains(e.key))
@@ -350,7 +356,7 @@ Future<MatchInput?> loadMatchInput(
           walletPk: t.walletFk,
           date: t.dateCreated,
           amount: t.amount,
-          name: t.name,
+          name: purchases[t.transactionPk] ?? t.name,
           originalAmount: t.originalAmount,
           originalCurrency: t.originalCurrency,
           estimated: hasEstimatedAmount(t),

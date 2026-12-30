@@ -1,10 +1,19 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:flutter/material.dart';
+
+// Returns `transaction` with the title that a row shows: its own name, or for the other side of an unnamed transfer item
+// the name of the purchase that has the item. A row without either shows its category.
+Transaction withShownName(BuildContext context, Transaction transaction) {
+  if (transaction.name.trim() != "" || transaction.categoryFk != balanceCorrectionCategoryPk) return transaction;
+  String? purchase = allCompositesOf(context).purchaseNameOfLeg(transaction.transactionPk);
+  return purchase == null ? transaction : transaction.copyWith(name: purchase);
+}
 
 class TransactionLabel extends StatelessWidget {
   const TransactionLabel({
@@ -86,6 +95,10 @@ class TransactionCategoryNameLabel extends StatelessWidget {
 Future<String> getTransactionLabel(Transaction transaction,
     {TransactionCategory? category}) async {
   if (transaction.name.trim() == "") {
+    String? purchase = transaction.categoryFk == balanceCorrectionCategoryPk
+        ? (await purchaseNamesOfLegs(database, legPks: {transaction.transactionPk})).values.firstOrNull
+        : null;
+    if (purchase != null) return purchase.capitalizeFirst;
     if (category == null) {
       TransactionCategory categorySearch =
           await database.getCategory(transaction.categoryFk).$2;

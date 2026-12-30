@@ -1054,7 +1054,7 @@ Future<ResolvedEntry?> resolveEntry(FinanceDatabase db, CashcavalEntryRef ref) a
     (await resolveEntries(db, {ref}))[ref];
 
 // Resolves many entries as resolveEntry does, and leaves out the ones that no longer exist. Runs at
-// most four queries, however many entries there are.
+// most five queries, however many entries there are.
 Future<Map<CashcavalEntryRef, ResolvedEntry>> resolveEntries(
     FinanceDatabase db, Set<CashcavalEntryRef> refs,
     {Map<String, EntryRow> known = const {}}) async {
@@ -1106,9 +1106,13 @@ Future<Map<CashcavalEntryRef, ResolvedEntry>> resolveEntries(
       plain[row.transactionPk] = row;
     }
   }
+  Map<String, String> purchases = await purchaseNamesOfLegs(db, legPks: {
+    for (EntryRow row in plain.values)
+      if (row.name.trim() == "" && row.shownCategoryPk == balanceCorrectionCategoryPk) row.transactionPk
+  });
   Set<String> unnamed = {
     for (EntryRow row in plain.values)
-      if (row.name.trim() == "") row.shownCategoryPk
+      if (row.name.trim() == "" && purchases[row.transactionPk] == null) row.shownCategoryPk
   };
   Map<String, String> categoryNames = {
     if (unnamed.isNotEmpty)
@@ -1120,6 +1124,7 @@ Future<Map<CashcavalEntryRef, ResolvedEntry>> resolveEntries(
   Map<String, ResolvedEntry> transactions = {
     for (EntryRow row in plain.values)
       row.transactionPk: row.resolved(
+          purchaseName: row.name.trim() == "" ? purchases[row.transactionPk] : null,
           categoryName: row.name.trim() == "" ? categoryNames[row.shownCategoryPk] : null),
   };
   Map<CashcavalEntryRef, ResolvedEntry> resolved = {};
@@ -1165,11 +1170,11 @@ class EntryRow {
       ? CashcavalEntryRef(compositePk: compositePk)
       : CashcavalEntryRef(transactionPk: transactionPk);
 
-  ResolvedEntry resolved({String? categoryName}) => ResolvedEntry(
+  ResolvedEntry resolved({String? purchaseName, String? categoryName}) => ResolvedEntry(
         date: date,
         walletPk: walletPk,
         total: amount,
-        name: name,
+        name: purchaseName ?? name,
         categoryName: categoryName,
         originalAmount: originalAmount,
         originalCurrency: originalCurrency,
@@ -2086,6 +2091,13 @@ Future<void> _deleteHeader(FinanceDatabase db, String compositePk) async {
       .go();
 }
 
+// Gives the other side of `item` the name of its composite, which the item takes when it leaves that. The two are a
+// transfer of their own then, with one title.
+Future<void> _nameLeg(FinanceDatabase db, Transaction item, String name, DateTime now) =>
+    (db.update(db.transactions)
+          ..where((t) => t.transactionPk.equalsNullable(item.pairedTransactionFk) & t.name.trim().equals("")))
+        .write(TransactionsCompanion(name: Value(name), dateTimeModified: Value(now)));
+
 // Turns a composite back into one plain transaction in `categoryPk` and `subCategoryPk`. The rest, or
 // else the first expense or income item, survives with the sum of the expense and income items, the
 // composite's name and note, and every item's tags. Without a `subCategoryPk`, the row keeps its own
@@ -2122,6 +2134,7 @@ Future<String?> mergeComposite(
         now);
     for (Transaction t in items) {
       if (t.categoryFk != balanceCorrectionCategoryPk) continue;
+      if (t.name.trim() == "") await _nameLeg(db, t, header.name, now);
       await db.into(db.transactions).insert(
           withoutComposite(t)
               .copyWith(
@@ -2228,6 +2241,20 @@ Future<Transaction?> itemOfLeg(FinanceDatabase db, String legPk) {
             t.pairedTransactionFk.equals(legPk) & t.compositeFk.isNotNull())
         ..limit(1))
       .getSingleOrNull();
+}
+
+// Returns what the other side of a transfer item is called while the item has no name of its own: the name of the
+// composite that has the item. The names are by the key of that side, for the ones in `legPks`, or for all of them.
+Future<Map<String, String>> purchaseNamesOfLegs(FinanceDatabase db, {Set<String>? legPks}) async {
+  if (legPks?.isEmpty == true) return const {};
+  List<QueryRow> rows = await db.customSelect(
+    "SELECT t.paired_transaction_fk AS leg, c.name FROM transactions t "
+    "JOIN composite_transactions c ON c.composite_pk = t.composite_fk "
+    "WHERE t.paired_transaction_fk IS NOT NULL AND TRIM(c.name) <> ''"
+    "${legPks == null ? "" : " AND t.paired_transaction_fk IN (${List.filled(legPks.length, "?").join(", ")})"}",
+    variables: [for (String pk in legPks ?? const {}) Variable(pk)],
+  ).get();
+  return {for (QueryRow row in rows) row.read<String>("leg"): row.read<String>("name")};
 }
 
 // Deletes items of composites by key. A leg's key deletes its transfer item, and a transfer item
@@ -2526,6 +2553,7 @@ Future<bool> repairComposites(FinanceDatabase db) async {
       }
       if (items.length == 1) {
         Transaction last = items.single;
+        if (last.name.trim() == "") await _nameLeg(db, last, header.name, now);
         await write(withoutComposite(last).copyWith(
           name: last.name.trim() == "" ? header.name : last.name,
           note: [header.note, last.note].where((n) => n.trim() != "").join("\n"),
@@ -2708,6 +2736,13 @@ class AllComposites {
   // The amount a composite stands for: its kept total, or the sum of its items.
   double totalOf(String compositePk) =>
       byPk[compositePk]?.total ?? totals[compositePk] ?? 0;
+
+  // The name of the composite whose transfer item has its other side in the row `transactionPk`. Null for other rows,
+  // and when the composite has no name.
+  String? purchaseNameOfLeg(String transactionPk) {
+    String name = byPk[itemByLegPk[transactionPk]?.compositeFk]?.name.trim() ?? "";
+    return name == "" ? null : name;
+  }
 
   // Whether both hold the same, so that lists can stay as they are.
   bool sameAs(AllComposites other) =>

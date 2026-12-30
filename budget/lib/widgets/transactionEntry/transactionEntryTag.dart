@@ -47,6 +47,7 @@ class TransactionEntryTag extends StatelessWidget {
     this.showExcludedBudgetTag,
     this.shrinkWrap = false,
     this.receiptChip,
+    this.otherSideChip,
     this.nestedUnderTarget = false,
     this.namesItem = false,
     this.linkedPks = const [],
@@ -70,6 +71,8 @@ class TransactionEntryTag extends StatelessWidget {
   final TransactionCategory? categoryChip;
   // Labels a chip with a receipt icon, ahead of the other tags.
   final String? receiptChip;
+  // Labels a chip with the other account of a transfer, ahead of the other tags.
+  final String? otherSideChip;
   final bool showObjectivePercentage;
   final TransactionCategory? subCategory;
   final Budget? budget;
@@ -104,6 +107,7 @@ class TransactionEntryTag extends StatelessWidget {
         _linkTarget(context) != null, //7
         _back(context) != null, //8
         categoryChip != null && transaction.subCategoryFk == null, //9
+        otherSideChip != null, //10
       ];
 
   bool get _showsSharedBudget =>
@@ -270,8 +274,13 @@ class TransactionEntryTag extends StatelessWidget {
                 defaultColor: Theme.of(context).colorScheme.primary),
             name: categoryChip?.name ?? "",
           ));
+          // 10
+          tags.add(TransactionTag(
+            color: Theme.of(context).colorScheme.secondary,
+            name: otherSideChip ?? "",
+          ));
           // The receipt and link chips lead the row.
-          List<int> order = [6, 7, 8, 0, 9, 1, 2, 3, 4, 5];
+          List<int> order = [6, 10, 7, 8, 0, 9, 1, 2, 3, 4, 5];
           List<Widget> chips = [
             for (int i in order)
               if (tagsToShow[i]) tags[i]

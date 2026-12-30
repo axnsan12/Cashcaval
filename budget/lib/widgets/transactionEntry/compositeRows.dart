@@ -102,24 +102,33 @@ String formatQuantity(double quantity, String? unit) {
 }
 
 // The label of the receipt chip that a lone item or a leg of a composite carries: the composite's
-// name, and for a leg also the account the composite paid from.
+// name, and for a leg also the account the composite paid from. A leg that is titled with the composite's name has
+// the chip of `otherSideChipLabel` instead.
 String? receiptChipLabel(
   BuildContext context,
   ListGroupedEntry entry,
   AllComposites composites,
   Transaction transaction,
 ) {
-  if (!entry.showsReceiptChip) return null;
+  if (!entry.showsReceiptChip || otherSideChipLabel(context, composites, transaction) != null) return null;
   CompositeTransaction? composite = composites.byPk[entry.compositePk];
   if (composite == null) return null;
   String name = composite.name.trim() == "" ? "receipt".tr() : composite.name;
   if (transaction.compositeFk != null) return name;
-  Transaction? item = composites.itemByLegPk[transaction.transactionPk];
-  String? account = Provider.of<AllWallets>(context)
-      .indexedByPk[item?.walletFk]
-      ?.name;
+  String? account = _purchaseAccount(context, composites, transaction)?.name;
   return account == null ? name : "$name · $account";
 }
+
+// The label of the chip on a leg that is titled with the composite's name: the account at the other end of the
+// transfer, as in "→ Card" for money that went to it.
+String? otherSideChipLabel(BuildContext context, AllComposites composites, Transaction transaction) {
+  if (transaction.name.trim() != "" || composites.purchaseNameOfLeg(transaction.transactionPk) == null) return null;
+  String? account = _purchaseAccount(context, composites, transaction)?.name;
+  return account == null ? null : (transaction.income ? "← " : "→ ") + account;
+}
+
+TransactionWallet? _purchaseAccount(BuildContext context, AllComposites composites, Transaction leg) =>
+    Provider.of<AllWallets>(context).indexedByPk[composites.itemByLegPk[leg.transactionPk]?.walletFk];
 
 // Selects every listed item of a composite, or deselects them all when all are selected already.
 // Calls `onSelected` for each item that changes, with whether it was selected before.

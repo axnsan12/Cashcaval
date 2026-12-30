@@ -7,7 +7,7 @@ import 'package:drift/drift.dart';
 import 'package:sqlite3/common.dart' as sqlite;
 
 // Cashcaval's CSV columns for composites, after the other columns. A leg row carries its item's
-// composite id and item order, so the import can pair them again.
+// composite id and item order, so the import can pair them again, and the composite's title for the reader.
 const String csvCompositeId = "composite id";
 const String csvCompositeTitle = "composite title";
 const String csvCompositeNote = "composite note";
@@ -51,7 +51,7 @@ Map<String, String> compositeCsvValues(
   }
   return {
     csvCompositeId: header.compositePk,
-    csvCompositeTitle: isItem ? header.name : "",
+    csvCompositeTitle: header.name,
     csvCompositeNote: isItem ? header.note : "",
     csvCompositeTotal: isItem ? header.total?.toString() ?? "" : "",
     csvCompositeRole: isItem ? "item" : "leg",
@@ -249,11 +249,11 @@ String _quantity(double value) {
 // Export to Cashew's step for composites: each item's name becomes "<composite>: <item>", or the
 // composite's name for an unnamed item, with its quantity ("Supermarket: Milk 2 × 3.20"); the
 // composite's note goes into the note of its first item. Transfer items stay paired with their
-// legs, so Cashew shows them as transfers.
+// legs, so Cashew shows them as transfers, and each leg has the name of its item.
 void foldCompositesIntoNames(sqlite.CommonDatabase snapshot) {
   for (sqlite.Row row in snapshot.select(
     "SELECT t.transaction_pk, t.name, t.note, t.quantity, t.quantity_unit, t.unit_price, "
-    "t.composite_order, c.name AS composite_name, c.note AS composite_note, "
+    "t.composite_order, t.paired_transaction_fk, c.name AS composite_name, c.note AS composite_note, "
     "COALESCE(w.decimals, 2) AS decimals "
     "FROM transactions t JOIN composite_transactions c ON c.composite_pk = t.composite_fk "
     "LEFT JOIN wallets w ON w.wallet_pk = t.wallet_fk",
@@ -282,6 +282,9 @@ void foldCompositesIntoNames(sqlite.CommonDatabase snapshot) {
     snapshot.execute(
         "UPDATE transactions SET name = ?, note = ? WHERE transaction_pk = ?",
         [name, note, row["transaction_pk"]]);
+    if (row["paired_transaction_fk"] case String leg) {
+      snapshot.execute("UPDATE transactions SET name = ? WHERE transaction_pk = ?", [name, leg]);
+    }
   }
 }
 

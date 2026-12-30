@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:budget/database/tables.dart';
-import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
+import 'package:budget/struct/compositeTransactions.dart'
+    show CashcavalEntryRef, balanceCorrectionCategoryPk, purchaseNamesOfLegs;
 import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/cashcavalLines.dart';
 import 'package:budget/struct/external/completeDays.dart';
@@ -2072,7 +2073,7 @@ Future<Map<String, DateTime>> _postedFrom(
 }
 
 // Returns the name of each entry of `transactions`: a composite's name, else the transaction's
-// title, else its category's name.
+// title, else the name of the purchase whose transfer item it is the other side of, else its category's name.
 Future<Map<String, String>> _entryNames(
   FinanceDatabase db,
   List<_LinkedTransaction> transactions,
@@ -2088,6 +2089,10 @@ Future<Map<String, String>> _entryNames(
           .get())
         c.compositePk: c.name,
   };
+  Map<String, String> purchases = await purchaseNamesOfLegs(db, legPks: {
+    for (_LinkedTransaction t in transactions)
+      if (t.compositePk == null && t.name.trim().isEmpty && t.categoryPk == balanceCorrectionCategoryPk) t.pk,
+  });
   Set<String> untitled = {
     for (_LinkedTransaction t in transactions)
       if (t.compositePk == null && t.name.trim().isEmpty) t.categoryPk,
@@ -2103,6 +2108,8 @@ Future<Map<String, String>> _entryNames(
     for (_LinkedTransaction t in transactions)
       t.entryKey: t.compositePk != null
           ? (compositeNames[t.compositePk!] ?? t.name)
-          : (t.name.trim().isNotEmpty ? t.name.trim() : (categoryNames[t.categoryPk] ?? "")),
+          : t.name.trim().isNotEmpty
+              ? t.name.trim()
+              : purchases[t.pk] ?? categoryNames[t.categoryPk] ?? "",
   };
 }

@@ -224,8 +224,11 @@ mockups pixel by pixel. For composites in particular:
   up arrow.
 - **Transfer item rows** (screen 14) show the Balance Correction icon, the item name (or "To <account>"
   when unnamed), a chip "→ Pending reimbursements" ("← Savings" for money coming in), and the amount.
-- **The paired leg** is a plain row in its own account: the Balance Correction icon, the item's name, a
-  chip "🧾 Bistro · Card" that names the composite and its account, and the amount. In a list that
+- **The paired leg** is a plain row in its own account: the Balance Correction icon, a title, a chip and the amount.
+  A leg of an item without a name has the composite's name as its title, and its chip names the account at the other
+  end: "→ Card" for money that went there, "← Card" for money that came from it. A leg of an item with a name has that
+  name, and the chip "🧾 Bistro · Card". The title is worked out from the composite (`purchaseNamesOfLegs`), so the row
+  keeps no copy of it. Bank rows, the balance check and messages use the same one. In a list that
   shows both accounts it sits directly under its composite's group; it is not a nested row, because it
   moves another account's balance and is not part of the composite's total. A tap on it opens the
   composite with the transfer item's sheet open, so the item and its leg are edited in one place.
@@ -254,7 +257,7 @@ mockups pixel by pixel. For composites in particular:
   position of the item that sorts first, as transfers do.
 
 **Search.** The title search also matches the composite's name, so "supermarket" finds every item
-of those receipts and the list groups them. An amount search ("84.2") also matches composites whose
+of those receipts, with the other sides of their transfer items, and the list groups them. An amount search ("84.2") also matches composites whose
 total falls in the range, not only single items. Searching "soap" finds the item and shows it with
 its receipt chip.
 
@@ -381,7 +384,7 @@ chosen category; its quantity and unit price are cleared. The other expense and 
 composite row are deleted with delete logs. Tags of all items are kept on the surviving row.
 
 Transfer items do not merge into it. Each one becomes a stand-alone transfer leg: it loses
-`composite_fk`, takes the composite's name when it has none, and keeps its paired leg. The popup says
+`composite_fk`, takes the composite's name when it has none, as its paired leg does, and keeps that leg. The popup says
 so: "The transfer to Pending reimbursements (−135.00) stays a separate transfer." A composite of only
 transfer items has no Merge Items.
 
@@ -1013,7 +1016,7 @@ merged data, so they converge.
   `composite total` (empty with Keep Total off), `composite role` (`item` or `leg`), `item order`,
   `quantity`, `unit`, `unit price`, `composite category` and `composite subcategory` (names, empty for a
   composite that follows its items). The import creates a main category that is missing, as it does for
-  the rows' own. A leg row carries its item's `composite id` and `item order`.
+  the rows' own. A leg row carries its item's `composite id` and `item order`, and the `composite title`.
   Cashcaval's CSV import rebuilds composites, transfer items and their pairing from these columns, so
   composites round-trip through CSV. The format only has to suit Cashcaval.
 - **Export to Cashew** (a separate action under Import & Export, not the backup): on a
@@ -1022,7 +1025,7 @@ merged data, so they converge.
     item; a quantity, when set, is appended ("Supermarket: Milk 2 × 3.20"); cut to 250 characters;
   - the composite's note is appended to the note of the item with order 0, cut to 2,000 characters;
   - transfer items stay Balance Correction rows paired with their legs, so Cashew shows them as
-    transfers;
+    transfers, and a leg gets the name of its item;
   - then `composite_transactions` is dropped and `transactions` is rebuilt without the five Cashcaval
     columns.
 

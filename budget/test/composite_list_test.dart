@@ -157,6 +157,10 @@ void main() {
     });
   }
 
+  // The name in the header of the receipt. The row of its leg has the same one.
+  final Finder headerName =
+      find.descendant(of: find.byType(CompositeHeaderRow), matching: find.text("Supermarket"));
+
   // The height the list gives a row: zero while its composite is collapsed.
   double shownHeight(WidgetTester tester, String text) => tester
       .getSize(find
@@ -174,16 +178,17 @@ void main() {
     await seed(tester);
     await pumpList(tester);
     expect(find.byType(CompositeHeaderRow), findsOneWidget);
-    expect(find.text("Supermarket"), findsOneWidget);
+    expect(headerName, findsOneWidget);
     expect(find.text("4 items"), findsOneWidget);
     expect(find.text("Food, Home, 1 transfer"), findsOneWidget);
     // A receipt that was never opened doesn't build its items.
     expect(find.byType(CompositeItemRow), findsNothing);
-    // The leg in Savings is a plain row that names its receipt and the account that paid.
-    TransactionEntry leg = tester.widget<TransactionEntry>(find.byWidgetPredicate(
-        (w) => w is TransactionEntry && w.transaction.walletFk == "savings"));
-    expect(leg.receiptChip, "Supermarket · Card");
-    expect(find.text("Supermarket · Card"), findsOneWidget);
+    // The leg in Savings is a plain row with the name of its receipt, and the account that paid in a chip.
+    Finder leg = find.byWidgetPredicate((w) => w is TransactionEntry && w.transaction.walletFk == "savings");
+    expect(find.descendant(of: leg, matching: find.text("Supermarket")), findsOneWidget);
+    expect(find.descendant(of: leg, matching: find.text("← Card")), findsOneWidget);
+    expect(tester.widget<TransactionEntry>(leg).receiptChip, isNull);
+    expect(find.text("Balance Correction"), findsNothing);
     // The coffee stays a plain row without a chip.
     TransactionEntry coffee = tester.widget<TransactionEntry>(find.byWidgetPredicate(
         (w) => w is TransactionEntry && w.transaction.transactionPk == "coffee"));
@@ -234,7 +239,7 @@ void main() {
         findsOneWidget);
     await tester.tap(find.byKey(ValueKey("composite-chevron-$compositePk")));
     await tester.pumpAndSettle();
-    double header = tester.getTopLeft(find.text("Supermarket")).dy;
+    double header = tester.getTopLeft(headerName).dy;
     List<double> tops = [
       for (String name in ["Bread", "Cheese", "Soap", "To Savings"])
         tester.getTopLeft(find.text(name)).dy
@@ -258,7 +263,7 @@ void main() {
   testWidgets('the category line starts level with the name and the chips', (tester) async {
     await seed(tester);
     await pumpList(tester);
-    double name = tester.getTopLeft(find.text("Supermarket")).dx;
+    double name = tester.getTopLeft(headerName).dx;
     double chip = tester
         .getRect(find.descendant(
             of: find.descendant(
@@ -324,11 +329,11 @@ void main() {
   testWidgets('a long-press on the header selects every listed item', (tester) async {
     await seed(tester);
     await pumpList(tester);
-    await tester.longPress(find.text("Supermarket"));
+    await tester.longPress(headerName);
     await tester.pumpAndSettle();
     expect(globalSelectedID.value["composites"], hasLength(4));
     // With a selection open, a tap on the header deselects them.
-    await tester.tap(find.text("Supermarket"));
+    await tester.tap(headerName);
     await tester.pumpAndSettle();
     expect(globalSelectedID.value["composites"], isEmpty);
     expect(tester.takeException(), isNull);
@@ -356,10 +361,10 @@ void main() {
   testWidgets('legs, composite rows and vertical drags leave rows in place', (tester) async {
     await seed(tester);
     await pumpList(tester, settings: {"compositeItemsExpanded": true});
-    for (String text in ["Supermarket · Card", "Supermarket", "Bread"]) {
-      await tester.drag(find.text(text), const Offset(-80, 0));
+    for (Finder row in [find.text("← Card"), headerName, find.text("Bread")]) {
+      await tester.drag(row, const Offset(-80, 0));
       await tester.pumpAndSettle();
-      expect(find.text("Split"), findsNothing, reason: text);
+      expect(find.text("Split"), findsNothing, reason: "$row");
     }
     double before = tester.getTopLeft(find.text("Coffee")).dx;
     await tester.drag(find.text("Coffee"), const Offset(-6, 80));

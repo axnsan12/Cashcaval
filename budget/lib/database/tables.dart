@@ -7333,15 +7333,24 @@ class FinanceDatabase extends _$FinanceDatabase {
   }
 
   // Matches the items of composites whose name contains the query, or whose total falls in the
-  // query's amount range: the kept total, or the sum of the items.
+  // query's amount range: the kept total, or the sum of the items. The other sides of transfer items match by the name
+  // too, because their rows show it.
   Expression<bool> onlyShowIfSearchQueryMatchesComposite(
       String searchQuery, $TransactionsTable tbl) {
     $CompositeTransactionsTable c = compositeTransactions;
+    $CompositeTransactionsTable named = alias(compositeTransactions, "named_composites");
+    $TransactionsTable transferItems = alias(transactions, "transfer_items");
     Expression<bool> header = c.name.matchesSearch(searchQuery);
     bool hasAmount = parseSearchQueryForAmountText(searchQuery) != null;
     if (hasAmount) header = header | onlyShowIfSearchQueryAmount(searchQuery, c.total);
     Expression<bool> matches = tbl.compositeFk.isInQuery(
-        selectOnly(c)..addColumns([c.compositePk])..where(header));
+            selectOnly(c)..addColumns([c.compositePk])..where(header)) |
+        tbl.transactionPk.isInQuery(selectOnly(transferItems)
+          ..addColumns([transferItems.pairedTransactionFk])
+          ..where(transferItems.pairedTransactionFk.isNotNull() &
+              transferItems.compositeFk.isInQuery(selectOnly(named)
+                ..addColumns([named.compositePk])
+                ..where(named.name.matchesSearch(searchQuery)))));
     if (!hasAmount) return matches;
     $TransactionsTable items = alias(transactions, "composite_items");
     Expression<double> sum = items.amount.sum();
