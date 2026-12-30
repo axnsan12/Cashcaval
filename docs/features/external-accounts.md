@@ -1073,7 +1073,10 @@ why in words ("same amount · 1 day apart · names agree", "amount differs by 0.
 The line of a Cashcaval entry has a tag with the name of its account and the circle in the account's color. The tag is
 grey, and tinted when the entry is in another account than the one that the shadow account is compared with.
 A card has two buttons: the action of its kind in the table, and Others, which links the card's rows to
-another entry from the picker of Link to existing. A transfer has Link to existing instead. ⋮ has Add
+an entry from the picker of Link to existing. Others leaves out only the entry that the first button links the rows to,
+as in Link, Link all, Move and link, and Mark paid. The entries of a split are all in it, because Combine links the row
+to a new receipt. So is the purchase of a refund, whose amount in Cashcaval can have the refund in it already. A transfer has
+Link to existing instead, and a payment with its refund has buttons of its own. ⋮ has Add
 instead, Go to Transaction, Go to Candidate and Ignore. A wrong suggestion goes away once the user links
 the row to another entry, adds it or ignores it. Kinds:
 

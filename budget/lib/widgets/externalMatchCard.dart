@@ -730,11 +730,15 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
     }
   }
 
-  // Others: links the card's rows to an entry the user picks instead of the proposed one.
+  // The entry that the main button links the card's rows to. Null when it links them to a new one: Combine makes a
+  // receipt of the entries, and a refund is added beside its purchase.
+  ReviewEntry? get mainEntry => card.kind == ExternalMatchKind.refundSuggested ? null : card.entry;
+
+  // Others: links the card's rows to an entry that the user picks. Leaves out only the one that the main button takes.
   Future<void> linkOther() => reviewLinkSeveral(
     context,
     [for (ReviewRow r in card.rows) (r.x, account)],
-    except: {if (card.entry != null) card.entry!.key, for (ReviewEntry e in card.entries) e.key},
+    except: {?mainEntry?.key},
   );
 
   // Links the payment and the refund that cancels it out to each other.
