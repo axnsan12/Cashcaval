@@ -193,6 +193,17 @@ class SlateOutcome {
   bool changesAccount(BalanceCheckData data) => data.reconciler.minorOf(accountAfter - accountBefore) != 0;
 }
 
+// Returns the clean slate that takes over the balance `line`. It is a balance of the user's. Where that is the balance
+// itself, the bank's own amount is converted.
+BalanceRowInput slateFrom(ShownBalance shown, BalanceRowInput line) => BalanceRowInput(
+      key: "new-slate",
+      type: line.type,
+      amount: shown.isShownType(line.type) ? line.amount : shown.balanceOf(line),
+      referenceDate: line.wholeDay ? slateEndOf(line.referenceDate) : line.referenceDate,
+      enteredByUser: true,
+      cleanSlate: true,
+    );
+
 // Works out what saving `slate` would do. `editing` is the key of the clean slate that it replaces.
 SlateOutcome previewSlate(BalanceCheckData data, BalanceRowInput slate, {String? editing}) => _outcome(
       data,
@@ -347,7 +358,7 @@ SlateOutcome _outcome(BalanceCheckData data, BalanceCheckInput input, String key
         .where((line) =>
             line.status == BalanceLineStatus.matches || line.status == BalanceLineStatus.differs)
         .length,
-    checkedDiffering: then.lines.differing.length,
+    checkedDiffering: then.lines.allDiffering.length,
   );
 }
 

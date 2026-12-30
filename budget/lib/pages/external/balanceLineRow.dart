@@ -1,6 +1,7 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/external/cleanSlateSheet.dart';
 import 'package:budget/pages/external/deleteExternalSheet.dart';
 import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
@@ -13,21 +14,27 @@ import 'package:budget/pages/external/typedTransactionSheet.dart' show openInser
 import 'package:budget/struct/external/statementFiles.dart' show statementExtensionOf;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/balanceLines.dart';
+import 'package:budget/struct/external/cashcavalLines.dart' show CashcavalLineEntry;
+import 'package:budget/struct/external/cleanSlates.dart' show previewSlate, slateFrom;
 import 'package:budget/struct/external/linkState.dart' show confirmedByCompleteSource;
 import 'package:budget/struct/external/slateActions.dart' show moveSlateBalance;
 import 'package:budget/struct/external/reconcile.dart';
-import 'package:budget/struct/external/typedRows.dart' show missingFrom;
+import 'package:budget/struct/external/typedRows.dart' show TypedTransaction, missingFrom;
+import 'package:budget/widgets/accountText.dart';
+import 'package:budget/widgets/amountUnlock.dart' show unlockAmount;
 import 'package:budget/widgets/balanceCheckCard.dart';
 import 'package:budget/widgets/balanceNumbersCard.dart' show balanceAmber;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
+import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 // A balance among the external transactions (docs/features/external-accounts.md §5.11, EA-49), and the
 // sheet that a tap on it opens (EA-50).
@@ -74,35 +81,37 @@ String _slateText(BuildContext context, BalanceCheckData data, BalanceLine line)
         if (line.row.ofCashcaval) "slate-as-in-cashcaval".tr(),
         if (!line.row.ofCashcaval || (data.corrections[line.row.key] ?? 0) != 0)
           slateCorrectionText(context, data, line),
+        if ((line.entriesBefore ?? 0) > 0) externalCount("slate-entries-before", line.entriesBefore!),
       ],
     ].join(" • ");
 
 // Returns the status of a line in a few words: "Matches • 3 transactions • since Nov 30",
-// "−9.50 • 2 transactions • since Dec 13".
+// "−9.50 • 2 transactions • since Dec 13". The transactions are those that the line was checked with.
 String balanceLineStatusText(BuildContext context, BalanceCheckData data, BalanceLine line) {
   if (line.row.cleanSlate) return _slateText(context, data, line);
   ExternalAccount account = data.account;
-  int count = line.rows.length;
+  int count = line.byCashcaval ? line.entries.length : line.rows.length;
   String transactions = count == 0
       ? "balance-line-transactions-none".tr()
       : externalCount("balance-line-transactions", count);
-  String since() {
-    DateTime from = line.previous!.time;
-    return "balance-line-since".tr(args: [
-      dayNumber(from) == dayNumber(line.time) ? getWordedTime(null, from) : balanceDayText(from),
-    ]);
-  }
+  // Null for a first balance without any transaction before it.
+  String? since() => switch (line.since) {
+        null => null,
+        DateTime from => "balance-line-since".tr(args: [
+            dayNumber(from) == dayNumber(line.time) ? getWordedTime(null, from) : balanceDayText(from),
+          ]),
+      };
 
   return switch (line.status) {
     BalanceLineStatus.matches => [
         "balance-line-ok".tr() + (line.estimated ? " ≈" : ""),
         transactions,
-        since(),
+        ?since(),
       ],
     BalanceLineStatus.differs => [
         (line.estimated ? "≈ " : "") + externalAmountText(context, line.gap, account: account, symbol: false),
         transactions,
-        since(),
+        ?since(),
       ],
     BalanceLineStatus.unchecked => [
         "balance-line-unchecked".tr(),
@@ -154,11 +163,19 @@ Widget _oneLine(Widget child, {AlignmentGeometry alignment = AlignmentDirectiona
     FittedBox(fit: BoxFit.scaleDown, alignment: alignment, child: child);
 
 class BalanceLineRow extends StatelessWidget {
-  const BalanceLineRow({required this.data, required this.line, required this.onTap, super.key});
+  const BalanceLineRow({
+    required this.data,
+    required this.line,
+    required this.onTap,
+    this.showDay = false,
+    super.key,
+  });
 
   final BalanceCheckData data;
   final BalanceLine line;
   final VoidCallback onTap;
+  // Whether the line gives its day too, in a list without a heading for each day.
+  final bool showDay;
 
   @override
   Widget build(BuildContext context) {
@@ -226,7 +243,9 @@ class BalanceLineRow extends StatelessWidget {
                                     textSize: 12.5,
                                     child: TextFont(
                                       key: const ValueKey("balance-line-time"),
-                                      text: balanceLineTimeText(line.row),
+                                      text: showDay
+                                          ? balanceWhenText(line.row)
+                                          : balanceLineTimeText(line.row),
                                       fontSize: 12.5,
                                       maxLines: 1,
                                       textColor: externalSecondaryText(context),
@@ -327,6 +346,11 @@ class BalanceLineSheet extends StatelessWidget {
     );
     // The cause and the row below it never offer the same thing twice.
     bool offerChange = typed && cause?.kind != BalanceLineCauseKind.mistyped;
+    // Where Cashcaval's transactions do the check, they are what may be wrong. The check of a past stretch doesn't know
+    // what a new clean slate would correct.
+    double correction = !differs || !line.byCashcaval || slate || data.input.closing != null
+        ? 0
+        : previewSlate(data, slateFrom(data.input.shown, line.row)).correction;
     return PopupFramework(
       title: "balance-line-title".tr(args: [balanceDayText(line.time)]),
       subtitle: [
@@ -361,18 +385,28 @@ class BalanceLineSheet extends StatelessWidget {
               ],
             ),
           ),
-          if (differs) ...[
-            SizedBox(height: 10),
+          if (differs) SizedBox(height: 10),
+          if (correction != 0) _correct(context, correction),
+          if (differs && line.byCashcaval)
+            SettingsContainer(
+              key: const ValueKey("balance-line-add"),
+              title: "balance-line-add".tr(),
+              icon: externalIcon(Icons.add_outlined, Icons.add_rounded),
+              onTap: () => leaveTo(context, () => _addMissing(page)),
+            ),
+          // With a source that hasn't listed the payment yet, the user can say that the bank has it. Without any, a
+          // transaction of the bank's would only be in the way.
+          if (differs && (!line.byCashcaval || data.input.hasSource))
             SettingsContainer(
               key: const ValueKey("balance-line-insert"),
-              title: "balance-line-insert".tr(),
+              title: (line.byCashcaval ? "balance-line-insert-bank" : "balance-line-insert").tr(),
+              description: line.byCashcaval ? "balance-line-insert-bank-description".tr() : null,
               icon: externalIcon(Icons.playlist_add_outlined, Icons.playlist_add_rounded),
               onTap: () => leaveTo(
                 context,
                 () => openInsertTransaction(page, account, initial: missingFrom(line)),
               ),
             ),
-          ],
           if (differs && offerChange) ...[
             SettingsContainer(
               key: const ValueKey("balance-line-change"),
@@ -391,7 +425,7 @@ class BalanceLineSheet extends StatelessWidget {
               ),
             ),
           ],
-          if (!slate)
+          if (!slate && correction == 0)
             SettingsContainer(
               key: const ValueKey("balance-line-slate"),
               title: "slate-from-here".tr(),
@@ -415,6 +449,40 @@ class BalanceLineSheet extends StatelessWidget {
     );
   }
 
+  // "Correct ● Card by −48.00", which sets a clean slate at this balance.
+  Widget _correct(BuildContext context, double correction) {
+    String text = "balance-correct-by".tr(args: [
+      accountName(Provider.of<AllWallets>(context).indexedByPk[account.walletFk]),
+      externalAmountText(context, correction, account: account, plus: false),
+    ]);
+    return SettingsContainer(
+      key: const ValueKey("balance-line-correct"),
+      title: "slate-correct".tr(),
+      titleWidget: AccountText(text: text, fontSize: 16, fontWeight: FontWeight.bold),
+      icon: externalIcon(Icons.flag_outlined, Icons.flag_rounded),
+      onTap: () => leaveTo(context, () => openCleanSlateSheet(page, account, from: line.row)),
+    );
+  }
+
+  // Opens the add page with what Cashcaval lacks, on a day before the balance.
+  Future<void> _addMissing(BuildContext context) async {
+    TypedTransaction missing = missingFrom(line);
+    TransactionWallet? wallet =
+        Provider.of<AllWallets>(context, listen: false).indexedByPk[account.walletFk];
+    if (!await unlockAmount(context, missing.amount!, currency: account.currency)) return;
+    if (!context.mounted) return;
+    await pushRoute(
+      context,
+      AddTransactionPage(
+        routesToPopAfterDelete: RoutesToPopAfterDelete.None,
+        selectedAmount: missing.amount,
+        selectedWallet: wallet,
+        // Without a time to go by, in the middle of the day.
+        selectedDate: missing.timeKnown ? missing.date : missing.date.add(const Duration(hours: 12)),
+      ),
+    );
+  }
+
   Widget _note(BuildContext context, String text) => TextFont(
         text: text,
         fontSize: 13,
@@ -422,8 +490,10 @@ class BalanceLineSheet extends StatelessWidget {
         textColor: externalSecondaryText(context),
       );
 
-  String _nameOf(ExternalRowInput x) {
-    ExternalTransaction? transaction = data.external(x.key);
+  String _nameOf(ExternalRowInput x) => _externalName(x.key);
+
+  String _externalName(String key) {
+    ExternalTransaction? transaction = data.external(key);
     return transaction == null
         ? "external-transaction-unnamed".tr()
         : externalTransactionName(transaction);
@@ -438,6 +508,40 @@ class BalanceLineSheet extends StatelessWidget {
         externalAmountText(context, x.sumAmount ?? 0, account: account),
       ]);
 
+  // The transactions that the calculation lists: a name with a day, and an amount.
+  List<(String, String, double)> _items(BuildContext context) {
+    String day(DateTime date, {bool timeKnown = true}) =>
+        timeKnown && dayNumber(date) == dayNumber(line.time)
+            ? getWordedTime(null, date)
+            : balanceDayText(date);
+    String money(double amount) => externalAmountText(context, amount, account: account);
+    if (line.byCashcaval) {
+      return [
+        for (CashcavalLineEntry e in line.entries)
+          (
+            (e.entryKey == null
+                    ? _externalName(e.externalKey!)
+                    : data.entryNames[e.entryKey] ?? "external-transaction-unnamed".tr()) +
+                ", " +
+                day(e.date),
+            money(e.amount),
+            e.amount,
+          ),
+      ];
+    }
+    return [
+      for (ExternalRowInput x in line.rows)
+        (
+          _nameOf(x) +
+              ", " +
+              day(x.eventDate, timeKnown: x.timeKnown) +
+              (line.released.contains(x.key) ? " · " + "balance-line-not-in-it".tr() : ""),
+          x.sumAmount == null ? "–" : (x.estimated ? "≈ " : "") + money(line.effectOf(x)),
+          line.effectOf(x),
+        ),
+    ];
+  }
+
   Widget _calculation(BuildContext context) {
     BalanceLine? previous = line.previous;
     Widget total(String label, double amount, {bool bold = false}) => BalanceValueRow(
@@ -450,7 +554,7 @@ class BalanceLineSheet extends StatelessWidget {
         : line.row.type == ExternalBalanceType.reading
         ? "balance-line-read".tr()
         : balanceTypeName(line.row.type);
-    if (previous == null) {
+    if (previous == null && !line.byCashcaval) {
       return ExternalCardFill(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -467,45 +571,35 @@ class BalanceLineSheet extends StatelessWidget {
         ),
       );
     }
-    List<ExternalRowInput> shown =
-        line.rows.length > listed ? line.rows.sublist(line.rows.length - listed) : line.rows;
-    List<ExternalRowInput> rest = line.rows.sublist(0, line.rows.length - shown.length);
+    List<(String, String, double)> items = _items(context);
+    int earlier = items.length > listed ? items.length - listed : 0;
     bool differs = line.status == BalanceLineStatus.differs;
     Color color = balanceLineColor(context, line.status);
     return ExternalCardFill(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          total(
-            previous.row.cleanSlate
-                ? slateWhenText(previous.row) + " · " + "clean-slate".tr()
-                : balanceWhenText(previous.row) + " · " + balanceSourceName(data, previous.row),
-            previous.balance,
-          ),
-          if (rest.isNotEmpty)
+          if (previous != null)
+            total(
+              previous.row.cleanSlate
+                  ? slateWhenText(previous.row) + " · " + "clean-slate".tr()
+                  : balanceWhenText(previous.row) + " · " + balanceSourceName(data, previous.row),
+              previous.balance,
+            )
+          // The account starts with nothing.
+          else if (line.since case DateTime since)
+            total("balance-line-start".tr(args: [balanceDayText(since)]), 0),
+          if (earlier > 0)
             BalanceValueRow(
-              label: externalCount("balance-line-earlier", rest.length),
+              label: externalCount("balance-line-earlier", earlier),
               value: externalAmountText(
                 context,
-                rest.fold(0, (sum, x) => sum + line.effectOf(x)),
+                items.take(earlier).fold(0, (sum, item) => sum + item.$3),
                 account: account,
               ),
             ),
-          for (ExternalRowInput x in shown)
-            BalanceValueRow(
-              label: _nameOf(x) +
-                  ", " +
-                  (x.timeKnown && dayNumber(x.eventDate) == dayNumber(line.time)
-                      ? getWordedTime(null, x.eventDate)
-                      : balanceDayText(x.eventDate)) +
-                  (line.released.contains(x.key)
-                      ? " · " + "balance-line-not-in-it".tr()
-                      : ""),
-              value: x.sumAmount == null
-                  ? "–"
-                  : (x.estimated ? "≈ " : "") +
-                      externalAmountText(context, line.effectOf(x), account: account),
-            ),
+          for (var (String label, String value, _) in items.skip(earlier))
+            BalanceValueRow(label: label, value: value),
           Divider(height: 14),
           total("balance-line-adds-up".tr(), line.addedUp),
           total(read, line.balance, bold: true),
@@ -524,7 +618,7 @@ class BalanceLineSheet extends StatelessWidget {
               fontWeight: FontWeight.bold,
               textColor: color,
             )
-          else if (previous.row.startOnly)
+          else if (previous?.row.startOnly ?? false)
             _note(context, "slate-worked-back-note".tr()),
         ],
       ),

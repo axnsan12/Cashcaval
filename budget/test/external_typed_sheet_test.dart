@@ -46,6 +46,7 @@ void main() {
       await db.into(db.categories).insert(
           CategoriesCompanion.insert(categoryPk: Value("food"), name: "Food", order: 0));
       await startAccountOn(db, account.externalAccountPk, daysAgo(30));
+      await bankListsSince(db, account.externalAccountPk, daysAgo(60));
       ExternalSource bank = await db.externalAccountsDao
           .sourceOfKind(account.externalAccountPk, ExternalSourceKind.psd2, label: "Bank");
       await ExternalImporter(db).apply(ExternalImportRequest(

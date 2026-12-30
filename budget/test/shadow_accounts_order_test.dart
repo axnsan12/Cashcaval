@@ -19,6 +19,7 @@ import 'helpers/matching_fixture.dart';
 import 'helpers/passing_time.dart';
 import 'helpers/review_harness.dart';
 import 'helpers/settle_io.dart';
+import 'helpers/slate_fixture.dart' show bankListsSince;
 import 'helpers/statement_harness.dart' show setUpStatementTests;
 import 'helpers/widget_harness.dart' show dismissSnackbars, loadAppFonts;
 
@@ -65,6 +66,7 @@ void main() {
     await f.notify([MatchingFixture.row(daysAgo(2), -23.40, "ZIPRIDE")]);
     await read(f, accounts["Calm"]!, 0);
     await f.cashcaval("salary", "Salary", 1000, daysAgo(3), wallet: "savings");
+    await bankListsSince(f.db, accounts["Lines"]!.externalAccountPk, daysAgo(60));
     await read(f, accounts["Lines"]!, 900, minutesAgo: 60);
     await read(f, accounts["Lines"]!, 1000);
     await read(f, accounts["Off"]!, 12.5);

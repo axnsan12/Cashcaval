@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers/matching_fixture.dart';
+import 'helpers/slate_fixture.dart' show bankListsSince;
 import 'helpers/sync_harness.dart';
 
 // Deleting external transactions for good (docs/features/external-accounts.md §7.9.6): what the sheet
@@ -122,6 +123,7 @@ void main() {
     });
 
     test("says what happens to the balance after the row", () async {
+      await bankListsSince(f.db, f.accountPk, DateTime(2026, 11, 1), to: day(31));
       await read(-100, day(1, 9));
       await f.notify([
         MatchingFixture.row(day(4), -20, "FRESHMART"),

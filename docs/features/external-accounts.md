@@ -1624,6 +1624,10 @@ the status:
   9.50 that is there twice gives "−9.50", and one that is missing gives "+9.50". The amounts of the red lines
   add up to what separates Transactions ± from Expected balance.
 - **"since"** names the day of the line before, or its time when that is the same day.
+- **Where no source lists all of the bank's transactions**, Cashcaval's own transactions check a line: an incomplete
+  source can confirm a balance and can't contradict one ([balance-checks.md](balance-checks.md) §2). The count and "since"
+  are then about those, and the first balance of an account is checked too. What this section says about red lines and
+  Transactions ± is about lines that the bank's transactions decided.
 - **Each line is checked against the line right before it**, not against the last green one. One mistake
   therefore makes one red line, and the lines after it are green again.
 
@@ -1636,7 +1640,8 @@ the status:
   is the newest.
 
 **Balance history** (EA-40) lists the same balances as the lines, clean slates included, and leaves out the
-same ones. It goes on comparing each with Cashcaval's account.
+same ones. It goes on comparing each with Cashcaval's account. One that Cashcaval's transactions check has the result of its
+line, so the two never disagree.
 
 Lines show without a filter and under the **Balances** filter, and are left out while another filter or a search
 hides rows, since the rows on screen would not add up to them. With Balances and a source chosen, both show.
@@ -3773,6 +3778,9 @@ one line; a clean slate wins, then the user's reading. For a line `b` and the li
 gap(b) = (Σ x held by b − Σ x held by p) − (V(b) − V(p))
 ```
 
+This is the gap where a source lists all of the bank's transactions between `p` and `b`. Elsewhere,
+[balance-checks.md](balance-checks.md) §5.2 decides.
+
 - `gap` = 0: green. Otherwise red, with the gap as its amount: "−9.50" when the transactions come to 9.50
   more spent than the balance shows, "+9.50" when they come to 9.50 less.
 - The number of transactions on the line is how many rows are held by one of `b` and `p` only.
@@ -3790,6 +3798,9 @@ Transactions ±    T = V(s) + Σ x not held by s      (without a clean slate: Σ
 Account           A = K(now)
 Difference            E − A
 ```
+
+When no source is complete since `b`, `E` also has the Cashcaval entries after it that nothing links, and nothing waits
+([balance-checks.md](balance-checks.md) §5.3).
 
 **The rule that ties the card to the list:** `T − E` is the sum of the gaps of the lines after `s`, up to
 `b`. Rows after `b` are in both sums. Transactions ± is therefore amber exactly when the balances between the
@@ -4347,7 +4358,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA9a Sending a file to the developers ([../diagnostics.md](../diagnostics.md)) | `struct/diagnostics/`, `widgets/diagnosticsSheet.dart`, `statementDiagnostics.dart` | `test/diagnostics_envelope_test.dart`, `test/diagnostics_sheet_test.dart` |
 | EA9b App scan | `scan/`, `scannedDays.dart`, `struct/dateWords.dart`, `struct/recognizedLanguages.dart`; `recognizedLanguagesSetting.dart`, `scanSourcePage.dart`, `scanPreviewPage.dart`, `scanTemplateFlow.dart`, `scanTemplateEditorPage.dart`, `scanTemplateEditing.dart` (the editor on a source's saved scans), `scanDiagnosticsPage.dart`, `scanScreensPage.dart`; `CashcavalScanService.kt`, `ScanLink.kt`, `CashcavalScanBridge.kt` | `test/scan_classifier_test.dart`, `test/scan_aligner_test.dart`, `test/scan_run_test.dart`, `test/scan_import_test.dart`, `test/scan_pages_test.dart`, `test/scan_diagnostics_test.dart`, `test/scan_template_test.dart`, `test/scan_template_session_test.dart`, `test/scan_template_flow_test.dart`, `test/scan_template_editor_test.dart`, `test/scan_screen_tree_test.dart`, `test/scan_screens_page_test.dart`, `test/scan_statement_import_test.dart`, `test/scanned_days_test.dart`, `test/scan_bank_duplicates_test.dart` |
 | EA10 Gemini reconciliation | `reconcilePairs.dart`, `aiReconcile.dart`, `aiSuggestionStore.dart`, `aiSuggestionActions.dart`, `aiReconcileDiagnostics.dart`, `reconcileFits.dart`, `reconcileLookup.dart`, `reconcileQuestions.dart`, `reconcileConversation.dart`; `aiReconcileFlow.dart`, `aiSuggestionsPage.dart`, `aiSuggestionsEntry.dart` | `test/reconcile_fits_test.dart`, `test/reconcile_conversation_test.dart`, `test/reconcile_pairs_test.dart`, `test/ai_reconcile_test.dart`, `test/ai_suggestions_page_test.dart` |
-| EA12, EA13 The balance card and the balance lines | `balanceLines.dart`, `reconcile.dart`; `widgets/balanceNumbersCard.dart`, `widgets/balanceCheckCard.dart`, `balanceLineRow.dart`, `externalTransactionsPage.dart`, `balanceHistoryPage.dart` | `test/balance_lines_test.dart`, `test/reconcile_test.dart`, `test/balance_card_test.dart`, `test/record_balance_test.dart` |
+| EA12, EA13 The balance card and the balance lines | `balanceLines.dart`, `cashcavalLines.dart`, `completeDays.dart`, `reconcile.dart`; `widgets/balanceNumbersCard.dart`, `widgets/balanceCheckCard.dart`, `balanceLineRow.dart`, `externalTransactionsPage.dart`, `balanceHistoryPage.dart` | `test/balance_lines_test.dart`, `test/reconcile_test.dart`, `test/balance_card_test.dart`, `test/record_balance_test.dart` |
 | EA14 Deleting | `deletion.dart`, `externalImporter.dart` (rows stored twice), `decisions.dart` (`markedVoid`); `deleteExternalSheet.dart`, `reviewSelectionBar.dart`, `externalTransactionsPage.dart` | `test/external_delete_test.dart`, `test/external_delete_sheet_test.dart`, `test/external_consolidation_test.dart` |
 | Merging by hand (EA-71) | `manualMerge.dart`, `pickedTexts.dart`, `merge.dart` (`fitsAnyRow`, `PickedTexts`), `externalImporter.dart` (`mergeByHand`, `splitByHand`); `mergeExternalsSheet.dart`, `splitSourcesSheet.dart`, `reviewSelectionBar.dart` | `test/external_manual_merge_test.dart`, `test/external_manual_merge_sync_test.dart`, `test/external_merge_sheet_test.dart` |
 | EA15 Inserting by hand | `typedRows.dart`, `externalImporter.dart` (`insertTyped`, `updateTyped`), `merge.dart` (what a typed row joins); `typedTransactionSheet.dart`, `externalTransactionsPage.dart`, `balanceLineRow.dart`, `externalTransactionPage.dart` | `test/external_typed_test.dart`, `test/external_typed_sheet_test.dart`, `test/external_backup_test.dart`, `test/cashew_export_test.dart` |

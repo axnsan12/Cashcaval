@@ -35,6 +35,9 @@ class ScannedDays {
   // The moment up to which the latest scan that read its own day saw every payment of that day.
   final DateTime? until;
 
+  // The first and the last day of each range that was read in full.
+  List<(DateTime, DateTime)> get ranges => _ranges;
+
   bool get isEmpty => _ranges.isEmpty && until == null;
 
   // Whether the scans read the day of `time` in full. For a payment that something else had listed at `knownAt`,

@@ -24,6 +24,7 @@ import 'package:provider/provider.dart';
 import 'helpers/matching_fixture.dart';
 import 'helpers/review_harness.dart';
 import 'helpers/settle_io.dart';
+import 'helpers/slate_fixture.dart' show bankListsSince;
 import 'helpers/statement_harness.dart' show setUpStatementTests;
 import 'helpers/widget_harness.dart';
 
@@ -156,6 +157,8 @@ void main() {
     MatchingFixture f = await openReviewFixture(tester);
     ExternalAccount savings = await dbWork(tester, () async {
       ExternalAccount a = await linkSavings(f);
+      await bankListsSince(f.db, a.externalAccountPk, daysAgo(90));
+      await bankListsSince(f.db, f.accountPk, daysAgo(90));
       await read(f, a.externalAccountPk, 500);
       await read(f, f.accountPk, 100, minutesAgo: 5 * 24 * 60);
       await f.notify([MatchingFixture.row(daysAgo(2), -31.00, "BAKERY ROSE")]);
@@ -193,6 +196,7 @@ void main() {
     DateTime end = daysAgo(40);
     ExternalAccount savings = await dbWork(tester, () async {
       ExternalAccount a = await linkSavings(f);
+      await bankListsSince(f.db, a.externalAccountPk, daysAgo(90));
       await f.db.into(f.db.externalBalances).insert(ExternalBalancesCompanion.insert(
             externalAccountFk: a.externalAccountPk,
             type: ExternalBalanceType.closingBooked,

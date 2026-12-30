@@ -523,7 +523,12 @@ Future<ReconcileInput> loadReconcileInput(
   bool inWindow(DateTime d) =>
       data.reconciler.afterSlate(d) && !(bankFrom != null && d.isBefore(bankFrom)) && past(d);
   Set<String> beforeSlate = data.reconciler.lines.beforeSlate;
-  double? difference = check.kind == BalanceCheckKind.difference ? check.difference : null;
+  // The entries since the last balance that count on both sides wait for a newer balance like the others, so the
+  // difference comes without them.
+  Map<String, double> counted = check.lines?.entriesSince ?? const {};
+  double? difference = check.kind == BalanceCheckKind.difference
+      ? counted.values.fold<double>(check.difference, (sum, amount) => sum - amount)
+      : null;
 
   Map<String, ExternalSourceRow> primary = {
     for (ExternalSourceRow r in await (db.select(db.externalSourceRows)
@@ -635,7 +640,7 @@ Future<ReconcileInput> loadReconcileInput(
     currency: account.currency,
     decimals: data.input.decimals,
     difference: difference,
-    newer: check.newerEntries,
+    newer: {...check.newerEntries, ...counted},
     rowsOffBy: check.linesOffBy,
     bankFrom: bankFrom,
     banks: banks,

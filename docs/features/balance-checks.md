@@ -1,7 +1,7 @@
 # Balance checks
 
 How a shadow account works while it has balances and few or no bank transactions, and how Cashcaval reminds the user to
-check them. Status: the parts BC2 and BC5 are built (§10). The other parts are in §8.
+check them. Status: the parts BC1, BC2 and BC5 are built (§10). The other parts are in §8.
 
 It builds on [external-accounts.md](external-accounts.md), cited as "external plan §n". Its screens are cited as EA-nn, and
 those of this document as BC-nn. Mockups: [mockups/balance-checks.html](mockups/balance-checks.html). All sample data is
@@ -114,9 +114,16 @@ from the first one on: "+11.50 • 10 transactions • since Nov 2", or "Matches
 the same calculation as any other balance and starts at 0. A clean slate that is the first balance says how much lies before
 it: "Correction −5,519.86 • 179 transactions before".
 
-The sheet of a balance that Cashcaval's transactions check offers, while it differs: Correct It, Add a Missing
-Transaction (Cashcaval's own add page, with the amount, the account and a day in between filled in), Change This Balance
-and Delete Reading.
+The sheet of a balance that Cashcaval's transactions check offers, while it differs: "Correct ● Cash by −11.50" (BC-05 with
+the balance filled in), Add a Missing Transaction (Cashcaval's own add page, with the amount, the account and a day in
+between filled in), Change This Balance and Delete Reading. An account with a source also has Insert a Bank Transaction
+(EA-52): when the user knows of a payment that the next statement will list, such as a rent that neither the notifications
+nor a scan told of, the transaction waits in the review, and the statement joins it later. The correction takes up everything until that balance, so it can
+be another amount than the line's own difference when an older line differs too.
+
+Balance History (EA-40) shows the balances of such an account as the lines that the list of bank transactions has, each
+with its day. Where the bank's transactions decide a line too, it keeps its cards, and the card of a balance that Cashcaval's
+transactions check has the result of its line.
 
 ### BC-04 to BC-06: One form for Record Balance and Clean Slate
 
@@ -245,15 +252,31 @@ data gets the new checks without a step of its own.
 For a balance `b` and the one before it, `p`, the bank's transactions are complete when every day from `p` to `b` is
 covered by one of these, alone or together:
 
-- the period of a statement that was applied (`completePeriodsOf`);
-- the days that an app scan read in full (`ScannedDays`);
-- the days that the bank connection has fetched. Its imports aren't marked as complete (external plan, status), so this rule
-  reads their periods by themselves.
+- the period of a complete statement that was applied;
+- the days that an app scan read in full (`ScannedDays`). The day of the latest scan, which wasn't over then, counts for its
+  own balance and up to the last payment that the app showed;
+- the days that the bank connection has fetched, and the two days after its last update. Its imports aren't marked as
+  complete (external plan, status), so this rule reads their periods by themselves, up to the last successful update
+  (`external_source_states.last_success`): an update without anything new stores no import. The two days are there because
+  the next update brings them: without them, the checks would change between two updates.
+
+When `p` stands for the end of its day, such as a statement's closing balance, the first day that counts is the one after it.
+`completeDays.dart` works the days out.
 
 ### 5.2 The check of a line
 
-`V` is the balance and `K` Cashcaval's balance at the same time, as in external plan §7.5.1 and §7.5.2. `K` leaves out what
-the balance can't hold yet, as Balance History does (`pointAt`).
+`V` is the balance and `K` Cashcaval's balance at the same time, as in external plan §7.5.1. `K` holds an entry as a clean slate
+does (external plan §7.9.5): the bank says when the money of a linked entry moved, and any other entry goes by its own date.
+So a fee that the user entered on the day of its old purchase counts on the day of its bank row. An entry that a suggestion
+proposes for a bank transaction goes by the bank as well, until the user confirms or rejects it. That holds for one entry,
+for several that make up one bank transaction, and for one that several bank transactions make up.
+
+- **A fee, or money that came back the same day**, goes with the bank transactions of its entry when those add up to the net
+  and not to the entry alone (`entryNet.dart`). With a bank transaction of its own, it counts by itself. So does an item of a
+  receipt, because the receipt can have a bank transaction for the rest.
+- **On the day of a balance with a time**, the entry's time decides when the bank gives only the day. A dinner at 20:00 isn't
+  in a balance of 14:00. A clean slate stays as its correction was worked out.
+- **A payment that a later refund cancels out** counts in `K` for as long as the balance holds it alone.
 
 ```
 bank(b)      = Σ bank transactions between p and b − (V(b) − V(p))
@@ -263,21 +286,34 @@ cashcaval(b) = (K(b) − K(p)) − (V(b) − V(p))
 1. Complete: the gap is `bank(b)`.
 2. Not complete, and there are bank transactions in between with `bank(b)` = 0: the line matches because of them.
 3. Not complete otherwise: the gap is `cashcaval(b)`.
-4. Without a balance before it, or after a start without a balance: the gap is `K(b) − V(b)`, unless rule 1 or 2 applies.
+4. Without a balance before it, or after a start without a balance: the gap is `K(b) − V(b)`. When every day is complete since
+   Cashcaval's first transaction, or since that start, the line stays "Not checked", because nothing says what the bank had
+   before. Statements that reach back six months while Cashcaval has a year don't cover those days, so the first closing
+   balance is checked.
 
 A gap of 0 matches. The sign is that of external plan §7.9.3: "+48.00" when the transactions come to 48.00 less spent than
-the balance shows. The count and "since" on the line are about the transactions that decided.
+the balance shows. The count and "since" on the line are about the transactions that decided. A receipt with items counts as
+one. "N balances don't match" counts the lines that the bank's transactions decided, because the others are what the
+difference on the card consists of.
 
 Moving unsure rows to the other side of a line (external plan §7.9.2) stays a matter of the bank's transactions.
 
 ### 5.3 The numbers of the card
 
 - **Expected balance** `E` = the last balance + the bank transactions since. When the time since isn't complete, Cashcaval's
-  transactions that no bank transaction is linked to count in `E` as well.
+  transactions that no bank transaction is linked to count in `E` as well. Each payment counts once:
+  - An entry that waits for review as the suggestion for a bank transaction is that bank transaction, so only the bank's
+    amount counts. Once the user rejects the suggestion, both count. A fee in the bank transaction of its entry doesn't
+    count again either.
+  - A payment of the last balance's day whose entry says that it came later (§5.2) counts in `E`.
+  - When the bank transactions alone already bring `E` to `K(now)`, they confirm it as they do for a line (§5.2, 2), and
+    Cashcaval's don't count in `E`.
 - **Difference** = `E` − `K(now)`. The newer transactions are on both sides, so the line "without 2 newer transactions" is
   only for accounts whose sources are complete.
 - **Transactions ±** = `E` + the gaps of the lines that the bank's transactions decided. The row shows when there is at least
-  one such line after the clean slate.
+  one such line after the clean slate, or while a source is complete up to now.
+- **Most likely** (external plan §7.5.2) names no Cashcaval transaction as missing at the bank while the account has no
+  source: then every one of them is.
 
 ### 5.4 When a check is due
 
@@ -315,6 +351,20 @@ Working back on "Northbank card" with two old balances. Before the clean slate C
 | Dec 12, clean slate | −1,284.60 | 4,235.26 | +5,299.86 • 31 transactions • since Sep 30 |
 
 The gaps add up to 5,519.86, the correction.
+
+An account with several sources, on December 20: Cashcaval has transactions since January, the statements cover June to
+November, an app scan read December 3 to 8, and notifications told of two card payments since. Nobody listed the rent of
+December 2, and nobody knows of a transfer of 100.00 on December 14.
+
+| Balance | What covers the time before it | Line |
+|---|---|---|
+| Jun 30, statement | June. Cashcaval has five months more | Cashcaval's: what was wrong from January to June |
+| Jul 31 to Nov 30, statements | All of it | The bank's: Matches |
+| Dec 9, app scan | Not December 1 and 2 | Cashcaval's: Matches, because it has the rent |
+| Dec 15, typed | Nothing since December 10 | Cashcaval's: "−100.00 • 2 transactions • since Dec 9" |
+
+The user can insert the transfer as a bank transaction, as soon as they know of it. The December statement joins it, and from
+then on decides all of December.
 
 ---
 
@@ -385,5 +435,6 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 
 | Part | Code | Tests |
 |---|---|---|
+| BC1 Balances checked by Cashcaval's transactions | `struct/external/completeDays.dart` (§5.1), `struct/external/cashcavalLines.dart` (§5.2 and §5.3), `struct/external/reconcile.dart` (`lines`, `bankLines`, `entriesBetween`), `struct/external/balanceLines.dart`; `pages/external/balanceLineRow.dart`, `pages/external/balanceHistoryPage.dart`, `widgets/balanceNumbersCard.dart` | `test/cashcaval_lines_test.dart`, `test/balance_by_cashcaval_test.dart`, `test/balance_mixed_sources_test.dart` (a year of transactions, statements of six months, a scan, notifications, and the next statement) |
 | BC2 One form for Record Balance and Clean Slate | `pages/external/balanceForm.dart` (the form), `pages/external/recordBalanceSheet.dart`, `pages/external/cleanSlateSheet.dart` | `test/balance_form_test.dart`, `test/record_balance_test.dart`, `test/clean_slate_sheet_test.dart` |
 | BC5 Order on Home and the Review Queue section | `struct/external/accountOrder.dart`, `database/externalAccountsDao.dart` (`reorderAccounts`); `pages/homePage/homeExternalSettings.dart` (both sheets), `pages/homePage/homePageExternalAccounts.dart`, `pages/homePage/homePageReviewQueue.dart`, `pages/external/externalAccountsPage.dart` | `test/shadow_accounts_order_test.dart`, `test/home_review_queue_test.dart`, `test/home_external_accounts_test.dart` |

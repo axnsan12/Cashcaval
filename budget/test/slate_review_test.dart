@@ -66,6 +66,9 @@ void main() {
     await ExternalImporter(db).apply(ExternalImportRequest(
       accountPk: account.externalAccountPk,
       sourcePk: bank.externalSourcePk,
+      // An update reads up to now.
+      periodStart: daysAgo(60),
+      periodEnd: DateTime.now(),
       rows: [
         for ((String, double, DateTime) r in rows)
           ParsedRow(

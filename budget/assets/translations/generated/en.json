@@ -4251,5 +4251,13 @@
   "balance-correct-by": "Correct {} by {}",
   "slate-account-now": "{} now",
   "changelog-balance-form": "One Form for Balances and Clean Slates",
-  "changelog-balance-form-description": "Record Balance and Clean Slate now ask the same things in the same order, and a recorded balance that differs can correct the account at once."
+  "changelog-balance-form-description": "Record Balance and Clean Slate now ask the same things in the same order, and a recorded balance that differs can correct the account at once.",
+  "slate-entries-before": "{} transactions before",
+  "slate-entries-before-one": "1 transaction before",
+  "balance-line-start": "Before {}",
+  "balance-line-add": "Add a Missing Transaction",
+  "changelog-balance-by-cashcaval": "Balances Checked by Your Transactions",
+  "changelog-balance-by-cashcaval-description": "Where no statement or bank connection lists every transaction, a shadow account's balances are checked against your own transactions. Each one says what doesn't add up, and since when.",
+  "balance-line-insert-bank": "Insert a Bank Transaction",
+  "balance-line-insert-bank-description": "Joins the statement that lists it"
 }

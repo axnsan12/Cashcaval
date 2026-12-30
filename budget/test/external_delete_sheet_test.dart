@@ -49,6 +49,7 @@ void main() {
       await db.into(db.categories).insert(
           CategoriesCompanion.insert(categoryPk: Value("food"), name: "Food", order: 0));
       await startAccountOn(db, account.externalAccountPk, daysAgo(30));
+      await bankListsSince(db, account.externalAccountPk, daysAgo(60));
       for ((String, double, DateTime) r in [
         ("r1", -100, daysAgo(10, 9)),
         ("r2", -173.50, daysAgo(2, 21)),

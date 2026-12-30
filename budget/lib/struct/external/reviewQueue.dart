@@ -6,7 +6,6 @@ import 'package:budget/struct/compositeTransactions.dart'
 import 'package:budget/struct/exchangeRateHistory.dart' show StatementAmounts;
 import 'package:budget/struct/external/cancelledPairs.dart' show cancelOut;
 import 'package:budget/struct/external/decisions.dart';
-import 'package:budget/struct/external/entryNet.dart';
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart' show MatchReason, autoLinkSimilarity;
@@ -526,11 +525,14 @@ Future<ReviewQueue> _queueOf(
       confirmedByCompleteSource(state.transactions[other]!);
 
   // Whether an amount is what the entry comes to with the fees and the money that came back that day.
-  Map<String, double> linkedOfEntries =
-      await linkedSums(db, account.walletFk, linked: state.externalsByEntry.keys.toSet());
   bool isNet(ReviewEntry entry, double amount) {
-    double? sum = linkedOfEntries[entry.key];
-    return sum != null && (entry.resolved.total + sum - amount).abs() < unit;
+    List<(String, double)> parts = [
+      for ((String, double) part in balances.input.linkedParts[entry.key] ?? const [])
+        // One with bank rows of its own is listed apart.
+        if (!state.externalsByEntry.containsKey(part.$1)) part,
+    ];
+    double sum = parts.fold(0, (sum, part) => sum + part.$2);
+    return parts.isNotEmpty && (entry.resolved.total + sum - amount).abs() < unit;
   }
 
   // Conflicts first: a row with one leaves Suggested and Unmatched.

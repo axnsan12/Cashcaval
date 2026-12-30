@@ -64,6 +64,7 @@ void main() {
             CategoriesCompanion.insert(categoryPk: Value(pk), name: pk, order: 0));
       }
       await startAccountOn(db, account.externalAccountPk, daysAgo(30));
+      await bankListsSince(db, account.externalAccountPk, daysAgo(60));
       await dao.saveOffset(
           accountPk: account.externalAccountPk, effectiveFrom: DateTime(2026, 1, 1), amount: 5000);
       ExternalSource bank =

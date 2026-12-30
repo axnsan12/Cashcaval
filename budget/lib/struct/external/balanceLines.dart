@@ -1,4 +1,5 @@
 import 'package:budget/database/tables.dart' show ExternalBalanceType, ExternalShownBalanceMode;
+import 'package:budget/struct/external/cashcavalLines.dart' show CashcavalLineEntry;
 import 'package:budget/struct/external/reconcile.dart';
 
 // The balance lines of an external account (docs/features/external-accounts.md §7.9): each balance
@@ -36,6 +37,9 @@ class BalanceLine {
     this.estimated = false,
     this.withoutAmount = 0,
     this.workedBackFrom,
+    this.byCashcaval = false,
+    this.entries = const [],
+    this.entriesBefore,
   });
 
   final BalanceRowInput row;
@@ -62,8 +66,19 @@ class BalanceLine {
   // The line that gave a clean slate without a balance its balance. Null when there is none, and for every
   // other line.
   final BalanceLine? workedBackFrom;
+  // Whether Cashcaval's transactions check it, because no source lists all of the bank's (cashcavalLines.dart). `gap` is
+  // then what they add up to minus what the balance moved, and `rows` is empty.
+  final bool byCashcaval;
+  // What moved Cashcaval's balance since the line before, or for the first balance everything until then, the oldest first.
+  final List<CashcavalLineEntry> entries;
+  // How many Cashcaval entries a clean slate holds that is the first balance of the account. Null for any other line, and
+  // where the bank's transactions do the checks.
+  final int? entriesBefore;
 
   DateTime get time => row.time;
+
+  // Since when the transactions count that the line was checked with. Null when there are none.
+  DateTime? get since => previous?.time ?? entries.firstOrNull?.date;
 
   // What a row adds on the way from the line before to this one.
   double effectOf(ExternalRowInput x) =>
@@ -74,6 +89,47 @@ class BalanceLine {
 
   BalanceLine _startingAt(double balance, BalanceLine from) =>
       BalanceLine(row: row, balance: balance, status: status, workedBackFrom: from);
+
+  // The same line after `previous`, as that line is now.
+  BalanceLine after(BalanceLine? previous) => BalanceLine(
+        row: row,
+        balance: balance,
+        status: status,
+        previous: previous,
+        gap: gap,
+        rows: rows,
+        released: released,
+        moved: moved,
+        estimated: estimated,
+        withoutAmount: withoutAmount,
+        workedBackFrom: workedBackFrom,
+      );
+
+  // The same clean slate with the number of Cashcaval entries that lie before it.
+  BalanceLine holding(int? entriesBefore) => BalanceLine(
+        row: row,
+        balance: balance,
+        status: status,
+        workedBackFrom: workedBackFrom,
+        entriesBefore: entriesBefore,
+      );
+
+  // The same balance, checked by Cashcaval's transactions.
+  BalanceLine byEntries(
+    List<CashcavalLineEntry> entries, {
+    required BalanceLine? previous,
+    required double gap,
+    required bool matches,
+  }) =>
+      BalanceLine(
+        row: row,
+        balance: balance,
+        status: matches ? BalanceLineStatus.matches : BalanceLineStatus.differs,
+        previous: previous,
+        gap: gap,
+        byCashcaval: true,
+        entries: entries,
+      );
 }
 
 // The lines of an account and what they add up to.
@@ -89,11 +145,14 @@ class BalanceLines {
     this.offBy = 0,
     this.slate,
     this.heldBySlates = const {},
+    this.sinceComplete = true,
+    this.entriesSince = const {},
+    this.showsTransactions = true,
   });
 
   // The oldest first.
   final List<BalanceLine> lines;
-  // The last line's balance and the external transactions it doesn't hold. Null without a balance.
+  // The last line's balance, the external transactions it doesn't hold, and `entriesSince`. Null without a balance.
   final double? expected;
   final bool expectedEstimated;
   // How far `expected` may be off because of estimated amounts.
@@ -104,12 +163,46 @@ class BalanceLines {
   // external transactions.
   final double transactions;
   final bool transactionsEstimated;
-  // How far `transactions` is off because of the lines that don't match. 0 when they cancel out.
+  // How far `transactions` is off because of the lines that don't match. 0 when they cancel out. Lines that
+  // Cashcaval's transactions check don't count.
   final double offBy;
   // The clean slate that applies: the newest one.
   final BalanceLine? slate;
   // The keys of the external transactions that each clean slate holds, by the clean slate's key.
   final Map<String, Set<String>> heldBySlates;
+  // Whether the sources list every transaction of the bank's since the last line.
+  final bool sinceComplete;
+  // What the Cashcaval entries that `since` doesn't have add since the last line, by the entry's key, when the sources
+  // don't list every transaction.
+  final Map<String, double> entriesSince;
+  // Whether the bank's transactions decide a line, so that `transactions` says something.
+  final bool showsTransactions;
+
+  BalanceLines copyWith({
+    required List<BalanceLine> lines,
+    required BalanceLine? slate,
+    required double? expected,
+    required double transactions,
+    required double offBy,
+    required bool sinceComplete,
+    required Map<String, double> entriesSince,
+    required bool showsTransactions,
+  }) =>
+      BalanceLines(
+        lines: lines,
+        expected: expected,
+        expectedEstimated: expectedEstimated,
+        expectedTolerance: expectedTolerance,
+        since: since,
+        transactions: transactions,
+        transactionsEstimated: transactionsEstimated,
+        offBy: offBy,
+        slate: slate,
+        heldBySlates: heldBySlates,
+        sinceComplete: sinceComplete,
+        entriesSince: entriesSince,
+        showsTransactions: showsTransactions,
+      );
 
   // The external transactions that the clean slate holds. The review and the checks leave them out.
   Set<String> get beforeSlate => heldBySlates[slate?.row.key] ?? const {};
@@ -130,8 +223,11 @@ class BalanceLines {
 
   BalanceLine? get last => lines.lastOrNull;
 
-  // The lines that don't match, the oldest first.
-  Iterable<BalanceLine> get differing =>
+  // The lines that don't match the bank's transactions, the oldest first.
+  Iterable<BalanceLine> get differing => allDiffering.where((line) => !line.byCashcaval);
+
+  // The same with those that don't match Cashcaval's transactions.
+  Iterable<BalanceLine> get allDiffering =>
       lines.where((line) => line.status == BalanceLineStatus.differs);
 }
 
@@ -194,7 +290,7 @@ BalanceLineCause? balanceLineCause(
       gap % reconciler.minorOf(100) == 0) {
     return const BalanceLineCause(BalanceLineCauseKind.offsetChanged);
   }
-  if (line.previous?.row.ofCashcaval ?? false) {
+  if (!line.byCashcaval && (line.previous?.row.ofCashcaval ?? false)) {
     return const BalanceLineCause(BalanceLineCauseKind.slateOff);
   }
   return null;

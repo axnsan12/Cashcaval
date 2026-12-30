@@ -4,6 +4,9 @@ import 'dart:math';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
 import 'package:budget/struct/external/balanceLines.dart';
+import 'package:budget/struct/external/cashcavalLines.dart';
+import 'package:budget/struct/external/completeDays.dart';
+import 'package:budget/struct/external/entryNet.dart' show linkedParts;
 import 'package:budget/struct/external/datedAmounts.dart';
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/decisions.dart' show markedVoid;
@@ -231,6 +234,7 @@ class ExternalRowInput {
     this.linkKey,
     this.pairKey,
     this.pendingKey,
+    this.proposedKeys = const [],
     this.estimate,
     this.timeKnown = false,
     this.dateFromBooking = false,
@@ -259,6 +263,8 @@ class ExternalRowInput {
   final String? pairKey;
   // The stored ref of the pending entry that the matching engine proposes for it.
   final String? pendingKey;
+  // The stored refs of the paid entries that the matching engine takes for this payment, until the user reviews it.
+  final List<String> proposedKeys;
 
   // Whether the bank lists it as pending.
   bool get pending => status == ExternalRowStatus.pending && !statusUnknown;
@@ -285,6 +291,7 @@ class ExternalRowInput {
           linkKey: linkKey,
           pairKey: pairKey,
           pendingKey: pendingKey,
+          proposedKeys: proposedKeys,
         );
 }
 
@@ -342,10 +349,13 @@ class BalanceCheckInput {
     this.externals = const [],
     this.cashcaval = const [],
     this.periods = const [],
+    this.complete = CompleteDays.always,
+    this.hasSource = true,
     this.postingDelay = defaultPostingDelay,
     this.closing,
     this.held = const {},
     this.correcting = const {},
+    this.linkedParts = const {},
   });
 
   final ShownBalance shown;
@@ -357,6 +367,10 @@ class BalanceCheckInput {
   final List<CashcavalRowInput> cashcaval;
   // The account's applied, complete imports.
   final List<CompletePeriod> periods;
+  // The days of which the sources list every transaction. On the others, Cashcaval's transactions check a balance.
+  final CompleteDays complete;
+  // Whether the account has a source besides what the user types.
+  final bool hasSource;
   final int postingDelay;
   // The key of the balance that ends the check of a past stretch (slateStretch.dart). Nothing comes after it,
   // and nothing waits for a newer balance. Null for the check up to now.
@@ -367,6 +381,9 @@ class BalanceCheckInput {
   // The clean slates that the user is correcting the account to, by their keys. The others keep a correction that is
   // stored, and never get a new one.
   final Set<String> correcting;
+  // The fees and what came back that day of each Cashcaval entry (entryNet.dart), by the entry's key: the key of each
+  // one's own entry, and its amount.
+  final Map<String, List<(String, double)>> linkedParts;
 
   // The clean slate that applies: the newest one. Rows that it holds are never candidates, and the search for
   // the last match stops at it.
@@ -389,10 +406,13 @@ class BalanceCheckInput {
         externals: externals ?? this.externals,
         cashcaval: cashcaval ?? this.cashcaval,
         periods: periods,
+        complete: complete,
+        hasSource: hasSource,
         postingDelay: postingDelay,
         closing: closing,
         held: held,
         correcting: correcting ?? this.correcting,
+        linkedParts: linkedParts,
       );
 }
 
@@ -547,7 +567,8 @@ class BalanceCheck {
   // Whether the basis was carried forward to now with the external transactions seen since. Only the
   // check of a value that isn't saved yet compares at the basis's own time.
   final bool carried;
-  // How many external transactions the basis doesn't hold.
+  // How many transactions `bank` adds to the basis: the external ones that it doesn't hold, and Cashcaval's newer ones
+  // when no source is complete since.
   final int rowsSince;
   final DateTime? comparedAt;
   // The expected balance: the basis with those transactions.
@@ -643,6 +664,7 @@ class BalanceReconciler {
   final List<double> _paidSums = [];
   final Map<String, List<CashcavalRowInput>> _entries = {};
   final Map<String, List<ExternalRowInput>> _linked = {};
+  final Map<String, List<ExternalRowInput>> _proposed = {};
 
   void _prepare() {
     _paid.addAll(input.cashcaval.where((k) => k.paid));
@@ -656,7 +678,13 @@ class BalanceReconciler {
       _entries.putIfAbsent(k.entryKey, () => []).add(k);
     }
     for (ExternalRowInput x in input.externals) {
-      if (x.linkKey != null) _linked.putIfAbsent(x.linkKey!, () => []).add(x);
+      if (x.linkKey != null) {
+        _linked.putIfAbsent(x.linkKey!, () => []).add(x);
+      } else if (!x.voided && x.sumAmount != null && x.proposedKeys.every(_entries.containsKey)) {
+        for (String key in x.proposedKeys) {
+          _proposed.putIfAbsent(key, () => []).add(x);
+        }
+      }
     }
   }
 
@@ -668,12 +696,76 @@ class BalanceReconciler {
       x.estimated ? (minorOf(x.estimate!).abs() * softAmountTolerance).floor() : 0;
 
   // The balance lines, with the sums that the balance card shows.
-  late final BalanceLines lines = balanceLinesOf(this);
+  late final BalanceLines lines =
+      input.complete.isAlways ? bankLines : checkedByCashcaval(this, bankLines);
+
+  // The lines as the bank's transactions alone check them. They settle which external transactions each balance holds,
+  // and so what the clean slates hold of Cashcaval's.
+  late final BalanceLines bankLines = balanceLinesOf(this);
 
   bool agrees(double a, double b) => minorOf(a - b) == 0;
 
+  // The external transactions that are linked to a Cashcaval entry, without those that never happened.
+  List<ExternalRowInput> linkedTo(String entryKey) => [
+        for (ExternalRowInput x in _linked[entryKey] ?? const <ExternalRowInput>[])
+          if (!x.voided) x,
+      ];
+
+  // The external transactions that are the payment of a Cashcaval entry: those linked to it or, without any, those that
+  // wait for the user to confirm it, or else those of the entry that it is a fee of. Both sides have such a payment, so it
+  // counts once.
+  List<ExternalRowInput> paymentsOf(String entryKey) {
+    List<ExternalRowInput> own = _ownPaymentsOf(entryKey);
+    return own.isEmpty ? _inNetRows[entryKey] ?? const [] : own;
+  }
+
+  List<ExternalRowInput> _ownPaymentsOf(String entryKey) {
+    List<ExternalRowInput> linked = linkedTo(entryKey);
+    return linked.isEmpty ? _proposed[entryKey] ?? const [] : linked;
+  }
+
+  // The fees and what came back that are in the bank's transactions of their entry already, by their own key: those add up
+  // to the entry's net, and not to its total (entryNet.dart). One with a payment of its own isn't among them, and neither
+  // is an item of a receipt, because the receipt can have a payment for the rest.
+  late final Map<String, List<ExternalRowInput>> _inNetRows = () {
+    Map<String, List<ExternalRowInput>> found = {};
+    input.linkedParts.forEach((entryKey, parts) {
+      List<ExternalRowInput> rows = _ownPaymentsOf(entryKey);
+      if (rows.isEmpty || rows.any((x) => x.amount == null)) return;
+      List<(String, double)> open = [
+        for ((String, double) part in parts)
+          if (_ownPaymentsOf(part.$1).isEmpty) part,
+      ];
+      int sum = rows.fold(0, (sum, x) => sum + minorOf(x.amount!));
+      int total = _paidOf(entryKey) ?? 0;
+      int net = open.fold(total, (sum, part) => sum + minorOf(part.$2));
+      if (sum == total || sum != net) return;
+      for ((String, double) part in open) {
+        if (entryRefOfKey(part.$1).compositePk == null) found[part.$1] = rows;
+      }
+    });
+    return found;
+  }();
+
+  // What the paid transactions of an entry add up to, or null without any.
+  int? _paidOf(String entryKey) {
+    Iterable<CashcavalRowInput> paid = (_entries[entryKey] ?? const <CashcavalRowInput>[]).where((k) => k.paid);
+    return paid.isEmpty ? null : paid.fold<int>(0, (sum, k) => sum + minorOf(k.amount));
+  }
+
+  List<ExternalRowInput> externalsOf(Set<String> keys) => [
+        for (ExternalRowInput x in input.externals)
+          if (keys.contains(x.key)) x,
+      ];
+
   // K(t): the sum of the paid transactions dated up to `t`.
   double cashcavalAt(DateTime t) {
+    int until = _paidUntil(t);
+    return until == 0 ? 0 : _paidSums[until - 1];
+  }
+
+  // How many of the paid transactions are dated up to `t`.
+  int _paidUntil(DateTime t) {
     int low = 0;
     int high = _paid.length;
     while (low < high) {
@@ -684,7 +776,7 @@ class BalanceReconciler {
         low = mid + 1;
       }
     }
-    return low == 0 ? 0 : _paidSums[low - 1];
+    return low;
   }
 
   // Orders the balances of one day by which of them counts: a day balance first, then a reading, then
@@ -724,7 +816,7 @@ class BalanceReconciler {
   // The balance that a row stands for: that of its line for a clean slate that follows Cashcaval's account, whose stored
   // amount is the one from when the user set it.
   double balanceOf(BalanceRowInput row) =>
-      (follows(row) ? lines.lines.where((line) => line.row.key == row.key).firstOrNull?.balance : null) ??
+      (follows(row) ? bankLines.lines.where((line) => line.row.key == row.key).firstOrNull?.balance : null) ??
       shown.balanceOf(row);
 
   // What Cashcaval's account holds at a clean slate that follows it. `held` has the keys of the linked external
@@ -748,7 +840,7 @@ class BalanceReconciler {
     Map<String, double> corrections = {};
     Map<String, double> differences = {};
     int older = 0;
-    for (BalanceLine line in lines.lines) {
+    for (BalanceLine line in bankLines.lines) {
       if (!line.row.cleanSlate || line.row.startOnly) continue;
       int lacking = minorOf(line.balance) - minorOf(heldBySlate(line)) - older;
       if (corrects(line.row.key)) {
@@ -762,37 +854,37 @@ class BalanceReconciler {
   }();
 
   // What the paid entries that a clean slate holds add up to, without any balance correction of a clean slate.
-  double heldBySlate(BalanceLine line) => ofMinor(_heldBy(line.row, lines.heldBySlates[line.row.key]!));
+  double heldBySlate(BalanceLine line) => ofMinor(_heldBy(line.row, bankLines.heldBySlates[line.row.key]!));
 
-  int _heldBy(BalanceRowInput slate, Set<String> held) => _entries.entries
-      .where((e) => !e.value.first.correction)
-      .fold(0, (sum, e) => sum + (_heldOf(slate, held, e.key) ?? 0));
+  int _heldBy(BalanceRowInput slate, Set<String> held) {
+    DateTime last = _lastOf(slate);
+    return _entries.entries
+        .where((e) => !e.value.first.correction)
+        .fold(0, (sum, e) => sum + (_heldOf(last, held, e.key) ?? 0));
+  }
 
   // Returns what a clean slate holds of the paid transactions of a Cashcaval entry, or null when it holds none of
   // them.
   double? heldOf(BalanceLine line, String entryKey) {
-    int? held = _heldOf(line.row, lines.heldBySlates[line.row.key]!, entryKey);
+    int? held = _heldOf(_lastOf(line.row), bankLines.heldBySlates[line.row.key]!, entryKey);
     return held == null ? null : ofMinor(held);
   }
 
   // The bank says when money moved. An entry whose external transactions all come after the clean slate therefore counts
   // after it, whatever day the user gave it, and one with some on both sides counts there with what came later, such as
-  // a purchase that the user lowered by its refund. An entry that nothing links goes by its own date.
-  int? _heldOf(BalanceRowInput slate, Set<String> held, String entryKey) {
+  // a purchase that the user lowered by its refund. An entry that nothing links goes by its own date. `last` is the last
+  // moment that belongs to the balance, worked out once for all of its entries, and `held` has the external transactions
+  // that it holds. `payments` are those of the entry, by default the linked ones.
+  int? _heldOf(DateTime last, Set<String> held, String entryKey, {List<ExternalRowInput>? payments}) {
     List<CashcavalRowInput> rows = _entries[entryKey]!;
-    int? all() => !rows.any((k) => k.paid)
-        ? null
-        : rows.fold<int>(0, (sum, k) => sum + (k.paid ? minorOf(k.amount) : 0));
-    List<ExternalRowInput> linked = [
-      for (ExternalRowInput x in _linked[entryKey] ?? const <ExternalRowInput>[])
-        if (!x.voided) x,
-    ];
+    int? all() => _paidOf(entryKey);
+    List<ExternalRowInput> linked = payments ?? linkedTo(entryKey);
     List<ExternalRowInput> later = [
       for (ExternalRowInput x in linked)
         if (!held.contains(x.key)) x,
     ];
     if (linked.isEmpty || (later.length < linked.length && later.any((x) => x.sumAmount == null))) {
-      return slate.includes(rows.first.date) ? all() : null;
+      return rows.first.date.isAfter(last) ? null : all();
     }
     if (later.length == linked.length) return null;
     int? total = all();
@@ -858,8 +950,52 @@ class BalanceReconciler {
     return (entries, waiting);
   }
 
-  // The entries with a paid transaction dated after `time`, up to now, that nothing links, and what those
-  // transactions add up to.
+  // What a balance holds of an entry by all of the payments that stand for it (paymentsOf), such as a suggested one. A
+  // fee in the bank's transactions of its entry comes with the first of them, and the entry is what the later ones leave.
+  int? _movedBy(BalanceRowInput b, Set<String> held, String entryKey) {
+    Set<String> now = {
+      for (ExternalRowInput x in paymentsOf(entryKey))
+        if (held.contains(x.key) && !_laterThatDay(b, x, entryKey)) x.key,
+    };
+    return _inNetRows.containsKey(entryKey)
+        ? (now.isEmpty ? null : _paidOf(entryKey))
+        : _heldOf(_lastOf(b), now, entryKey, payments: _ownPaymentsOf(entryKey));
+  }
+
+  // Whether the entry of a payment says that it came after `b` on the same day. The bank often gives only the day of a
+  // payment, and then counts it as part of a balance of that day. A clean slate stays as its correction was worked out.
+  bool _laterThatDay(BalanceRowInput b, ExternalRowInput x, String entryKey) {
+    DateTime? entered = dateOfEntry(entryKey);
+    return entered != null &&
+        !x.timeKnown &&
+        !b.wholeDay &&
+        !b.cleanSlate &&
+        entered.isAfter(_lastOf(b)) &&
+        dayNumber(entered) == dayNumber(b.time) &&
+        dayNumber(x.eventDate) == dayNumber(b.time);
+  }
+
+  // The entries with a paid transaction dated after `b`, up to now, that no payment of the bank's stands for, and what
+  // those transactions add up to. `held` has the external transactions that `b` holds. An entry whose payment is among
+  // them although it came later that day comes with the bank's amount.
+  Map<String, double> entriesAfter(BalanceRowInput b, Set<String> held) {
+    Map<String, double> newer = {};
+    for (CashcavalRowInput k in _paid) {
+      if (!k.date.isAfter(_lastOf(b)) || k.date.isAfter(now)) continue;
+      List<ExternalRowInput> payments = paymentsOf(k.entryKey);
+      if (payments.isEmpty) {
+        newer[k.entryKey] = (newer[k.entryKey] ?? 0) + k.amount;
+      } else if (!_inNetRows.containsKey(k.entryKey)) {
+        Iterable<ExternalRowInput> later =
+            payments.where((x) => held.contains(x.key) && _laterThatDay(b, x, k.entryKey));
+        if (later.isNotEmpty) newer[k.entryKey] = later.fold(0, (sum, x) => sum + (x.sumAmount ?? 0));
+      }
+    }
+    return newer;
+  }
+
+  // The entries with a paid transaction dated after `time`, up to now, that nothing links, and what those transactions add
+  // up to.
   Map<String, double> _newerEntries(DateTime time) {
     Map<String, double> newer = {};
     for (CashcavalRowInput k in _paid) {
@@ -869,6 +1005,66 @@ class BalanceReconciler {
     }
     return newer;
   }
+
+  // The time of the first paid entry. Null without any.
+  DateTime? get firstEntry => _paid.where((k) => !k.correction).firstOrNull?.date;
+
+  // How many Cashcaval entries a clean slate holds.
+  int entriesHeldBy(BalanceLine slate) =>
+      _entries.entries.where((e) => !e.value.first.correction && heldOf(slate, e.key) != null).length;
+
+  // Returns what moved Cashcaval's balance from the balance `from` to the balance `to`, the oldest first, or everything up
+  // to `to` without `from`. `rows` are the external transactions that only one of the two holds, or all that `to` holds.
+  // As for a clean slate (§7.9.5), the bank says when the money of a linked entry moved, and any other entry goes by its
+  // own date. An entry that is only proposed for a payment counts as linked here, a fee goes with the payment that it is
+  // in, and on the day of a balance the entry's time decides where the bank gives none. The corrections of clean slates
+  // are left out, because both balances have them.
+  List<CashcavalLineEntry> entriesBetween(
+    BalanceRowInput? from,
+    BalanceRowInput to,
+    List<ExternalRowInput> rows, {
+    required Set<String> heldByFrom,
+    required Set<String> heldByTo,
+  }) {
+    Set<String> moved = {for (ExternalRowInput x in rows) x.key};
+    DateTime last = _lastOf(to);
+    DateTime? lastBefore = from == null ? null : _lastOf(from);
+    int first = lastBefore == null ? 0 : _paidUntil(lastBefore);
+    int end = _paidUntil(last);
+    // The entries that can count on one side only.
+    Set<String> keys = {
+      for (ExternalRowInput x in rows)
+        for (String key in [?x.linkKey, ...x.proposedKeys]) ...[
+          key,
+          for ((String, double) part in input.linkedParts[key] ?? const []) part.$1,
+        ],
+      for (int i = first; i < end; i++) _paid[i].entryKey,
+    };
+    return [
+      for (String key in keys)
+        if (_entries[key] case List<CashcavalRowInput> entry when !entry.first.correction)
+          if ((_movedBy(to, heldByTo, key) ?? 0) - (from == null ? 0 : _movedBy(from, heldByFrom, key) ?? 0)
+              case int amount when amount != 0)
+            CashcavalLineEntry(entryKey: key, amount: ofMinor(amount), date: entry.first.date),
+      // Cashcaval has no entry for a payment and the refund that cancels it out. The balance holds the first one alone.
+      for (ExternalRowInput x in rows)
+        if (_paired.containsKey(x.key) && _paired.containsKey(x.pairKey) && !moved.contains(x.pairKey))
+          CashcavalLineEntry(
+            externalKey: x.key,
+            amount: heldByTo.contains(x.key) ? x.sumAmount ?? 0 : -(x.sumAmount ?? 0),
+            date: x.eventDate,
+          ),
+    ]..sort((a, b) {
+        int byDate = a.date.compareTo(b.date);
+        return byDate != 0
+            ? byDate
+            : (a.entryKey ?? a.externalKey!).compareTo(b.entryKey ?? b.externalKey!);
+      });
+  }
+
+  // The last moment that belongs to a balance. One at the start of its day holds nothing of it.
+  DateTime _lastOf(BalanceRowInput b) =>
+      b.startOfDay ? b.time.subtract(const Duration(milliseconds: 1)) : b.time;
 
   double _entryTotal(String entryKey, DateTime until) {
     double total = 0;
@@ -902,7 +1098,7 @@ class BalanceReconciler {
   late final Map<String, ExternalRowInput> _paired = {
     for (ExternalRowInput x in input.externals)
       if (x.pairKey != null &&
-          lines.beforeSlate.contains(x.key) == lines.beforeSlate.contains(x.pairKey))
+          bankLines.beforeSlate.contains(x.key) == bankLines.beforeSlate.contains(x.pairKey))
         x.key: x,
   };
 
@@ -951,7 +1147,8 @@ class BalanceReconciler {
     BalancePoint at = pointAt(b);
     double bank = carried ? lines.expected! : at.bank;
     double cashcaval = carried ? cashcavalAt(now) : at.cashcaval;
-    Map<String, double> newer = carried ? _newerEntries(b.time) : const {};
+    // Without a complete source since `b`, they count on both sides (docs/features/balance-checks.md §5.3).
+    Map<String, double> newer = carried && lines.sinceComplete ? _newerEntries(b.time) : const {};
     double newerSum = newer.values.fold(0, (sum, amount) => sum + amount);
     BalanceCheck result(BalanceCheckKind kind, {
       DateTime? anchor,
@@ -968,7 +1165,7 @@ class BalanceReconciler {
           basis: b,
           basisBalance: at.bank,
           carried: carried,
-          rowsSince: carried ? lines.since.length : 0,
+          rowsSince: carried ? lines.since.length + lines.entriesSince.length : 0,
           comparedAt: comparedAt,
           bank: bank,
           cashcaval: cashcaval,
@@ -1025,7 +1222,7 @@ class BalanceReconciler {
       knownFrom: earlier?.from ?? (input.slate == null ? _firstKnownDay : null),
       until: comparedAt,
       leftOutEntries: leftOutEntries,
-      newerEntries: newer.keys.toSet(),
+      newerEntries: {...newer.keys, if (carried) ...lines.entriesSince.keys},
     );
     int unmatchedExternals = input.externals
         .where((x) => _open(x) && counted(x) && inWindow(x.eventDate))
@@ -1274,7 +1471,10 @@ class BalanceReconciler {
         for (CashcavalRowInput k in rows)
           if (k.paid && !k.date.isAfter(until)) k,
       ];
-      if (paid.isNotEmpty && paid.any((k) => afterSlate(k.date) && known(k.date) && inWindow(k.date))) {
+      // Without a source, no entry has an external transaction, so that says nothing.
+      if (input.hasSource &&
+          paid.isNotEmpty &&
+          paid.any((k) => afterSlate(k.date) && known(k.date) && inWindow(k.date))) {
         double total = paid.fold(0, (sum, k) => sum + k.amount);
         if (minorOf(total) != 0) {
           found.add(BalanceCandidate(
@@ -1529,9 +1729,9 @@ Future<BalanceCheckData> loadBalanceCheck(
         ..where((b) => b.externalAccountFk.equals(accountPk)))
       .get();
   List<ExternalBalanceOffset> offsets = await db.externalAccountsDao.getOffsets(accountPk);
+  List<ExternalSource> sources = await db.externalAccountsDao.getSources(accountPk);
   Map<String, ExternalSourceKind> sourceKinds = {
-    for (ExternalSource s in await db.externalAccountsDao.getSources(accountPk))
-      s.externalSourcePk: s.kind,
+    for (ExternalSource s in sources) s.externalSourcePk: s.kind,
   };
   List<ExternalImport> imports = await (db.select(db.externalImports)
         ..where((i) =>
@@ -1577,6 +1777,9 @@ Future<BalanceCheckData> loadBalanceCheck(
         pendingKey: decisionSettles(state.decisions[x.externalTransactionPk])
             ? null
             : _pendingKeyOf(state.matches[x.externalTransactionPk]),
+        proposedKeys: decisionSettles(state.decisions[x.externalTransactionPk])
+            ? const []
+            : _proposedKeysOf(state.matches[x.externalTransactionPk], state.decisions[x.externalTransactionPk]),
         estimate: x.amount == null
             ? (payments[state.links[x.externalTransactionPk]?.key] ?? estimateOf(x, account.currency))
             : null,
@@ -1615,8 +1818,20 @@ Future<BalanceCheckData> loadBalanceCheck(
         ),
     ],
     periods: periods,
+    complete: CompleteDays.ofSources(
+      sources,
+      imports,
+      lastSuccess: {
+        for (ExternalSource s in sources)
+          if (s.kind == ExternalSourceKind.psd2)
+            s.externalSourcePk: (await db.externalAccountsDao.getSourceState(s.externalSourcePk))?.lastSuccess,
+      },
+      configOf: db.externalAccountsDao.configOf,
+    ),
+    hasSource: sources.any((s) => s.kind != ExternalSourceKind.manual),
     postingDelay: state.postingDelay,
     correcting: correcting,
+    linkedParts: await linkedParts(db, account.walletFk),
   );
   return BalanceCheckData(
     account: account,
@@ -1715,6 +1930,21 @@ Future<Set<String>> _leftBehindCorrections(
 String? _pendingKeyOf(ExternalMatch? match) => match?.kind == ExternalMatchKind.markPaidSuggested
     ? (match!.entryRef == null ? null : storedEntryRef(match.entryRef!))
     : null;
+
+// Returns the stored refs of the entries that a match takes for the same payment: one, or all that add up to it. A refund
+// is a payment of its own, and so is one whose entry is in another account. Leaves out what the user rejected, which the
+// next match run replaces.
+List<String> _proposedKeysOf(ExternalMatch? match, ExternalMatchDecision? decision) {
+  List<String> keys = switch (match?.kind) {
+    ExternalMatchKind.suggested || ExternalMatchKind.groupSuggested => [
+        if (match!.entryRef != null) storedEntryRef(match.entryRef!),
+      ],
+    ExternalMatchKind.splitSuggested => match!.entryRefs ?? const [],
+    _ => const [],
+  };
+  List<String> rejected = decision?.rejectedEntryRefs ?? const [];
+  return keys.any(rejected.contains) ? const [] : keys;
+}
 
 // Returns what an amount in another currency is worth in `currency` at the rate of the payment's day, or
 // null without a rate for both currencies.

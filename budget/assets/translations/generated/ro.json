@@ -4251,5 +4251,13 @@
   "balance-correct-by": "Corectează {} cu {}",
   "slate-account-now": "{} acum",
   "changelog-balance-form": "Același formular pentru solduri și start curat",
-  "changelog-balance-form-description": "Notează Soldul și Start Curat cer acum aceleași lucruri, în aceeași ordine, iar un sold care diferă poate corecta contul pe loc."
+  "changelog-balance-form-description": "Notează Soldul și Start Curat cer acum aceleași lucruri, în aceeași ordine, iar un sold care diferă poate corecta contul pe loc.",
+  "slate-entries-before": "{} tranzacții înainte",
+  "slate-entries-before-one": "o tranzacție înainte",
+  "balance-line-start": "Înainte de {}",
+  "balance-line-add": "Adaugă o tranzacție lipsă",
+  "changelog-balance-by-cashcaval": "Solduri verificate cu tranzacțiile tale",
+  "changelog-balance-by-cashcaval-description": "Unde niciun extras și nicio conexiune bancară nu listează toate tranzacțiile, soldurile unui cont oglindă se verifică cu tranzacțiile tale. Fiecare spune ce nu se potrivește și de când.",
+  "balance-line-insert-bank": "Inserează o tranzacție bancară",
+  "balance-line-insert-bank-description": "Se unește cu extrasul în care apare"
 }

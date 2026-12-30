@@ -563,6 +563,7 @@ class SettingsContainer extends StatelessWidget {
     this.descriptionColor,
     this.descriptionWidget,
     this.backgroundColor,
+    this.titleWidget,
   }) : super(key: key);
 
   final String title;
@@ -583,6 +584,8 @@ class SettingsContainer extends StatelessWidget {
   final Color? descriptionColor;
   final Widget? descriptionWidget;
   final Color? backgroundColor;
+  // Draws the title of a row without an outline, for one that needs more than plain text.
+  final Widget? titleWidget;
 
   @override
   Widget build(BuildContext context) {
@@ -655,13 +658,14 @@ class SettingsContainer extends StatelessWidget {
                           Expanded(
                             child: description == null &&
                                     descriptionWidget == null
-                                ? TextFont(
-                                    fixParagraphMargin: true,
-                                    text: title,
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold,
-                                    maxLines: 5,
-                                  )
+                                ? titleWidget ??
+                                    TextFont(
+                                      fixParagraphMargin: true,
+                                      text: title,
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                      maxLines: 5,
+                                    )
                                 : Column(
                                     mainAxisAlignment: MainAxisAlignment.start,
                                     crossAxisAlignment:

@@ -91,6 +91,7 @@ SlateStretch? stretchBefore(BalanceCheckData data, String slateKey) {
     shown: data.input.shown,
     decimals: data.input.decimals,
     card: data.input.card,
+    linkedParts: data.input.linkedParts,
     balances: [
       ...older,
       BalanceRowInput(
@@ -131,6 +132,8 @@ SlateStretch? stretchBefore(BalanceCheckData data, String slateKey) {
           correctionRow(b, amount),
     ],
     periods: data.input.periods,
+    complete: data.input.complete,
+    hasSource: data.input.hasSource,
     postingDelay: data.input.postingDelay,
     closing: slateKey,
     held: settled,

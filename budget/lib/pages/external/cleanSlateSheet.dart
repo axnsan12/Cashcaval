@@ -261,10 +261,7 @@ class _CleanSlateSheetState extends State<CleanSlateSheet> with BalanceFormState
         );
     switch (balance) {
       case SlateBalance.stored:
-        if (widget.editing != null) return widget.editing;
-        BalanceRowInput line = widget.from!;
-        // The clean slate is a balance of the user's. Where that is the balance itself, the bank's own is converted.
-        return row(line.type, shown.isShownType(line.type) ? line.amount : shown.balanceOf(line));
+        return widget.editing ?? slateFrom(shown, widget.from!);
       case SlateBalance.none:
         return row(ExternalBalanceType.other, 0, at: time.justDay());
       case SlateBalance.cashcaval:

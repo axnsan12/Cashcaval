@@ -270,23 +270,25 @@ class BalanceNumbersCard extends StatelessWidget {
                 ),
             ],
           ),
-          _NumberRow(
-            icon: icon(externalIcon(Icons.balance_outlined, Icons.balance_rounded)),
-            lines: [
-              _NumberLine(
-                label: name("balance-transactions".tr()),
-                value: amount(
-                  "balance-card-transactions",
-                  lines.transactions,
-                  off: basis != null && !check.transactionsMatch,
-                  estimated: lines.transactionsEstimated,
+          // Without a source that lists them all, the bank's transactions add up to nothing that says more.
+          if (lines.showsTransactions)
+            _NumberRow(
+              icon: icon(externalIcon(Icons.balance_outlined, Icons.balance_rounded)),
+              lines: [
+                _NumberLine(
+                  label: name("balance-transactions".tr()),
+                  value: amount(
+                    "balance-card-transactions",
+                    lines.transactions,
+                    off: basis != null && !check.transactionsMatch,
+                    estimated: lines.transactionsEstimated,
+                  ),
                 ),
-              ),
-              // From 0, the sum lacks what the account held before the first transaction.
-              if (lines.slate == null)
-                _NumberLine(label: small("balance-card-no-slate", "slate-from-zero".tr())),
-            ],
-          ),
+                // From 0, the sum lacks what the account held before the first transaction.
+                if (lines.slate == null)
+                  _NumberLine(label: small("balance-card-no-slate", "slate-from-zero".tr())),
+              ],
+            ),
           Divider(height: 16),
           ..._result(context, check, amber: amber, green: green, grey: grey, small: small),
         ],

@@ -117,7 +117,7 @@ List<ExternalTransaction> alreadyListed(
 // balances. The date is the last day that lies wholly between them, or without one the middle of the time
 // between them.
 TypedTransaction missingFrom(BalanceLine line) =>
-    _between(line.previous!.time, line.row, amount: -line.gap);
+    _between(line.since, line.row, amount: -line.gap);
 
 // Returns where a transaction starts that the user inserts into the stretch before a clean slate when no balance
 // tells what is missing: without an amount, on a day of the stretch.

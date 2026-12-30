@@ -159,7 +159,8 @@ void main() {
             externalImportPk: Value("imp"),
             externalSourceFk: source.externalSourcePk,
             externalAccountFk: account.externalAccountPk,
-            periodStart: DateTime(end.year, end.month - 1, end.day),
+            // From before the account's start and its first transaction, so the statement decides.
+            periodStart: DateTime(end.year, end.month - 3, end.day),
             periodEnd: DateTime(end.year, end.month, end.day),
             complete: true,
             status: ExternalImportStatus.applied,
@@ -182,7 +183,7 @@ void main() {
     expect(readingRow, findsOneWidget);
     expect(statementRow, findsOneWidget);
     expect(find.descendant(of: readingRow, matching: find.text("You")), findsOneWidget);
-    expect(find.descendant(of: readingRow, matching: find.textContaining("12.50")), findsOneWidget);
+    expect(find.descendant(of: readingRow, matching: find.text("+12.50 RON")), findsOneWidget);
     expect(find.descendant(of: statementRow, matching: find.text("✓")), findsOneWidget);
 
     // The reading is the starting point: the summary gives its time, the change since and the

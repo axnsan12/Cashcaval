@@ -334,6 +334,7 @@ void main() {
           label: "Bank",
         );
         await startAccountOn(db, account.externalAccountPk, daysAgo(20));
+        await bankListsSince(db, account.externalAccountPk, daysAgo(30));
         await dao.updateAccount(account.copyWith(
           shownBalanceMode: ExternalShownBalanceMode.availableCredit,
           offsetAppliesTo: cardOffsetAppliesTo,
