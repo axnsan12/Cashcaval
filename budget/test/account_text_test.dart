@@ -2,8 +2,9 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/pages/external/unlinkSheets.dart';
 import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/balanceNumbersCard.dart' show AccountColorDot;
-import 'package:budget/widgets/externalMatchCard.dart' show reviewCashcavalTag;
+import 'package:budget/widgets/externalMatchCard.dart' show ReviewPairLine, reviewCashcavalTag;
 import 'package:budget/widgets/openBottomSheet.dart';
+import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart' show TransactionTag;
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -41,7 +42,7 @@ void main() {
                     "Wrong account? A long text takes more than one line.",
                 fontSize: 14,
               ),
-              reviewCashcavalTag(context, wallet: wallet),
+              reviewCashcavalTag(context, wallet),
             ],
           ),
         ),
@@ -91,6 +92,39 @@ void main() {
         // As large as beside text of the same size elsewhere, and scaled once.
         expect(dot.width, closeTo(9 * scale, 0.1));
       }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets("the tags of a review card name the account of each entry, at text scale $scale", (tester) async {
+      phoneScreen(tester, width: 360, height: 1600);
+      await openStatementDatabase(tester);
+      TransactionWallet long = wallet.copyWith(name: "Household account for everything shared");
+      await pumpAndOpen(
+        tester,
+        (context) => openBottomSheet(
+          context,
+          Column(
+            children: [
+              for (TransactionWallet w in [wallet, long])
+                ReviewPairLine(
+                  badge: reviewCashcavalTag(context, w, isOther: w == long),
+                  name: "Factura gaz",
+                  date: "Dec 25",
+                  amount: -139.69,
+                  amountText: "−139.69 RON",
+                ),
+            ],
+          ),
+        ),
+        textScale: scale,
+      );
+      expect(find.text("Card"), findsOneWidget);
+      expect(dots, findsNWidgets(2));
+      // A long name keeps its circle and leaves the row its room.
+      expect(tester.getRect(find.byType(TransactionTag).last).width, lessThanOrEqualTo(90));
+      expect(tester.getRect(dots.last).width, closeTo(7 * scale, 0.1));
+      List<TransactionTag> tags = tester.widgetList<TransactionTag>(find.byType(TransactionTag)).toList();
+      expect(tags.first.color, isNot(tags.last.color));
       expect(tester.takeException(), isNull);
     });
 

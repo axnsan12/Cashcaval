@@ -6,6 +6,7 @@ import 'package:budget/struct/external/cancelledPairs.dart';
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/notificationRuntime.dart' show newRowNotifier;
 import 'package:budget/struct/external/parsedRow.dart';
+import 'package:budget/widgets/balanceNumbersCard.dart' show AccountColorDot;
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -57,7 +58,7 @@ void main() {
     expect(within(card, find.text("Northbank card · looks cancelled")), findsOneWidget);
     expect(within(card, find.text("Same amount · same day · names agree")), findsOneWidget);
     expect(within(card, find.text("Not a Pair")), findsOneWidget);
-    expect(within(card, find.text("Cashcaval")), findsNothing);
+    expect(within(card, find.byType(AccountColorDot)), findsNothing);
 
     await tester.tap(within(card, find.text("Link Both")));
     await settleLong(tester);
@@ -90,7 +91,8 @@ void main() {
     await pumpAndPush(tester, ReviewQueuePage(externalAccountPk: f.accountPk));
     ExternalTransaction back = await rowOf(tester, f, 14.12);
     Finder card = key("review-suggestion-" + back.externalTransactionPk);
-    expect(within(card, find.text("Cashcaval")), findsOneWidget);
+    expect(within(card, find.text("Card")), findsOneWidget);
+    expect(within(card, find.byType(AccountColorDot)), findsOneWidget);
     expect(within(card, find.textContaining("Removes Zipride Trip from Cashcaval")), findsOneWidget);
     expect(within(card, find.text("Add as Refund")), findsOneWidget);
 

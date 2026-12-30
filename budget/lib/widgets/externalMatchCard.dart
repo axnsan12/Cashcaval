@@ -213,16 +213,18 @@ Widget _bankLine(
   amountText: externalRowAmountText(context, row, account: account),
 );
 
-// The pair line of a Cashcaval entry. `wallet` replaces the "Cashcaval" tag for an entry of another
-// account; `due` marks an upcoming one.
+// The pair line of a Cashcaval entry, with the tag of the account that it is in. `due` marks an upcoming one.
 Widget _entryLine(
   BuildContext context,
   ReviewEntry entry,
   ExternalAccount account, {
-  TransactionWallet? wallet,
   bool due = false,
 }) => ReviewPairLine(
-  badge: reviewCashcavalTag(context, wallet: wallet),
+  badge: reviewCashcavalTag(
+    context,
+    Provider.of<AllWallets>(context, listen: false).indexedByPk[entry.resolved.walletPk],
+    isOther: entry.resolved.walletPk != account.walletFk,
+  ),
   name: entry.resolved.title,
   date: due
       ? "review-due".tr(args: [externalDateText(entry.resolved.date)])
@@ -450,8 +452,9 @@ class _ReviewCardScope extends InheritedWidget {
       oldWidget.account != account;
 }
 
-// The tag of a Cashcaval entry on a card: "Cashcaval", or the account's name when it is in another one.
-Widget reviewCashcavalTag(BuildContext context, {TransactionWallet? wallet}) =>
+// The tag of a Cashcaval entry on a card: the name of its account with the circle in the account's color. `isOther` tints
+// it for an account that the shadow account isn't compared with.
+Widget reviewCashcavalTag(BuildContext context, TransactionWallet? wallet, {bool isOther = false}) =>
     TransactionTag(
       leading: wallet == null
           ? null
@@ -459,9 +462,7 @@ Widget reviewCashcavalTag(BuildContext context, {TransactionWallet? wallet}) =>
               padding: const EdgeInsetsDirectional.only(end: 3),
               child: AccountColorDot(wallet: wallet, size: 7),
             ),
-      color: wallet == null
-          ? Colors.grey
-          : Theme.of(context).colorScheme.tertiary,
+      color: isOther ? Theme.of(context).colorScheme.tertiary : Colors.grey,
       name: wallet?.name ?? "review-cashcaval-tag".tr(),
       margin: EdgeInsetsDirectional.zero,
     );
@@ -834,8 +835,8 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
   Widget bankLine(ExternalTransaction row, {String? name}) =>
       _bankLine(context, row, account, widget.statementExtension, name: name);
 
-  Widget entryLine(ReviewEntry entry, {TransactionWallet? wallet, bool due = false}) =>
-      _entryLine(context, entry, account, wallet: wallet, due: due);
+  Widget entryLine(ReviewEntry entry, {bool due = false}) =>
+      _entryLine(context, entry, account, due: due);
 
   // Why the engine proposes the card's entry.
   String reasonWords() => matchReasonWords(
@@ -879,7 +880,7 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
         ];
       case ExternalMatchKind.otherAccountSuggested:
         TransactionWallet? other = walletOf(entry!.resolved.walletPk);
-        pairs = [bankLine(x), entryLine(entry, wallet: other)];
+        pairs = [bankLine(x), entryLine(entry)];
         reasonText = "review-other-account-reason".tr(
           namedArgs: {"other": accountName(other), "account": accountWallet},
         );

@@ -1070,6 +1070,8 @@ Matched.
 
 **Suggested** (EA-24, EA-28): cards that pair an external transaction with a Cashcaval proposal, and say
 why in words ("same amount · 1 day apart · names agree", "amount differs by 0.60 · same day").
+The line of a Cashcaval entry has a tag with the name of its account and the circle in the account's color. The tag is
+grey, and tinted when the entry is in another account than the one that the shadow account is compared with.
 A card has two buttons: the action of its kind in the table, and Others, which links the card's rows to
 another entry from the picker of Link to existing. A transfer has Link to existing instead. ⋮ has Add
 instead, Go to Transaction, Go to Candidate and Ignore. A wrong suggestion goes away once the user links
