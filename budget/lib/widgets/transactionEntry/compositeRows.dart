@@ -703,11 +703,12 @@ class CompositeHeaderRow extends StatelessWidget {
 const EdgeInsetsDirectional _actionPadding =
     EdgeInsetsDirectional.only(start: 3, top: 5.5, bottom: 5.5);
 
-// The main transaction that every listed item is linked to, such as the purchase of an itemized refund. The header
-// names it, and the items don't repeat it.
+// The main transaction that every listed item is linked to in the same way, such as the purchase of an itemized refund.
+// The header names it, and the items don't repeat it.
 String? _sharedMainKey(List<TransactionWithCategory> items) {
-  String? key = mainKeyOf(items.first.transaction);
-  return items.every((e) => mainKeyOf(e.transaction) == key) ? key : null;
+  Transaction first = items.first.transaction;
+  bool same(Transaction t) => mainKeyOf(t) == mainKeyOf(first) && t.linkType == first.linkType;
+  return items.every((e) => same(e.transaction)) ? mainKeyOf(first) : null;
 }
 
 // The name of an item or a linked row, without any chips. The row is as high as one with a line of chips

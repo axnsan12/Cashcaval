@@ -1299,7 +1299,7 @@ Future<bool> reviewRefund(
     skipPaid: false,
   );
   LinkPick? pick = await openLinkPicker(context, row: row);
-  if (pick == null || pick.remove || !context.mounted) return false;
+  if (pick == null || !context.mounted) return false;
   TransactionLinkType type = pick.type ?? TransactionLinkType.refund;
   if (pick.target case Transaction target) {
     (String, String?)? category;

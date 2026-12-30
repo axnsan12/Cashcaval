@@ -210,36 +210,85 @@ void main() {
 
     test('a link of the whole transaction leaves transfers out', () {
       CompositeDraft draft = edit([item("a", 10), item("b", 20), transfer(-5)]);
-      expect(items.sharedMainKey, isNull);
-      expect(items.sharedLinkType, isNull);
+      expect(items.sharedLink, isNull);
 
-      items.linkAll(purchase("one"), TransactionLinkType.cashback);
-      expect(items.sharedMainKey, "one");
-      expect(items.sharedLinkType, TransactionLinkType.cashback);
+      items.linkOrdinary(purchase("one"), TransactionLinkType.cashback);
+      expect(items.sharedLink, (key: "one", type: TransactionLinkType.cashback));
       expect(draft.items.last.mainKey, isNull);
+      // A return charge for the same purchase is a fee, so the transaction isn't one refund.
+      draft.items.first.linkType = TransactionLinkType.fee;
+      expect(items.sharedLink, isNull);
+      expect(items.merged.linksDiffer, isTrue);
 
-      items.linkAll(null, null);
-      expect(items.sharedMainKey, isNull);
+      items.dropLinksTo("one");
+      expect(items.sharedLink, isNull);
       expect(draft.items.map((i) => i.linkType), everyElement(isNull));
     });
 
     test('an item with a link of its own keeps it', () {
       CompositeDraft draft = edit([item("a", 10, link: "other"), item("b", 20)]);
-      expect(items.sharedMainKey, isNull);
-      items.linkAll(purchase("one"), TransactionLinkType.refund);
+      expect(items.sharedLink, isNull);
+      items.linkOrdinary(purchase("one"), TransactionLinkType.refund);
       expect(draft.items.map((i) => i.mainKey), ["other", "one"]);
-      expect(items.sharedMainKey, isNull);
+      expect(items.sharedLink, isNull);
     });
 
     test('what is not itemized counts like an item', () {
       CompositeDraft draft = edit([item("a", 10, link: "one")], total: 30);
-      expect(items.sharedMainKey, isNull);
+      expect(items.sharedLink, isNull);
       draft.restLinkedTransactionFk = "one";
-      expect(items.sharedMainKey, "one");
+      expect(items.sharedLink?.key, "one");
       edit([], total: 30)
         ..restLinkedTransactionFk = "one"
         ..restLinkType = TransactionLinkType.cashback;
-      expect((items.sharedMainKey, items.sharedLinkType), ("one", TransactionLinkType.cashback));
+      expect(items.sharedLink, (key: "one", type: TransactionLinkType.cashback));
+      // An item that is added is a refund too, unless the user makes it an ordinary one.
+      expect(items.newItem().mainKey, "one");
+    });
+
+    test('the page sets the link of the Not itemized amount only while there are no items', () {
+      Transaction page({String? link}) => purchase("page").copyWith(
+          linkedTransactionFk: Value(link), linkType: Value(link == null ? null : TransactionLinkType.refund));
+      // An ordinary item in a refund that is split.
+      edit([item("a", 20)], total: 60)
+        ..restLinkedTransactionFk = "one"
+        ..restLinkType = TransactionLinkType.refund;
+      items.takePage(page());
+      expect(items.openLink, (key: "one", type: TransactionLinkType.refund));
+      expect(items.hasLinks, isTrue);
+      // The first item of an ordinary receipt is a refund, and the page shows that.
+      edit([item("a", 20, link: "one")]);
+      items.takePage(page(link: "one"));
+      expect(items.openLink, isNull);
+      expect(items.newItem().mainKey, isNull);
+
+      edit([], total: 60);
+      items.takePage(page(link: "one"));
+      expect(items.openLink?.key, "one");
+    });
+
+    test('a saved amount without a name is the Not itemized one, unless its link is of its own', () {
+      CompositeDraft opened(String? named, TransactionLinkType rest) {
+        CompositeDraft draft = edit([item("a", 20, link: named), item("", 40, link: "one")..linkType = rest], total: 60);
+        items = TransactionItems.opened(draft);
+        return draft;
+      }
+
+      expect(opened(null, TransactionLinkType.refund).items, hasLength(1));
+      expect(items.openLink, (key: "one", type: TransactionLinkType.refund));
+      expect(opened("one", TransactionLinkType.refund).items, hasLength(1));
+      expect(items.sharedLink, (key: "one", type: TransactionLinkType.refund));
+      expect(opened("one", TransactionLinkType.cashback).items, hasLength(2));
+      expect(items.sharedLink, isNull);
+      expect(items.allLinked, isTrue);
+      expect(opened("other", TransactionLinkType.refund).items, hasLength(2));
+    });
+
+    test('a new item of an itemized refund is a refund too', () {
+      items = TransactionItems.opened(edit([item("a", 20, link: "one"), item("b", 40, link: "one")], total: 60));
+      expect(items.newItem().mainKey, "one");
+      items = TransactionItems.opened(edit([item("a", 20, link: "one"), item("b", 40)], total: 60));
+      expect(items.newItem().mainKey, isNull);
     });
   });
 
@@ -652,8 +701,10 @@ void main() {
     test('different links leave none', () {
       edit([item("a", 10, link: "one"), item("b", 20, link: "one")]);
       expect(items.merged.linksDiffer, isFalse);
+      expect(items.merged.main, (key: "one", type: TransactionLinkType.refund));
       edit([item("a", 10, link: "one"), item("b", 20, link: "two")]);
       expect(items.merged.linksDiffer, isTrue);
+      expect(items.merged.main, isNull);
       edit([item("a", 10, link: "one"), item("b", 20)]);
       expect(items.merged.linksDiffer, isTrue);
     });

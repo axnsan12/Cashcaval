@@ -45,14 +45,24 @@ class TransactionItems extends ChangeNotifier {
   // a save.
   factory TransactionItems.opened(CompositeDraft draft) {
     takeOpenItemOut(draft);
-    return TransactionItems(draft);
+    TransactionItems opened = TransactionItems(draft);
+    // What all items are for is also what a new item, or an amount that a change leaves not itemized, starts with.
+    if (opened.openLink == null && opened.sharedLink != null) {
+      CompositeItemDraft like = opened._flows.first;
+      draft
+        ..restLinkedTransactionFk = like.linkedTransactionFk
+        ..restLinkedCompositeFk = like.linkedCompositeFk
+        ..restLinkType = like.linkType;
+    }
+    return opened;
   }
 
   final CompositeDraft draft;
 
   // Takes over the fields that a page has for the whole transaction. `entered` is the transaction as the page would save
   // it, whose amount doesn't count. `category` is the one that the user chose for the whole, or null when it follows the
-  // items.
+  // items. What the transaction is a fee or a refund for counts only while the box is empty. From the first item on, each
+  // item and the Not itemized amount have a link of their own, and the page shows what they share (`sharedLink`).
   void takePage(Transaction entered, {CategoryChoice? category, TransactionCurrency? currency}) {
     draft
       ..name = entered.name
@@ -67,10 +77,13 @@ class TransactionItems extends ChangeNotifier {
       ..exchangeRate = currency == null ? entered.exchangeRate : null
       ..exchangeRateCurrency = currency == null ? entered.exchangeRateCurrency : null
       ..exchangeRateOrigin = currency == null ? entered.exchangeRateOrigin : null
-      ..restLinkedTransactionFk = entered.linkedTransactionFk
-      ..restLinkedCompositeFk = linkedCompositeOf(entered)
-      ..restLinkType = entered.linkType
       ..setRootCategory(category);
+    if (draft.items.isEmpty) {
+      draft
+        ..restLinkedTransactionFk = entered.linkedTransactionFk
+        ..restLinkedCompositeFk = linkedCompositeOf(entered)
+        ..restLinkType = entered.linkType;
+    }
     _direction = entered.income;
   }
 
@@ -166,11 +179,16 @@ class TransactionItems extends ChangeNotifier {
   Map<String, String> savedKeys = const {};
 
   // Returns the item that "Add" starts with. It isn't in the list yet. It has the category of the whole transaction, the
-  // goal and budgets that every item shares, and the amount that the total lacks. Its kind follows that amount, or else the transaction.
+  // goal and budgets that every item shares, what the Not itemized amount is for, and the amount that the total lacks. Its
+  // kind follows that amount, or else the transaction.
   CompositeItemDraft newItem() {
     CategoryChoice? root = draft.rootCategory;
     bool itemIncome = draft.notItemized != 0 ? draft.notItemized > 0 : income;
+    bool linked = _openMainKey != null && itemIncome == income;
     return CompositeItemDraft(
+      linkedTransactionFk: linked ? draft.restLinkedTransactionFk : null,
+      linkedCompositeFk: linked ? draft.restLinkedCompositeFk : null,
+      linkType: linked ? draft.restLinkType : null,
       amount: draft.notItemized != 0 ? draft.notItemized : 0,
       kind: itemIncome ? CompositeItemKind.income : CompositeItemKind.expense,
       categoryPk: root?.categoryPk,
@@ -206,6 +224,7 @@ class TransactionItems extends ChangeNotifier {
 
   // Shows the items that a receipt scan has put in the draft.
   void tookReceipt() {
+    _linkNewItems();
     _totalBeforeOff = null;
     notifyListeners();
   }
@@ -318,29 +337,62 @@ class TransactionItems extends ChangeNotifier {
       draft.restLinkedTransactionFk ??
       (draft.restLinkedCompositeFk == null ? null : wholeCompositeKey(draft.restLinkedCompositeFk!));
 
-  // The keys of the main transactions of the expense and income items and of the Not itemized amount.
-  Set<String?> get _mainKeys => {
-        for (CompositeItemDraft item in _flows) item.mainKey,
-        if (draft.notItemized != 0) _openMainKey,
+  // What the expense and income items and the Not itemized amount are for, with null for an ordinary one.
+  Set<MainLink?> get _links => {
+        for (CompositeItemDraft item in _flows)
+          item.isLinked ? (key: item.mainKey!, type: item.linkType ?? TransactionLinkType.refund) : null,
+        if (draft.notItemized != 0) openLink,
       };
 
-  // The key of the main transaction that all items share, except transfers: the transaction is then linked as a whole.
-  // Null when the items are linked to different ones, or to none.
-  String? get sharedMainKey {
-    Set<String?> keys = _mainKeys;
-    return keys.length == 1 ? keys.single : null;
+  // Whether something in the box is a fee or a refund, or all of it is, for whatever transactions.
+  bool get hasLinks => _links.any((link) => link != null);
+  bool get allLinked => _links.isNotEmpty && !_links.contains(null);
+
+  // What the Not itemized amount is for.
+  MainLink? get openLink => _openMainKey == null
+      ? null
+      : (key: _openMainKey!, type: draft.restLinkType ?? TransactionLinkType.refund);
+
+  // What all items are for, except transfers. Null when they are for different transactions, of different kinds, or
+  // when one of them is an ordinary item.
+  MainLink? get sharedLink {
+    Set<MainLink?> links = _links;
+    return links.length == 1 ? links.single : null;
   }
 
-  TransactionLinkType? get sharedLinkType =>
-      sharedMainKey == null ? null : _flows.firstOrNull?.linkType ?? draft.restLinkType;
-
-  // Links the whole transaction to `main`, or takes its link off when that is null. Items with a link of their own keep it.
-  void linkAll(Transaction? main, TransactionLinkType? type) {
-    String? shared = sharedMainKey;
+  // Links the ordinary items to `main`.
+  void linkOrdinary(Transaction main, TransactionLinkType type) {
     for (CompositeItemDraft item in _flows) {
-      if (item.mainKey == shared) item.linkTo(main, type);
+      if (!item.isLinked) item.linkTo(main, type);
     }
     notifyListeners();
+  }
+
+  // Makes the items ordinary ones that are for `mainKey`, a transaction that is gone.
+  void dropLinksTo(String mainKey) {
+    for (CompositeItemDraft item in _flows) {
+      if (item.mainKey == mainKey) item.clearLink();
+    }
+    if (_openMainKey == mainKey) {
+      draft
+        ..restLinkedTransactionFk = null
+        ..restLinkedCompositeFk = null
+        ..restLinkType = null;
+    }
+    notifyListeners();
+  }
+
+  // Gives the new items what the amount is for that they take their amount from: the items of a fee or a refund that was
+  // split are fees or refunds too. One with the other sign can't be, and one that the user made ordinary stays so.
+  void _linkNewItems() {
+    if (_openMainKey == null) return;
+    for (CompositeItemDraft item in _flows) {
+      if (item.transactionPk != null || item.isLinked || item.staysOrdinary || item.income != income) continue;
+      item
+        ..linkedTransactionFk = draft.restLinkedTransactionFk
+        ..linkedCompositeFk = draft.restLinkedCompositeFk
+        ..linkType = draft.restLinkType;
+    }
   }
 
   // What the transaction is without its items, when they are merged into it (docs/features/transaction-editor.md §5.4).
@@ -368,7 +420,8 @@ class TransactionItems extends ChangeNotifier {
       budget: budget,
       goal: goal,
       excludedBudgetPks: excludedBudgetPks,
-      linksDiffer: _mainKeys.length > 1,
+      linksDiffer: _links.length > 1,
+      main: sharedLink,
     );
   }
 
@@ -425,6 +478,10 @@ class TransactionItems extends ChangeNotifier {
   Future<Transaction> save(FinanceDatabase db) async {
     CompositeDraft writing = draft.copy();
     List<CompositeItemDraft> copies = [...writing.items];
+    // The user has seen each item as what it is, so the save makes no fee or refund of an ordinary one.
+    for (CompositeItemDraft item in writing.items) {
+      if (!item.isLinked) item.staysOrdinary = true;
+    }
     String? compositePk = await saveComposite(db, writing, keepTitle: true);
     savedKeys = {
       for (int i = 0; i < copies.length; i++) draft.items[i].key: ?copies[i].transactionPk,
@@ -448,6 +505,9 @@ class TransactionItems extends ChangeNotifier {
   }
 }
 
+// What a fee or a refund is for: the key of its main transaction, and the kind.
+typedef MainLink = ({String key, TransactionLinkType type});
+
 // The transaction that the items leave when they are merged.
 class MergedItems {
   const MergedItems({
@@ -459,6 +519,7 @@ class MergedItems {
     required this.goal,
     required this.excludedBudgetPks,
     required this.linksDiffer,
+    required this.main,
   });
   final double amount;
   // The saved transfers, which stay transfers of their own.
@@ -470,8 +531,11 @@ class MergedItems {
   final SharedChoice budget;
   final SharedChoice goal;
   final List<String> excludedBudgetPks;
-  // Whether the items are linked to different transactions. No link stays then.
+  // Whether the items are for different transactions, of different kinds, or only some of them are for one. The merged
+  // transaction is an ordinary one then.
   final bool linksDiffer;
+  // What all items are for.
+  final MainLink? main;
 }
 
 // Adds `lines`, one for each item, to a note as long as they fit in it. Returns the note, and how many don't fit.

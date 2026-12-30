@@ -153,6 +153,8 @@ On the add and edit page, for a transaction that has linked rows, a card under t
   - the purchase's category, subcategory, account and budget exclusions;
   - the purchase's title, today's date, and the link set (kind Refund, changeable). For a purchase that is due, the
     refund has its day and its schedule.
+- The icon of a fee is a percent sign, in this card, in the picker and in the menus. The chain stands for a bank
+  transaction alone (EA-30 of [external-accounts.md](external-accounts.md)).
 
 For a transaction with no linked rows, the two buttons are under More Options, and in the ⋮ menu of the edit page.
 They are hidden for loans, credit/debt, and for linked rows themselves. For a transfer, "Add Refund" starts like "Add
@@ -160,16 +162,39 @@ Fee" ([repeating-receipts-and-fees.md §3.6](repeating-receipts-and-fees.md#36-f
 
 The transaction's long-press menu gains "Add Refund" too.
 
-### Linking from the linked side: the picker (screen 2)
+### Fee and Refund are types of a transaction
 
-On the add page, More Options gets a chip "Linked To" with "None" or the target's name and date. It has the shape of
-the bank row's chip (EA-30 of [external-accounts.md](external-accounts.md)), so the two line up, and works like it: a tap
-opens the target, and a long press the picker. Without a target, a tap opens the picker. On a page that was reached from
-the target's page, both open a picker with the target and its items alone.
+What a transaction is for is chosen where its type is. The type chips of the add and edit page have one more, right after
+Default: **Fee** for an expense, and **Refund** for an income. A transaction that is a cashback or a reimbursement has that
+name on the chip.
+
+- **A tap only selects the type.** No dialog opens. A row unfolds below the types: "Refund for" with "Tap to choose". Until
+  something is chosen, "Choose Transaction" stands in place of the button that saves.
+- **The row** names the target, without a box around it: its category icon, "Refund for" in small letters over its
+  title, and its day over its amount at the end. "counts in March" follows the small letters when the budgets count the refund there. A
+  tap opens the picker, and a long press the page of the target, as on the box of a bank transaction. On a page that
+  was reached from the target's page, a long press opens the picker too, which has the target and its items alone.
+- **Default makes it an ordinary transaction again.** The row folds away. Until the page closes, a tap on Refund brings the
+  same target back. So does a tap after Lent or Borrowed, which take the place of Refund too. Those two have a sign of
+  their own, and leaving them brings the sign of the refund back.
+- **A fee or a refund can also be due.** With Upcoming, Subscription or Repetitive, two types are on. A tap on one of the
+  two turns that one off. The row of the target comes first, and the repeat block stands below it.
+- **The sign decides between Fee and Refund.** While no target is chosen, Expense and Income switch from one to the other.
+  With a target, the sign stays, and a tap on the other one says "Choose Default first".
+- **A new fee or refund** that was opened from its target's page has no Default, Lent or Borrowed. A user who doesn't want
+  it leaves the page.
+- The sheet that explains the types has Fee or Refund too.
+
+A transfer, a transaction of a loan and one that has fees or refunds itself don't have the type. Neither does an itemized
+transaction, whose items can be for different things: one receipt can hold a returned item, a charge for the return and
+ordinary items. Each item has the types Default and Fee or Refund in its sheet instead, with the same row below them
+([composite-transactions.md](composite-transactions.md)).
+
+### The picker (screen 2)
 
 The **link picker** sheet is built like "Link to Existing" of a bank row (`transactionPicker.dart`):
 
-- Title "Link To…", subtitle "Money that comes back for an earlier transaction".
+- Title "Refund For…" with the chosen kind, subtitle "Money that comes back for an earlier transaction".
 - Kind chips: Refund, Cashback, Reimbursement. The chosen kind is stored in `link_type`.
 - A search field (title, note, amount, merchant). A search looks through all earlier days. Below it are the same order
   chips as in Link to Existing: Best match, Date and Amount. The order stays for the next time.
@@ -192,12 +217,11 @@ The **link picker** sheet is built like "Link to Existing" of a bank row (`trans
     filled while the whole composite is chosen, and outlined in the same colour while items of it are. A tap on it then
     folds the items without changing the choice. A composite that can't be chosen as a whole has the arrow alone.
   - For income, the items of a composite have check boxes, because money can come back for several of them (L8). One
-    checked item is the link. With two, "Link" becomes "Refund 2 Items", and the row being edited then becomes a
+    checked item is the link. With two, "Choose" becomes "Refund 2 Items", and the row being edited then becomes a
     receipt of its own, with one item per chosen item, each linked to it (see below). A check mark under another
     composite, or another row, takes the place of what was chosen. A fee belongs to one item, so its items have radio
     buttons.
-- Buttons: "Link" stores the choice. "Remove Link" stands beside it when a link exists, and "Link" then waits for a
-  change.
+- One button, "Choose". When something was chosen before, it waits for a change. The type Default takes a link off.
 
 Choosing a target copies its category, subcategory and budget exclusions to the row being edited,
 with a snackbar "Category set to Clothing, as the purchase" and Undo. The user can change them
@@ -219,13 +243,16 @@ item per returned item, each linked to the item it pays back. Two ways lead ther
   boxes. One item opens "Add Refund" for it; more open the add page with a new receipt named like the purchase, dated
   today, with one linked item each ("Refund 2 Items").
 
-In the box of the items a linked item shows a green chip "↩ Mar 3", the day of its purchase; its sheet shows "Refund · Jacket, Mar 3" in place of "Counts against
-the receipt". Saving keeps every item's link, and drops one whose purchase item is gone or whose sign
-now matches it. "Merge Items" keeps the link that all items share, and none when they differ. Merging a purchase
-receipt into one row moves its items' refunds to that row.
+In the box of the items a linked item shows a green chip "↩ Mar 3", the day of its purchase, and a fee the chip "% Mar 3".
+The sheet of the item shows the type and the purchase in place of "Counts against the receipt". Saving keeps every item's
+link, and drops one whose purchase item is gone or whose sign now matches it.
+
+"Split into Items" makes each item of a refund a refund for the same purchase, and so for a fee. "Merge Items" keeps the
+link when all items are of one kind and for the same transaction, and the merged transaction then has the type again.
+Otherwise it is an ordinary one. Merging a purchase receipt into one row moves its items' refunds to that row.
 
 Saving an income transaction in an expense category without a link shows, when there is a good
-candidate, a snackbar "Refund for Running shoes, Mar 28?" with a "Link" action (L6). It stays
+candidate, a snackbar "Refund for Running shoes, Mar 28?" (L6). A tap on it links the two. It stays
 quiet in the Deposits category, where income is deposit money coming back. Candidates and suggestions
 are local queries; nothing here calls Gemini.
 
@@ -237,8 +264,9 @@ meta line show the link:
 
 - **On the refund's day** (screen 3): the refund row shows a green chip "↩ Mar 28", the day of the purchase. The chip
   leaves out the title, which can be of any length. A tap on the chip opens the purchase, or
-  its receipt when it is an item. With "Count with the Purchase" on and the target in another month, the
-  refund's "Linked To" row adds "counts in March"; a third chip in the row would not fit next to the account chip.
+  its receipt when it is an item. A fee has the chip "% Mar 28". With "Count with the Purchase" on and the target in
+  another month, the row of the target on the refund's page adds "counts in March"; a third chip in the list would not fit
+  next to the account chip.
 - **On the purchase's day** (screen 4): the purchase row shows a chip "↩ 40.00 back". The net is on the
   purchase's "Fees and Refunds" card.
 - When both rows are in the same day group (a same-day refund), the linked row nests under its target
@@ -345,7 +373,7 @@ More → Transactions, a new group "Refunds":
 
 - Changing a target's category or subcategory asks "Also move 2 linked refunds to Household?" with Yes
   and No.
-- Changing a target's sign is blocked while it has linked rows: "Unlink the refunds first."
+- Changing a target's sign is blocked while it has linked rows: "Remove the refunds first"
 - Deleting a target with linked rows: "1 linked transaction (+40.00)". Buttons "Delete Only This" (the
   linked rows become plain transactions, with their links cleared), "Delete All" and "Cancel".
 - A new day, type, repetition or account asks "Update Linked Transactions?" about the linked rows of the
@@ -618,7 +646,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | L1 Schema 1003 | `database/tables.dart` | `test/migration_test.dart` |
 | L2 Link logic: the checks, linking, the candidates, `addAsRefund`, `repairLinks`, `AllLinks` | `struct/transactionLinks.dart` | `test/transaction_links_test.dart` |
 | L3 Totals: `countsOnDate`, `countsAsIncome` | `database/tables.dart`, `database/datedRatesSql.dart` | `test/linked_totals_test.dart` |
-| L4 Picker, edit page, list chips, CSV columns | `widgets/linkPickerSheet.dart`, `widgets/transactionLinksSection.dart`, `pages/addTransactionPage.dart`, `widgets/transactionEntry/transactionEntryTag.dart` | `test/linked_transactions_ui_test.dart` |
+| L4 Picker, the types Fee and Refund with their row, list chips, CSV columns | `widgets/linkPickerSheet.dart`, `widgets/transactionLinksSection.dart`, `pages/addTransactionPage.dart`, `widgets/compositeItemSheet.dart`, `widgets/transactionEntry/transactionEntryTag.dart` | `test/linked_transactions_ui_test.dart`, `test/fee_refund_types_test.dart` |
 | L5 Bulk edit, delete, category changes | `struct/bulkEdit.dart`, `struct/transactionLinks.dart` | `test/bulk_edit_test.dart`, `test/transaction_links_test.dart` |
 | L6 Receipt items, "Refund for …?" | `database/tables.dart`, `widgets/compositeItemSheet.dart` | `test/linked_totals_test.dart`, `test/linked_transactions_ui_test.dart` |
 | L7 Deposits category | `struct/depositsCategory.dart`, `struct/depositWords.dart` | `test/deposits_category_test.dart` |
@@ -677,6 +705,10 @@ refund whose purchase is gone stays as plain income.
 11. **Refunds of an income.** **Decided:** allowed. A receipt can come to an income because of a return on it, and what
     was bought with it can still be refunded, by its item or as a whole. A refund therefore keeps its link when its
     receipt becomes an income.
+12. **Fee and Refund are types, not a row "Linked To".** **Decided:** a user sees at once what a transaction is, and only
+    the bank transaction is called "linked". A tap on a type opens nothing, so nothing is lost by trying it.
+13. **An itemized transaction as a fee or a refund.** **Decided:** only its items can be one, because they can be for
+    different transactions. Lent and Borrowed are missing there too.
 
 ## Out of scope
 

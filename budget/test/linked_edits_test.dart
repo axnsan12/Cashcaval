@@ -39,7 +39,7 @@ void main() {
       FinanceDatabase db = await openPage(tester, openNew);
       await tap(tester, find.text("More Options"));
       await tap(tester, key("linked-add-fee"));
-      expect(find.textContaining("Fee · Console"), findsOneWidget);
+      expectMain("Fee for", "Console");
       await enterAmount(tester, button("Enter Amount"), "2");
       await tap(tester, button("Done"));
       expect(find.text("Paid 480 RON · fees 2 RON · net 482 RON"), findsOneWidget);
@@ -161,8 +161,7 @@ void main() {
           await tap(tester, find.byTooltip("Delete transaction"));
           await tap(tester, find.text("Delete"));
         case "unlinking":
-          await tap(tester, key("linked-to-row"));
-          await tap(tester, key("link-remove"));
+          await tapType(tester, "Default");
           await tap(tester, button("Save Changes"));
       }
       expect(find.byType(AddTransactionPage), findsOneWidget);
@@ -216,7 +215,7 @@ void main() {
     await tap(tester, find.text("TV"));
     expect(find.byType(CompositeItemSheet), findsOneWidget);
     await tap(tester, key("item-add-fee"));
-    expect(find.textContaining("Fee · TV"), findsOneWidget);
+    expectMain("Fee for", "TV");
     await enterAmount(tester, button("Enter Amount"), "1");
     await tap(tester, button("Done"));
     expect(find.text("Paid 20 RON · fees 1 RON · net 21 RON"), findsOneWidget);
@@ -226,14 +225,13 @@ void main() {
 
     // From the page, for the whole bill at first.
     await tap(tester, key("linked-add-refund"));
-    await tap(tester, key("linked-to-row"));
+    await tap(tester, mainRow);
     expect(find.text("Phone bill"), findsWidgets);
     expect(key("link-search"), findsNothing);
-    expect(key("link-remove"), findsNothing);
     expect(find.text("old"), findsNothing);
     await tap(tester, find.descendant(of: find.byType(LinkPickerSheet), matching: find.text("Plan")));
     await tap(tester, key("link-confirm"));
-    expect(find.textContaining("Refund · Plan"), findsOneWidget);
+    expectMain("Refund for", "Plan");
     await enterAmount(tester, find.text("65 RON").last, "5");
     await tap(tester, button("Done"));
     expect(find.textContaining("Refund · Plan"), findsOneWidget);
@@ -436,8 +434,8 @@ void main() {
       await addRow(db, "part", 80, to: "game", type: TransactionLinkType.refund, repeats: false);
       await addRow(db, "back", 60, repeats: false);
     });
-    await tap(tester, find.text("More Options"));
-    await tap(tester, key("linked-to-row"));
+    await tap(tester, find.text("Refund"));
+    await tap(tester, mainRow);
     BuildContext context = tester.element(find.byType(LinkPickerSheet));
     for ((String, Color) net in [
       ("net −1,002 RON", getColor(context, "expenseAmount")),
@@ -450,7 +448,7 @@ void main() {
     }
   });
 
-  group('Linked To', () {
+  group('the transaction that a fee or a refund is for', () {
     Future<FinanceDatabase> openFee(WidgetTester tester) => openPage(
           tester,
           (context, db) => openRow(context, db, "fee"),
@@ -461,27 +459,26 @@ void main() {
         );
     Finder pages = find.byType(AddTransactionPage, skipOffstage: false);
 
-    testWidgets('opens the transaction with a tap, and the picker with a long press', (tester) async {
+    testWidgets('opens the picker with a tap, and its page with a long press', (tester) async {
       await openFee(tester);
-      await tester.longPress(key("linked-to-row"));
-      await settle(tester);
+      await tap(tester, mainRow);
       expect(key("link-search"), findsOneWidget);
-      expect(key("link-remove"), findsOneWidget);
+      expect(find.text("Fee For…"), findsOneWidget);
       Navigator.of(tester.element(key("link-search"))).pop();
       await settle(tester);
 
-      await tap(tester, key("linked-to-row"));
+      await openMainRow(tester);
       expect(pages, findsNWidgets(2));
       expect(find.text("Fees and Refunds"), findsOneWidget);
       // The way back to the fee is not another page of it.
       await tap(tester, key("refund-row-fee"));
       expect(pages, findsOneWidget);
-      expect(key("linked-to-row"), findsOneWidget);
+      expect(mainRow, findsOneWidget);
     });
 
     testWidgets('opens the page of the fee again after the transaction changed it', (tester) async {
       FinanceDatabase db = await openFee(tester);
-      await tap(tester, key("linked-to-row"));
+      await openMainRow(tester);
       await tap(tester, find.text("Upcoming"));
       await tap(tester, button("Save Changes"));
       await tap(tester, find.text("Update All"));
@@ -500,27 +497,18 @@ void main() {
           await addRow(db, "game", -480, repeats: false);
           await addRow(db, "back", 60, to: "game", type: TransactionLinkType.refund, repeats: false);
         });
-        if (!fromCard) await tap(tester, key("linked-to-row"));
+        if (!fromCard) await openMainRow(tester);
         await tap(tester, key("refund-row-back"));
-        for (Future<void> Function(Finder) press in [tester.tap, tester.longPress]) {
-          await tester.ensureVisible(key("linked-to-row"));
-          await press(key("linked-to-row"));
-          await settle(tester);
+        // The purchase is under this page, so a long press doesn't open it a second time.
+        for (Future<void> Function() press in [() => tap(tester, mainRow), () => openMainRow(tester)]) {
+          await press();
           Finder picker = find.byType(LinkPickerSheet);
           expect(find.descendant(of: picker, matching: find.text("game")), findsOneWidget);
           expect(find.descendant(of: picker, matching: find.text("console")), findsNothing);
           expect(key("link-search"), findsNothing);
-          expect(key("link-remove"), findsOneWidget);
           Navigator.of(tester.element(picker)).pop();
           await settle(tester);
         }
-        if (fromCard) return;
-        // Without its link, it can go to any transaction again.
-        await tap(tester, key("linked-to-row"));
-        await tap(tester, key("link-remove"));
-        await tap(tester, find.text("More Options"));
-        await tap(tester, key("linked-to-row").hitTestable());
-        expect(key("link-search"), findsOneWidget);
       });
     }
 
@@ -531,23 +519,17 @@ void main() {
       });
       await tap(tester, key("refund-row-cash fee"));
       expect(pages, findsNWidgets(2));
-      await tap(tester, key("linked-to-row"));
+      await tap(tester, mainRow);
       expect(find.byType(LinkPickerSheet), findsOneWidget);
       expect(key("link-search"), findsNothing);
-      await tap(tester, key("link-remove"));
+      Navigator.of(tester.element(find.byType(LinkPickerSheet))).pop();
+      await settle(tester);
+      await tapType(tester, "Default");
       // This page saves by itself.
       await tap(tester, button("Save Changes"));
       expect(pages, findsOneWidget);
       expect(isLinked(await dbRun(tester, () => db.getTransactionFromPk("cash fee"))), isFalse);
       await dismissSnackbars(tester);
-    });
-
-    testWidgets('is a picker with a tap while there is no link', (tester) async {
-      await openPage(tester, (context, db) => openRow(context, db, "game"),
-          seed: (db) => addRow(db, "game", -480, repeats: false));
-      await tap(tester, find.text("More Options"));
-      await tap(tester, key("linked-to-row"));
-      expect(key("link-search"), findsOneWidget);
     });
   });
 
@@ -557,7 +539,7 @@ void main() {
     await tap(tester, key("linked-add-refund"));
     await tap(tester, button("Done"));
     await tap(tester, find.text("Income"));
-    expect(find.text("Unlink the refunds first"), findsOneWidget);
+    expect(find.text("Remove the refunds first"), findsOneWidget);
     expect(find.textContaining("Paid 480 RON"), findsOneWidget);
     await dismissSnackbars(tester);
   });

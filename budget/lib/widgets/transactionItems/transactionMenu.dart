@@ -1,5 +1,7 @@
+import 'package:budget/database/tables.dart' show TransactionLinkType;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
+import 'package:budget/widgets/linkPickerSheet.dart' show linkTypeIcon;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
@@ -70,7 +72,7 @@ class TransactionMenu extends StatelessWidget {
         DropdownItemMenu(
           id: "add-fee",
           label: "add-fee".tr(),
-          icon: outlined ? Icons.account_balance_outlined : Icons.account_balance_rounded,
+          icon: linkTypeIcon(TransactionLinkType.fee),
           action: onAddFee!,
         ),
       if (onDuplicate != null)

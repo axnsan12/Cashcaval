@@ -216,7 +216,7 @@ void main() {
         (tester) async {
       await seed(tester);
       await pumpAndOpen(tester, (context) => openLinkPicker(context, row: refund()));
-      expect(find.text("Link To…"), findsOneWidget);
+      expect(find.text("Refund For…"), findsOneWidget);
       expect(find.widgetWithText(PickerSectionTitle, "Best match"), findsOneWidget);
       expect(find.text("Earlier"), findsOneWidget);
       double top(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
@@ -350,14 +350,13 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('search narrows the list, and a linked row offers Remove Link', (tester) async {
+    testWidgets('search narrows the list, and what is chosen stays in it', (tester) async {
       await seed(tester);
-      LinkPick? pick;
       Transaction shoes = (await tester.runAsync<Transaction?>(() => db.tryGetTransactionFromPk("shoes")))!;
-      await pumpAndOpen(tester, (context) async {
-        pick = await openLinkPicker(context,
-            row: refund(), current: shoes, currentType: TransactionLinkType.refund);
-      });
+      await pumpAndOpen(
+          tester,
+          (context) => openLinkPicker(context,
+              row: refund(), current: shoes, currentType: TransactionLinkType.refund));
       expect(find.byIcon(Icons.radio_button_checked_rounded), findsOneWidget);
       Finder search = find.descendant(
           of: find.byKey(const ValueKey("link-search")), matching: find.byType(TextField));
@@ -372,14 +371,11 @@ void main() {
       // The search covers every day, and what is chosen stays in sight.
       expect(find.byKey(const ValueKey("link-show-older")), findsNothing);
       expect(find.byKey(const ValueKey("link-candidate-shoes")), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey("link-remove")));
-      await settle(tester);
-      expect(pick?.remove, isTrue);
       expect(tester.takeException(), isNull);
     });
   });
 
-  testWidgets('Link waits for a change of a link that is there, and another kind is one', (tester) async {
+  testWidgets('Choose waits for a change of a link that is there, and another kind is one', (tester) async {
     await seed(tester);
     LinkPick? pick;
     Transaction shoes = (await tester.runAsync<Transaction?>(() => db.tryGetTransactionFromPk("shoes")))!;
@@ -521,7 +517,7 @@ void main() {
     });
 
     for (bool on in [true, false]) {
-      testWidgets('the Linked To row names the month a refund counts in, setting ${on ? "on" : "off"}',
+      testWidgets('the row of the purchase names the month a refund counts in, setting ${on ? "on" : "off"}',
           (tester) async {
         await seed(tester);
         closeOnTearDown(tester);
@@ -531,19 +527,17 @@ void main() {
           return db.tryGetTransactionFromPk("march");
         }))!;
         await tester.pumpWidget(app(Scaffold(
-          body: LinkedToRow(
+          body: MainTransactionRow(
             target: shoes,
             type: TransactionLinkType.refund,
             rowDate: DateTime(2026, 4, 3),
-            onPick: () {},
+            onChoose: () {},
           ),
         )));
         await tester.pump();
-        expect(
-            find.text(on
-                ? "Refund · Running shoes, Mar 28 · counts in March"
-                : "Refund · Running shoes, Mar 28"),
-            findsOneWidget);
+        for (String text in ["Running shoes", "Mar 28", on ? "Refund for · counts in March" : "Refund for"]) {
+          expect(find.text(text), findsOneWidget);
+        }
         expect(tester.takeException(), isNull);
       });
     }
@@ -562,8 +556,8 @@ void main() {
     expect(find.byType(AddTransactionPage), findsOneWidget);
     expect(find.textContaining("105"), findsWidgets);
     expect(find.text("Clothing"), findsWidgets);
-    expect(find.byKey(const ValueKey("linked-to-row")), findsOneWidget);
-    expect(find.textContaining("Refund · Running shoes"), findsOneWidget);
+    Finder main = find.byKey(const ValueKey("main-transaction"));
+    expect(find.descendant(of: main, matching: find.text("Running shoes")), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -596,7 +590,7 @@ void main() {
     void expectReceipt(String item) {
       expect(find.byType(TransactionItemsBox), findsOneWidget);
       expect(
-          find.descendant(of: find.byType(CompositeItemSheet), matching: find.text(item)),
+          find.descendant(of: find.byType(CompositeItemSheet), matching: find.widgetWithText(TextField, item)),
           findsOneWidget);
     }
 
@@ -789,7 +783,7 @@ void main() {
       // An item of another receipt takes the place of what was chosen.
       await tap("link-expand-${hat.compositeFk}");
       await tap("link-candidate-${hat.transactionPk}");
-      expect([checks, find.text("Link")], everyElement(findsOneWidget));
+      expect([checks, find.text("Choose")], everyElement(findsOneWidget));
       // So does another transaction, and the other way round.
       await tap("link-candidate-shoes");
       expect([checks.evaluate().length, radios.evaluate().length], [0, 1]);
@@ -846,7 +840,7 @@ void main() {
                 transaction: back,
                 routesToPopAfterDelete: RoutesToPopAfterDelete.One,
               )));
-      await tester.longPress(find.byKey(const ValueKey("linked-to-row")));
+      await tester.tap(find.byKey(const ValueKey("main-transaction")));
       await settle(tester);
       Transaction jacket = await itemNamed(tester, "Jacket");
       Transaction snack = await itemNamed(tester, "Snack");
@@ -888,9 +882,9 @@ void main() {
                 sharedFiles: [file("return.pdf"), file("other.pdf")],
                 routesToPopAfterDelete: RoutesToPopAfterDelete.None,
               )));
-      await tester.ensureVisible(find.byKey(const ValueKey("linked-to-row")));
+      await tester.ensureVisible(find.byKey(const ValueKey("main-transaction")));
       await settle(tester);
-      await tester.longPress(find.byKey(const ValueKey("linked-to-row")));
+      await tester.tap(find.byKey(const ValueKey("main-transaction")));
       await settle(tester);
       await chooseBoth(
           tester, await itemNamed(tester, "Jacket"), await itemNamed(tester, "Snack"));
@@ -927,7 +921,7 @@ void main() {
       await settle(tester);
       await tester.tap(find.text("Refund Items"));
       await settle(tester);
-      expect(find.text("Choose the items that came back. Each gets a linked refund item."),
+      expect(find.text("Choose the items that came back. Each gets a refund of its own."),
           findsOneWidget);
       Transaction jacket = await itemNamed(tester, "Jacket");
       Transaction snack = await itemNamed(tester, "Snack");
@@ -985,7 +979,7 @@ void main() {
               transaction: shoes,
               category: null,
               routesToPopAfterDelete: RoutesToPopAfterDelete.None));
-      expect(find.text("1 linked transaction (+15 USD)"), findsOneWidget);
+      expect(find.text("1 fee or refund (+15 USD)"), findsOneWidget);
       // Both answers delete the purchase, so they have one colour, and Cancel has another.
       Color? colorOf(String label) =>
           tester.widget<Button>(find.widgetWithText(Button, label)).color;
@@ -1023,7 +1017,7 @@ void main() {
           (context) => deleteTransactionsPopup(context,
               transactionPks: ["shoes", "socks"],
               routesToPopAfterDelete: RoutesToPopAfterDelete.None));
-      expect(find.text("1 linked transaction (+15 USD)"),
+      expect(find.text("1 fee or refund (+15 USD)"),
           findsOneWidget);
       expect(find.text("Delete Only These"), findsOneWidget);
       await tester.tap(find.text("Delete All"));
@@ -1043,7 +1037,7 @@ void main() {
           (context) => deleteTransactionsPopup(context,
               transactionPks: ["shoes", "back"],
               routesToPopAfterDelete: RoutesToPopAfterDelete.None));
-      expect(find.textContaining("linked transaction"), findsNothing);
+      expect(find.textContaining("fee or refund ("), findsNothing);
       expect(find.text("Delete"), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -1060,7 +1054,7 @@ void main() {
           tester,
           (context) =>
               offerToMoveLinkedRows(context, targetPks: ["shoes"], category: food));
-      expect(find.text("Also move 1 linked refund to Food?"), findsOneWidget);
+      expect(find.text("Also move 1 refund to Food?"), findsOneWidget);
       await tester.tap(find.text("Yes"));
       await settle(tester);
       expect((await load(tester, "back"))!.categoryFk, "food");
@@ -1087,7 +1081,7 @@ void main() {
         await tester.tap(find.descendant(of: tabs, matching: find.text(c.$2)));
         await settle(tester);
         expect(tester.widget<IncomeExpenseTabSelector>(tabs).initialTabIsIncome, c.$3);
-        expect(find.text(c.$3 ? "Remove the link first" : "Unlink the refunds first"),
+        expect(find.text(c.$3 ? "Choose Default first" : "Remove the refunds first"),
             findsOneWidget);
         expect(tester.takeException(), isNull);
         await dismissSnackbars(tester);

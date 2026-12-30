@@ -318,6 +318,13 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   String? selectedLinkTargetPk;
   Transaction? selectedLinkTarget;
   TransactionLinkType selectedLinkType = TransactionLinkType.refund;
+  // Whether the user made the transaction a fee or a refund and hasn't chosen yet what it is for.
+  bool lacksMain = false;
+  // What it was for before the user picked another type. The type Fee or Refund brings it back.
+  (Transaction, TransactionLinkType)? _mainBefore;
+  // The sign of a fee or a refund that Lent or Borrowed took the place of. Those two have a sign of their own, and any
+  // other type brings this one back.
+  bool? _incomeBeforeLoan;
   // The other side of a transfer, with what is linked to it.
   (Transaction, List<Transaction>)? otherSide;
   StreamSubscription<(Transaction, List<Transaction>)?>? otherSideSubscription;
@@ -365,6 +372,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       !isAddedToLoanObjective &&
       selectedObjectiveLoanPk == null &&
       selectedLinkTargetPk == null &&
+      !lacksMain &&
       selectedType != TransactionSpecialType.credit &&
       selectedType != TransactionSpecialType.debt;
 
@@ -624,6 +632,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
 
   void setSelectedLoanObjectivePk(String? selectedLoanObjectivePkPassed) {
     setState(() {
+      _incomeBeforeLoan = null;
       selectedObjectiveLoanPk = selectedLoanObjectivePkPassed;
       if (selectedLoanObjectivePkPassed == null) {
         isAddedToLoanObjective = false;
@@ -784,6 +793,14 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   }
 
   Future<bool> addTransactionLocked() async {
+    // The button that saves asks for it, but Pay and Duplicate save too.
+    if (isFeeOrRefund && selectedLinkTargetPk == null) {
+      openSnackbar(SnackbarMessage(
+        title: "choose-main-transaction".tr(),
+        icon: linkTypeIcon(shownLinkType),
+      ));
+      return false;
+    }
     if (!await confirmLinkDate()) return false;
     if (!await askForMissingRate()) return false;
     if (appStateSettings["canShowTransactionActionButtonTip"] == true &&
@@ -1206,7 +1223,26 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         selectedBudgetPk = items.budget.pk;
         selectedObjectivePk = items.goal.pk;
         selectedExcludedBudgetPks = items.excludedBudgetPks;
+        // An itemized transaction is a fee or a refund while all its items are one, for the same transaction. A new one
+        // stays linked, whatever its items are.
+        if (!mustStayLinked) {
+          takeMain(items.draft.items.isEmpty ? items.openLink : items.sharedLink);
+        }
       });
+
+  // The main transactions that the items have taken the page away from. A change of the items can bring one back.
+  final Map<String, Transaction> _mainsLeft = {};
+
+  // Takes over what the items are for.
+  void takeMain(MainLink? main) {
+    if (main?.key != selectedLinkTargetPk) {
+      if (selectedLinkTarget case Transaction left) _mainsLeft[left.transactionPk] = left;
+      selectedLinkTargetPk = main?.key;
+      selectedLinkTarget = _mainsLeft[main?.key];
+      loadLinkTarget();
+    }
+    selectedLinkType = main?.type ?? selectedLinkType;
+  }
 
   @override
   TextEditingController get noteController => _noteInputController;
@@ -1220,10 +1256,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         selectedBudgetPk = merged.budget.pk;
         selectedObjectivePk = merged.goal.pk;
         selectedExcludedBudgetPks = merged.excludedBudgetPks;
-        if (merged.linksDiffer) {
-          selectedLinkTargetPk = null;
-          selectedLinkTarget = null;
-        }
+        // The type comes back when all items were a fee or a refund for the same transaction.
+        takeMain(merged.main);
       });
 
   // Fills the page from the items that it opens with. A saved transaction has filled the fields that aren't about items.
@@ -1247,9 +1281,6 @@ class _AddTransactionPageState extends State<AddTransactionPage>
           (categoryPk: draft.categoryPk!, subCategoryPk: draft.subCategoryPk);
       loadChosenCategory(loadingCategory!);
     }
-    // Items that are linked to different transactions show their own links, and the page shows none.
-    selectedLinkTargetPk = items!.sharedMainKey;
-    selectedLinkType = items!.sharedLinkType ?? TransactionLinkType.refund;
     showItems(items!);
     itemsOpened(widget.startWithItems!.openItemPk);
   }
@@ -1364,10 +1395,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                 includeYear: target.dateCreated.year != DateTime.now().year,
                 showTodayTomorrow: false)
       ]),
-      description: "tap-to-link".tr(),
-      icon: appStateSettings["outlinedIcons"]
-          ? Icons.link_outlined
-          : Icons.link_rounded,
+      description: "tap-to-confirm".tr(),
+      icon: linkTypeIcon(TransactionLinkType.refund),
       timeout: const Duration(milliseconds: 6000),
       onTap: () async {
         Transaction? row = await database.tryGetTransactionFromPk(saved.transactionPk);
@@ -1393,7 +1422,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   // money that came back for it would mean something else.
   bool get signLocked {
     if (selectedCategory?.categoryPk != "0" && hasMoneyBack) return true;
-    if (items?.draft.items.any((item) => item.isLinked) == true) return true;
+    if (items?.hasLinks == true) return true;
     if (selectedLinkTargetPk == null) return mustStayLinked;
     return selectedLinkTarget == null ||
         !linkFits(selectedLinkTarget!, income: !selectedIncome, type: selectedLinkType);
@@ -1404,16 +1433,21 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   void onIncomeTabChanged(bool income) {
     if (signLocked && income != selectedIncome) {
       openSnackbar(SnackbarMessage(
-        title: hasLinked
-            ? "unlink-refunds-first".tr()
-            : "remove-link-first".tr(),
-        icon: appStateSettings["outlinedIcons"]
-            ? Icons.link_outlined
-            : Icons.link_rounded,
+        title: (hasLinked
+                ? "unlink-refunds-first"
+                : items != null || mustStayLinked
+                    ? "linked-keep-sign"
+                    : "choose-default-first")
+            .tr(),
+        icon: linkTypeIcon(selectedLinkTargetPk == null
+            ? TransactionLinkType.refund
+            : selectedLinkType),
       ));
       setState(() {});
       return;
     }
+    // The user has picked a sign now.
+    _incomeBeforeLoan = null;
     setSelectedIncome(income);
   }
 
@@ -1432,17 +1466,76 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       (selectedLinkTarget == null ||
           linkFits(selectedLinkTarget!, income: selectedIncome, type: selectedLinkType));
 
-  // Whether the "Linked To" row shows: a link can be made here, and either one exists or More
-  // Options is open.
-  bool get showLinkedToRow =>
-      canHaveLink && (selectedLinkTargetPk != null || showMoreOptions);
+  // Whether the types have Fee or Refund. An itemized transaction leaves them to its items, and a transfer, a loan's
+  // transaction and one with fees or refunds of its own can't be one.
+  bool get offersLinkType =>
+      items == null &&
+      selectedObjectiveLoanPk == null &&
+      isAddedToLoanObjective == false &&
+      selectedCategory?.categoryPk != "0" &&
+      !hasLinked;
+
+  // Whether the transaction is a fee or money that came back.
+  bool get isFeeOrRefund =>
+      offersLinkType && canHaveLink && (selectedLinkTargetPk != null || lacksMain);
+
+  // The kind that the types show: that of the main transaction, or the one that fits the sign.
+  TransactionLinkType get shownLinkType => selectedLinkTargetPk != null
+      ? selectedLinkType
+      : _incomeBeforeLoan ?? selectedIncome
+          ? TransactionLinkType.refund
+          : TransactionLinkType.fee;
+
+  // Makes the transaction a fee or a refund, or an ordinary one when it also has a schedule. Opens nothing: the row below
+  // the types asks for the main transaction.
+  void toggleLinkType() {
+    if (isFeeOrRefund) {
+      if (selectedType != null && !mustStayLinked) dropMain();
+      return;
+    }
+    if (selectedType != null && !isScheduledType(selectedType)) pickType(null);
+    setState(() {
+      switch (_mainBefore) {
+        case (Transaction main, TransactionLinkType type) when linkFits(main, income: selectedIncome, type: type):
+          selectedLinkTargetPk = main.transactionPk;
+          selectedLinkTarget = main;
+          selectedLinkType = type;
+        default:
+          lacksMain = true;
+      }
+    });
+  }
+
+  // Makes a fee or a refund an ordinary transaction, until the page closes.
+  void dropMain() => setState(() {
+        if (selectedLinkTarget case Transaction main) _mainBefore = (main, selectedLinkType);
+        lacksMain = false;
+        selectedLinkTargetPk = null;
+        selectedLinkTarget = null;
+        forgetMain();
+      });
+
+  // Picks a type from the chips or their sheet. Fee and Refund can have a schedule, and then two types are on. A tap on
+  // one of the two turns it off. Every other type stands alone.
+  void pickType(TransactionSpecialType? type) {
+    bool both = isFeeOrRefund && selectedType != null && selectedType == type;
+    bool isLoan = type != null && !isScheduledType(type);
+    if (isFeeOrRefund && isLoan) _incomeBeforeLoan = selectedIncome;
+    if (isFeeOrRefund && !mustStayLinked && !isScheduledType(type)) dropMain();
+    setSelectedType(transactionTypeDisplayToEnum[both ? null : type]);
+    if (_incomeBeforeLoan case bool income when !isLoan) {
+      _incomeBeforeLoan = null;
+      setSelectedIncome(income);
+    }
+  }
 
   // Makes this transaction a receipt of money back for several items of one purchase, with a linked
   // item for each, in the box of this page. Without an amount it takes the items' total. Nothing is saved.
   Future<void> refundSeveralItems(
       List<Transaction> items, TransactionLinkType type) async {
     Transaction first = items.first;
-    Transaction row = withLink(createTransaction(), null, null);
+    Transaction own = createTransaction();
+    Transaction row = withLink(own, null, null);
     if (row.name.trim() == "") {
       row = row.copyWith(
           name: allCompositesOf(context, listen: false)
@@ -1461,7 +1554,10 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         type: type,
         tagPks: noteLabels.selectedPks(LabelKind.tag),
         personPks: noteLabels.selectedPks(LabelKind.person))
-      ..unsavedLabels = noteLabels.unsaved;
+      ..unsavedLabels = noteLabels.unsaved
+      ..restLinkedTransactionFk = own.linkedTransactionFk
+      ..restLinkedCompositeFk = linkedCompositeOf(own)
+      ..restLinkType = own.linkType;
     TransactionCategory? main =
         await database.getCategoryInstanceOrNull(draft.categoryPk ?? "");
     TransactionCategory? sub =
@@ -1510,6 +1606,18 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     await rereadLinkTarget();
   }
 
+  // Reads what the transaction is for. The page of the main transaction or the lists mostly have it already, so the row
+  // below the types is there from the start and moves nothing.
+  void loadLinkTarget() {
+    String? key = selectedLinkTargetPk;
+    selectedLinkTarget ??= widget.linkedPage?.main.at(key);
+    if (key == null || selectedLinkTarget != null) return;
+    selectedLinkTarget = allLinksOf(context, listen: false).targets[key];
+    mainTransaction(database, key).then((target) {
+      if (mounted && selectedLinkTargetPk == key) setState(() => selectedLinkTarget = target);
+    });
+  }
+
   // Reads the main transaction again, which the user can have changed or deleted on its page. The link goes with it.
   Future<void> rereadLinkTarget() async {
     String? key = selectedLinkTargetPk;
@@ -1522,7 +1630,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         forgetMain();
       }
     });
-    if (target == null && hasItems) items!.linkAll(null, null);
+    if (target == null && hasItems) items!.dropLinksTo(key);
   }
 
   // Opens the other side, or what is linked to it. That page saves by itself, and links to that side alone.
@@ -1548,41 +1656,27 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   // Opens the link picker. Choosing a transaction links to it and copies its category, subcategory
   // and budget exclusions, with a snackbar that undoes the copy.
   Future<void> pickLinkTarget() async {
+    bool lacked = lacksMain;
+    await _pickLinkTarget();
+    if (lacked && mounted && (selectedLinkTargetPk != null || items != null)) {
+      setState(() => lacksMain = false);
+    }
+  }
+
+  Future<void> _pickLinkTarget() async {
     LinkPick? pick = await openLinkPicker(
       context,
       row: createTransaction(),
       current: selectedLinkTarget,
       currentType: selectedLinkTargetPk == null ? null : selectedLinkType,
-      severalItems: !hasItems,
       within: reachedFrom,
-      // A new one that isn't wanted is left without a save.
-      canRemove: !mustStayLinked,
     );
     if (pick == null || !mounted) return;
-    if (pick.remove) {
-      setState(() {
-        selectedLinkTargetPk = null;
-        selectedLinkTarget = null;
-        forgetMain();
-      });
-      if (hasItems) items!.linkAll(null, null);
-      return;
-    }
     if (pick.items.isNotEmpty) {
       await refundSeveralItems(pick.items, pick.type ?? TransactionLinkType.refund);
       return;
     }
     Transaction target = pick.target!;
-    // The items keep their categories and budgets, and their total has a direction.
-    if (hasItems) {
-      setState(() {
-        selectedLinkTargetPk = target.transactionPk;
-        selectedLinkTarget = target;
-        selectedLinkType = pick.type ?? TransactionLinkType.refund;
-      });
-      items!.linkAll(target, selectedLinkType);
-      return;
-    }
     TransactionLinkType type = pick.type ?? TransactionLinkType.refund;
     bool income = linkFits(target, income: selectedIncome, type: type)
         ? selectedIncome
@@ -2026,12 +2120,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       selectedLinkType = widget.linkType;
     }
     if (openedDraft != null) fillFromDraft(openedDraft);
-    selectedLinkTarget ??= widget.linkedPage?.main.at(selectedLinkTargetPk);
-    if (selectedLinkTargetPk != null && selectedLinkTarget == null) {
-      mainTransaction(database, selectedLinkTargetPk).then((target) {
-        if (mounted) setState(() => selectedLinkTarget = target);
-      });
-    }
+    loadLinkTarget();
     if (widget.transaction != null) {
       watchLinked(widget.transaction!.transactionPk);
       otherSideSubscription =
@@ -2549,13 +2638,12 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       PopupFramework(
         title: "select-transaction-type".tr(),
         child: SelectTransactionTypePopup(
-          setTransactionType: (type) {
-            setSelectedType(
-              transactionTypeDisplayToEnum[type],
-            );
-          },
+          setTransactionType: pickType,
           selectedTransactionType: selectedType,
           transactionTypesToShow: shownTypes,
+          linkType: offersLinkType ? shownLinkType : null,
+          linkTypeSelected: isFeeOrRefund,
+          onLinkType: toggleLinkType,
         ),
       ),
     );
@@ -2577,15 +2665,18 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   List<String>? get hiddenCategories =>
       items == null && !mustStayLinked ? null : const ["0"];
 
-  // The types that the transaction can have.
+  // The types that the transaction can have, with the kind of link for Fee or Refund. A new fee or refund is one for good,
+  // so it can't be an ordinary transaction.
   List<dynamic> get shownTypes => [
         for (dynamic type
             in getTransactionSpecialTypesToShowGivenInitialTypeWhenAddingTransaction(
-                widget.selectedType, isAddedToLoanObjective))
-          if (canBeLent ||
-              type == null ||
-              type is TransactionSpecialType && isScheduledType(type))
-            type
+                widget.selectedType, isAddedToLoanObjective)) ...[
+          if (type == null && !(mustStayLinked && offersLinkType) ||
+              type != null &&
+                  (canBeLent || type is TransactionSpecialType && isScheduledType(type)))
+            type,
+          if (type == null && offersLinkType) shownLinkType,
+        ]
       ];
 
   // The add page has the button under More Options, and the edit page has a menu.
@@ -2772,8 +2863,12 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                       ),
                     ),
                     items: shownTypes,
+                    // Default takes the main transaction off a fee or a refund, so it stays in view.
+                    fittingChips: offersLinkType ? 2 : 1,
                     getLabel: (item) {
-                      if (item is TransactionSpecialType || item == null) {
+                      if (item is TransactionLinkType) {
+                        return linkTypeName(item);
+                      } else if (item is TransactionSpecialType || item == null) {
                         return transactionTypeDisplayToEnum[item]
                                 ?.toString()
                                 .toLowerCase()
@@ -2784,7 +2879,9 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                       }
                     },
                     onSelected: (item) async {
-                      if (item == "installments") {
+                      if (item is TransactionLinkType) {
+                        toggleLinkType();
+                      } else if (item == "installments") {
                         openPopup(
                           context,
                           title: "track-installments".tr(),
@@ -2804,17 +2901,34 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                         );
                       } else if (item is TransactionSpecialType ||
                           item == null) {
-                        setSelectedType(transactionTypeDisplayToEnum[item]);
+                        pickType(item);
                       }
                     },
                     getSelected: (item) {
-                      if (item is TransactionSpecialType || item == null) {
+                      if (item is TransactionLinkType) {
+                        return isFeeOrRefund;
+                      } else if (item == null) {
+                        return selectedType == null && !isFeeOrRefund;
+                      } else if (item is TransactionSpecialType) {
                         return selectedType == item;
                       } else {
                         return false;
                       }
                     },
                   ),
+                ),
+              ),
+              // Cashcaval: what a fee or a refund is for unfolds right below the types, and the repeat block below that.
+              AnimatedExpanded(
+                expand: isFeeOrRefund,
+                child: MainTransactionRow(
+                  type: shownLinkType,
+                  target: selectedLinkTarget,
+                  loading: selectedLinkTargetPk != null,
+                  rowDate: selectedDate,
+                  onChoose: pickLinkTarget,
+                  // Reached from its main transaction, it would only lead back there.
+                  onOpen: reachedFrom == null ? openLinkTarget : null,
                 ),
               ),
               RepeatBlock(
@@ -2959,19 +3073,6 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                       ),
                     ],
                   )),
-              // A link shows above More Options; without one, the row to make one is in More
-              // Options.
-              AnimatedExpanded(
-                expand: showLinkedToRow && selectedLinkTargetPk != null,
-                child: LinkedToRow(
-                  target: selectedLinkTarget,
-                  type: selectedLinkType,
-                  rowDate: selectedDate,
-                  onPick: pickLinkTarget,
-                  // Reached from its main transaction, it would only lead back there.
-                  onOpen: reachedFrom == null ? openLinkTarget : null,
-                ),
-              ),
               ?linkedCard(),
               if (otherSide != null)
                 OtherSideCard(
@@ -2998,12 +3099,6 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                         key: ValueKey(2),
                         children: [
                           LabeledHorizontalBreak(label: "more-options".tr()),
-                          if (showLinkedToRow && selectedLinkTargetPk == null)
-                            LinkedToRow(
-                              target: null,
-                              type: selectedLinkType,
-                              onPick: pickLinkTarget,
-                            ),
                           if (!hasLinked && canAddLinked)
                             Padding(
                               padding: const EdgeInsetsDirectional.only(
@@ -3563,6 +3658,15 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                       bool result = await addTransaction();
                       if (result && context.mounted) popPage(context);
                     },
+                  )
+                // Comes before the category, which the main transaction can give.
+                : isFeeOrRefund && selectedLinkTargetPk == null
+                ? BottomButton(
+                    key: const ValueKey("choose-main-transaction"),
+                    color: Theme.of(context).colorScheme.tertiaryContainer,
+                    textColor: Theme.of(context).colorScheme.onTertiaryContainer,
+                    label: "choose-main-transaction".tr(),
+                    onTap: pickLinkTarget,
                   )
                 : selectedCategory == null
                 ? BottomButton(
@@ -5370,8 +5474,15 @@ class SelectTransactionTypePopup extends StatelessWidget {
     this.selectedTransactionType,
     this.onlyShowOneTransactionType,
     this.transactionTypesToShow,
+    this.linkType,
+    this.linkTypeSelected = false,
+    this.onLinkType,
     super.key,
   });
+  // The kind that stands for Fee or Refund, or null when the transaction can't be one.
+  final TransactionLinkType? linkType;
+  final bool linkTypeSelected;
+  final VoidCallback? onLinkType;
   final Function(TransactionSpecialType? transactionType) setTransactionType;
   final TransactionSpecialType? selectedTransactionType;
   final TransactionSpecialType? onlyShowOneTransactionType;
@@ -5395,6 +5506,26 @@ class SelectTransactionTypePopup extends StatelessWidget {
             icon: appStateSettings["outlinedIcons"]
                 ? Icons.check_circle_outlined
                 : Icons.check_circle_rounded,
+            selected: selectedTransactionType == null && !linkTypeSelected,
+          ),
+        if (linkType case TransactionLinkType type)
+          TransactionTypeInfoEntry(
+            selectedTransactionType: selectedTransactionType,
+            setTransactionType: setTransactionType,
+            transactionType: null,
+            title: linkTypeName(type),
+            icon: linkTypeIcon(type),
+            selected: linkTypeSelected,
+            onTap: () {
+              onLinkType!();
+              popRoute(context);
+            },
+            childrenDescription: [
+              for (int line in [1, 2])
+                ListItem(
+                  "${type == TransactionLinkType.fee ? "fee" : "refund"}-type-description-$line".tr(),
+                ),
+            ],
           ),
         TransactionTypeInfoEntry(
           selectedTransactionType: selectedTransactionType,
@@ -5588,6 +5719,8 @@ class TransactionTypeInfoEntry extends StatelessWidget {
   final TransactionSpecialType? onlyShowOneTransactionType;
   final VoidCallback? onTap;
   final List<dynamic>? transactionTypesToShow;
+  // Null follows the selected type.
+  final bool? selected;
 
   TransactionTypeInfoEntry({
     Key? key,
@@ -5600,6 +5733,7 @@ class TransactionTypeInfoEntry extends StatelessWidget {
     this.onlyShowOneTransactionType,
     this.onTap,
     this.transactionTypesToShow,
+    this.selected,
   }) : super(key: key);
 
   @override
@@ -5614,7 +5748,7 @@ class TransactionTypeInfoEntry extends StatelessWidget {
           children: [
             Expanded(
               child: OutlinedButtonStacked(
-                filled: selectedTransactionType == transactionType,
+                filled: selected ?? selectedTransactionType == transactionType,
                 alignStart: true,
                 alignBeside: true,
                 padding: EdgeInsetsDirectional.symmetric(

@@ -162,8 +162,8 @@ void main() {
                 await rowsForSharedChange(db, selection), moved, keepTime: false);
           });
           await settle(tester);
-          expect(find.text("Update Linked Transactions?"), findsOneWidget);
-          expect(find.text("1 linked transaction is on the same day."), findsOneWidget);
+          expect(find.text("Update Fees and Refunds?"), findsOneWidget);
+          expect(find.text("1 fee or refund is on the same day."), findsOneWidget);
           await tester.tap(find.text(all ? "Update All" : "Only Current"));
           await settle(tester);
           await dbRun(tester, () async {
@@ -173,7 +173,7 @@ void main() {
             expect(mainKeyOf(same), main.key);
             expect((await row(db, "other")).dateCreated, dueDay.add(const Duration(days: 1)));
           });
-          expect(find.text("Update Linked Transactions?"), findsNothing);
+          expect(find.text("Update Fees and Refunds?"), findsNothing);
           expect(tester.takeException(), isNull);
         });
       }
@@ -188,7 +188,7 @@ void main() {
               await rowsForSharedChange(db, selection), DateTime(2027, 2, 3), keepTime: true);
         });
         await settle(tester);
-        expect(find.text("Update Linked Transactions?"), findsNothing);
+        expect(find.text("Update Fees and Refunds?"), findsNothing);
       });
 
       testWidgets('gets the new schedule and the new account with it', (tester) async {
@@ -295,7 +295,7 @@ void main() {
               AllWallets(list: wallets, indexedByPk: {for (TransactionWallet w in wallets) w.walletPk: w}), null, "euro",
               transactionsToMove: rows));
       await settle(tester);
-      expect(find.text("2 linked transactions are on the same day."), findsOneWidget);
+      expect(find.text("2 fees and refunds are on the same day."), findsOneWidget);
       await tester.tap(find.text("Update All"));
       await settle(tester);
       await dbRun(tester, () async {
@@ -348,7 +348,7 @@ void main() {
     Transaction before = await dbRun(tester, () => row(db, "game"));
     offerToUpdateLinked(navigatorKey.currentContext!, [(before, before.copyWith(note: "new", amount: -90))]);
     await settle(tester);
-    expect(find.text("Update Linked Transactions?"), findsNothing);
+    expect(find.text("Update Fees and Refunds?"), findsNothing);
   });
 
   testWidgets('the question shows which transaction each linked one belongs to only for several at once', (tester) async {
@@ -369,7 +369,7 @@ void main() {
       changeWithLinked(navigatorKey.currentContext!, changed,
           () => db.updateDateTimeCreatedOfTransactions(changed, DateTime(2027, 2, 2 + count), keepTime: true));
       await settle(tester);
-      expect(find.text("Update Linked Transactions?"), findsOneWidget);
+      expect(find.text("Update Fees and Refunds?"), findsOneWidget);
       expect(find.byKey(const ValueKey("link-chip")), count == 1 ? findsNothing : findsWidgets);
       await tester.tap(find.text("Only Current"));
       await settle(tester);
@@ -418,7 +418,7 @@ void main() {
       });
       offerToUpdateLinked(navigatorKey.currentContext!, [(before, after)]);
       await settle(tester);
-      expect(find.text("Update Linked Transactions?"), findsOneWidget);
+      expect(find.text("Update Fees and Refunds?"), findsOneWidget);
       await tester.tap(find.text("Update All"));
       await settle(tester);
       expect((await dbRun(tester, () => row(db, "fee"))).dateCreated, DateTime(2027, 2, 3, 9));
@@ -441,7 +441,7 @@ void main() {
     changeWithLinked(navigatorKey.currentContext!, rows,
         () => db.updateDateTimeCreatedOfTransactions(rows, DateTime(2027, 2, 3), keepTime: true));
     await settle(tester);
-    expect(find.text("1 linked transaction is on the same day."), findsOneWidget);
+    expect(find.text("1 fee or refund is on the same day."), findsOneWidget);
     await tester.tap(find.text("Update All"));
     await settle(tester);
     await dbRun(tester, () async {

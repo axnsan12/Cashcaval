@@ -138,7 +138,7 @@ void main() {
   testWidgets("the sheet of a friend's share is in euros, and the other account gets lei", (tester) async {
     await open(tester);
     await tapAndSettle(tester, find.text("Tudor's dessert"));
-    expect(find.descendant(of: find.byType(CompositeItemSheet), matching: find.text("−8 EUR")), findsOneWidget);
+    expect(find.descendant(of: find.byType(CompositeItemSheet), matching: find.text("8 EUR")), findsOneWidget);
     expect(find.textContaining("≈ +39.76 RON", findRichText: true), findsOneWidget);
     expect(find.byKey(const ValueKey("edit-leg-amount")), findsNothing);
   });

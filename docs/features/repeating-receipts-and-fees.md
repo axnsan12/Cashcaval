@@ -169,7 +169,7 @@ A transfer paid with another amount changes both sides, as today. Its fees keep 
   its own. "Add Refund" fills in the same as "Add Fee", with the category of the last money that came back for a
   transfer.
 - A fee has its own title, note, tags, category and budgets, like any expense. Without a title it shows its category.
-- An expense that exists already becomes a fee through "Linked To" on its edit page, for example one that came from a
+- An expense that exists already becomes a fee through the type Fee on its edit page, for example one that came from a
   bank row.
 - A side that belongs to a long-term loan can have fees too: the fee itself doesn't belong to the loan.
 
@@ -247,8 +247,9 @@ items,** and nothing makes the user pick an item.
 - Money back for the whole transaction counts in the category of the linked transaction. It starts as the main
   category of the bill, and the user can change it. "Refund Items" of today splits a refund over the items instead,
   so that each category gets its part. Both are in the menu of the page.
-- An itemized transaction can also be the linked one, such as an itemized refund. "Linked To" on its page gives the
-  link to all its items that have none of their own. It is listed and goes along as one transaction.
+- An itemized transaction can also be the linked one, such as an itemized refund. Its items have the links, and each one
+  gets its own in its sheet. When all of them are linked to the same transaction in the same way, it is listed and goes
+  along as one transaction.
 - When the bill moves, is paid or repeats, the linked ones of the whole transaction and of its items go along by the
   rules of §3.9.
 - Deleting one item asks nothing about its linked ones. They are linked to the whole transaction from then on.
@@ -291,7 +292,7 @@ and +1,000.00.
   turned on, each row names its account first, the fees too.
 - Money that came back for a side stands with the fees of that side, in the same kind of row.
 - A list of one account shows its side with the fees under it.
-- A fee on another day than its side stands on its own day, with the chip "↪ Dec 28", the day of the side. A tap on the
+- A fee on another day than its side stands on its own day, with the chip "% Dec 28", the day of the side. A tap on the
   chip opens the side. In the list of a category, a fee has the same chip.
 
 **Scheduled and Subscriptions list each transaction as an entry of its own** (RT-03): both sides of a transfer, as
@@ -358,8 +359,8 @@ When it is due:
   and borrowed ones still have none, and neither has a transfer.
 - The card of the linked transactions stands where it is for every transaction (§4.8). It is one card for the whole
   transaction and its items together. The small line of a row for an item names it: "Refund · Board game · Dec 26".
-- "Add Refund", "Add Fee" and "Link To…" are in the menu of the page, for the whole transaction. The sheet of an
-  item has them as buttons, for the item.
+- "Add Refund" and "Add Fee" are in the menu of the page, for the whole transaction. The sheet of an item has them as
+  buttons, for the item, and the types that make the item itself a fee or a refund.
 
 ### 4.5 Reminders
 
@@ -425,13 +426,13 @@ Transfers?" (RT-12). Cancel in either question keeps both sides.
 
 ### 4.9 The page of a fee (RT-15)
 
-The edit page of an ordinary expense, with the row "Linked To": "Fee · Monthly savings, Dec 28". A tap opens that
-transaction, and a long press opens the link picker, as on the chip of a linked bank row. Without a link, a tap opens
-the picker. On that transaction's page, the row of this one leads back here instead of opening the page a second time. A
-scheduled transaction has the row too. For an expense, the link picker gets the kind Fee. With it, the picker
-offers sides of transfers, expenses and incomes: those of the same account and day first, then the ones of the last
-120 days. An itemized transaction can be picked as a whole, for every kind of link, or expanded to pick an item, as
-today.
+The edit page of an ordinary expense, with the type Fee and the row "Fee for" below the types: "Monthly savings, Dec
+28". A tap opens the link picker, and a long press that transaction
+([linked-transactions.md](linked-transactions.md#fee-and-refund-are-types-of-a-transaction)). On that transaction's
+page, the row of this one leads back here instead of opening the page a second time. A scheduled fee has two types on,
+Fee and its schedule. For a fee, the picker offers sides of transfers, expenses and incomes: those of the same account
+and day first, then the ones of the last 120 days. An itemized transaction can be picked as a whole, for every kind of
+link, or expanded to pick an item, as today.
 
 ### 4.10 New fees and refunds wait for the save
 
@@ -445,11 +446,12 @@ This holds for a new transaction, a saved one, an itemized one and its items, an
   question, because nothing is saved yet.
 - **A tap on a saved one** opens its ordinary page, which saves and deletes at once and asks what it always asks. The
   card follows, and the unsaved changes of the main transaction stay as they are.
-- **Linked To** opens a picker on both pages, with a tap too, so the pages don't open each other in a circle. It offers
-  the main transaction and its items alone, and the kinds of link. For a saved one, they are the items that are saved. It
-  is the same on every page of a linked transaction that was reached from its main one: from the card "Other Side", and
-  when the page opened the main transaction itself and its card led back. A new one has no "Remove Link" there: a user who
-  doesn't want it leaves the page. Without the link, a saved one leaves the card and is a transaction of its own.
+- **The row "Fee for" or "Refund for"** opens a picker on both pages, with a long press too, so the pages don't open
+  each other in a circle. The picker offers the main transaction and its items alone, and the kinds of link. For a
+  saved one, they are the items that are saved. It is the same on every page of a linked transaction that was reached
+  from its main one: from the card "Other Side", and when the page opened the main transaction itself and its card led
+  back. A new one has no type Default there: a user who doesn't want it leaves the page. With Default, a saved one
+  leaves the card and is a transaction of its own.
 - **The sheet of an item** has the card of the item, or the two buttons while nothing is linked to it. Its "Done" hands
   the new ones to the page, together with the item. An item that isn't saved yet can have them too. When the user takes
   the item out, they are linked to the whole transaction.
@@ -659,7 +661,7 @@ one (§5.2).
 | RT1 | The shared schedule columns, the repair, the schema version, sync and Export to Cashew |
 | RT2 | Paying, skipping, undoing, automatic payment, the end of a series and reminders of a receipt |
 | RT3 | The schedule in the composite editor, splitting a scheduled transaction, RT-05 |
-| RT4 | The link kind Fee: its rules, counting, "Linked To" for expenses, the cards "Fees" and "Other Side", CSV and Export to Cashew |
+| RT4 | The link kind Fee: its rules, counting, the type Fee for expenses, the cards "Fees" and "Other Side", CSV and Export to Cashew |
 | RT5 | Links to a whole itemized transaction: the column, the repair, counting, the picker, splitting and merging (§3.10) |
 | RT6 | Linked transactions of every kind follow their main one (§3.9) |
 | RT7 | Lists: the rows of fees, linked transactions under an itemized one, a due receipt on Scheduled, Subscriptions and Home |
@@ -701,7 +703,8 @@ one (§5.2).
   backup, CSV and Export to Cashew.
 - `test/transfer_fees_test.dart` and `test/repeating_bills_ui_test.dart`: the steps of §4.1 and the cards of §4.8 at text
   scale 1.0 and 1.5, 360 dp wide.
-- `test/linked_edits_test.dart`: §4.10 and the row "Linked To" on the pages, saved and discarded.
+- `test/linked_edits_test.dart`: §4.10 and the row "Fee for" on the pages, saved and discarded.
+  `test/fee_refund_types_test.dart`: the types Fee and Refund of a transaction and of an item.
   `test/linked_edits_save_test.dart`: what the save writes of them, also after one that failed.
   `test/linked_saved_from_card_test.dart`: saved ones, whose pages save over the unsaved changes of the main one.
   `test/linked_orphans_test.dart`: no new one is saved without its link, from the add page and from the Transfer page.

@@ -11,7 +11,6 @@ import 'package:budget/widgets/navigationFramework.dart' show snackbarKey;
 import 'package:budget/widgets/linkPickerSheet.dart' show openLinkPicker;
 import 'package:budget/widgets/textInput.dart' show TextInput;
 import 'package:budget/widgets/textWidgets.dart';
-import 'package:budget/widgets/transactionLinksSection.dart';
 import 'package:budget/widgets/transactionPicker.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
@@ -474,47 +473,6 @@ void main() {
     expect(tester.takeException(), isNull);
     await dismissSnackbars(tester);
   });
-
-  for (double scale in [1.0, 1.5]) {
-    testWidgets('"Linked To" lines up with the bank row\'s chip at text scale $scale', (tester) async {
-      MatchingFixture f = await openReviewFixture(tester);
-      late Transaction purchase;
-      await dbWork(tester, () async {
-        await f.notify([MatchingFixture.row(daysAgo(2), 23.40, "ZIPRIDE")]);
-        await f.cashcaval("back", "Zipride", 23.40, daysAgo(2));
-        await f.cashcaval("ride", "Zipride", -40.00, daysAgo(5));
-        await f.run();
-        purchase = (await f.db.tryGetTransactionFromPk("ride"))!;
-      });
-      for (Transaction? target in [purchase, null]) {
-        await pumpAndPush(
-          tester,
-          Scaffold(
-            body: ListView(children: [
-              LinkedToRow(target: target, type: TransactionLinkType.refund, onPick: () {}),
-              const ExternalTransactionChip(entry: CashcavalEntryRef(transactionPk: "back")),
-            ]),
-          ),
-          size: const Size(360, 900),
-          textScale: scale,
-        );
-        Finder to = key("linked-to-row"), chip = key("external-transaction-chip");
-        Rect edge(Finder of, Type type, {bool last = false}) {
-          Finder all = find.descendant(of: of, matching: find.byType(type));
-          return tester.getRect(last ? all.last : all.first);
-        }
-
-        expect(tester.getRect(to).left, tester.getRect(chip).left);
-        expect(tester.getRect(to).right, tester.getRect(chip).right);
-        for (Type type in [Icon, TextFont]) {
-          expect(edge(to, type).left, closeTo(edge(chip, type).left, 0.01), reason: "$type");
-        }
-        expect(edge(to, Icon, last: true).right, closeTo(edge(chip, Icon, last: true).right, 0.01));
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(Container());
-      }
-    });
-  }
 }
 
 // Reads which transactions "Link to Existing" lists, from the top.

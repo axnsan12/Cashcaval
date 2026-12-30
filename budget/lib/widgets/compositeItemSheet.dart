@@ -6,6 +6,7 @@ import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/pages/openTransaction.dart' show openStoredTransaction;
 import 'package:budget/struct/labels.dart';
 import 'package:budget/struct/linkHighlighter.dart';
 import 'package:budget/struct/noteLabels.dart';
@@ -17,6 +18,7 @@ import 'package:budget/struct/depositWords.dart';
 import 'package:budget/struct/depositsCategory.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionCurrency.dart';
+import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/categoryHeading.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
@@ -28,16 +30,15 @@ import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
-import 'package:budget/widgets/viewAllTransactionsButton.dart';
 import 'package:budget/widgets/transactionEntry/compositeRows.dart';
 import 'package:budget/struct/transactionLinks.dart'
-    show canBeLinkSide, canHaveLinked, mainTransaction, withLink;
+    show canBeLinkSide, canHaveLinked, isWholeComposite, linkFits, mainTransaction, wholeCompositeKey, withLink;
 import 'package:budget/struct/linkedEdits.dart';
 import 'package:budget/widgets/linkedEdits/itemLinks.dart';
 import 'package:budget/widgets/linkedEdits/linkedPage.dart';
-import 'package:budget/widgets/linkPickerSheet.dart' show LinkPick, openLinkPicker;
+import 'package:budget/widgets/linkPickerSheet.dart' show LinkPick, linkTypeName, openLinkPicker;
 import 'package:budget/widgets/transactionLinksSection.dart'
-    show LinkedCard, describeLink;
+    show AddLinkedButtons, LinkedCard, MainTransactionRow;
 import 'package:budget/struct/ai/categoryQuestion.dart' show CategoryAsk;
 import 'package:budget/widgets/pickWithSuggestion.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -155,8 +156,13 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
   late TransactionCategory? subCategory = widget.subCategory;
   // The Balance Correction category, whose icon heads a transfer item.
   TransactionCategory? transferCategory;
-  // The transaction the item gives money back for.
+  // The transaction that the item is a fee or a refund for.
   Transaction? linkTarget;
+  // Whether the user made the item a fee or a refund and hasn't chosen yet what it is for.
+  bool lacksMain = false;
+  // What the item had before the user picked the other type, which brings it back.
+  (Transaction, TransactionLinkType)? mainBefore;
+  ({double? quantity, String? unit, double? unitPrice})? quantityBefore;
 
   // The item as the sheet opened.
   late final String openedItem = signature();
@@ -281,6 +287,9 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
         }
         category = null;
         subCategory = null;
+        item.clearLink();
+        lacksMain = false;
+        linkTarget = null;
       } else {
         if (old == CompositeItemKind.transfer) {
           item.transferWalletPk = null;
@@ -293,6 +302,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
           loadCategories();
         }
         item.amount = signedForKind(item.amount, kind);
+        followKind();
       }
     });
     // Transfers have other fields than expenses and income.
@@ -328,21 +338,105 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
     hideCategoryFks: const [balanceCorrectionCategoryPk],
   ));
 
-  // Opens the link picker for this item alone. Done saves the choice with the item.
-  Future<void> pickLink(Transaction stored) async {
+  // Whether the item can be a fee or a refund. One with fees or refunds of its own can't, and neither can a transfer.
+  bool offersLinkType(List<Transaction> linked) =>
+      !item.isTransfer &&
+      linked.isEmpty &&
+      (saved == null ? widget.links != null : canBeLinkSide(saved!));
+
+  bool get isFeeOrRefund => item.isLinked || lacksMain;
+
+  // The kind that the types show: that of the main transaction, or the one that fits the sign.
+  TransactionLinkType get shownLinkType => item.isLinked
+      ? item.linkType ?? TransactionLinkType.refund
+      : item.income
+          ? TransactionLinkType.refund
+          : TransactionLinkType.fee;
+
+  // Makes the item a fee or a refund, or an ordinary one. Neither has a quantity.
+  void setFeeOrRefund(bool on) {
+    if (on == isFeeOrRefund) return;
+    setState(() {
+      if (on) {
+        quantityBefore = (quantity: item.quantity, unit: item.quantityUnit, unitPrice: item.unitPrice);
+        applyQuantity(item, clearQuantity: true, decimals: decimals);
+        switch (mainBefore) {
+          case (Transaction main, TransactionLinkType type) when linkFits(main, income: item.income, type: type):
+            item.linkTo(main, type);
+            linkTarget = main;
+          default:
+            lacksMain = true;
+        }
+      } else {
+        rememberMain();
+        lacksMain = false;
+        if (quantityBefore case ({double? quantity, String? unit, double? unitPrice}) before
+            when before.quantity != null) {
+          item
+            ..quantity = before.quantity
+            ..quantityUnit = before.unit;
+          applyQuantity(item, amount: item.amount, decimals: decimals);
+        }
+      }
+      item.staysOrdinary = !on;
+    });
+    fitSheet();
+  }
+
+  // Takes the main transaction off the item, and keeps it for when the type comes back.
+  void rememberMain() {
+    if (linkTarget case Transaction main when item.isLinked) mainBefore = (main, shownLinkType);
+    item.clearLink();
+    linkTarget = null;
+  }
+
+  // Runs after the item became an expense or an income. A refund is then a fee, for another transaction.
+  void followKind() {
+    if (!item.isLinked || linkTarget == null || linkFits(linkTarget!, income: item.income, type: shownLinkType)) {
+      return;
+    }
+    rememberMain();
+    lacksMain = true;
+  }
+
+  // Opens the picker of the transaction that the item is for. Done saves the choice with the item.
+  Future<void> pickLink() async {
+    Transaction row = saved ?? _unsavedRow();
     LinkPick? pick = await openLinkPicker(
       context,
-      row: withLink(
-          stored.copyWith(amount: item.amount, income: item.income), null, null),
+      row: withLink(row.copyWith(amount: item.amount, income: item.income), null, null),
       current: linkTarget,
       currentType: linkTarget == null ? null : item.linkType,
       severalItems: false,
       within: widget.links?.linkedTo,
     );
-    if (pick == null || !mounted) return;
+    if (pick?.target == null || !mounted) return;
     setState(() {
-      item.linkTo(pick.target, pick.type);
+      item.linkTo(pick!.target, pick.type);
       linkTarget = pick.target;
+      lacksMain = false;
+    });
+  }
+
+  // The item as a row that isn't stored. While a transaction is split, it has the key of that, which can't be what one of
+  // its own items is for.
+  Transaction _unsavedRow() {
+    EditedMain main = mainNow();
+    Transaction row = main.at(item.key)!;
+    return isWholeComposite(main.whole) ? row : row.copyWith(transactionPk: main.whole.transactionPk);
+  }
+
+  // Opens the page of the transaction that the item is for. The user can change or delete it there.
+  Future<void> openMain() async {
+    String key = linkTarget!.transactionPk;
+    String? compositePk = widget.draft.compositePk;
+    await openStoredTransaction(context, linkTarget!,
+        openedFrom: compositePk == null ? null : wholeCompositeKey(compositePk));
+    Transaction? stored = await mainTransaction(database, key);
+    if (!mounted || item.mainKey != key) return;
+    setState(() {
+      linkTarget = stored;
+      if (stored == null) item.clearLink();
     });
   }
 
@@ -390,6 +484,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
         if (kind != item.kind) {
           item.kind = kind;
           item.amount = signedForKind(item.amount, kind);
+          followKind();
         }
       }
     });
@@ -465,6 +560,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
 
   Future<void> enterQuantity() async {
     String? unit = item.quantityUnit;
+    bool hadQuantity = item.quantity != null;
     await openBottomSheet(
       context,
       fullSnap: true,
@@ -491,10 +587,13 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
                     horizontal: 18,
                   ),
                   child: SelectAmountValue(
-                    amountPassed: item.quantity == null
+                    // One piece is what a price without a quantity stands for, so the first digit replaces it.
+                    amountPassed: item.quantity == null || item.quantity == 1 && item.quantityUnit == null
                         ? ""
                         : removeTrailingZeroes(item.quantity.toString()),
                     suffix: unit == null ? "" : " $unit",
+                    // Done keeps the quantity when nothing is typed.
+                    allowZero: hadQuantity,
                     setSelectedAmount: (amount, _) => setState(() {
                       if (amount == 0) {
                         applyQuantity(
@@ -529,35 +628,30 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
   Widget build(BuildContext context) {
     AllWallets wallets = Provider.of<AllWallets>(context);
     String? blocker = itemBlocker();
-    Transaction? target = item.isTransfer ? null : saved;
     // The item as others can be linked to it, and what is linked to it.
     EditedMain? main = item.isTransfer || widget.links == null ? null : widget.links!.withLinked(mainNow());
     Transaction? self = main?.at(item.key);
     List<Transaction> linked = self == null ? const [] : main!.linkedTo(self).toList();
-    bool canAdd = self != null && widget.links!.canAdd && canHaveLinked(self);
-    // What can be linked to the item, and what the item can be linked to once it is saved.
-    List<(String, VoidCallback)> actions = [
-      if (canAdd && linked.isEmpty) ...[
-        ("add-fee", () => addLinked(TransactionLinkType.fee)),
-        ("add-refund", () => addLinked(TransactionLinkType.refund)),
-      ],
-      if (target != null && linked.isEmpty && canBeLinkSide(target))
-        ("link-to", () => pickLink(target)),
-    ];
+    bool canAdd = self != null && widget.links!.canAdd && canHaveLinked(self) && !lacksMain;
     return PopupFramework(
       heading: CategoryHeading(
         title: widget.isNew ? "add-item".tr() : "edit-item".tr(),
         category: item.isTransfer ? transferCategory : category,
         label: item.isTransfer ? "transfer".tr() : null,
         onTap: item.isTransfer ? null : pickCategory,
-        bottom: item.isTransfer || category == null
-            ? null
-            : SelectSubcategoryChips(
+        bottom: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!item.isTransfer && category != null)
+              SelectSubcategoryChips(
                 selectedCategoryPk: category!.categoryPk,
                 selectedSubCategoryPk: subCategory?.categoryPk,
                 setSelectedSubCategory: setSubCategory,
                 padding: const EdgeInsetsDirectional.only(bottom: 6),
               ),
+            amountLine(),
+          ],
+        ),
       ),
       hasPadding: false,
       child: Column(
@@ -608,8 +702,21 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
             ),
           ),
           SizedBox(height: 12),
-          if (!item.isTransfer) ...expenseFields(wallets),
-          if (item.isTransfer) ...transferFields(wallets),
+          if (offersLinkType(linked)) ...linkFields(),
+          if (item.isTransfer)
+            ...transferFields(wallets)
+          else if (!isFeeOrRefund)
+            if (countsAgainstReceipt(wallets) case String line)
+              Padding(
+                key: const ValueKey("counts-against-receipt"),
+                padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 6),
+                child: TextFont(
+                  text: line,
+                  fontSize: 14,
+                  maxLines: 4,
+                  textColor: getColor(context, "textLight"),
+                ),
+              ),
           SizedBox(height: 12),
           NoteLabelsFocus(
             labels: noteLabels,
@@ -663,25 +770,13 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
                 edits: widget.links!.edits,
                 onOpen: openLinked,
                 onAdd: canAdd ? addLinked : null,
-                margin: 18,
+                margin: 9,
               ),
             ),
-          if (actions.isNotEmpty)
+          if (canAdd && linked.isEmpty)
             Padding(
-              padding: const EdgeInsetsDirectional.only(top: 12, start: 18, end: 18),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for ((String, VoidCallback) action in actions)
-                    LowKeyButton(
-                      key: ValueKey("item-" + action.$1),
-                      text: action.$1.tr(),
-                      onTap: action.$2,
-                      padding: EdgeInsetsDirectional.zero,
-                    ),
-                ],
-              ),
+              padding: const EdgeInsetsDirectional.only(top: 14, start: 18, end: 18),
+              child: AddLinkedButtons(onAdd: addLinked, of: "item"),
             ),
           SizedBox(height: 14),
           Padding(
@@ -709,18 +804,29 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
                 SizedBox(width: 13),
                 Expanded(
                   child: Button(
-                    label: (blocker ?? (nameMissing ? "enter-name" : "done")).tr(),
+                    label: (blocker ??
+                            (nameMissing
+                                ? "enter-name"
+                                : lacksMain
+                                    // Half as wide as the button of the page.
+                                    ? "choose"
+                                    : "done"))
+                        .tr(),
                     expandedLayout: true,
                     disabled: blocker != null,
-                    color: blocker == null && nameMissing
+                    color: blocker == null && (nameMissing || lacksMain)
                         ? Theme.of(context).colorScheme.tertiaryContainer
                         : null,
-                    textColor: blocker == null && nameMissing
+                    textColor: blocker == null && (nameMissing || lacksMain)
                         ? Theme.of(context).colorScheme.onTertiaryContainer
                         : null,
                     onTap: () {
                       if (nameMissing) {
                         nameFocus.requestFocus();
+                        return;
+                      }
+                      if (lacksMain) {
+                        pickLink();
                         return;
                       }
                       item.name = nameController.text.trim();
@@ -767,20 +873,119 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
     setState(() {});
   }
 
-  List<Widget> expenseFields(AllWallets wallets) {
-    bool hasQuantity = item.quantity != null;
-    Widget amountField = _ValueField(
-      key: const ValueKey("item-amount"),
-      label: "amount".tr(),
-      value: convertToMoney(
-        walletsForField(context, item.amount),
-        item.amount.abs(),
-        currencyKey: currency,
-        decimals: decimals,
+  // The types that the item can have, and what a fee or a refund is for.
+  List<Widget> linkFields() => [
+        SelectChips<TransactionLinkType?>(
+          key: const ValueKey("item-types"),
+          allowMultipleSelected: false,
+          items: [null, shownLinkType],
+          getLabel: (type) => type == null ? "default".tr() : linkTypeName(type),
+          getSelected: (type) => (type != null) == isFeeOrRefund,
+          onSelected: (type) => setFeeOrRefund(type != null),
+        ),
+        AnimatedExpanded(
+          expand: isFeeOrRefund,
+          child: MainTransactionRow(
+            type: shownLinkType,
+            target: linkTarget,
+            loading: item.isLinked,
+            rowDate: widget.draft.date,
+            margin: 18,
+            onChoose: pickLink,
+            // Reached from its main transaction, it would only lead back there.
+            onOpen: widget.links?.linkedTo == null ? openMain : null,
+          ),
+        ),
+      ];
+
+  // The amounts in the coloured header, where the page has its amount: "5 g × 17.00 = 85.00". Each of the three has a tap
+  // of its own. A transfer, a fee and a refund have the amount alone. The amount goes to a second line when the three
+  // don't fit beside each other.
+  Widget amountLine() {
+    Color color = getColor(context, "black");
+    Widget part(String key, String text, VoidCallback onTap, {bool large = false}) => Tappable(
+          key: ValueKey(key),
+          color: Colors.transparent,
+          borderRadius: 10,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.symmetric(horizontal: 6, vertical: 5),
+            child: TextFont(
+              text: text,
+              fontSize: large ? 32 : 20,
+              fontWeight: large ? FontWeight.bold : FontWeight.normal,
+              textColor: large ? color : color.withValues(alpha: 0.85),
+              maxLines: 1,
+              autoSizeText: large,
+              minFontSize: 16,
+            ),
+          ),
+        );
+    Widget sign(String text) => TextFont(text: text, fontSize: 20, textColor: color.withValues(alpha: 0.6));
+    double unitPrice = item.unitPrice ?? item.amount.abs();
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(start: 12, end: 12, bottom: 8),
+      child: Wrap(
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (!item.isTransfer && !isFeeOrRefund)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                part(
+                  "item-quantity",
+                  formatQuantity(item.quantity ?? 1, item.quantityUnit),
+                  enterQuantity,
+                ),
+                sign("×"),
+                Flexible(
+                  child: part(
+                    "item-unit-price",
+                    convertToMoney(
+                      walletsForField(context, unitPrice),
+                      unitPrice,
+                      currencyKey: currency,
+                      decimals: item.unitPrice == null ? decimals : null,
+                    ),
+                    enterUnitPrice,
+                  ),
+                ),
+                sign("="),
+              ],
+            ),
+          part(
+            "item-amount",
+            convertToMoney(
+              walletsForField(context, item.amount),
+              item.amount.abs(),
+              currencyKey: currency,
+              decimals: decimals,
+            ),
+            enterItemAmount,
+            large: true,
+          ),
+        ],
       ),
-      bold: true,
-      color: getColor(context, item.income ? "incomeAmount" : "expenseAmount"),
-      onTap: () => enterAmount(
+    );
+  }
+
+  Future<void> enterUnitPrice() => enterAmount(
+        title: "unit-price".tr(),
+        initial: item.unitPrice ?? item.amount,
+        // A quantity divides the suggested amount.
+        suggested: amountIsSuggested,
+        walletPk: widget.draft.walletPk,
+        originalCurrency: widget.draft.currency?.originalCurrency,
+        allDecimals: true,
+        onAmount: (price) {
+          amountIsSuggested = false;
+          // The price stays when a quantity follows.
+          applyQuantity(item, quantity: item.quantity ?? 1, unitPrice: price, decimals: decimals);
+        },
+      );
+
+  Future<void> enterItemAmount() => enterAmount(
         title: "amount".tr(),
         initial: item.amount,
         suggested: amountIsSuggested,
@@ -788,89 +993,13 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
         originalCurrency: widget.draft.currency?.originalCurrency,
         onAmount: (amount) {
           amountIsSuggested = false;
-          applyQuantity(item, amount: amount, decimals: decimals);
+          if (item.isTransfer) {
+            item.amount = item.income ? amount.abs() : -amount.abs();
+          } else {
+            applyQuantity(item, amount: amount, decimals: decimals);
+          }
         },
-      ),
-    );
-    return [
-      Padding(
-        padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(
-              child: _ValueField(
-                key: const ValueKey("item-quantity"),
-                label: "quantity".tr(),
-                value: hasQuantity
-                    ? formatQuantity(item.quantity!, item.quantityUnit)
-                    : "–",
-                onTap: enterQuantity,
-              ),
-            ),
-            _Operator("×"),
-            Expanded(
-              child: _ValueField(
-                key: const ValueKey("item-unit-price"),
-                label: "unit-price".tr(),
-                value: item.unitPrice == null
-                    ? "–"
-                    : convertToMoney(
-                        walletsForField(context, item.unitPrice),
-                        item.unitPrice!,
-                        currencyKey: currency,
-                        allDecimals: true,
-                      ),
-                onTap: () => enterAmount(
-                  title: "unit-price".tr(),
-                  initial: item.unitPrice,
-                  // A quantity divides the suggested amount.
-                  suggested: amountIsSuggested,
-                  walletPk: widget.draft.walletPk,
-                  originalCurrency: widget.draft.currency?.originalCurrency,
-                  allDecimals: true,
-                  onAmount: (price) {
-                    amountIsSuggested = false;
-                    applyQuantity(
-                      item,
-                      quantity: item.quantity ?? 1,
-                      unitPrice: price,
-                      decimals: decimals,
-                    );
-                  },
-                ),
-              ),
-            ),
-            _Operator("="),
-            Expanded(child: amountField),
-          ],
-        ),
-      ),
-      if (linkTarget != null && item.isLinked)
-        Padding(
-          key: const ValueKey("item-link-line"),
-          padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 6),
-          child: TextFont(
-            text: describeLink(context, item.linkType ?? TransactionLinkType.refund, linkTarget!,
-                rowDate: widget.draft.date),
-            fontSize: 14,
-            maxLines: 4,
-            textColor: getColor(context, "textLight"),
-          ),
-        )
-      else if (countsAgainstReceipt(wallets) case String line)
-        Padding(
-          key: const ValueKey("counts-against-receipt"),
-          padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 6),
-          child: TextFont(
-            text: line,
-            fontSize: 14,
-            maxLines: 4,
-            textColor: getColor(context, "textLight"),
-          ),
-        ),
-    ];
-  }
+      );
 
   // Describes an item whose sign is the opposite of its category's, such as a discount in an
   // expense category: it counts against the receipt in totals, as less spending or less income.
@@ -900,63 +1029,22 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
     return [
       Padding(
         padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
-        child: Row(
-          children: [
-            SegmentedButton<bool>(
-              showSelectedIcon: false,
-              segments: [
-                ButtonSegment(value: true, label: Text("transfer-to".tr())),
-                ButtonSegment(value: false, label: Text("transfer-from".tr())),
-              ],
-              selected: {outgoing},
-              onSelectionChanged: (values) => setState(() {
-                item.transfersIn = !values.first;
-                item.amount = values.first
-                    ? -item.amount.abs()
-                    : item.amount.abs();
-              }),
-            ),
-            SizedBox(width: 12),
-            Expanded(
-              child: Tappable(
-                key: const ValueKey("item-amount"),
-                color: Colors.transparent,
-                borderRadius: 10,
-                onTap: () => enterAmount(
-                  title: "amount".tr(),
-                  initial: item.amount,
-                  suggested: amountIsSuggested,
-                  walletPk: widget.draft.walletPk,
-                  originalCurrency: widget.draft.currency?.originalCurrency,
-                  onAmount: (amount) {
-                    amountIsSuggested = false;
-                    item.amount = outgoing ? -amount.abs() : amount.abs();
-                  },
-                ),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(vertical: 6),
-                  child: TextFont(
-                    text:
-                        (outgoing ? "−" : "+") +
-                        convertToMoney(
-                          walletsForField(context, item.amount),
-                          item.amount.abs(),
-                          currencyKey: currency,
-                          decimals: decimals,
-                        ),
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                    textAlign: TextAlign.end,
-                    textColor: outgoing
-                        ? getColor(context, "expenseAmount")
-                        : getColor(context, "incomeAmount"),
-                    maxLines: 1,
-                    autoSizeText: true,
-                  ),
-                ),
-              ),
-            ),
-          ],
+        child: SizedBox(
+          width: double.infinity,
+          child: SegmentedButton<bool>(
+            showSelectedIcon: false,
+            segments: [
+              ButtonSegment(value: true, label: Text("transfer-to".tr())),
+              ButtonSegment(value: false, label: Text("transfer-from".tr())),
+            ],
+            selected: {outgoing},
+            onSelectionChanged: (values) => setState(() {
+              item.transfersIn = !values.first;
+              item.amount = values.first
+                  ? -item.amount.abs()
+                  : item.amount.abs();
+            }),
+          ),
         ),
       ),
       SizedBox(height: 12),
@@ -1084,78 +1172,6 @@ class _SectionHeader extends StatelessWidget {
         fontSize: 14,
         fontWeight: FontWeight.bold,
         textColor: getColor(context, "textLight"),
-      ),
-    );
-  }
-}
-
-class _Operator extends StatelessWidget {
-  const _Operator(this.symbol);
-  final String symbol;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(start: 6, end: 6, bottom: 12),
-      child: TextFont(
-        text: symbol,
-        fontSize: 18,
-        textColor: getColor(context, "textLight"),
-      ),
-    );
-  }
-}
-
-// A labelled value that opens an input on tap, such as the quantity or the amount of an item.
-class _ValueField extends StatelessWidget {
-  const _ValueField({
-    required this.label,
-    required this.value,
-    required this.onTap,
-    this.bold = false,
-    this.color,
-    super.key,
-  });
-  final String label;
-  final String value;
-  final VoidCallback onTap;
-  final bool bold;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tappable(
-      color: (appStateSettings["materialYou"]
-          ? Theme.of(context).colorScheme.secondaryContainer
-          : getColor(context, "canvasContainer")),
-      borderRadius: 12,
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 10,
-          vertical: 8,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextFont(
-              text: label,
-              fontSize: 12,
-              textColor: getColor(context, "textLight"),
-              maxLines: 1,
-            ),
-            SizedBox(height: 2),
-            TextFont(
-              text: value,
-              fontSize: 16,
-              fontWeight: bold ? FontWeight.bold : FontWeight.normal,
-              textColor: color,
-              maxLines: 1,
-              autoSizeText: true,
-              minFontSize: 10,
-            ),
-          ],
-        ),
       ),
     );
   }

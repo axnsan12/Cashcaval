@@ -149,6 +149,7 @@ class CompositeItemDraft {
     this.linkedTransactionFk,
     this.linkedCompositeFk,
     this.linkType,
+    this.staysOrdinary = false,
     this.payment,
     Set<String>? offWords,
   })  : tagPks = tagPks ?? [],
@@ -195,6 +196,9 @@ class CompositeItemDraft {
   // The composite that this item is linked to as a whole, instead of a transaction.
   String? linkedCompositeFk;
   TransactionLinkType? linkType;
+  // Whether the user made a new item an ordinary one. It then doesn't become a fee or a refund like the transaction that
+  // is split.
+  bool staysOrdinary;
   // The two amounts of an item that was paid in another currency, while other items are in the account's, such as a
   // payment that was combined with its exchange fee. `amount` is the account's then. Null in a draft that has a
   // currency of its own.
@@ -284,6 +288,7 @@ class CompositeItemDraft {
         linkedTransactionFk: linkedTransactionFk,
         linkedCompositeFk: linkedCompositeFk,
         linkType: linkType,
+        staysOrdinary: staysOrdinary,
         payment: payment,
       );
 }
@@ -488,6 +493,9 @@ class CompositeDraft {
   double get notItemized =>
       keepTotal ? roundToDecimals(total! - itemsSum, 9) : 0;
 
+  // Whether the Not itemized amount is a fee or a refund.
+  bool get openAmountIsLinked => restLinkType != null && notItemized != 0;
+
   // The index of the item that holds the Not itemized amount of a kept total: the rest, once the items add
   // up. The app makes and changes it, so nobody deletes it. It goes when the other items make up the
   // total, and when the total is no longer kept.
@@ -590,8 +598,9 @@ bool isIncomeAsWhole(double total, Iterable<Transaction> items) {
 }
 
 // Takes the saved item that holds what is not itemized out of the items of a draft that keeps its total, so that the
-// amount shows as the Not itemized line. It is the first expense or income item without a name, a quantity and a link of
-// its own that goes the way of the total. The line holds what is missing to the total, so an amount against it, such as a
+// amount shows as the Not itemized line. It is the first expense or income item without a name and a quantity that goes the
+// way of the total. When it is a fee or a refund, the other ones have to be of its kind and for the same transaction, or
+// else it is an item like them. The line holds what is missing to the total, so an amount against it, such as a
 // discount in a purchase, stays an item, and so does one of 0. The category, tags, people, goal, budgets and link of the
 // item stay with the line.
 void takeOpenItemOut(CompositeDraft draft) {
@@ -600,14 +609,18 @@ void takeOpenItemOut(CompositeDraft draft) {
     for (CompositeItemDraft item in draft.items)
       if (!item.isTransfer) item
   ];
-  bool linkedAsWhole = {for (CompositeItemDraft item in flows) item.mainKey}.length == 1;
+  bool oneLink = {
+        for (CompositeItemDraft item in flows)
+          if (item.isLinked) (item.mainKey, item.linkType)
+      }.length ==
+      1;
   int at = draft.items.indexWhere((item) =>
       !item.isTransfer &&
       item.name.trim() == "" &&
       item.quantity == null &&
       item.amount != 0 &&
       item.amount.isNegative == draft.total!.isNegative &&
-      (!item.isLinked || linkedAsWhole));
+      (!item.isLinked || oneLink));
   if (at < 0 || draft.items.length < 2) return;
   CompositeItemDraft open = draft.items.removeAt(at);
   draft
@@ -1394,7 +1407,7 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
   // The items of a linked transaction that is split stay linked with it.
   if (draft.restLinkedTransactionFk != null || draft.restLinkedCompositeFk != null) {
     for (CompositeItemDraft item in items) {
-      if (item.isTransfer || item.isLinked || item.transactionPk != null) continue;
+      if (item.isTransfer || item.isLinked || item.staysOrdinary || item.transactionPk != null) continue;
       item
         ..linkedTransactionFk = draft.restLinkedTransactionFk
         ..linkedCompositeFk = draft.restLinkedCompositeFk
@@ -1800,6 +1813,20 @@ _ItemAmounts _amountsOf(List<CompositeItemDraft> items, TransactionCurrency? cur
   }
   return (account: amounts, original: originals, whole: whole);
 }
+
+// Returns what isn't itemized as an item with the key `key`, or null when nothing is left.
+CompositeItemDraft? notItemizedItemOf(CompositeDraft draft, {required String key}) => draft.notItemized == 0
+    ? null
+    : (CompositeItemDraft(
+        transactionPk: key,
+        amount: draft.notItemized,
+        kind: draft.notItemized > 0 ? CompositeItemKind.income : CompositeItemKind.expense,
+        categoryPk: draft.restCategory?.categoryPk,
+        subCategoryPk: draft.restCategory?.subCategoryPk,
+        linkedTransactionFk: draft.restLinkedTransactionFk,
+        linkedCompositeFk: draft.restLinkedCompositeFk,
+        linkType: draft.restLinkType,
+      )..takeGoalAndBudgets(goalAndBudgetsOfNewItem(draft)));
 
 // Returns the items of a draft as rows, for showing them and for linking others to them before they are saved. The key
 // of a row is that of its item. What isn't itemized has no row.

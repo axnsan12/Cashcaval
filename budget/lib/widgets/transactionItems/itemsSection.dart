@@ -79,8 +79,11 @@ class _TransactionItemsSectionState extends State<TransactionItemsSection> {
 
   Future<void> loadLinkTargets() async {
     List<String> missing = [
-      for (CompositeItemDraft item in widget.items.draft.items)
-        if (item.mainKey case String key when !linkTargets.containsKey(key)) key
+      for (String key in {
+        for (CompositeItemDraft item in widget.items.draft.items) ?item.mainKey,
+        ?widget.items.openLink?.key,
+      })
+        if (!linkTargets.containsKey(key)) key
     ];
     if (missing.isEmpty) return;
     for (String key in missing) {

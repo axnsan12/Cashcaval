@@ -38,6 +38,7 @@ class SelectChips<T> extends StatefulWidget {
     this.backgroundColor,
     this.maxLabelWidth,
     this.compact = false,
+    this.fittingChips = 1,
   });
   final List<T> items;
   final bool Function(T) getSelected;
@@ -63,6 +64,8 @@ class SelectChips<T> extends StatefulWidget {
   final double? maxLabelWidth;
   // Draws smaller chips, 28 dp tall with a 13 pt label instead of 15 pt.
   final bool compact;
+  // How many of the first chips fit beside each other. The row opens at its start when one of them is selected.
+  final int fittingChips;
 
   @override
   State<SelectChips<T>> createState() => SelectChipsState<T>();
@@ -87,8 +90,7 @@ class SelectChipsState<T> extends State<SelectChips<T>> {
     if (widget.wrapped == false) {
       Future.delayed(Duration(milliseconds: 0), () {
         int index = _firstSelected;
-        // The row starts at its first chip.
-        if (index <= 0 || !itemScrollController.isAttached) return;
+        if (index < widget.fittingChips || !itemScrollController.isAttached) return;
         itemScrollController.scrollTo(
           index: _listIndexOf(index),
           duration: Duration(milliseconds: 500),

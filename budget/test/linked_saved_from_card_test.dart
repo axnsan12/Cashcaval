@@ -33,7 +33,7 @@ void main() {
     await settle(tester);
   }
 
-  testWidgets('Linked To offers the items that are stored, not the ones that the page has', (tester) async {
+  testWidgets('the picker of a saved refund offers the items that are stored, not the ones that the page has', (tester) async {
     late String bill;
     late String plan;
     FinanceDatabase db = await openPage(tester, (context, db) => openCompositeEditor(context, bill), seed: (db) async {
@@ -54,7 +54,7 @@ void main() {
     await tap(tester, inSheet(find.text("Done")));
 
     await tap(tester, key("refund-row-back"));
-    await tap(tester, key("linked-to-row"));
+    await tap(tester, mainRow);
     for (String name in ["Plan", "TV", "Phone"]) {
       expect(inPicker(find.text(name)), findsOneWidget);
     }
@@ -69,7 +69,7 @@ void main() {
     await dismissSnackbars(tester);
   });
 
-  testWidgets('Linked To offers the whole while a split of it is not saved', (tester) async {
+  testWidgets('the picker of a saved fee offers the whole while a split of it is not saved', (tester) async {
     await openPage(tester, (context, db) async {
       Transaction game = await db.getTransactionFromPk("game");
       await pushRoute(
@@ -86,7 +86,7 @@ void main() {
       await addRow(db, "fee", -2, category: "fees", to: "game", repeats: false);
     });
     await tap(tester, key("refund-row-fee"));
-    await tap(tester, key("linked-to-row"));
+    await tap(tester, mainRow);
     expect(inPicker(find.text("game")), findsOneWidget);
     expect(inPicker(find.text("Console")), findsNothing);
     await closePicker(tester);
@@ -125,7 +125,7 @@ void main() {
     await tap(tester, button("Save Changes"));
     expect(find.text("Repeat every").hitTestable(), findsOneWidget, reason: "the change of the page is still there");
     await tap(tester, button("Save Changes"));
-    expect(find.text("Update Linked Transactions?"), findsOneWidget);
+    expect(find.text("Update Fees and Refunds?"), findsOneWidget);
     await tap(tester, find.text("Update All"));
     expect([for (Transaction t in await rows(tester, db)) (t.name, t.amount, t.type)], [
       ("game", -480, TransactionSpecialType.subscription),

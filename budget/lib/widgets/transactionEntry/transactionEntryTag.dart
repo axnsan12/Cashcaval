@@ -290,10 +290,10 @@ class TransactionEntryTag extends StatelessWidget {
 }
 
 // The text of the chip of a linked row: the day of `target`, its main transaction, as in "↩ Mar 28". It leaves out the
-// title, which can be of any length. A fee has "↪", because no money came back. A row that hangs under the items of
+// title, which can be of any length. A fee has "%", because no money came back. A row that hangs under the items of
 // its main transaction has the same day as that one, so with `namesItem` the chip names the item: "↩ Jacket".
 String linkChipName(Transaction target, {bool fee = false, bool namesItem = false}) =>
-    (fee ? "↪ " : "↩ ") +
+    (fee ? "% " : "↩ ") +
     (namesItem && target.name.trim() != ""
         ? target.name.trim()
         : getWordedDateShort(target.dateCreated,

@@ -161,8 +161,10 @@ mixin PageLinks<T extends StatefulWidget> on State<T>, PageItems<T> {
     return main.withLinked(linkedEdits.applyTo(linkedRows, main, _accounts));
   }
 
-  // Whether others can be linked to the transaction as edited. A linked transaction that another page holds has none.
-  bool get canAddLinked => !isHeld && canHaveLinked(editedMain.whole);
+  // Whether others can be linked to the transaction as edited. A linked transaction that another page holds has none, and
+  // neither has an itemized one whose items are all fees or refunds.
+  bool get canAddLinked =>
+      !isHeld && canHaveLinked(editedMain.whole) && !(hasItems && items!.allLinked);
 
   Future<void> addLinked(TransactionLinkType type) async {
     EditedMain main = _mainWithLinked;
@@ -296,8 +298,8 @@ mixin PageLinks<T extends StatefulWidget> on State<T>, PageItems<T> {
   void _keepLinked(Transaction main) {
     if (!hasItems) {
       if (!isLinked(createTransaction())) linkTo(main);
-    } else if (!items!.draft.items.any((item) => item.isLinked)) {
-      items!.linkAll(main, linkType);
+    } else if (!items!.hasLinks) {
+      items!.linkOrdinary(main, linkType);
     }
   }
 

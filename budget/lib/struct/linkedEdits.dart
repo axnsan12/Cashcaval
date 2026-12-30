@@ -181,9 +181,11 @@ class LinkedEdits {
         for (LinkedEdit edit in all)
           if (edit.items == null) ...[
             if (isLinked(edit.row)) ?edit.row.linkType
-          ] else
+          ] else ...[
             for (CompositeItemDraft item in edit.items!.items)
               if (item.isLinked) ?item.linkType,
+            if (edit.items!.openAmountIsLinked) ?edit.items!.restLinkType,
+          ],
       ];
 
   // Returns the edits as they are after the changes of the main transaction so far.
@@ -204,7 +206,10 @@ class LinkedEdits {
       for (LinkedEdit edit in following(main, accounts))
         for (Transaction t in edit.items == null
             ? [edit.row]
-            : rowsOfDraft(edit.items!, accounts[edit.items!.walletPk]))
+            : rowsOfDraft(
+                // What isn't itemized has the key of the edit.
+                edit.items!.copy()..items = [...edit.items!.items, ?notItemizedItemOf(edit.items!, key: edit.key)],
+                accounts[edit.items!.walletPk]))
           if (mainKeyOf(t) case String key) withLink(t, main.mainOf(key), t.linkType),
     ];
     return rows
@@ -253,9 +258,13 @@ class LinkedEdits {
           if (!item.isLinked) continue;
           item.linkTo(fittingMainOf(item.mainKey, income: item.income, type: item.linkType), item.linkType);
         }
-        if (!draft.items.any((item) => item.isLinked)) throw CompositeError("cannot-be-linked");
+        bool openAmountIsLinked = draft.openAmountIsLinked;
+        if (!openAmountIsLinked && !draft.items.any((item) => item.isLinked)) throw CompositeError("cannot-be-linked");
         if (draft.restLinkType != null) {
-          Transaction rest = mainOf(mainKeyOf(edit.row));
+          String? key = mainKeyOf(edit.row);
+          Transaction rest = openAmountIsLinked
+              ? fittingMainOf(key, income: draft.notItemized > 0, type: draft.restLinkType)
+              : mainOf(key);
           bool whole = isWholeComposite(rest);
           draft
             ..restLinkedTransactionFk = whole ? null : rest.transactionPk

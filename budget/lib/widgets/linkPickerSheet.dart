@@ -36,30 +36,20 @@ IconData linkTypeIcon(TransactionLinkType type) {
     case TransactionLinkType.reimbursement:
       return outlined ? Icons.work_outline : Icons.work_rounded;
     case TransactionLinkType.fee:
-      return outlined ? Icons.account_balance_outlined : Icons.account_balance_rounded;
+      return outlined ? Icons.percent_outlined : Icons.percent_rounded;
   }
 }
 
-// What the link picker returns: the transaction to link to and the kind of link, several items of one
-// receipt to give money back for, or a request to remove the link.
+// What the link picker returns: the transaction to link to and the kind of link, or several items of one receipt to give
+// money back for.
 class LinkPick {
-  const LinkPick({required this.target, required this.type})
-    : items = const [],
-      remove = false;
-  const LinkPick.items(this.items, {required this.type})
-    : target = null,
-      remove = false;
-  const LinkPick.remove()
-    : target = null,
-      type = null,
-      items = const [],
-      remove = true;
+  const LinkPick({required this.target, required this.type}) : items = const [];
+  const LinkPick.items(this.items, {required this.type}) : target = null;
   final Transaction? target;
   final TransactionLinkType? type;
   // The items the row gives money back for, each through an item of its own; the row becomes a
   // receipt.
   final List<Transaction> items;
-  final bool remove;
 }
 
 // Opens the link picker for `row`, the transaction being edited, unsaved. `current` is the
@@ -67,7 +57,7 @@ class LinkPick {
 // With `severalItems`, money that comes back can be for several items of one receipt.
 //
 // With `within`, `row` was opened from the page of that main transaction, and the picker offers it and its items
-// alone. `canRemove` says whether the link can be taken off.
+// alone.
 Future<LinkPick?> openLinkPicker(
   BuildContext context, {
   required Transaction row,
@@ -75,7 +65,6 @@ Future<LinkPick?> openLinkPicker(
   TransactionLinkType? currentType,
   bool severalItems = true,
   EditedMain? within,
-  bool canRemove = true,
 }) async {
   // Never disposed, because the sheet still builds rows with it while it slides out.
   LinkPickerController controller = LinkPickerController(
@@ -90,11 +79,10 @@ Future<LinkPick?> openLinkPicker(
     fullSnap: true,
     footer: (context) => PickerFooter(
       listenable: controller,
-      builder: (context) => _LinkPickerButtons(
+      builder: (context) => _LinkPickerButton(
         controller: controller,
         current: current,
         currentType: currentType,
-        canRemove: canRemove,
       ),
     ),
   );
@@ -335,7 +323,7 @@ class _LinkPickerSheetState extends State<LinkPickerSheet> {
   Widget build(BuildContext context) {
     shownType = widget.controller.type;
     return PopupFramework(
-      title: "link-to".tr(),
+      title: "link-for-title".tr(args: [linkTypeName(widget.controller.type)]),
       subtitle: (listsFees ? "link-to-subtitle-fee" : "link-to-subtitle").tr(),
       child: FutureBuilder<List<LinkCandidate>>(
         future: candidates,
@@ -662,57 +650,35 @@ class _ReceiptRow extends StatelessWidget {
   }
 }
 
-// The picker's pinned buttons: Remove Link for a transaction that has a link, and Link.
-class _LinkPickerButtons extends StatelessWidget {
-  const _LinkPickerButtons({
+// The picker's pinned button.
+class _LinkPickerButton extends StatelessWidget {
+  const _LinkPickerButton({
     required this.controller,
     required this.current,
     required this.currentType,
-    required this.canRemove,
   });
   final LinkPickerController controller;
-  final bool canRemove;
   final Transaction? current;
   final TransactionLinkType? currentType;
 
   @override
   Widget build(BuildContext context) {
-    ColorScheme colors = Theme.of(context).colorScheme;
     List<Transaction> items = controller.items;
     Transaction? target = controller.target;
     bool unchanged = target?.transactionPk == current?.transactionPk && controller.type == currentType;
-    return Row(
-      children: [
-        if (current != null && canRemove) ...[
-          Expanded(
-            child: Button(
-              key: const ValueKey("link-remove"),
-              label: "remove-link".tr(),
-              expandedLayout: true,
-              color: colors.tertiaryContainer,
-              textColor: colors.onTertiaryContainer,
-              onTap: () => popRoute(context, const LinkPick.remove()),
-            ),
-          ),
-          SizedBox(width: 10),
-        ],
-        Expanded(
-          child: Button(
-            key: const ValueKey("link-confirm"),
-            label: items.length < 2
-                ? "link".tr()
-                : "refund-n-items".tr(args: [items.length.toString()]),
-            expandedLayout: true,
-            disabled: items.length < 2 && (target == null || unchanged),
-            onTap: () => popRoute(
-              context,
-              target == null
-                  ? LinkPick.items(items, type: controller.type)
-                  : LinkPick(target: target, type: controller.type),
-            ),
-          ),
-        ),
-      ],
+    return Button(
+      key: const ValueKey("link-confirm"),
+      label: items.length < 2
+          ? "choose".tr()
+          : "refund-n-items".tr(args: [items.length.toString()]),
+      expandedLayout: true,
+      disabled: items.length < 2 && (target == null || unchanged),
+      onTap: () => popRoute(
+        context,
+        target == null
+            ? LinkPick.items(items, type: controller.type)
+            : LinkPick(target: target, type: controller.type),
+      ),
     );
   }
 }

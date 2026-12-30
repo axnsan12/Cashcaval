@@ -371,7 +371,7 @@ void main() {
     expect(find.text("Repeat every").hitTestable(), findsNothing);
     await tester.tap(find.byKey(const ValueKey("save-transaction")));
     await settle(tester);
-    expect(find.text("Update Linked Transactions?"), findsOneWidget);
+    expect(find.text("Update Fees and Refunds?"), findsOneWidget);
     await tester.tap(find.text("Update All"));
     await settle(tester);
     await dbRun(tester, () async {
@@ -436,7 +436,7 @@ void main() {
             category: null,
             routesToPopAfterDelete: RoutesToPopAfterDelete.None),
       );
-      expect(find.text("1 linked transaction (−0.51 RON)"), findsOneWidget);
+      expect(find.text("1 fee or refund (−0.51 RON)"), findsOneWidget);
       await tester.tap(find.text(c.$1));
       await settle(tester);
       await tester.tap(find.text(c.$2));
@@ -546,7 +546,7 @@ void main() {
       await settle(tester);
       await tester.tap(find.text("Delete Both"));
       await settle(tester);
-      expect(find.text("1 linked transaction (−0.51 RON)"), findsOneWidget);
+      expect(find.text("1 fee or refund (−0.51 RON)"), findsOneWidget);
       expect(await rowsLeft(tester, db), {"in", "out", "fee"});
       await tester.tap(find.text(answer.$1));
       await settle(tester);
@@ -578,7 +578,7 @@ void main() {
         category: null,
         routesToPopAfterDelete: RoutesToPopAfterDelete.One);
     await settle(tester);
-    expect(find.text("3 linked transactions (net +62.40 RON)"), findsOneWidget);
+    expect(find.text("3 fees and refunds (net +62.40 RON)"), findsOneWidget);
     await tester.tap(find.text("Delete All"));
     await settle(tester);
     expect(await dbRun(tester, () => db.select(db.transactions).get()), isEmpty);
@@ -599,7 +599,10 @@ void main() {
     Transaction draft = page.templateTransaction!;
     expect((draft.walletFk, draft.categoryFk, draft.type, draft.reoccurrence, draft.dateCreated.day, draft.paid),
         ("cash", "fees", TransactionSpecialType.repetitive, BudgetReoccurence.monthly, 28, false));
-    expect(find.textContaining("Fee · in, Jan 28"), findsOneWidget);
+    Finder main = find.byKey(const ValueKey("main-transaction"));
+    for (String text in ["Fee for", "in", "Jan 28, 2027"]) {
+      expect(find.descendant(of: main, matching: find.text(text)), findsOneWidget, reason: text);
+    }
     expect(tester.takeException(), isNull);
     expect(await dbRun(tester, () => linkedRowsOf(db, "in")), isEmpty, reason: "nothing is saved yet");
 
@@ -750,11 +753,11 @@ void main() {
           category: null,
           routesToPopAfterDelete: RoutesToPopAfterDelete.None),
     );
-    expect(find.text("2 linked transactions (net 0 RON)"), findsOneWidget);
+    expect(find.text("2 fees and refunds (net 0 RON)"), findsOneWidget);
   });
 
   for (double scale in [1.0, 1.5]) {
-    testWidgets('the sheet of an item adds a refund, a fee and a link for the item, at text scale $scale',
+    testWidgets('the sheet of an item adds a refund and a fee for the item, at text scale $scale',
         (tester) async {
       late String bill;
       await openPage(
@@ -768,7 +771,7 @@ void main() {
       expect(sheet, findsOneWidget);
       // The buttons are 8 apart, beside or under each other, and start where the fields do.
       List<Rect> buttons = [
-        for (String action in ["add-fee", "add-refund", "link-to"])
+        for (String action in ["add-fee", "add-refund"])
           tester.getRect(find.byKey(ValueKey("item-$action")))
       ];
       expect(buttons.first.left, 18);

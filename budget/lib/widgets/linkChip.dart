@@ -4,8 +4,8 @@ import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:flutter/material.dart';
 
-// What a transaction is linked to, on the page that edits it: the bank rows that saw it, or the purchase that it gives
-// money back for. The chips have one shape, so they line up under each other. One without a link is an outline.
+// The bank box on the page of a transaction (externalTransactionChip.dart). Without a link it is an outline. Nothing else
+// on the page looks like it.
 class LinkChip extends StatelessWidget {
   const LinkChip({
     required this.icon,

@@ -339,11 +339,11 @@ void main() {
       });
       await enterAmount(tester, find.text("2 RON").last, "3");
       if (deletedHere) {
-        await tap(tester, key("linked-to-row"));
+        await openMainRow(tester);
         await tap(tester, find.byTooltip("Delete transaction"));
         await tap(tester, find.text("Delete Only This"));
         expect(find.byType(AddTransactionPage), findsOneWidget);
-        expect(key("linked-to-row").hitTestable(), findsNothing);
+        expect(mainRow.hitTestable(), findsNothing);
       } else {
         await dbRun(tester, () => (db.delete(db.transactions)..where((t) => t.transactionPk.equals("game"))).go());
       }
@@ -367,7 +367,7 @@ void main() {
     await tap(tester, button("Done"));
     await tap(tester, find.text("Upcoming"));
     await tap(tester, button("Save Changes"));
-    expect(find.text("Update Linked Transactions?"), findsNothing);
+    expect(find.text("Update Fees and Refunds?"), findsNothing);
     List<Transaction> saved = await rows(tester, db);
     expect(saved, hasLength(4));
     expect({for (Transaction t in saved) (t.type, t.paid)}, {(TransactionSpecialType.upcoming, false)});

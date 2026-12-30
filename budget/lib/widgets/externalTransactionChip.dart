@@ -286,7 +286,7 @@ class EmptyBankBox extends StatelessWidget {
         linked: false,
         icon: externalLinkIcon(),
         title: "external-chip-ghost-title".tr(),
-        description: "external-chip-ghost-description".tr(),
+        description: "tap-to-choose".tr(),
         onTap: onTap,
       );
 }

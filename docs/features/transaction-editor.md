@@ -79,7 +79,7 @@ came with [repeating-receipts-and-fees.md](repeating-receipts-and-fees.md).
 | Date, time, type, repetition, account, currency, rate, Include Amount | For the whole | Not there |
 | Budget, goal, excluded budgets, tags, people | For all items | Its own, when they differ |
 | Note, attachments | The transaction's | A note of its own |
-| Linked To | For the whole | Its own |
+| Fee or Refund, and what it is for | Only without items | **Its own** |
 | Long-term loan, Lent, Borrowed, payer | Only without items | Not there |
 
 So amount and category move into the items, and the page keeps both as a total and a label. Budget, goal, tags and people
@@ -140,11 +140,10 @@ down. The page scrolls until the box is in view. Nothing is saved.
 ### 3.4 The rest of the page with items (TE-04)
 
 - **Budget, goal, excluded budgets, tags and people** set all items. §5.1 has the rules.
-- **The loan row**, the chips Lent and Borrowed and the Transfer tab are hidden.
+- **The loan row**, the types Lent, Borrowed, Fee and Refund and the Transfer tab are hidden.
 - **Expense and Income** show the direction of the total. A tap on the other one turns every item around: §5.2.
-- **More Options** has "Linked To", "Add Fee" and "Add Refund", "Include Amount" and the excluded budgets, as for a plain
-  transaction. While adding,
-  "Merge Items" takes the place of "Split into Items".
+- **More Options** has the empty box of the bank transaction, "Add Fee" and "Add Refund", "Include Amount" and the excluded
+  budgets, as for a plain transaction. While adding, "Merge Items" takes the place of "Split into Items".
 - **The button at the bottom** gives the reason when the items can't be saved: "An item needs a category".
   With items, the page needs no category of its own.
 
@@ -163,6 +162,12 @@ down. The page scrolls until the box is in view. Nothing is saved.
 
 [composite-transactions.md](composite-transactions.md) describes the sheet. Its row of budgets, above the goals, is the
 row of the page, and it shows only when there is a budget that transactions are added to.
+
+The coloured header has the amounts under the subcategories, as the header of the page has its amount: "5 g × lei17 =
+lei85". Each of the three has a tap of its own. Below the name, an expense or income item has the types Default and Fee
+or Refund, with the row of what it is for
+([linked-transactions.md](linked-transactions.md#fee-and-refund-are-types-of-a-transaction)). "Choose" is
+in place of "Done" until something is chosen. A fee or a refund has the amount alone, and so has a transfer.
 
 An expense or income item needs a name. Until it has one, "Enter Name" is in place of "Done" and goes to the field. A
 transfer needs none, because it is called after its account.
@@ -228,8 +233,9 @@ One rule holds for all of them: **the page sets every item, and an item's sheet 
   can't be taken off there.
 - A new item starts with what the page shows.
 - Transfer items have tags and people, but no budget and no goal.
-- "Linked To" on the page is the link that all of them share, what is not itemized included. When their links differ,
-  the page has none, and each item keeps its own. Choosing a transaction on the page then links the items without one.
+- What a fee or a refund is for is on the items alone. A new item takes it from what is not itemized, because its amount
+  comes from there, and a user can make it an ordinary item with the type Default. After a fee in an ordinary receipt, a
+  new item is an ordinary one.
 
 | Items before | Row shows | The user does | Items after |
 |---|---|---|---|
@@ -246,7 +252,7 @@ One rule holds for all of them: **the page sets every item, and an item's sheet 
 - The tab follows the total. An item that turns the total around turns the tab.
 - A tap on the other tab turns every item around, transfers too. A discount on a bill becomes a charge on the refund. A
   second tap gives the first state back.
-- With a refund linked to the transaction or to an item, the tap is refused: "Unlink the refunds first".
+- With a refund linked to the transaction or to an item, the tap is refused: "Remove the refunds first".
 
 | | Bread | Discount | Total |
 |---|---|---|---|
@@ -259,6 +265,7 @@ One rule holds for all of them: **the page sets every item, and an item's sheet 
   keeps its key.
 - Every new item starts with the page's category, budget, goal and excluded budgets, and has the tags and people of the
   page's note. The totals of a budget and a goal don't change by a split.
+- The items of a fee or a refund are fees or refunds for the same transaction.
 - With one item left and nothing "Not itemized", saving gives a plain transaction in that item's category. It keeps the
   page's title, and the item's name goes to the note.
 
@@ -272,8 +279,8 @@ The merged transaction is the page with one amount:
 - **Title, date, type, repetition, account, currency and note**: the page's. Tags and people of all items stay: the note
   gets the words that it lacks.
 - **Budget and goal**: the one that all items share. When they differ, none.
-- **Links**: refunds and fees of the items belong to the transaction. A link that the items share stays. When
-  items are linked to different purchases, no link stays, and the sheet says so.
+- **Links**: refunds and fees of the items belong to the transaction. When all items are fees or refunds for the same
+  transaction, the merged one has that type. Otherwise it is an ordinary one, and the sheet says so.
 - **The list in the note** stops where the note is full, at 2,000 characters, less the room for the tags and people of the
   items. The sheet then says how many items don't fit.
 
@@ -299,8 +306,11 @@ The merged transaction is the page with one amount:
 - Every amount is a row, so a save stores what is not itemized as an item without a name, in the category of the line. In
   lists it is an ordinary item called after its category.
 - With a kept total, opening the transaction finds that item by what it lacks: the first expense or income item without a
-  name, a quantity and a link becomes the "Not itemized" line. Its category, budget, goal, tags, people and key stay with
-  the line. As every new item has a name, no other item is taken for it.
+  name and a quantity becomes the "Not itemized" line. Its category, budget, goal, tags, people, key and link stay with
+  the line. As every new item has a name, no other item is taken for it. A linked one stays an item when others are
+  linked to something else, or in another way.
+- **The line has a link of its own.** What is left of a refund that is split stays a refund, also beside an ordinary item
+  or a fee. The transaction is a refund as a whole only while all items and the line are one, for the same transaction.
 - The line holds what is missing to the total, so only an amount that goes the way of the total becomes the line. A
   discount without a name in a purchase stays an item, because the other items come to more than the total without it. An
   item of 0 stays one too, so that its note shows.

@@ -27,6 +27,17 @@ List<Widget> countChips(BuildContext context, {Budget? budget, Objective? goal})
         ),
     ];
 
+// The chip that says that an amount is a fee or money that came back, with the day of what it is for.
+Widget mainChip(BuildContext context, Transaction main, TransactionLinkType? type) => KeyedSubtree(
+      key: const ValueKey("item-link-chip"),
+      child: TransactionTag(
+        color: type == TransactionLinkType.fee
+            ? Theme.of(context).colorScheme.secondary
+            : getColor(context, "incomeAmount"),
+        name: linkChipName(main, fee: type == TransactionLinkType.fee),
+      ),
+    );
+
 List<Widget> labelChips(List<Label> labels) => [
       for (Label label in labels)
         label is PersonLabel
@@ -53,7 +64,7 @@ class TransactionItemRow extends StatelessWidget {
     super.key,
   });
   final int index;
-  // The transaction the item gives money back for.
+  // The transaction that the item is a fee or a refund for.
   final Transaction? linkTarget;
   // The money that came back for the item, when rows are linked to it.
   final MoneyBack? back;
@@ -99,14 +110,7 @@ class TransactionItemRow extends StatelessWidget {
               defaultColor: Theme.of(context).colorScheme.primary),
           name: category!.name,
         ),
-      if (linkTarget != null)
-        KeyedSubtree(
-          key: const ValueKey("item-link-chip"),
-          child: TransactionTag(
-            color: getColor(context, "incomeAmount"),
-            name: linkChipName(linkTarget!, fee: item.linkType == TransactionLinkType.fee),
-          ),
-        ),
+      if (linkTarget != null) mainChip(context, linkTarget!, item.linkType),
       if (back != null && back!.amount != 0)
         KeyedSubtree(
           key: const ValueKey("item-back-chip"),
@@ -115,7 +119,7 @@ class TransactionItemRow extends StatelessWidget {
             name: backChipName(wallets, back!, account),
           ),
         ),
-      if (item.quantity != null && item.unitPrice != null)
+      if (item.quantity != null && item.unitPrice != null && !item.isLinked)
         TransactionTag(
           color: Colors.grey,
           name: formatQuantity(item.quantity!, item.quantityUnit) +

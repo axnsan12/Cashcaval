@@ -6,6 +6,7 @@ import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/widgets/bottomButtonBar.dart';
 import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
+import 'package:budget/widgets/selectChips.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart' hide Table;
@@ -77,6 +78,24 @@ Future<void> openNew(BuildContext context, FinanceDatabase db) async => pushRout
     ));
 
 Finder key(String key) => find.byKey(ValueKey(key));
+// The row that says what the fee or refund on the page is for.
+final Finder mainRow = key("main-transaction");
+
+// Checks what the page's fee or refund is for, such as ("Fee for", "Console").
+void expectMain(String kind, String name) {
+  for (String text in [kind, name]) {
+    expect(find.descendant(of: mainRow, matching: find.text(text)), findsOneWidget, reason: text);
+  }
+}
+
+// Presses the row long, which opens the transaction in it.
+Future<void> openMainRow(WidgetTester tester) async {
+  await tester.ensureVisible(mainRow);
+  await settle(tester);
+  await tester.longPress(mainRow);
+  await settle(tester);
+}
+
 Finder button(String label) =>
     find.descendant(of: find.byType(BottomButtonBar), matching: find.text(label));
 
@@ -84,6 +103,26 @@ Future<void> tap(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
   await settle(tester);
   await tester.tap(finder);
+  await settle(tester);
+}
+
+// The row of the types on the page, or in the sheet of an item.
+Finder typeRow({bool ofItem = false}) => ofItem
+    ? key("item-types")
+    : find.byWidgetPredicate((w) => w is SelectChips && w.items.contains(TransactionSpecialType.upcoming)).last;
+
+// Taps a type, such as "Refund", and moves the row to it when it is out of view.
+Future<void> tapType(WidgetTester tester, String label, {bool ofItem = false}) async {
+  Finder row = typeRow(ofItem: ofItem);
+  await tester.ensureVisible(row);
+  await settle(tester);
+  Finder chip = find.descendant(of: row, matching: find.widgetWithText(ChoiceChip, label)).hitTestable();
+  for (double move in [400, -150, -150, -150]) {
+    if (chip.evaluate().isNotEmpty) break;
+    await tester.drag(row, Offset(move, 0));
+    await settle(tester);
+  }
+  await tester.tap(chip);
   await settle(tester);
 }
 

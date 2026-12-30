@@ -306,7 +306,7 @@ void main() {
         'and the page has none', (tester) async {
       String pk = await openMoneyBack(tester, soapFor);
       expect(key("item-link-chip"), findsNWidgets(soapFor == null ? 1 : 2));
-      expect(key("linked-to-row").hitTestable(), findsNothing);
+      expect(key("main-transaction").hitTestable(), findsNothing);
       await tester.enterText(find.widgetWithText(TextField, "FreshMart"), "Fresh");
       await settle(tester);
       await save(tester);

@@ -119,14 +119,14 @@ void main() {
       await addRow(db, "salary", 3000, category: "phone", repeats: false, date: DateTime(2027, 1, 20));
       await addRow(db, "back", 50, category: "tv", repeats: false);
     });
-    await tap(tester, find.text("More Options"));
-    await tap(tester, key("linked-to-row"));
+    await tap(tester, find.text("Refund"));
+    await tap(tester, mainRow);
     // An income is listed, but it is no best match.
     expect(find.text("Earlier"), findsNothing, reason: "without a best match, there are no groups");
     await tap(tester, find.text("salary"));
     await tap(tester, key("link-confirm"));
     await tap(tester, find.text("Expense"));
-    expect(find.text("Remove the link first"), findsNothing);
+    expect(find.text("Choose Default first"), findsNothing);
     await tap(tester, find.text("Income"));
     await tap(tester, button("Save Changes"));
     Transaction back = (await rows(tester, db)).singleWhere((t) => t.name == "back");

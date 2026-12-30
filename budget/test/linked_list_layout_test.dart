@@ -186,7 +186,7 @@ void main() {
           .getRect(find.descendant(of: entryOf(pk), matching: find.byType(TransactionEntryTag)))
           .left;
       expect(line("sent fee"), line("in"));
-      expect(find.descendant(of: entryOf("late fee"), matching: find.textContaining("↪ Jan 28")), findsOneWidget);
+      expect(find.descendant(of: entryOf("late fee"), matching: find.textContaining("% Jan 28")), findsOneWidget);
     });
   }
 

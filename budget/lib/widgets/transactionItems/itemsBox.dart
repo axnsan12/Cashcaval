@@ -70,7 +70,6 @@ class TransactionItemsBox extends StatelessWidget {
     List<String> shared = [...items.tagPks, ...items.personPks];
     String? budgetPk = items.budget.pk;
     String? goalPk = items.goal.pk;
-    String? sharedMainKey = items.sharedMainKey;
     return Container(
       margin: const EdgeInsetsDirectional.symmetric(horizontal: 13),
       decoration: BoxDecoration(
@@ -138,9 +137,7 @@ class TransactionItemsBox extends StatelessWidget {
                   account: account,
                   currency: currency,
                   decimals: decimals,
-                  linkTarget: draft.items[i].mainKey == sharedMainKey
-                      ? null
-                      : linkTargets[draft.items[i].mainKey],
+                  linkTarget: linkTargets[draft.items[i].mainKey],
                   back: (backByItem ?? allLinksOf(context).backByTarget)[draft.items[i].key],
                   onTap: () => onEdit(i),
                 ),
@@ -153,6 +150,8 @@ class TransactionItemsBox extends StatelessWidget {
               category: restCategory,
               categoryLoading: categories.isEmpty && draft.restCategory != null,
               chips: [
+                if (linkTargets[items.openLink?.key] case Transaction main)
+                  mainChip(context, main, items.openLink?.type),
                 ...countChips(
                   context,
                   budget: items.openGoalAndBudgets.manualBudgetFk == budgetPk

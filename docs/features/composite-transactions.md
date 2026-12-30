@@ -296,28 +296,32 @@ What is particular to a composite:
 
 ### Item sheet (screens 4, 15)
 
-A bottom sheet over the page. Its heading takes the colour of the item's category: "Edit Item" or "Add
-Item" at the start with the category's name under it, the category's icon at the end, and the chips of
-its subcategories below. A tap on the heading opens the category picker of the add page: the grid of
-categories, then the subcategories. The mockup has rows of chips in the body of the sheet instead. A
-transfer item's heading reads "Transfer" and has no picker.
+A bottom sheet over the page. Its heading takes the colour of the item's category: "Edit Item" or "Add Item" at the
+start with the category's name under it, the category's icon at the end, and the chips of its subcategories below.
+Under them is the amount, as in the header of the add page. A tap on the heading opens the category picker of the add
+page: the grid of categories, then the subcategories. The mockup has rows of chips and boxes for the amounts in the
+body of the sheet instead. A transfer item's heading reads "Transfer" and has no picker.
 
 - Name field with title suggestions; choosing a suggestion sets its category, as on the add page.
 - **Kind**: a segmented control "Expense / Income / Transfer". An income item inside an expense
   receipt (a discount or a voucher) counts against the receipt; see
   [linked-transactions.md](linked-transactions.md) for the counting rule.
 - **Expense and Income** (screen 4):
-  - A row "Quantity × Unit price = Amount". Quantity has a unit menu (pcs, kg, g, l, ml; pcs is stored
-    as no unit). Editing Quantity or Unit price sets Amount to quantity × unit price, rounded to the
-    account's decimals. Editing Amount while a quantity is set keeps the quantity and sets Unit price to
-    amount ÷ quantity. Clearing Quantity clears Unit price, and the row shows Amount alone. Tapping
-    Amount opens Enter Amount with the keypad.
+  - The amounts read "5 g × lei17 = lei85", without labels, and a tap on one of the three changes it. An item without a
+    quantity reads "1 × lei56.70 = lei56.70". When the three don't fit beside each other, the amount goes to a second
+    line. Quantity has a unit menu (pcs, kg, g, l, ml; pcs is stored as no unit). Editing Quantity or Unit price sets
+    Amount to quantity × unit price, rounded to the account's decimals. Editing Amount while a quantity is set keeps
+    the quantity and sets Unit price to amount ÷ quantity. Clearing Quantity clears Unit price. Tapping Amount opens
+    Enter Amount with the keypad.
   - With Keep Total on, the Not itemized amount takes up whatever the item's amount changes by. Keep Total never
     changes a quantity or a unit price.
   - Picking a category of the other kind turns an expense into an income and back. Between two
     categories of one kind the item keeps its kind, so a discount stays a discount.
-  - Item note, item tags, goal, "Exclude from Budgets" (per item), and the "Linked To" row of linked
-    transactions.
+  - **Type**: Default, and Fee for an expense or Refund for an income, with the row of what it is for below
+    ([linked-transactions.md](linked-transactions.md#fee-and-refund-are-types-of-a-transaction)). A fee or a refund shows
+    its amount alone. An item with fees or refunds of its own has no types.
+  - Item note, item tags, goal and "Exclude from Budgets" (per item).
+  - "Add Fee" and "Add Refund" at the end, or the card "Fees and Refunds" once the item has some.
 - **Transfer** (screen 15):
   - A segmented control "To / From" and the amount. "To" (the default) means money leaves the
     composite's account: the item is negative and the leg positive.
@@ -329,8 +333,9 @@ transfer item's heading reads "Transfer" and has no picker.
     amount that a rate gave is a suggestion, so the first digit replaces it, as in a new item.
   - Item note and item tags. A transfer item has no category, quantity, goal, budget exclusions or
     link: it is a Balance Correction row, which Summary and budgets leave out.
-- Buttons: "Delete Item" and "Done". An expense or income item needs a name and a category. "Enter Name" or
-  the reason is in place of "Done" until it has both. A new item has "Cancel" in place of "Delete Item".
+- Buttons: "Delete Item" and "Done". An expense or income item needs a name and a category. "Enter Name" or the reason
+  is in place of "Done" until it has both, and "Choose" while a fee or a refund is for nothing yet. A new
+  item has "Cancel" in place of "Delete Item".
 - A new item starts with the amount that the total still lacks. It is a suggestion, so on the number pad
   the first digit replaces it, while an operator goes on with it ("42 + 3"). An amount that the user typed
   or saved before stays, and digits go behind it.

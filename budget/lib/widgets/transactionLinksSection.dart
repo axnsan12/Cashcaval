@@ -17,10 +17,10 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/linkedEdits/linkedPage.dart' show openNewLinked;
 import 'package:budget/widgets/linkPickerSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
-import 'package:budget/widgets/linkChip.dart';
 import 'package:budget/widgets/nameAmountRow.dart' show textFontWidth;
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
@@ -43,73 +43,136 @@ Future<void> openAddRefund(BuildContext context, Transaction target) =>
 Future<void> openAddFee(BuildContext context, Transaction target) =>
     openNewLinked(context, EditedMain(target), target, TransactionLinkType.fee, held: false);
 
-// Describes a link for a row: "Refund · Running shoes, Mar 28". A row dated `rowDate` in another
-// month than its target adds the month it counts in, while "Count with the Purchase" is on. A fee always counts
-// in its own month, and so does money that comes back for a transfer. A target without a title shows its category.
-String describeLink(
-  BuildContext context,
-  TransactionLinkType type,
-  Transaction target, {
-  DateTime? rowDate,
-}) {
-  DateTime day = target.dateCreated;
-  String name = target.name.trim() != ""
-      ? target.name.trim()
-      : knownCategory(context, target.subCategoryFk ?? target.categoryFk)?.name ?? "";
-  bool elsewhere =
-      rowDate != null &&
-      type != TransactionLinkType.fee &&
-      !isTransferSide(target) &&
-      linkedCountsWithOriginal() &&
-      (rowDate.year != day.year || rowDate.month != day.month);
-  return linkTypeName(type) +
-      " · " +
-      (name == "" ? "" : name + ", ") +
-      getWordedDateShort(
-        day,
-        includeYear: day.year != DateTime.now().year,
-        showTodayTomorrow: false,
-      ) +
-      (elsewhere
-          ? " · " +
-                "counts-in-month".tr(
-                  args: [DateFormat.MMMM(Intl.getCurrentLocale()).format(day)],
-                )
-          : "");
-}
-
-// The add page's "Linked To" row: the transaction this one gives money back for, or None. A tap opens that transaction,
-// and a long press the picker, as on the chip of a linked bank row. Without one to open, a tap opens the picker.
-class LinkedToRow extends StatelessWidget {
-  const LinkedToRow({
-    required this.target,
+// What a fee or a refund is for, below the types of its page and in the sheet of an item: the main transaction as in a
+// list, with "Refund for" over its title. A tap chooses another one, and a long press opens it. Before one is chosen, an
+// empty circle and "Tap to choose" take its place, at the same height.
+class MainTransactionRow extends StatelessWidget {
+  const MainTransactionRow({
     required this.type,
-    required this.onPick,
+    required this.target,
+    required this.onChoose,
     this.onOpen,
+    this.loading = false,
     this.rowDate,
+    this.margin = 22,
     super.key,
   });
-  final Transaction? target;
   final TransactionLinkType type;
-  final VoidCallback onPick;
+  final Transaction? target;
+  // Whether the main transaction is chosen but not read yet. The row then keeps its place and says nothing.
+  final bool loading;
+  final VoidCallback onChoose;
+  // Null while the page of the main transaction is under this one.
   final VoidCallback? onOpen;
-  // The date of the row being edited, for the month it counts in.
+  // The date of the fee or refund, for the month that it counts in.
   final DateTime? rowDate;
+  final double margin;
+
+  static const double _circle = 42;
 
   @override
   Widget build(BuildContext context) {
-    bool outlined = appStateSettings["outlinedIcons"] == true;
-    return LinkChip(
-      key: const ValueKey("linked-to-row"),
-      linked: target != null,
-      icon: outlined ? Icons.link_outlined : Icons.link_rounded,
-      title: "linked-to".tr(),
-      description: target == null
-          ? "none".tr()
-          : describeLink(context, type, target!, rowDate: rowDate),
-      onTap: target == null ? onPick : onOpen ?? onPick,
-      onLongPress: onPick,
+    Transaction? target = this.target;
+    AllWallets wallets = Provider.of<AllWallets>(context);
+    TransactionWallet? account = wallets.indexedByPk[target?.walletFk];
+    ColorScheme colors = Theme.of(context).colorScheme;
+    Color faint = externalSecondaryText(context);
+    String title = target == null
+        ? (loading ? "" : "tap-to-choose".tr())
+        : target.name.trim() != ""
+            ? target.name.trim()
+            : knownCategory(context, target.subCategoryFk ?? target.categoryFk)?.name ?? "";
+    return Tappable(
+      key: const ValueKey("main-transaction"),
+      color: Colors.transparent,
+      onTap: onChoose,
+      onLongPress: target == null ? null : onOpen,
+      child: Padding(
+        padding: EdgeInsetsDirectional.symmetric(horizontal: margin, vertical: 6),
+        child: Row(
+          children: [
+            SizedBox(
+              width: _circle,
+              height: _circle,
+              child: target != null
+                  ? CategoryIcon(
+                      category: knownCategory(context, target.categoryFk),
+                      categoryPk: target.categoryFk,
+                      size: 26,
+                      sizePadding: _circle - 26,
+                      borderRadius: _circle,
+                      margin: EdgeInsetsDirectional.zero,
+                      canEditByLongPress: false,
+                    )
+                  : DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: colors.secondary.withValues(alpha: 0.35), width: 1.5),
+                      ),
+                      child: Icon(linkTypeIcon(type), size: 20, color: colors.secondary.withValues(alpha: 0.5)),
+                    ),
+            ),
+            SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextFont(
+                    text: [
+                      "link-for".tr(args: [linkTypeName(type)]),
+                      if (target != null) ?_countsIn(type, target, rowDate),
+                    ].join(" · "),
+                    fontSize: 12.5,
+                    maxLines: 2,
+                    textColor: faint,
+                  ),
+                  TextFont(
+                    text: title,
+                    fontSize: 16,
+                    maxLines: 2,
+                    textColor: target == null ? faint : null,
+                  ),
+                ],
+              ),
+            ),
+            if (target != null) ...[
+              SizedBox(width: 8),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  TextFont(text: _dayOf(target), fontSize: 11, textColor: faint),
+                  TextFont(
+                    text: (hasEstimatedAmount(target) ? "≈ " : "") +
+                        signOf(target.amount) +
+                        convertToMoney(
+                          wallets,
+                          target.amount.abs(),
+                          currencyKey: account?.currency,
+                          decimals: account?.decimals,
+                        ),
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    textColor: getColor(context, target.income ? "incomeAmount" : "expenseAmount"),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
     );
+  }
+
+  // Returns "counts in March" for money that came back in another month than its purchase, while "Count with the Purchase"
+  // is on. A fee always counts in its own month, and so does money that comes back for a transfer.
+  static String? _countsIn(TransactionLinkType type, Transaction target, DateTime? rowDate) {
+    DateTime day = target.dateCreated;
+    if (rowDate == null ||
+        type == TransactionLinkType.fee ||
+        isTransferSide(target) ||
+        !linkedCountsWithOriginal() ||
+        rowDate.year == day.year && rowDate.month == day.month) return null;
+    return "counts-in-month".tr(args: [DateFormat.MMMM(Intl.getCurrentLocale()).format(day)]);
   }
 }
 
@@ -162,8 +225,10 @@ class LinkedCard extends StatelessWidget {
 // The buttons "Add Fee" and "Add Refund", side by side. When a label doesn't fit on one line there, they stand below each
 // other. The icon and the label stand in the middle of a button together.
 class AddLinkedButtons extends StatelessWidget {
-  const AddLinkedButtons({required this.onAdd, super.key});
+  const AddLinkedButtons({required this.onAdd, this.of = "linked", super.key});
   final void Function(TransactionLinkType type) onAdd;
+  // Tells the buttons of an item from those of the page below its sheet.
+  final String of;
 
   static const double _gap = 8;
   static const double _padding = 10;
@@ -174,7 +239,7 @@ class AddLinkedButtons extends StatelessWidget {
   Widget build(BuildContext context) {
     ColorScheme colors = Theme.of(context).colorScheme;
     Widget button(String label, TransactionLinkType type) => Button(
-          key: ValueKey("linked-" + label),
+          key: ValueKey("$of-$label"),
           label: label.tr(),
           icon: linkTypeIcon(type),
           iconColor: colors.onSecondaryContainer,
