@@ -301,12 +301,14 @@ class _SettingsSearchResultsState extends State<SettingsSearchResults> {
     return StreamBuilder<List<ExternalAccount>>(
       stream: externalAccounts,
       builder: (context, snapshot) {
+        // The results come at once, with those of the accounts.
+        if (!snapshot.hasData) return SizedBox.shrink();
         List<SettingsSearchResult> results = searchSettings(
           context,
           [
             if (widget.onMorePage) ...morePageTiles(),
             ...settingsSections(),
-            ...settingsTools(externalAccounts: snapshot.data ?? const []),
+            ...settingsTools(externalAccounts: snapshot.data!),
             ...settingsOfOtherPages(),
           ],
           widget.query,
@@ -315,7 +317,7 @@ class _SettingsSearchResultsState extends State<SettingsSearchResults> {
         );
         if (results.isEmpty) {
           // The texts that are still loading can hold a match.
-          if (!snapshot.hasData || english == null) return SizedBox.shrink();
+          if (english == null) return SizedBox.shrink();
           return NoResults(
             message: widget.onMorePage
                 ? "no-pages-or-settings-found".tr()
@@ -325,6 +327,8 @@ class _SettingsSearchResultsState extends State<SettingsSearchResults> {
         }
         return SettingsCard(
           margin: widget.margin,
+          // A single letter matches most of the settings.
+          isLong: true,
           children: [
             for (SettingsSearchResult result in results)
               SettingsSearchResultRow(

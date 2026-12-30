@@ -30,6 +30,7 @@ import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/themeStyleSettings.dart';
 import 'package:budget/widgets/transactionsListLayoutSheet.dart';
+import 'package:budget/widgets/util/longColumn.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
@@ -47,14 +48,40 @@ Color settingsCardColor(BuildContext context) {
 
 /// Groups settings rows on a rounded card, with a thin line between rows.
 class SettingsCard extends StatelessWidget {
-  const SettingsCard({required this.children, this.margin = 13, super.key});
+  const SettingsCard({
+    required this.children,
+    this.margin = 13,
+    this.isLong = false,
+    super.key,
+  });
   final List<Widget> children;
 
   /// The space at the left and the right of the card.
   final double margin;
 
+  /// Whether the card can hold many rows. It builds them as they come near the
+  /// screen then ([LongColumn]).
+  final bool isLong;
+
   @override
   Widget build(BuildContext context) {
+    List<Widget> rows = [
+      for (Widget row in children)
+        identical(row, children.last)
+            ? row
+            : Column(
+                key: row.key,
+                children: [
+                  row,
+                  Divider(
+                    height: 1,
+                    thickness: 1,
+                    color: Theme.of(context).colorScheme.secondary
+                        .withValues(alpha: 0.1),
+                  ),
+                ],
+              ),
+    ];
     return Padding(
       padding: EdgeInsetsDirectional.symmetric(
         horizontal: margin,
@@ -66,20 +93,7 @@ class SettingsCard extends StatelessWidget {
         ),
         child: Container(
           color: settingsCardColor(context),
-          child: Column(
-            children: [
-              for (int i = 0; i < children.length; i++) ...[
-                children[i],
-                if (i < children.length - 1)
-                  Divider(
-                    height: 1,
-                    thickness: 1,
-                    color: Theme.of(context).colorScheme.secondary
-                        .withValues(alpha: 0.1),
-                  ),
-              ],
-            ],
-          ),
+          child: isLong ? LongColumn(children: rows) : Column(children: rows),
         ),
       ),
     );

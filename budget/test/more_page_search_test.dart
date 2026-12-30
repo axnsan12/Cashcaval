@@ -219,6 +219,20 @@ void main() {
       }
     }
 
+    testWidgets('of one letter are many, and only those near the screen are built', (tester) async {
+      await openMore(tester);
+      await search(tester, "s");
+      SettingsCard card = tester.widget(find.byType(SettingsCard));
+      expect(card.children.length, greaterThan(100));
+      expect(resultRows.evaluate().length, inInclusiveRange(10, 40));
+      // The rows below come while the list scrolls.
+      for (int i = 0; i < 60 && find.byWidget(card.children.last).evaluate().isEmpty; i++) {
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -600));
+        await settle(tester);
+      }
+      expect(find.byWidget(card.children.last), findsOneWidget);
+    });
+
     testWidgets('have the settings that a tile also opens once', (tester) async {
       await openMore(tester, height: 2400);
       await search(tester, "accounts");

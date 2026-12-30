@@ -28,6 +28,12 @@ final RegExp _separators = RegExp(r"[^\p{L}\p{M}\p{N}]+", unicode: true);
 String settingsSearchText(String text) =>
     foldForSearch(text).replaceAll(_separators, " ").trim();
 
+// The settings' own texts as [settingsSearchText] returns them. Every letter of
+// a search compares all of them again.
+final Map<String, String> _knownTexts = {};
+
+String _knownText(String text) => _knownTexts[text] ??= settingsSearchText(text);
+
 /// Returns how well a setting matches [query], 0 being the best, or null when
 /// it doesn't match.
 ///
@@ -39,9 +45,9 @@ int? rankSetting(String query, SettingTexts texts) {
   String needle = settingsSearchText(query);
   if (needle.isEmpty) return null;
   List<String> needles = needle.split(" ");
-  List<String> titles = [for (String t in texts.titles) settingsSearchText(t)];
+  List<String> titles = [for (String t in texts.titles) _knownText(t)];
   String starts(List<String> parts) =>
-      [for (String part in parts) " " + settingsSearchText(part)].join();
+      [for (String part in parts) " " + _knownText(part)].join();
   String words = starts(texts.words);
   String descriptions = starts(texts.descriptions);
   String places = starts(texts.places);

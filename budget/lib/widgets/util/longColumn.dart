@@ -103,7 +103,10 @@ class _LongColumnState extends State<LongColumn> {
       if (!mounted || widget.children.isEmpty) return;
       double? below = endBelowScreen();
       if (below == null) return;
-      rowHeight = context.size!.height / min(built, widget.children.length);
+      // Not context.size: a page doesn't lay out its rows while it is scrolled
+      // past them, and the last size will do.
+      double height = (context.findRenderObject() as RenderBox).size.height;
+      rowHeight = height / min(built, widget.children.length);
       if (complete || below > screenHeight) return;
       setState(() => built += _step);
       extendAfterFrame();
