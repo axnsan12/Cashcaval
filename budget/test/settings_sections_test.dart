@@ -99,7 +99,7 @@ void main() {
       "edit-home-page",
       "navigation-bar",
       "Edit-data",
-      "long-term-loans",
+      "loans",
       "rename-rules-title",
       "item-rename-rules-title",
       "tags",

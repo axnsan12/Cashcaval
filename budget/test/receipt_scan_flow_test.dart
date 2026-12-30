@@ -451,9 +451,9 @@ void main() {
       expect(await stored(tester), isEmpty);
 
       await useItems(tester);
-      // The category that the user picked goes with the name, in place of an associated title.
+      // The category that the user picked goes with the name, and into an associated title of that name.
       expect(await stored(tester), {"MILK 1.5% 1L": ("Milk", null), "DISH SOAP LEMON": ("Dish soap", "food")});
-      expect(await titles(tester), isEmpty);
+      expect(await titles(tester), ["Dish soap"]);
     });
 
     testWidgets('has its name in the next scan, can take another one, and forgets it with the printed one',

@@ -100,7 +100,7 @@ const Set<String> pagesWithoutSettings = {
   "titles",
   "budgets",
   "goals",
-  "long-term-loans",
+  "loans",
   "gemini-receipt-scan",
   "gemini-statement-template",
   "gemini-scan-template",

@@ -111,10 +111,6 @@ String morePageEntryTitleKey(String key) {
       return "bill-splitter";
     case "morePageEditDeleteAndReorderData":
       return "edit-data";
-    case "morePageTags":
-      return "tags";
-    case "morePagePeople":
-      return "people";
   }
   return key;
 }
@@ -166,10 +162,6 @@ IconData morePageEntryIcon(String key) {
       return outlined ? Icons.summarize_outlined : Icons.summarize_rounded;
     case "morePageEditDeleteAndReorderData":
       return outlined ? Icons.edit_note_outlined : Icons.edit_note_rounded;
-    case "morePageTags":
-      return outlined ? Icons.label_outlined : Icons.label_rounded;
-    case "morePagePeople":
-      return outlined ? Icons.people_outlined : Icons.people_rounded;
   }
   return Icons.circle_outlined;
 }
@@ -211,10 +203,6 @@ Widget? morePageEntryPage(String key) {
       return ExternalAccountsPage();
     case "morePageBillSplitter":
       return BillSplitter();
-    case "morePageTags":
-      return EditTagsPage();
-    case "morePagePeople":
-      return EditPeoplePage();
   }
   return null;
 }
@@ -247,17 +235,21 @@ List<({String label, IconData icon, Widget page})> otherDataEditors() {
       icon: outlined ? Icons.receipt_long_outlined : Icons.receipt_long_rounded,
       page: ItemRenameRulesPage(),
     ),
-    for (String key in const ["morePageTags", "morePagePeople"])
-      (
-        label: morePageEntryLabel(key),
-        icon: morePageEntryIcon(key),
-        page: morePageEntryPage(key)!,
-      ),
+    (
+      label: "tags".tr(),
+      icon: outlined ? Icons.label_outlined : Icons.label_rounded,
+      page: EditTagsPage(),
+    ),
+    (
+      label: "people".tr(),
+      icon: outlined ? Icons.people_outlined : Icons.people_rounded,
+      page: EditPeoplePage(),
+    ),
   ];
 }
 
 /// Shows the data editors as a grid of tiles: accounts, categories, titles,
-/// budgets, goals and long-term loans, three per row, then merchant names,
+/// budgets, goals and loans, three per row, then merchant names,
 /// receipt items, tags and people, two per row for their longer names.
 class EditDataGrid extends StatelessWidget {
   const EditDataGrid({super.key});
@@ -286,8 +278,7 @@ class EditDataGrid extends StatelessWidget {
         Row(children: [
           navBarTile("budgetDetails", EditBudgetPage()),
           navBarTile("goals", EditObjectivesPage(objectiveType: ObjectiveType.goal)),
-          tile("long-term-loans".tr(), navBarIconsData["loans"]!.iconData,
-              EditObjectivesPage(objectiveType: ObjectiveType.loan)),
+          navBarTile("loans", EditObjectivesPage(objectiveType: ObjectiveType.loan)),
         ]),
         for (int i = 0; i < others.length; i += 2)
           Row(children: [

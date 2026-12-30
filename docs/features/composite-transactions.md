@@ -698,8 +698,8 @@ the last-used category, which the review marks as a guess. With Category Suggest
 model is asked about the lines that are a guess or were hard to read ([ai-categories.md](ai-categories.md),
 CS-11). When the user corrects a line's category in
 review, Cashcaval adds an associated title for that line text (`addAssociatedTitles`), so the next scan gets
-it right without sending names. For a line with a name of the user's own, the category goes into its item rename rule
-instead. A correction survives "Keep Discounts as Separate Lines"; other edits
+it right without sending names. For a line with a name of the user's own, the associated title is that name, and
+the category goes into its item rename rule too. A correction survives "Keep Discounts as Separate Lines"; other edits
 to a line are read again from the scan when that setting changes.
 
 Dates: Gemini doesn't know the current date, so every scan request says which day it is, with the

@@ -87,7 +87,8 @@ class ReceiptReviewResult {
   final bool attachPhotos;
   // Whether the attached photos are compressed by the compression settings.
   final bool compressPhotos;
-  // The categories the user corrected, by the line text as printed. Each becomes an associated title.
+  // The categories the user corrected, by the line text as printed, or by the user's own name of a line that has one.
+  // Each becomes an associated title.
   final Map<String, ReceiptCategoryChoice> learned;
   // The item rename rules for the lines that the user renamed, by itemRuleKey of the printed text. Null for a line that
   // has its printed name again, whose rule goes.
@@ -543,7 +544,7 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
       if (rule == null || line.kind == ReceiptLineKind.discount) {
         learned[printed] = corrected;
       } else {
-        // The category goes with the name, so the printed text needs no associated title.
+        learned[rule.name] = corrected;
         itemRules[key] = ItemRenameRule(
           printed: rule.printed,
           name: rule.name,

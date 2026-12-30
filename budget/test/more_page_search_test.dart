@@ -149,7 +149,7 @@ void main() {
       await search(tester, "tags");
       expect(tiles, findsNothing);
       expect(find.byType(SettingsRootCards), findsNothing);
-      expect(results(tester).first, ("Tags", ""));
+      expect(results(tester).first, ("Tags", "General"));
       // The settings are on this page.
       await search(tester, "settings & customization");
       expect(titles(tester), isNot(contains("Settings & Customization")));
@@ -229,6 +229,11 @@ void main() {
       expect(results(tester).first, ("Feedback", ""));
       await search(tester, "faq");
       expect(results(tester), [("FAQ", "")]);
+      // They have no tile, only a place in Edit Data.
+      for (String label in ["Tags", "People", "Merchant Names", "Receipt Items"]) {
+        await search(tester, label);
+        expect(results(tester).where((result) => result.$1 == label), [(label, "General")]);
+      }
       // Another page than the tile's: the editor of the goals.
       await search(tester, "goals");
       expect(results(tester).take(2), [("Goals", ""), ("Goals", "General")]);

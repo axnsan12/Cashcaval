@@ -19,11 +19,18 @@ void main() {
     expect(fixed.contains("x"), isFalse);
   });
 
+  test('Tags and People leave a stored order, because Edit Data has them', () {
+    List<String> fixed = fixMorePageOrder(
+        ["morePagePeople", "morePageGoals", "morePageTags", "morePageSettings"],
+        defaultMorePageOrder);
+    expect(fixed, isNot(contains("morePageTags")));
+    expect(fixed, isNot(contains("morePagePeople")));
+    expect(fixed.indexOf("morePageGoals") < fixed.indexOf("morePageSettings"), isTrue);
+  });
+
   test('a Cashew order gets Cashcaval entries after their predecessors', () {
     List<String> cashew = defaultMorePageOrder
-        .where((k) => k != "morePageNotifications" &&
-            k != "morePageTags" &&
-            k != "morePagePeople")
+        .where((k) => k != "morePageNotifications")
         .toList();
     List<String> fixed = fixMorePageOrder(cashew, defaultMorePageOrder);
     expect(fixed, defaultMorePageOrder);
@@ -46,14 +53,14 @@ void main() {
         "morePageFeedback",
         "morePageFAQ",
         "morePageEditDeleteAndReorderData",
-        "morePageTags",
+        "morePageGoals",
       ]),
       [
         ["morePageSettings"],
         ["morePageAboutApp", "morePageFeedback"],
         ["morePageFAQ"],
         ["morePageEditDeleteAndReorderData"],
-        ["morePageTags"],
+        ["morePageGoals"],
       ],
     );
   });
@@ -128,7 +135,6 @@ void main() {
           if (isMorePageEntryShown(migrated, key)) key,
       ];
       expect(shown, contains("morePageExternalAccounts"));
-      expect(shown, contains("morePagePeople"));
       expect(shown, isNot(contains("morePageBillSplitter")));
     });
 
@@ -258,10 +264,16 @@ void main() {
     test('in an order that misses the entries of later versions', () async {
       Map<String, dynamic> stored = layout740(await getDefaultPreferences());
       stored["morePageOrder"] = [...defaultMorePageOrder]
-        ..remove("morePagePeople");
-      stored.remove("morePagePeople");
+        ..remove("morePageExternalAccounts");
+      stored.remove("morePageExternalAccounts");
       expect(withMorePageActivityLogDefault(stored)["morePageActivityLog"],
           isFalse);
+    });
+
+    test('in an order that still has the tiles of Tags and People', () async {
+      Map<String, dynamic> stored = layout740(await getDefaultPreferences());
+      stored["morePageOrder"] = [...defaultMorePageOrder, "morePageTags", "morePagePeople"];
+      expect(withMorePageActivityLogDefault(stored)["morePageActivityLog"], isFalse);
     });
 
     test('but stays in a customized layout', () async {

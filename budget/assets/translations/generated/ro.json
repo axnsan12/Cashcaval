@@ -4114,7 +4114,7 @@
   "changelog-item-rules": "Numele tale pentru articolele de pe bonuri",
   "changelog-item-rules-description": "Redenumește o linie de pe un bon scanat, iar scanările următoare îi arată numele tău. Le găsești în Editează datele › Articole de pe bonuri.",
   "changelog-edit-data": "Mai multe în Editează datele",
-  "changelog-edit-data-description": "Numele de comercianți, articolele de pe bonuri, etichetele și persoanele sunt acum în Editează datele. Numele de comercianți erau Reguli de redenumire a comercianților în setări.",
+  "changelog-edit-data-description": "Numele de comercianți, articolele de pe bonuri, etichetele și persoanele sunt acum în Editează datele. Numele de comercianți erau Reguli de redenumire a comercianților în setări, iar etichetele și persoanele aveau butoane proprii în pagina Mai multe acțiuni.",
   "external-chip-linked-to": "Legată de {}",
   "external-chip-open-title": "Deschide tranzacția de la bancă",
   "external-chosen-pays": "Salvarea marchează tranzacția ca plătită",

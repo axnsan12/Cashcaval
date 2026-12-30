@@ -374,7 +374,6 @@ const Map<String, String> _tileWords = {
   "morePageLoans": "search-words-loans",
   "morePageAccountDetails": "search-words-accounts",
   "morePageTransactionSearch": "search-words-transaction-search",
-  "morePageTags": "search-words-tags",
 };
 
 /// Returns the More page's tiles that are not settings, in their default order.
@@ -536,7 +535,7 @@ List<SettingsEntry> _general() => [
         page: () => EditObjectivesPage(objectiveType: ObjectiveType.goal),
       ),
       SettingsPageEntry(
-        "long-term-loans",
+        "loans",
         page: () => EditObjectivesPage(objectiveType: ObjectiveType.loan),
       ),
       SettingsPageEntry(
@@ -551,8 +550,12 @@ List<SettingsEntry> _general() => [
         words: "search-words-item-rename-rules",
         page: () => ItemRenameRulesPage(),
       ),
-      SettingsPageEntry("tags", page: () => EditTagsPage(), isMorePageTile: true),
-      SettingsPageEntry("people", page: () => EditPeoplePage(), isMorePageTile: true),
+      SettingsPageEntry(
+        "tags",
+        words: "search-words-tags",
+        page: () => EditTagsPage(),
+      ),
+      SettingsPageEntry("people", page: () => EditPeoplePage()),
     ];
 
 List<SettingsEntry> _homePage() => [

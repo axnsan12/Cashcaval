@@ -4114,7 +4114,7 @@
   "changelog-item-rules": "Your Names for Receipt Items",
   "changelog-item-rules-description": "Rename a line of a scanned receipt, and later scans show your name for it. Edit Data › Receipt Items lists these names.",
   "changelog-edit-data": "More in Edit Data",
-  "changelog-edit-data-description": "Merchant names, receipt items, tags and people are now in Edit Data. The merchant names were Merchant Rename Rules in the settings.",
+  "changelog-edit-data-description": "Merchant names, receipt items, tags and people are now in Edit Data. The merchant names were Merchant Rename Rules in the settings, and tags and people had tiles on the More page.",
   "external-chip-linked-to": "Linked to {}",
   "external-chip-open-title": "Open Bank Transaction",
   "external-chosen-pays": "Saving marks the transaction paid",

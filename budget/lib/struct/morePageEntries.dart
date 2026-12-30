@@ -1,5 +1,5 @@
 /// The keys of the More page's entries, in Cashew's default order, with
-/// Cashcaval's own entries (notifications, tags, external accounts) added. Each key except
+/// Cashcaval's own entries (notifications, external accounts) added. Each key except
 /// `morePageSettings` is also the setting that shows or hides the entry.
 const List<String> defaultMorePageOrder = [
   "morePageSettings",
@@ -22,8 +22,6 @@ const List<String> defaultMorePageOrder = [
   "morePageExternalAccounts",
   "morePageBillSplitter",
   "morePageEditDeleteAndReorderData",
-  "morePageTags",
-  "morePagePeople",
 ];
 
 /// The default order of version 7.0.1, the last one without the External

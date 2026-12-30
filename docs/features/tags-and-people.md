@@ -270,7 +270,7 @@ People behave as tags do, with `@`:
 - **Row** under the tags row (§4.1) with `BrowsableChips<Person>`; its list is TP-19.
 - **Notes**: `@dan` names a person the same way. A person's first character must be a letter when it is typed in a note,
   so `@5pm` makes nobody.
-- **People page** (a `morePagePeople` tile next to Tags on the More page and in Edit Data, TP-20): the tags page of §4.5 for people. TP-21
+- **People page** (a tile next to Tags in Edit Data, TP-20): the tags page of §4.5 for people. TP-21
   is its empty state. Its editor (TP-22) has the name, colour and icon or emoji, like a tag's. People have no extra fields
   yet (§8 explains where they would go).
 - **In the app**: entries show people as chips after the tags, with their icon or an `@` (TP-23, in the list layout that
@@ -1084,7 +1084,7 @@ the notes, and nowhere else. Nothing here uses a network service or AI.
    no new log type is needed and a newer remote row replaces them as one unit.
 7. **Tags row order [TP5].** **Decision:** selected first, then the most recently used, then the rest; the
    other lists keep their order and scroll to the selection.
-8. **Hiding People [TP3].** **Decision** (not built)**:** a setting, on by default, in More › People. Off
+8. **Hiding People [TP3].** **Decision** (not built)**:** a setting, on by default, in Edit Data › People. Off
    hides the row, the page's tile and the `@` parsing, and keeps the data.
 9. **Undoing the pass [TP6].** **Decision:** no undo. The safety snapshot is the way back.
 10. **Duplicate names [TP2].** **Decision:** there are none. Every path finds the existing tag or merges (§6.2). Of two

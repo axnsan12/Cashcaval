@@ -680,9 +680,9 @@ anything. A line that the scan read a little differently keeps its printed name,
 wrong name: a pattern learned from one item easily matches a part of a word in another.
 
 A rule holds for every shop, also for a text as general as "DEPT 1". It can carry a category: the one that the user
-picked for the line, in the review or on RR-14. The review then learns no associated title for the printed name (§3).
-When a rule without a category names a line, the associated titles choose, first by the printed name, then by the
-user's name.
+picked for the line, in the review or on RR-14. The review also learns an associated title with that category (§3),
+for the user's name instead of the printed one, so the name brings its category wherever a title does. When a rule
+without a category names a line, the associated titles choose, first by the printed name, then by the user's name.
 
 A discount takes only the name from its rule, since shops print the same text for discounts on any item. Its category
 stays the one of the lines it belongs to, and one that the user picks for it in the review becomes an associated
