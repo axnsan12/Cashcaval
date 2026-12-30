@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/addTransactionPrompts.dart';
 import 'package:budget/struct/ai/aiClient.dart';
+import 'package:budget/struct/ai/aiErrorLog.dart';
 import 'package:budget/struct/ai/aiProvider.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/ai/aiSettings.dart';
@@ -336,15 +337,27 @@ void main() {
       expect((await suggested(const CategoryAsk(title: "New tyres"))).suggestion, isNotNull);
     });
 
-    test('a refused key pauses until the AI settings open', () async {
+    test('the list of errors in the AI settings has it', () async {
+      aiErrorLog = AiErrorLog(storage: MemorySuggestionStorage());
+      gemini
+        ..failsWith = 503
+        ..failure = "overloaded";
+      await suggested(const CategoryAsk(title: "New tyres"));
+      LoggedAiError logged = (await aiErrorLog.all()).single;
+      expect((logged.purpose, logged.kind, logged.statusCode, logged.tries),
+          (AiPurpose.categorySuggestion, AiErrorKind.unavailable, 503, 1));
+      expect(logged.detail, "overloaded");
+    });
+
+    test('a refused key pauses until the user ends the pause', () async {
       gemini
         ..failsWith = 403
         ..failure = "no";
       await suggested(const CategoryAsk(title: "New tyres"));
       await suggested(const CategoryAsk(title: "Winter tyres"));
       expect(gemini.asked, hasLength(1));
-      expect(categoryRequestLimits.pauseOf(defaultDecisionModel), CategoryPause.key);
-      await categoryRequestLimits.tryAgain();
+      expect(categoryRequestLimits.pauseOf(defaultDecisionModel), (reason: CategoryPause.key, until: null));
+      await categoryRequestLimits.resume(defaultDecisionModel);
       gemini.failsWith = null;
       expect((await suggested(const CategoryAsk(title: "New tyres"))).suggestion, isNotNull);
     });
@@ -408,7 +421,7 @@ void main() {
       }
       now = now.add(const Duration(minutes: 2));
       expect(limits.mayAsk(defaultDecisionModel), isFalse);
-      expect(limits.pauseOf(defaultDecisionModel), CategoryPause.day);
+      expect(limits.pauseOf(defaultDecisionModel)?.reason, CategoryPause.day);
       // California's midnight is 8 hours after the one of UTC.
       now = DateTime.utc(2026, 12, 30, 7, 59);
       expect(limits.mayAsk(defaultDecisionModel), isFalse);
@@ -433,7 +446,7 @@ void main() {
     test('the limits of the provider, and three errors in a row', () async {
       await limits.failed(defaultDecisionModel, const AiException(AiErrorKind.minuteLimit));
       expect(limits.mayAsk(defaultDecisionModel), isFalse);
-      expect(limits.pauseOf(defaultDecisionModel), isNull);
+      expect(limits.pauseOf(defaultDecisionModel)?.reason, CategoryPause.minute);
       now = now.add(const Duration(minutes: 1));
       expect(limits.mayAsk(defaultDecisionModel), isTrue);
 
@@ -446,14 +459,60 @@ void main() {
       expect(limits.mayAsk(defaultDecisionModel), isTrue);
       await limits.failed(defaultDecisionModel, slow);
       expect(limits.mayAsk(defaultDecisionModel), isFalse);
+      expect(limits.pauseOf(defaultDecisionModel)?.reason, CategoryPause.errors);
       now = now.add(const Duration(minutes: 10));
       expect(limits.mayAsk(defaultDecisionModel), isTrue);
 
       await limits.failed(defaultDecisionModel, const AiException(AiErrorKind.quota));
-      await limits.tryAgain();
-      expect(limits.pauseOf(defaultDecisionModel), CategoryPause.day, reason: "opening the settings brings no requests");
+      ActiveCategoryPause? pause = limits.pauseOf(defaultDecisionModel);
+      expect((pause?.reason, pause?.until?.toUtc()), (CategoryPause.day, DateTime.utc(2026, 12, 30, 8)));
       now = DateTime.utc(2026, 12, 30, 8);
       expect(limits.pauseOf(defaultDecisionModel), isNull);
+    });
+
+    test('the user can end every pause', () async {
+      for (AiErrorKind kind in [
+        AiErrorKind.quota,
+        AiErrorKind.keyRejected,
+        AiErrorKind.billing,
+        AiErrorKind.modelNotFound,
+        AiErrorKind.trainingNotAllowed,
+        AiErrorKind.minuteLimit,
+        AiErrorKind.unavailable,
+      ]) {
+        await limits.failed(defaultDecisionModel, AiException(kind));
+        expect(limits.mayAsk(defaultDecisionModel), isFalse, reason: kind.name);
+        await limits.resume(defaultDecisionModel);
+        expect(limits.mayAsk(defaultDecisionModel), isTrue, reason: kind.name);
+      }
+      // The app's own limit per day counts from zero again.
+      for (int i = 0; i < categoryRequestsPerDay; i++) {
+        await limits.asked(defaultDecisionModel);
+      }
+      now = now.add(const Duration(minutes: 1));
+      expect(limits.pauseOf(defaultDecisionModel)?.reason, CategoryPause.day);
+      await limits.resume(defaultDecisionModel);
+      expect(limits.mayAsk(defaultDecisionModel), isTrue);
+    });
+
+    test('another key, another model and allowed training end the pause that waited for them', () async {
+      categoryRequestLimits = limits;
+      await limits.failed(defaultDecisionModel, const AiException(AiErrorKind.keyRejected));
+      await saveAiKey(AiProvider.gemini, "fake-key");
+      expect(limits.mayAsk(defaultDecisionModel), isFalse, reason: "it is the same key");
+      await saveAiKey(AiProvider.gemini, "another-key");
+      expect(limits.mayAsk(defaultDecisionModel), isTrue);
+
+      await limits.failed(defaultDecisionModel, const AiException(AiErrorKind.modelNotFound));
+      await setModelOf(AiModelKind.decision, defaultDecisionModel);
+      expect(limits.mayAsk(defaultDecisionModel), isFalse);
+      await setModelOf(AiModelKind.decision, "gemini-decision-1");
+      expect(limits.mayAsk("gemini-decision-1"), isTrue);
+
+      await limits.failed("gemini-decision-1", const AiException(AiErrorKind.trainingNotAllowed));
+      await setOpenRouterTrainingAllowed(true);
+      expect(limits.mayAsk("gemini-decision-1"), isTrue);
+      await setOpenRouterTrainingAllowed(false);
     });
 
     group('a busy model', () {
@@ -471,8 +530,10 @@ void main() {
 
       test('pauses at the first refusal, and longer after each one', () async {
         expect([for (int i = 0; i < 5; i++) await refused()], [2, 10, 30, 30, 30]);
-        expect(limits.pauseOf(defaultDecisionModel), isNull, reason: "the settings only name what lasts");
+        await limits.failed(defaultDecisionModel, overloaded);
+        expect(limits.pauseOf(defaultDecisionModel)?.reason, CategoryPause.busy);
         await limits.answered(defaultDecisionModel);
+        expect(limits.pauseOf(defaultDecisionModel), isNull);
         expect(await refused(), 2, reason: "an answer ends the spell");
       });
 
@@ -506,11 +567,12 @@ void main() {
         expect([await refused(), await refused()], [2, 10]);
       });
 
-      test('may be asked again after a visit to the AI settings, and then pauses longer', () async {
+      test('starts over with the shortest pause once the user ended one', () async {
+        expect([await refused(), await refused()], [2, 10]);
         await limits.failed(defaultDecisionModel, overloaded);
-        await limits.tryAgain();
+        await limits.resume(defaultDecisionModel);
         expect(limits.mayAsk(defaultDecisionModel), isTrue);
-        expect(await refused(), 10);
+        expect(await refused(), 2);
       });
     });
 

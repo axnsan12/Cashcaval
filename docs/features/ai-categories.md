@@ -42,7 +42,7 @@ Without the feature, everything stays as it is. It has no part in what Cashcaval
 
 **CS-01 AI settings.** Features has a fifth switch, "Category Suggestions", with "Asks by itself about transactions,
 receipts and rename rules". Below it, "Sent Requests" opens CS-09. Without a key, the switch is greyed out like the
-others.
+others. While the suggestions pause, a card under the switch says until when and why, with Resume (§5.9).
 
 **CS-02 Turning it on.** The switch opens this sheet, and stays off until the user taps Agree and Turn On. The sheet
 says when requests go out, to whom, what is in them and what never is. "See an example" opens Prompt Preview with a
@@ -300,22 +300,28 @@ days, past 200, with Clear List, and when the data of the app is deleted.
 
 ### 5.9 Errors and limits
 
-Nothing is shown while adding a transaction, whatever goes wrong. What lasts is shown under the switch on CS-01.
+Nothing is shown while adding a transaction, whatever goes wrong. The AI settings list every error (ai-providers AP-16),
+and a card under the switch on CS-01 shows a pause.
 
-| What happened | What Cashcaval does |
-|---|---|
-| Offline | Nothing. No request arrived, so none was used up, and the next title is asked about again |
-| HTTP 5xx, a busy model | Pauses for 2 minutes. When the next request is refused too, for 10, and then for 30 each time |
-| No answer in 5 s, an answer it can't read | Nothing. The next title is asked about again |
-| The limit per minute | Pauses for a minute |
-| The limit per day | Pauses until the next day, and says "Paused until tomorrow: today's requests are used up" |
-| A refused key, no credit, a model that is gone or that needs training allowed | Pauses until the user opens the AI settings, and says why |
-| Three errors in a row, such as no answer in 5 s | Pauses for 10 minutes |
+| What happened | What Cashcaval does | The card |
+|---|---|---|
+| Offline | Nothing. No request arrived, so none was used up, and the next title is asked about again | — |
+| HTTP 5xx, a busy model | Pauses for 2 minutes. When the next request is refused too, for 10, and then for 30 each time | "Paused until 14:35", "Gemini is busy or down." |
+| No answer in 5 s, an answer it can't read | Nothing. The next title is asked about again | — |
+| Three of these in a row | Pauses for 10 minutes | "Three errors in a row." |
+| The limit per minute | Pauses for a minute | "Gemini's limit per minute is used up." |
+| The limit per day, the provider's or the one below | Pauses until the next day | "Paused until tomorrow 10:00", "Today's requests are used up." |
+| A refused key, no credit, a model that is gone or that needs training allowed | Pauses until the user changes that or taps Resume | "Paused", "Gemini refused your key." |
+
+- **Resume ends any pause.** The next title is asked about at once. The refusals before it no longer count, so another one
+  pauses for 2 minutes. After a used-up day, the requests count from zero.
+- **Another key, another decision model, or training allowed** ends the pause that waited for it. Opening the AI settings
+  ends none, so that the card shows what goes on.
+- **A pause holds after a restart of the app,** until its time is over.
 
 **A busy model gets few titles**, because Gemini counts every refused request against the quota (ai-providers §5.3), and
-Cashcaval's own limit per day below counts it too. The pause holds after a restart of the app. The next
-refusal pauses for 2 minutes again after an answer, or when it comes more than an hour after the last pause. Opening the
-AI settings ends a pause, and the next one is still longer. A longer `Retry-After` wins.
+Cashcaval's own limit per day below counts it too. The next refusal pauses for 2 minutes again after an answer, after
+Resume, or when it comes more than an hour after the last pause. A longer `Retry-After` wins.
 
 | Refused at | Pauses until |
 |---|---|

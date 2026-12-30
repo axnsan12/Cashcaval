@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/ai/aiClient.dart';
+import 'package:budget/struct/ai/aiErrorLog.dart';
 import 'package:budget/struct/ai/aiProvider.dart';
 import 'package:budget/struct/ai/aiProviders.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
@@ -151,7 +152,7 @@ const int maxTitlesTogether = 50;
 List<Future<CategorySuggestion?>> _suggest(List<CategoryAsk> asks, AiCancellation cancellation) {
   List<Completer<CategorySuggestion?>> found = [for (CategoryAsk _ in asks) Completer()];
   _find(asks, found, cancellation).catchError((Object e) {
-    // No suggestion is no error for the user. What lasts shows in the AI settings (categoryRequestLimits).
+    // Nothing is shown here. The AI settings list the error and show a pause.
     if (e is! AiException && e is! AiCancelledException) debugPrint("No category suggestion: $e");
   }).whenComplete(() {
     for (Completer<CategorySuggestion?> open in found) {
@@ -251,6 +252,7 @@ Future<SentCategoryRequest?> _send(CategoryQuestions questions, AiCancellation c
     return sent;
   } on AiCancelledException {
     if (late) {
+      unawaited(aiErrorLog.addTooSlow(request));
       await categoryRequestLimits.failed(
           request.model, AiException(AiErrorKind.tooSlow, provider: aiProviderOf(request.model)));
     }
@@ -259,6 +261,7 @@ Future<SentCategoryRequest?> _send(CategoryQuestions questions, AiCancellation c
     if (e.kind == AiErrorKind.rejected && request.questions!.first.options != null && testedAiModel(request.model) == null) {
       await rememberNoChoices(request.model);
     } else {
+      unawaited(aiErrorLog.add(request, e));
       await categoryRequestLimits.failed(request.model, e);
     }
     return null;

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:budget/struct/ai/aiErrorLog.dart' show aiErrorsFileName;
 import 'package:budget/struct/ai/categoryRequestStore.dart' show categoryRequestsFileName;
 import 'package:budget/struct/external/notificationFailures.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +15,7 @@ const List<(String, String)> _private = [
   ("file", "diagnostics/"),
   ("file", "externalGeminiSuggestions.json"),
   ("file", categoryRequestsFileName),
+  ("file", aiErrorsFileName),
   ("file", NotificationFailuresFile.fileName),
   ("sharedpref", "CashcavalNotificationQueue.xml"),
 ];

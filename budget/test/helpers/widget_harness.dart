@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:budget/struct/databaseGlobal.dart' show clientID;
 import 'package:budget/colors.dart';
+import 'package:budget/struct/ai/aiErrorLog.dart';
 import 'package:budget/struct/ai/aiSettings.dart' show AiFeature, aiFeaturesSetting;
 import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/struct/external/aiSuggestionStore.dart';
@@ -31,6 +32,7 @@ Future<void> loadTestSettings([
   if (aiSuggestionStore.storage is! MemorySuggestionStorage) {
     aiSuggestionStore = AiSuggestionStore(storage: MemorySuggestionStorage());
   }
+  aiErrorLog = AiErrorLog(storage: MemorySuggestionStorage());
   // The app sets this device's ID when settings load.
   clientID = "test-device";
 }

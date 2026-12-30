@@ -60,7 +60,8 @@ its key is saved, so a user who changes nothing sees the same models as before.
 for OpenRouter, with the masked key or "Not set", one for each server the user added, with its address, and
 "Add Ollama or vLLM Server". All of them can be linked at once. **Models** has the rows Text Model, Decision
 Model and Prompts. Each of the two models can come from any linked provider, whatever the other one is.
-Between them, **Features** has a switch for each thing that AI does (§5.8). Receipt Scan and Consent follow as today.
+Between them, **Features** has a switch for each thing that AI does (§5.8), and below the switches the rows Sent Requests
+and Errors (AP-16). Receipt Scan and Consent follow as today.
 
 **AP-02 OpenRouter page.** Opened from its row on AP-01. Gemini's row opens the same page for Gemini,
 without the switch.
@@ -121,6 +122,10 @@ stays on the sheet. A line below says that the server must accept connections fr
 the pages of Ollama and vLLM on it.
 
 **AP-15 Ask AI sheet with a server.** As AP-06, with the server's address in the privacy line.
+
+**AP-16 Errors.** The requests of all AI features that failed on this device, newest first, by day: what went wrong in a
+word or two, the use, the HTTP status, the number of tries, the model, and the provider's own message. The menu has Clear
+List. Its row on AP-01 names the last error, such as "Gemini · Busy · Today 14:05", or says "None". There is no mockup.
 
 The wording changes with these screens. Titles, buttons and messages say "AI" where any provider can answer,
 and name the provider where only one can: "OpenRouter didn't answer."
@@ -358,6 +363,13 @@ Gemini's 429 names the limits in its `QuotaFailure` details, such as
 `GenerateRequestsPerDayPerProjectPerModel-FreeTier`, or the period in its message. An error for a used-up day says when
 the next one starts: at midnight in California for Gemini, taken as 08:00 UTC all year, and at midnight UTC for
 OpenRouter.
+
+**The list of errors** (AP-16) has every request that ended with an error, from all features. Some fail without a word
+where they were made: a category suggestion, the decision model in front of a conversation, for which the text model steps
+in, and the second look at a receipt. A request that is answered after some tries isn't in it, and neither is one that the
+user cancelled or that needed a key first. The list keeps the last 100 errors for 30 days, in the app-private file
+`aiErrors.json`, or in the browser's local storage. It holds the provider's message, up to 300 characters, but not the
+request or its answer. Sync, backups, exports and Android's own backup leave it out.
 
 ### 5.6 Tested models
 
@@ -600,7 +612,7 @@ Tests that each part needs:
 
 | Part | Files | Tests |
 |---|---|---|
-| Clients, errors, retries, schema | `struct/ai/aiClient.dart`, `aiProvider.dart`, `aiProviders.dart`, `aiRetry.dart`, `geminiClient.dart`, `openRouterClient.dart`, `jsonSchema.dart` | `test/gemini_client_test.dart`, `test/openrouter_client_test.dart`, `test/ai_retry_test.dart` |
+| Clients, errors, retries, schema | `struct/ai/aiClient.dart`, `aiProvider.dart`, `aiProviders.dart`, `aiRetry.dart`, `aiErrorLog.dart`, `geminiClient.dart`, `openRouterClient.dart`, `jsonSchema.dart` | `test/gemini_client_test.dart`, `test/openrouter_client_test.dart`, `test/ai_retry_test.dart`, `test/ai_error_log_test.dart` |
 | Which model answers, keys, consent, training | `struct/ai/aiSettings.dart`, `aiTestedModels.dart`, `aiModels.dart`, `openRouterModels.dart` | `test/ai_providers_test.dart`, `test/ai_ui_test.dart` |
 | AP-01, AP-03, AP-04, AP-09, AP-10 | `pages/aiSettingsPage.dart` | `test/ai_providers_test.dart`, `test/ai_ui_test.dart` |
 | AP-02, AP-12 | `pages/aiProviderPage.dart` | `test/ai_providers_test.dart` |

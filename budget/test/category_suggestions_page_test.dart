@@ -6,8 +6,10 @@ import 'package:budget/pages/aiSettingsPage.dart';
 import 'package:budget/pages/categoryRequestsPage.dart';
 import 'package:budget/pages/promptPreviewPage.dart';
 import 'package:budget/struct/addTransactionPrompts.dart';
+import 'package:budget/struct/ai/aiClient.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/ai/aiSettings.dart';
+import 'package:budget/struct/ai/categoryRequestLimits.dart';
 import 'package:budget/struct/ai/categoryRequestStore.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/categorySuggestion.dart';
@@ -455,6 +457,52 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    for (double scale in [1.0, 1.5]) {
+      testWidgets('a pause says until when and why, and ends with Resume, at text scale $scale', (tester) async {
+        await tester.runAsync(loadAppFonts);
+        await open(tester);
+        DateTime now = DateTime.now();
+        categoryRequestLimits = CategoryRequestLimits(now: () => now);
+        await categoryRequestLimits.failed(
+            defaultDecisionModel, const AiException(AiErrorKind.unavailable, statusCode: 503));
+        await pumpAndPush(tester, const AiSettingsPage(), textScale: scale, size: const Size(360, 2600));
+        Finder card = find.byKey(const ValueKey("category-pause"));
+        expect(card, findsOneWidget);
+        expect(find.textContaining("Paused until "), findsOneWidget);
+        expect(find.text("Gemini is busy or down."), findsOneWidget);
+        expect(tester.getRect(card).right, lessThanOrEqualTo(360));
+        expect(tester.takeException(), isNull);
+        expect(categoryRequestLimits.mayAsk(defaultDecisionModel), isFalse, reason: "opening the page ends no pause");
+
+        await tester.tap(find.text("Resume"));
+        await settleLong(tester);
+        expect(card, findsNothing);
+        expect(categoryRequestLimits.mayAsk(defaultDecisionModel), isTrue);
+      });
+    }
+
+    testWidgets('the card goes when the pause is over', (tester) async {
+      await open(tester);
+      DateTime now = DateTime.now();
+      categoryRequestLimits = CategoryRequestLimits(now: () => now);
+      await categoryRequestLimits.failed(defaultDecisionModel, const AiException(AiErrorKind.unavailable));
+      await pumpAndPush(tester, const AiSettingsPage(), size: const Size(360, 2600));
+      Finder card = find.byKey(const ValueKey("category-pause"));
+      expect(card, findsOneWidget);
+      now = now.add(const Duration(minutes: 3));
+      await tester.pump(const Duration(minutes: 3));
+      await settleLong(tester);
+      expect(card, findsNothing);
+    });
+
+    testWidgets('the pause for a refused key has no end', (tester) async {
+      await open(tester);
+      await categoryRequestLimits.failed(defaultDecisionModel, const AiException(AiErrorKind.keyRejected));
+      await pumpAndPush(tester, const AiSettingsPage(), size: const Size(360, 2600));
+      expect(find.text("Paused"), findsOneWidget);
+      expect(find.text("Gemini refused your key."), findsOneWidget);
+    });
 
     testWidgets('the example shows a whole request and sends nothing', (tester) async {
       MatchingFixture f = await open(tester, on: false);

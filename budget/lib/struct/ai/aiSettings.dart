@@ -3,6 +3,7 @@ import 'package:budget/struct/addTransactionPrompts.dart';
 import 'package:budget/struct/ai/aiProvider.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/ai/aiTestedModels.dart';
+import 'package:budget/struct/ai/categoryRequestLimits.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -152,21 +153,36 @@ String decisionModelBeside(String model, {String? picked}) {
 // Names a model with its provider, as the settings and the sheet show it.
 String aiModelLabel(String model) => aiProviderOf(model).label + " · " + aiModelId(model);
 
+// Returns who answers for `model`, as a sentence about a busy one names it: Gemini, or OpenRouter's model.
+String aiAnswererName(String model) => aiProviderOf(model) == AiProvider.gemini
+    ? AiProvider.gemini.label
+    : testedAiModel(model)?.name ?? aiModelId(model);
+
 // Whether the user lets the companies behind OpenRouter's models train on what is sent. Off by default.
 bool openRouterTrainingAllowed([Map<String, dynamic>? settings]) =>
     (settings ?? appStateSettings)[openRouterAllowTrainingSetting] == true;
 
-Future<void> setOpenRouterTrainingAllowed(bool allowed) =>
-    updateSettings(openRouterAllowTrainingSetting, allowed, updateGlobalState: false);
+Future<void> setOpenRouterTrainingAllowed(bool allowed) async {
+  await updateSettings(openRouterAllowTrainingSetting, allowed, updateGlobalState: false);
+  String model = currentModelOf(AiModelKind.decision);
+  if (allowed && categoryRequestLimits.pauseOf(model)?.reason == CategoryPause.training) {
+    await categoryRequestLimits.resume(model);
+  }
+}
 
 // Whether `model` can't answer because its provider may train on what is sent and the user doesn't allow
 // that. Only the tested models are known to need it; OpenRouter refuses the others itself.
 bool aiModelNeedsTraining(String model) =>
     testedAiModel(model)?.needsTraining == true && !openRouterTrainingAllowed();
 
-Future<void> setModelOf(AiModelKind kind, String model) =>
-    updateSettings(_modelSettingOf(kind), model.trim(),
-        updateGlobalState: false);
+Future<void> setModelOf(AiModelKind kind, String model) async {
+  String before = currentModelOf(kind);
+  await updateSettings(_modelSettingOf(kind), model.trim(), updateGlobalState: false);
+  // A pause of the category suggestions was about the decision model before.
+  if (kind == AiModelKind.decision && currentModelOf(kind) != before) {
+    await categoryRequestLimits.resume(currentModelOf(kind));
+  }
+}
 
 String currentGeminiModel([Map<String, dynamic>? settings]) =>
     currentModelOf(AiModelKind.text, settings);
@@ -200,6 +216,7 @@ Future<void> saveAiKey(AiProvider provider, String? key) async {
   await secretStore.write(_keySecretOf(provider), key?.trim());
   if (await readAiKey(provider) != before) {
     await sharedPreferences.remove(_modelListPreferenceOf(provider));
+    await categoryRequestLimits.forget(provider);
   }
   await loadLinkedAiProviders();
 }

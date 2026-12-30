@@ -20,6 +20,7 @@ import 'package:budget/pages/external/externalAccountsPage.dart';
 import 'package:budget/pages/external/notificationTemplatesPage.dart';
 import 'package:budget/pages/exchangeRatesPage.dart';
 import 'package:budget/pages/aiPromptsPage.dart';
+import 'package:budget/pages/aiErrorsPage.dart';
 import 'package:budget/pages/categoryRequestsPage.dart';
 import 'package:budget/pages/aiProviderPage.dart';
 import 'package:budget/pages/aiSettingsPage.dart';
@@ -1024,6 +1025,11 @@ List<SettingsEntry> _gemini() => [
         "category-requests",
         description: "category-requests-description",
         page: () => const CategoryRequestsPage(),
+      ),
+      SettingsPageEntry(
+        "errors",
+        words: "search-words-ai-errors",
+        page: () => const AiErrorsPage(),
       ),
       for (AiProvider provider in AiProvider.values)
         SettingsPageEntry(

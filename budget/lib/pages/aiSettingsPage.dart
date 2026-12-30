@@ -1,14 +1,17 @@
 import 'package:budget/colors.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/ai/aiClient.dart';
+import 'package:budget/struct/ai/aiErrorLog.dart';
 import 'package:budget/struct/ai/aiProvider.dart';
 import 'package:budget/struct/ai/aiTestedModels.dart';
 import 'package:budget/struct/ai/geminiClient.dart';
 import 'package:budget/struct/ai/aiModels.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/ai/aiSettings.dart';
-import 'package:budget/struct/ai/categoryRequestLimits.dart';
+import 'package:budget/pages/aiErrorsPage.dart';
 import 'package:budget/pages/categoryRequestsPage.dart';
+import 'package:budget/widgets/aiWarningCard.dart';
+import 'package:budget/widgets/categoryPauseCard.dart';
 import 'package:budget/widgets/categoryConsentSheet.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/pages/aiPromptsPage.dart';
@@ -58,18 +61,26 @@ class AiSettings extends StatefulWidget {
 class _AiSettingsState extends State<AiSettings> {
   // The saved key of each linked provider, or null until they are read.
   Map<AiProvider, String>? keys;
-  // Why the category suggestions pause, as it was when the page opened. Opening it ends a pause that waits for the user.
-  CategoryPause? categoryPause;
+  // The error that the Errors row names, or null while there is none.
+  LoggedAiError? lastError;
 
   @override
   void initState() {
     super.initState();
-    reload().then((_) async {
-      if (!categorySuggestionsAllowed) return;
-      CategoryPause? pause = categoryRequestLimits.pauseOf(currentModelOf(AiModelKind.decision));
-      await categoryRequestLimits.tryAgain();
-      if (mounted) setState(() => categoryPause = pause);
-    });
+    aiErrorLog.changes.addListener(loadLastError);
+    loadLastError();
+    reload();
+  }
+
+  @override
+  void dispose() {
+    aiErrorLog.changes.removeListener(loadLastError);
+    super.dispose();
+  }
+
+  Future<void> loadLastError() async {
+    LoggedAiError? last = (await aiErrorLog.all()).firstOrNull;
+    if (mounted) setState(() => lastError = last);
   }
 
   // The switch of the category suggestions, which asks for consent (CS-01).
@@ -83,10 +94,8 @@ class _AiSettingsState extends State<AiSettings> {
       title: feature.titleKey.tr(),
       description: asksAgain
           ? "category-suggestions-agree".tr(args: [categorySuggestionProvider.label])
-          : !agreed || categoryPause == null
-              ? feature.descriptionKey.tr()
-              : ("category-suggestions-pause-" + categoryPause!.name).tr(args: [categorySuggestionProvider.label]),
-      descriptionColor: asksAgain || agreed && categoryPause != null ? getColor(context, "warningOrange") : null,
+          : feature.descriptionKey.tr(),
+      descriptionColor: asksAgain ? getColor(context, "warningOrange") : null,
       initialValue: isAiFeatureOn(feature) && agreed,
       icon: _icon(Icons.category_outlined, Icons.category_rounded),
       onSwitched: (value) async {
@@ -205,12 +214,21 @@ class _AiSettingsState extends State<AiSettings> {
               ),
             ),
           ),
+        // Built anew each time, because a change of the key, the model or the switch can end the pause.
+        CategoryPauseCard(),
         SettingsContainerOpenPage(
           key: const ValueKey("category-requests-row"),
           openPage: const CategoryRequestsPage(),
           title: "category-requests".tr(),
           description: "category-requests-description".tr(),
           icon: _icon(Icons.history_outlined, Icons.history_rounded),
+        ),
+        SettingsContainerOpenPage(
+          key: const ValueKey("ai-errors-row"),
+          openPage: const AiErrorsPage(),
+          title: "errors".tr(),
+          description: lastError == null ? "none".tr() : aiErrorSummary(lastError!),
+          icon: _icon(Icons.error_outline, Icons.error_rounded),
         ),
         SettingsHeader(title: "ai-models".tr()),
         if (keys != null && aiModelNeedsTraining(currentModelOf(AiModelKind.text)))
@@ -328,54 +346,19 @@ class AiNeedsTrainingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Color color = getColor(context, "warningOrange");
-    // Large text makes a label wider than the card, so each button then has a line of its own to wrap in.
-    bool large = MediaQuery.textScalerOf(context).scale(14) / 14 > 1.35;
-    Widget button(String label, VoidCallback onTap) => Button(
-          label: label,
-          fontSize: 14,
-          expandedLayout: large,
-          padding: const EdgeInsetsDirectional.symmetric(horizontal: 14, vertical: 10),
-          onTap: onTap,
-        );
-    return Container(
+    return AiWarningCard(
       key: const ValueKey("ai-needs-training"),
-      padding: const EdgeInsetsDirectional.all(12),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.13),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 28,
-            child: Icon(_icon(Icons.error_outline, Icons.error_rounded), size: 21, color: color),
-          ),
-          SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextFont(text: title, fontSize: 15, fontWeight: FontWeight.bold, maxLines: 3),
-                SizedBox(height: 2),
-                TextFont(text: message, fontSize: 14, maxLines: 10),
-                SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    button("ai-allow-training-button".tr(), () async {
-                      if (await askToAllowTraining(context)) onAllowed();
-                    }),
-                    if (onPickModel != null) button("gemini-pick-model".tr(), onPickModel!),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+      title: title,
+      message: message,
+      buttons: [
+        (
+          label: "ai-allow-training-button".tr(),
+          onTap: () async {
+            if (await askToAllowTraining(context)) onAllowed();
+          },
+        ),
+        if (onPickModel != null) (label: "gemini-pick-model".tr(), onTap: onPickModel!),
+      ],
     );
   }
 }

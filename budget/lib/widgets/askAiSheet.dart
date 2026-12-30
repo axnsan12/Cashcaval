@@ -486,12 +486,7 @@ class _AskAiSheetState extends State<AskAiSheet> {
     if (pause == null) return null;
     var (AiWait wait, int since) = pause!;
     int left = (wait.length.inMilliseconds / 1000).ceil() - (seconds - since);
-    String model = request.model;
-    return "ai-model-busy".tr(args: [
-          aiProviderOf(model) == AiProvider.gemini
-              ? AiProvider.gemini.label
-              : testedAiModel(model)?.name ?? aiModelId(model),
-        ]) +
+    return "ai-model-busy".tr(args: [aiAnswererName(request.model)]) +
         "\n" +
         "ai-next-try".tr(args: [
           countdownText(left < 1 ? 1 : left),
