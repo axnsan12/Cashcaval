@@ -454,6 +454,7 @@ class MergeCandidate {
     required this.values,
     this.edits = EditedValues.none,
     this.rows = const [],
+    this.gone = const [],
     required this.sourcePks,
     this.mergeLocked = false,
     required this.firstSeen,
@@ -466,7 +467,11 @@ class MergeCandidate {
   final EditedValues edits;
   // Its rows, and those that the import took away from it.
   final List<MergeRow> rows;
+  // Those that the import took away from it.
+  final List<MergeRow> gone;
   final Set<String> sourcePks;
+  // Whether the user split it and nothing says which half a new row belongs to. It then takes only a row that comes in
+  // the place of one in `gone`.
   final bool mergeLocked;
   final DateTime firstSeen;
   // When the user inserted one of its rows. Null when no row is the user's.
@@ -484,7 +489,6 @@ class MergeCandidate {
         pk: pk,
         values: values,
         sourcePks: sourcePks,
-        mergeLocked: mergeLocked,
         firstSeen: firstSeen,
         typedAt: typedAt,
       );
@@ -544,9 +548,9 @@ int _dayOf(DateTime d) => DateTime.utc(d.year, d.month, d.day).millisecondsSince
 int dayGap(DateTime a, DateTime b) => _dayOf(b) - _dayOf(a);
 
 // Returns how a row fits an external transaction (§7.2.1), or null when it doesn't: same direction,
-// no row of the row's source yet, amounts and dates that agree, merchants that agree, and not
-// merge-locked. A row that the user inserted fits only what Cashcaval saw later, whatever the merchants
-// say, when the amounts are equal and both event dates are true (§7.9.7).
+// no row of the row's source yet, amounts and dates that agree, and merchants that agree. A row that the
+// user inserted fits only what Cashcaval saw later, whatever the merchants say, when the amounts are equal
+// and both event dates are true (§7.9.7).
 //
 // With `anyName`, a payment of a scan and one of the bank's own books fit whatever their merchants say, when
 // the amounts are equal and neither is voided. The pair is `proven` when the scan read all the days in full on
@@ -561,7 +565,6 @@ MergeFit? fits(MergeRow r, MergeCandidate e, MergeContext context, {bool anyName
     if (!(scan ? v.hasBank : r.fromBank && v.hasScan)) return null;
     if (r.status == ExternalRowStatus.voided || v.status == ExternalRowStatus.voided) return null;
   }
-  if (e.mergeLocked) return null;
   if (e.sourcePks.contains(r.sourcePk)) return null;
   if ((r.directionAmount < 0) != (v.directionAmount < 0)) return null;
   if (_seenBeforeTyped(r.typed ? r.firstSeen : e.typedAt, r.typed ? e.firstSeen : r.firstSeen)) {
@@ -704,6 +707,14 @@ MergeFit? fitsAnyRow(MergeRow r, MergeCandidate e, MergeContext context) {
   return _cheapest(found);
 }
 
+// Whether a row takes the place of one that the import took away from an external transaction: the two say the same
+// about the payment.
+bool _replacesGone(MergeRow r, MergeCandidate e, MergeContext context) => e.gone.any((MergeRow row) {
+      MergedValues alone = mergeValues([row], names: context.names, decimals: context.decimals);
+      MergeFit? fit = fits(r, e.withValues(alone), context);
+      return fit != null && !fit.soft;
+    });
+
 // Whether each word of the shorter merchant is in the other one, give or take an ending of two letters: "carrefour
 // hypermarke" and "carrefour hypermarket", but not "book" and "booknook".
 bool _nearlyEqual(String a, String b) {
@@ -733,11 +744,30 @@ class MergeAssignment {
 // Returns the key of the external transaction a row founds.
 String foundedTransactionKey(MergeRow row) => "e-" + row.pk;
 
+const String _splitMark = "-split-";
+
+// Returns the key of the external transaction that the user splits off `from`, with `rowPk` as its first row. It names
+// the other half, so that an import knows whether both are still there.
+String splitTransactionKey(String from, String rowPk) => "$from$_splitMark$rowPk";
+
+// Returns those of `keys` that were one external transaction with `pk` before the user split it, without `pk`. Null when
+// one of them is gone, or when the keys don't say, as after a split by Cashcaval up to 7.4.0.
+Set<String>? otherHalvesOf(String pk, Iterable<String> keys) {
+  String root(String key) => key.split(_splitMark).first;
+  Set<String> family = {for (String key in keys) if (root(key) == root(pk)) key};
+  for (String key in family) {
+    int at = key.lastIndexOf(_splitMark);
+    if (at != -1 && !family.contains(key.substring(0, at))) return null;
+  }
+  return family.length < 2 ? null : family.difference({pk});
+}
+
 // Assigns the rows of one import, all from one source, to external transactions (§7.2.2). Rows try
 // `preferred` first (the transactions the import emptied, so their keys, links and decisions
 // stay), then `candidates`. Each pass takes the cheapest pairs first, each row and each transaction
 // once; ties go to the closest times when both are known, then by row date, row key and transaction
-// key. Rows left over found new transactions.
+// key. A locked transaction takes only what replaces a row that it lost. Rows left over found new
+// transactions.
 List<MergeAssignment> assignBatch(
   List<MergeRow> rows,
   List<MergeCandidate> candidates,
@@ -757,6 +787,7 @@ List<MergeAssignment> assignBatch(
             .every((reading) => dayGap(reading.$1.eventDate, row.eventDate).abs() > mergeCandidateDays)) {
           continue;
         }
+        if (candidate.mergeLocked && !_replacesGone(row, candidate, context)) continue;
         MergeFit? fit = fitsAnyRow(row, candidate, context);
         if (fit != null) pairs.add((row, candidate, fit.cost));
       }

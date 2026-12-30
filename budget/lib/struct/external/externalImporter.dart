@@ -569,6 +569,14 @@ class ExternalImporter {
         List<MergeCandidate> preferred = [];
         // The new rows have no transaction yet, so none of them is among these.
         Map<String, List<ExternalSourceRow>> rowsByTx = await _rowsByTransaction(account.externalAccountPk);
+        // Half of a split takes new rows while the other halves have all of theirs. When one lost a row in this import,
+        // a new row may come in its place under another name, and this half would swallow that payment. One whose other
+        // half is gone, or unknown, stays closed for the same reason. So do all while any locked one lost a row, which
+        // may be a part that the keys don't name.
+        bool losing(String pk) => lost.containsKey(pk) || confirmed.containsKey(pk);
+        bool open(String pk) =>
+            !nearby.any((t) => t.mergeLocked && t.externalTransactionPk != pk && losing(t.externalTransactionPk)) &&
+            (otherHalvesOf(pk, {...rowsByTx.keys, ...lost.keys})?.every((half) => !losing(half)) ?? false);
         for (ExternalTransaction t in nearby) {
           List<ExternalSourceRow> current = (rowsByTx[t.externalTransactionPk] ?? const <ExternalSourceRow>[])
               .where((r) => confirmed[t.externalTransactionPk]?.externalSourceRowPk != r.externalSourceRowPk)
@@ -584,8 +592,9 @@ class ExternalImporter {
             values: _sourceValues(valueRows, context, said[t.externalTransactionPk]),
             edits: _editsOf(said[t.externalTransactionPk]),
             rows: rowsOf([...current, ...?gone]),
+            gone: rowsOf(gone ?? const []),
             sourcePks: current.map((r) => r.externalSourceFk).toSet(),
-            mergeLocked: t.mergeLocked,
+            mergeLocked: t.mergeLocked && !open(t.externalTransactionPk),
             firstSeen: firstSeenOf(t.dateCreated, valueRows),
             typedAt: typedAtOf(valueRows),
           );
@@ -995,8 +1004,8 @@ class ExternalImporter {
   }
 
   // Moves some rows of an external transaction into a new one by hand ("Split sources", EA-23 and
-  // EA-27), for rows that were merged by mistake. Both are locked against automatic merges. The new
-  // one's key is "e-" and the first moved row's key, or a new key when that one is taken. A title or a note that the
+  // EA-27), for rows that were merged by mistake. Both are locked, so that no import merges them again. The new
+  // one's key is that of `splitTransactionKey`, or a new one when that is taken. A title or a note that the
   // user picked from the moved rows doesn't stay behind. Neither do an amount and a day that the user edited, when the
   // rows that are left have a source that is taken at its word. Returns the new key, or null when the rows are none or
   // all of them.
@@ -1012,10 +1021,8 @@ class ExternalImporter {
       Map<String, ExternalSourceKind> kinds = await _sourceKinds(stored.externalAccountFk);
       List<MergeRow> merged = _mergeRows(moving, kinds);
       if (merged.isEmpty) return null;
-      String newPk = "e-" + moving.first.externalSourceRowPk;
-      if (newPk == externalTransactionPk || await dao.getTransaction(newPk) != null) {
-        newPk = "e-" + uuid.v4();
-      }
+      String newPk = splitTransactionKey(externalTransactionPk, moving.first.externalSourceRowPk);
+      if (await dao.getTransaction(newPk) != null) newPk = splitTransactionKey(externalTransactionPk, uuid.v4());
       ExternalAccount account = (await dao.getAccount(stored.externalAccountFk))!;
       MergeContext context = await contextFor(account);
       DateTime now = DateTime.now();

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/external/decisions.dart' show splitExternalSources;
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/manualMerge.dart';
 import 'package:budget/struct/external/matchRunner.dart';
@@ -160,6 +161,27 @@ void main() {
     await exchange();
     await expectOne("Credit Refund", 2);
   });
+
+  for (bool syncedFirst in [true, false]) {
+    test("a split stays when the other device imports ${syncedFirst ? "after" : "before"} it hears of it", () async {
+      await mergeOn(phone, "ANA MARIN");
+      await exchange();
+      await letTimePass([phone.db, laptop.db], remote: remote);
+      global.database = laptop.db;
+      ExternalSource scan = (await laptop.db.externalAccountsDao.getSources(accountPk))
+          .firstWhere((s) => s.kind == ExternalSourceKind.scan);
+      ExternalSourceRow scanned = (await laptop.db.select(laptop.db.externalSourceRows).get())
+          .firstWhere((r) => r.externalSourceFk == scan.externalSourcePk);
+      await splitExternalSources(laptop.db, scanned.externalTransactionFk!, {scanned.externalSourceRowPk});
+      if (syncedFirst) await exchange();
+      await importInto(phone, ExternalSourceKind.statement, [row("ANA MARIN")]);
+      await exchange();
+      for (Device device in [phone, laptop]) {
+        expect([for (ExternalTransaction x in await on(device)) x.counterparty],
+            unorderedEquals(["ANA MARIN", "Credit Refund"]), reason: device.name);
+      }
+    });
+  }
 
   test("Undo after a sync brings both rows back on both devices", () async {
     ManualMerge merge = await mergeOn(phone, "ANA MARIN");

@@ -2199,7 +2199,8 @@ class ExternalSourceRows extends Table {
     columns: {#externalAccountFk, #eventDate})
 @DataClassName('ExternalTransaction')
 class ExternalTransactions extends Table {
-  // "e-" followed by the primary key of the row that founded it (§7.2.2).
+  // "e-" followed by the primary key of the row that founded it (§7.2.2). One that the user split off another one has
+  // that one's key in its own (§7.2.5).
   TextColumn get externalTransactionPk => text()();
   TextColumn get externalAccountFk =>
       text().references(ExternalAccounts, #externalAccountPk)();
@@ -2225,8 +2226,8 @@ class ExternalTransactions extends Table {
   TextColumn get primaryRowFk => text()();
   BoolColumn get sourcesDisagree =>
       boolean().withDefault(const Constant(false))();
-  // Set when the user split it by hand. The automatic merge leaves it alone. Cashcaval up to 7.3.0 also set it on
-  // one that the user merged by hand.
+  // Set when the user split it by hand. Consolidation leaves it alone, and it takes new rows only while its other half
+  // is there. Cashcaval up to 7.3.0 also set it on one that the user merged by hand.
   BoolColumn get mergeLocked => boolean().withDefault(const Constant(false))();
   // The founding row's firstSeen, so that every device derives the same value.
   DateTimeColumn get dateCreated => dateTime()();
@@ -2699,7 +2700,6 @@ one template and earlier imports still name it.
 5. The merchants agree: equal display names after the rename rules, or similarity of the merchant
    keys ≥ 0.5, or one side has no merchant and the amounts matched by a or b. A row that the user inserted
    has its own rules (§7.9.7).
-6. `e` is not merge-locked.
 
 **One name of several** (`fitsAnyRow`). `e` shows one name and one day, but its sources may print others. When `r` doesn't
 fit the merged values, it is compared with each of `e`'s rows by itself, under the same rules and only with equal
@@ -2720,6 +2720,16 @@ The rows of one import come from one source.
    and external transaction key. Take pairs greedily: each row once, each external transaction once.
 4. Each row left over founds a new external transaction with primary key `"e-" + row.pk` and
    `dateCreated = row.firstSeen`.
+
+   A **locked** transaction (`merge_locked`), which is half of one that the user split (§7.2.5), takes a new row only
+   when it is certain that the row isn't the other half's:
+   - All halves are there, and this import took a row away from no other locked transaction. The next statement or bank
+     update then joins the halves like any other transaction.
+   - Or the row says the same as one that this import took away from the locked transaction itself, such as the booked
+     row of a pending one.
+
+   Otherwise the row founds one of its own. When the app shows another name for one half, its row would else join the
+   other half, and one of two payments would be gone.
 5. Recompute the merged values of every external transaction the batch touched (§7.2.4).
 
 #### 7.2.3 Consolidation
@@ -2820,8 +2830,15 @@ rows of all, one decision and one match.
   import removed since stays gone.
 - **Split sources** gives the moved row an external transaction of its own, with its own title and without a decision.
   The link stays with the rest, and so do edits. The picked title goes when its row was moved out. An edited amount or
-  day goes with the moved row when the rest has a row of the bank connection or an API, where it wouldn't count. Both
-  are merge-locked.
+  day goes with the moved row when the rest has a row of the bank connection or an API, where it wouldn't count.
+  - Both are locked, so no import merges them again. The next statement, bank update or scan still joins the half that
+    its row fits, instead of adding the payment again (§7.2.2).
+  - The key of the moved half contains the key of the other one (`splitTransactionKey`), so an import can tell whether
+    both are still there.
+  - A split by a version up to 7.4.0 has no such key, and versions up to 7.3.0 also locked what was merged by hand. Such
+    a transaction takes the booked row in the place of its pending one, and nothing else. When an import adds its
+    payment again, merging the two by hand settles it and takes the lock away. Nothing merges them by itself, because
+    the extra row may as well be the other payment of the split.
 - **Sync:** the title travels with the decision, and every device works out the merged values from it. A version up to
   7.3.0 doesn't know it and writes the title of §7.2.4. This version then puts the picked one back.
 

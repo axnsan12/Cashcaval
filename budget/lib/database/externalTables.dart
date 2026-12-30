@@ -217,7 +217,8 @@ class ExternalSourceRows extends Table {
     columns: {#externalAccountFk, #eventDate})
 @DataClassName('ExternalTransaction')
 class ExternalTransactions extends Table {
-  // "e-" followed by the primary key of the row that founded it.
+  // "e-" followed by the primary key of the row that founded it. One that the user split off another one has that one's
+  // key in its own (splitTransactionKey).
   TextColumn get externalTransactionPk => text()();
   TextColumn get externalAccountFk =>
       text().references(ExternalAccounts, #externalAccountPk)();
@@ -242,8 +243,8 @@ class ExternalTransactions extends Table {
   TextColumn get primaryRowFk => text()();
   BoolColumn get sourcesDisagree =>
       boolean().withDefault(const Constant(false))();
-  // Set when the user split it by hand. The automatic merge leaves it alone. Cashcaval up to 7.3.0 also set it on
-  // one that the user merged by hand.
+  // Set when the user split it by hand. Consolidation leaves it alone, and it takes new rows only while its other half
+  // is there. Cashcaval up to 7.3.0 also set it on one that the user merged by hand.
   BoolColumn get mergeLocked => boolean().withDefault(const Constant(false))();
   // The founding row's firstSeen, so that every device derives the same value.
   DateTimeColumn get dateCreated => dateTime()();
