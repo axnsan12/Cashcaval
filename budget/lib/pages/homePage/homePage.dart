@@ -266,17 +266,16 @@ class HomePageState extends State<HomePage> with TickerProviderStateMixin {
                     PreviewDemoWarning(),
                     if (useSmallBanner) SizedBox(height: 13),
                     Row(
-                      mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        useSmallBanner
-                            ? Expanded(
-                                child: HomePageWelcomeBannerSmall(
+                        // Keeps the buttons together at the end, with and without the banner.
+                        Expanded(
+                          child: useSmallBanner
+                              ? HomePageWelcomeBannerSmall(
                                   showGreeting: showGreeting,
-                                ),
-                              )
-                            : SizedBox.shrink(),
+                                )
+                              : SizedBox.shrink(),
+                        ),
                         const PrivateModeButton(),
                         Tooltip(
                           message: "edit-home".tr(),
