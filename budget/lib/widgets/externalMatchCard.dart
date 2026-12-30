@@ -629,6 +629,7 @@ class ExternalSuggestionCard extends StatefulWidget {
     required this.statementExtension,
     this.kindHint,
     this.otherAccount,
+    this.otherStatementExtension,
     super.key,
   });
 
@@ -640,6 +641,8 @@ class ExternalSuggestionCard extends StatefulWidget {
   final String? kindHint;
   // The other external account of a transfer suggestion.
   final ExternalAccount? otherAccount;
+  // The file type of that account's statements.
+  final String? otherStatementExtension;
 
   @override
   State<ExternalSuggestionCard> createState() => _ExternalSuggestionCardState();
@@ -903,12 +906,12 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
               args: [accountWallet],
             ),
           ),
-          // In the currency of its own account. Only that account knows the file type of its statements.
+          // In the currency of its own account.
           _bankLine(
             context,
             other,
             widget.otherAccount ?? account,
-            null,
+            widget.otherStatementExtension,
             name: (out ? "review-transfer-into" : "review-transfer-out-of").tr(
               args: [otherWallet],
             ),

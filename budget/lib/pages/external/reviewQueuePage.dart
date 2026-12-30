@@ -334,6 +334,7 @@ class _ReviewQueuePageState extends State<ReviewQueuePage> {
           otherAccount: c.$2.otherExternal == null
               ? null
               : loaded.accounts[c.$2.otherExternal!.externalAccountFk],
+          otherStatementExtension: c.$1.otherStatementExtensionOf(c.$2),
         ),
     ];
   }
@@ -965,6 +966,7 @@ class _ExternalRowSuggestionState extends State<ExternalRowSuggestion> {
               otherAccount: card.otherExternal == null
                   ? null
                   : loaded.accounts[card.otherExternal!.externalAccountFk],
+              otherStatementExtension: q.otherStatementExtensionOf(card),
             ),
       ],
     );

@@ -21,6 +21,7 @@ class ReviewAccountQueue {
     required this.account,
     required this.queue,
     this.statementExtension,
+    this.otherStatementExtensions = const {},
     this.kindHints = const {},
     this.sources = const [],
     this.imports = const [],
@@ -33,8 +34,14 @@ class ReviewAccountQueue {
   final List<ExternalImport> imports;
   // The file type of the account's statements, for the statement badge.
   final String? statementExtension;
+  // The same for the other accounts of its suggested transfers, by account.
+  final Map<String, String?> otherStatementExtensions;
   // The kind hint of each refund suggestion's primary source row, by external transaction.
   final Map<String, String?> kindHints;
+
+  // The file type of the statements of a transfer's other account. Null for a card without one.
+  String? otherStatementExtensionOf(SuggestionCard card) =>
+      otherStatementExtensions[card.otherExternal?.externalAccountFk];
 }
 
 // The queues of one account, or of every account, and every external account by key.
@@ -99,10 +106,16 @@ Future<ReviewAccountQueue?> _loadAccountQueue(
           .get())
         row.externalSourceRowPk: row.kindHint,
   };
+  Set<String> others = {
+    for (SuggestionCard card in queue.suggested) ?card.otherExternal?.externalAccountFk,
+  };
   return ReviewAccountQueue(
     account: account,
     queue: queue,
     statementExtension: await lastStatementExtension(db, account.externalAccountPk),
+    otherStatementExtensions: {
+      for (String other in others) other: await lastStatementExtension(db, other),
+    },
     sources: await db.externalAccountsDao.getSources(account.externalAccountPk),
     imports: await db.externalAccountsDao.getAccountImports(account.externalAccountPk),
     kindHints: {

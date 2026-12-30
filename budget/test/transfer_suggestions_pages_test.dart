@@ -7,10 +7,13 @@ import 'package:budget/struct/external/aiReconcile.dart';
 import 'package:budget/struct/external/aiSuggestionActions.dart' show suggestionsAbout;
 import 'package:budget/struct/external/aiSuggestionStore.dart';
 import 'package:budget/struct/external/decisions.dart' show ignoreExternal;
+import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/matchRunner.dart' show runMatchingForAll;
 import 'package:budget/struct/external/notificationRuntime.dart' show newRowNotifier;
+import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/external/reconcilePairs.dart' show ReconcileBreakdown, ReconcileShare;
 import 'package:budget/widgets/externalMatchCard.dart';
+import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart' show TransactionTag;
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -97,6 +100,47 @@ void main() {
     }
     expect(tester.takeException(), isNull);
     await dismissSnackbars(tester);
+  });
+
+  testWidgets('both lines name the file type of their own account', (tester) async {
+    MatchingFixture f = await openReviewFixture(tester);
+    SecondAccount savings = await dbWork(tester, () async {
+      SecondAccount savings = await SecondAccount.open(f, matchFrom: daysAgo(60));
+      for ((String, ParsedRow, String) s in [
+        (f.accountPk, MatchingFixture.row(daysAgo(4), -500, "TO SAVINGS"), "card.pdf"),
+        (savings.pk, MatchingFixture.row(daysAgo(3), 500, "FROM CARD"), "savings.csv"),
+      ]) {
+        ExternalSource source = await f.db.externalAccountsDao
+            .sourceOfKind(s.$1, ExternalSourceKind.statement, label: "Statements");
+        await ExternalImporter(f.db).apply(ExternalImportRequest(
+          accountPk: s.$1,
+          sourcePk: source.externalSourcePk,
+          rows: [s.$2],
+          periodStart: daysAgo(30),
+          periodEnd: daysAgo(1),
+          complete: true,
+          fileName: s.$3,
+        ));
+      }
+      await runMatchingForAll(f.db);
+      return savings;
+    });
+    List<String> badges() => [
+          for (TransactionTag tag in tester.widgetList<TransactionTag>(find.descendant(
+              of: find.byType(ExternalSuggestionCard), matching: find.byType(TransactionTag))))
+            tag.name,
+        ];
+    for ((Widget, List<String>) page in [
+      (ReviewQueuePage(externalAccountPk: f.accountPk), ["PDF", "CSV"]),
+      (ReviewQueuePage(externalAccountPk: savings.pk), ["CSV", "PDF"]),
+      (const ReviewQueuePage(), ["PDF", "CSV"]),
+      (Scaffold(body: ListView(children: const [HomePageReviewQueue()])), ["PDF", "CSV"]),
+    ]) {
+      await pumpAndPush(tester, page.$1);
+      expect(badges(), page.$2);
+      await back(tester, page.$1.runtimeType);
+    }
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('accepting it in one queue takes it off the queues below', (tester) async {

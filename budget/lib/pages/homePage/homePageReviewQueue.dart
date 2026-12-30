@@ -180,6 +180,7 @@ class _HomePageReviewQueueState extends State<HomePageReviewQueue>
                 otherAccount: c.$2.otherExternal == null
                     ? null
                     : loaded.accounts[c.$2.otherExternal!.externalAccountFk],
+                otherStatementExtension: c.$1.otherStatementExtensionOf(c.$2),
               ),
           ],
         ),
