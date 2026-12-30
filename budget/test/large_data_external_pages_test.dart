@@ -21,7 +21,12 @@ Future<ExternalAccount> _account(FinanceDatabase db) async =>
 void main() {
   useLargeData();
 
-  largePage("External accounts", (_) => const ExternalAccountsPage());
+  largePage(
+    "External accounts",
+    (_) => const ExternalAccountsPage(),
+    // The card of each account and its queue both read the account's sources.
+    limits: const ScreenLimits(openQueries: 120),
+  );
   largePage("External account", (_) => const ExternalAccountPage(externalAccountPk: LargeData.externalAccountPk));
   largePage("External transactions", (db) async => ExternalTransactionsPage(account: await _account(db)));
   largePage(
@@ -37,7 +42,7 @@ void main() {
     "Review queue",
     (_) => const ReviewQueuePage(),
     // It shows the queues of all accounts, each with queries of its own.
-    limits: const ScreenLimits(openQueries: 200),
+    limits: const ScreenLimits(openQueries: 210),
   );
   largePage("Rename rules", (_) => const RenameRulesPage());
   largePage("Rename suggestions", (_) => const HistorySuggestionsPage());

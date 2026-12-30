@@ -63,7 +63,8 @@ class _Query {
 }
 
 // The reads of one job. A query that comes up twice runs once, whichever computation or check makes it. Refuses writes,
-// because the rows it keeps would then be wrong.
+// because the rows it keeps would then be wrong. A computation must not open a stream, not even for its first event:
+// drift shares equal streams, so a page that watches the same rows would get the kept ones.
 class ReadSession extends QueryInterceptor {
   ReadSession(this.db, {this.beforeQuery});
 

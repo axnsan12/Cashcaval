@@ -90,17 +90,22 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
   // Returns the external account linked to a wallet. A sync can bring two; the one created first
   // wins.
   Stream<ExternalAccount?> watchAccountOfWallet(String walletPk) =>
-      (select(externalAccounts)
-            ..where((a) => a.walletFk.equals(walletPk))
-            ..orderBy([
-              (a) => OrderingTerm.asc(a.dateCreated),
-              (a) => OrderingTerm.asc(a.externalAccountPk),
-            ])
-            ..limit(1))
-          .watchSingleOrNull();
+      _accountOfWallet(walletPk).watchSingleOrNull();
 
+  // Reads run a query of their own and never take the first event of a stream. Equal streams are one, and it keeps
+  // reading the way that its first listener does. Opened inside a ReadSession (recordedReads.dart), it would give the
+  // session's stored answer to every page that watches the same rows.
   Future<ExternalAccount?> accountOfWallet(String walletPk) =>
-      watchAccountOfWallet(walletPk).first;
+      _accountOfWallet(walletPk).getSingleOrNull();
+
+  SimpleSelectStatement<$ExternalAccountsTable, ExternalAccount> _accountOfWallet(String walletPk) =>
+      select(externalAccounts)
+        ..where((a) => a.walletFk.equals(walletPk))
+        ..orderBy([
+          (a) => OrderingTerm.asc(a.dateCreated),
+          (a) => OrderingTerm.asc(a.externalAccountPk),
+        ])
+        ..limit(1);
 
   // Creates an external account for a wallet, in the wallet's currency, after the existing ones. It has no clean
   // slate, so everything that its sources bring is checked. With `matchFrom`, the checks and the review start on that
@@ -151,13 +156,14 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
 
   // Sources
 
-  Stream<List<ExternalSource>> watchSources(String accountPk) => (select(externalSources)
-        ..where((s) => s.externalAccountFk.equals(accountPk))
-        ..orderBy([(s) => OrderingTerm.asc(s.dateCreated)]))
-      .watch();
+  Stream<List<ExternalSource>> watchSources(String accountPk) => _sources(accountPk).watch();
 
-  Future<List<ExternalSource>> getSources(String accountPk) =>
-      watchSources(accountPk).first;
+  Future<List<ExternalSource>> getSources(String accountPk) => _sources(accountPk).get();
+
+  SimpleSelectStatement<$ExternalSourcesTable, ExternalSource> _sources(String accountPk) =>
+      select(externalSources)
+        ..where((s) => s.externalAccountFk.equals(accountPk))
+        ..orderBy([(s) => OrderingTerm.asc(s.dateCreated)]);
 
   Future<ExternalSource?> getSource(String sourcePk) => (select(externalSources)
         ..where((s) => s.externalSourcePk.equals(sourcePk)))
@@ -1020,11 +1026,12 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
 
   // Rename rules
 
-  Stream<List<MerchantRenameRule>> watchRules() => (select(merchantRenameRules)
-        ..orderBy([(r) => OrderingTerm.asc(r.dateCreated)]))
-      .watch();
+  Stream<List<MerchantRenameRule>> watchRules() => _rules().watch();
 
-  Future<List<MerchantRenameRule>> getRules() => watchRules().first;
+  Future<List<MerchantRenameRule>> getRules() => _rules().get();
+
+  SimpleSelectStatement<$MerchantRenameRulesTable, MerchantRenameRule> _rules() =>
+      select(merchantRenameRules)..orderBy([(r) => OrderingTerm.asc(r.dateCreated)]);
 
   Future<List<MerchantRenameRule>> accountRules(String accountPk) =>
       (select(merchantRenameRules)..where((r) => r.externalAccountFk.equals(accountPk))).get();

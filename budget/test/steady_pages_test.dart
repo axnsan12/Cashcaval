@@ -21,15 +21,34 @@ import 'helpers/widget_harness.dart';
 Finder key(String value) => find.byKey(ValueKey(value));
 
 /// Where `finder` is in each frame until the queries have ended, null in the frames without it.
-Future<List<double?>> places(WidgetTester tester, Finder finder, {required Finder until, Finder? from}) async {
+Future<List<double?>> places(WidgetTester tester, Finder finder, {required Finder until}) async {
   List<double?> seen = [];
   for (int after = 0; after < 20;) {
     await tester.runAsync(pumpEventQueue);
     await tester.pump(const Duration(milliseconds: 16));
-    double top = from == null ? 0 : tester.getTopLeft(from).dy;
-    seen.add(finder.evaluate().isEmpty ? null : tester.getTopLeft(finder).dy - top);
+    seen.add(finder.evaluate().isEmpty ? null : tester.getTopLeft(finder).dy);
     if (until.evaluate().isNotEmpty) after++;
     if (seen.length > 2000) fail("$until never came");
+  }
+  return seen;
+}
+
+/// Where each of `parts` is below `header` in each frame from now on, by name. A part is missing in the frames without it.
+Future<List<Map<String, double>>> partsInEachFrame(
+  WidgetTester tester,
+  Map<String, Finder> parts, {
+  required Finder header,
+}) async {
+  List<Map<String, double>> seen = [];
+  for (int after = 0; after < 20;) {
+    await tester.runAsync(pumpEventQueue);
+    await tester.pump(const Duration(milliseconds: 16));
+    seen.add({
+      for (var MapEntry(key: name, value: part) in parts.entries)
+        if (part.evaluate().isNotEmpty) name: tester.getTopLeft(part).dy - tester.getTopLeft(header).dy,
+    });
+    if (seen.last.length == parts.length) after++;
+    if (seen.length > 2000) fail("Only ${seen.last.keys} came");
   }
   return seen;
 }
@@ -69,19 +88,24 @@ void main() {
       tester,
       ExternalAccountPage(externalAccountPk: f.accountPk, initialAccount: f.account),
       allWallets: reviewWallets,
+      settled: false,
     );
-    Finder header = key("external-account-header");
-    expect(header, findsOneWidget);
-    expect(key("external-account-transactions"), findsNothing);
-    List<double?> rows = await places(
+    List<Map<String, double>> frames = await partsInEachFrame(
       tester,
-      key("external-account-transactions"),
-      until: key("external-account-add-source"),
-      from: header,
+      {
+        "balance": key("balance-record"),
+        "before the slate": key("slate-before-" + slate),
+        "review": key("external-account-review"),
+        "transactions": key("external-account-transactions"),
+        "sources": key("external-account-add-source"),
+        "settings": key("external-account-name"),
+      },
+      header: key("external-account-header"),
     );
-    expect(rows.whereType<double>().toSet(), hasLength(1));
-    expect(key("slate-before-" + slate), findsOneWidget);
-    expect(key("external-account-review"), findsOneWidget);
+    // However long loading takes, the first frame with one of them has them all, and none moves after it.
+    for (Map<String, double> frame in frames.where((parts) => parts.isNotEmpty)) {
+      expect(frame, frames.last);
+    }
     expect(tester.takeException(), isNull);
   });
 

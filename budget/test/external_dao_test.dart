@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/aiReconcile.dart';
 import 'package:budget/struct/external/aiReconcileDiagnostics.dart';
 import 'package:budget/struct/external/aiSuggestionStore.dart';
+import 'package:budget/struct/external/recordedReads.dart';
 import 'package:budget/struct/external/reconcilePairs.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
@@ -92,6 +95,52 @@ void main() {
     expect(first.config, '{"keepFiles":"original"}');
     expect((await dao.accountOfWallet("0"))?.externalAccountPk, account.externalAccountPk);
     expect(await dao.accountOfWallet("cash"), isNull);
+  });
+
+  // The review queue is worked out in read sessions, which keep the answer of each query. A page that watches the same
+  // rows must not end up with those answers.
+  test('a page sees new rows although a read session reads the same ones', () async {
+    ExternalAccount account = await card();
+    String pk = account.externalAccountPk;
+    for (var (String name, Future<Object?> Function() read, Stream<Object?> Function() watch, Future<void> Function() write) in [
+      (
+        "sources",
+        () => dao.getSources(pk),
+        () => dao.watchSources(pk).map((all) => all.length),
+        () => dao.sourceOfKind(pk, ExternalSourceKind.notification, label: "Notifications"),
+      ),
+      (
+        "rules",
+        dao.getRules,
+        () => dao.watchRules().map((all) => all.length),
+        () => dao.saveRule(MerchantRenameRulesCompanion.insert(
+            pattern: "SHOP", displayName: "Shop", origin: RenameRuleOrigin.manual)),
+      ),
+      (
+        "accounts",
+        () => dao.accountOfWallet("cash"),
+        () => dao.watchAccountOfWallet("cash").map((a) => a == null ? 0 : 1),
+        () => dao.createAccount(
+            walletPk: "cash", currency: "RON", name: "Cash", kind: ExternalAccountKind.other, matchFrom: DateTime(2026)),
+      ),
+    ]) {
+      ReadSession session = ReadSession(db);
+      List<Object?> shown = [];
+      // The page opens while the session reads.
+      Future<Object?> reading = session.record(read);
+      await Future<void>.value();
+      StreamSubscription<Object?> page = watch().listen(shown.add);
+      await reading;
+      await pumpEventQueue();
+      expect(shown.last, 0, reason: name);
+      await write();
+      await pumpEventQueue();
+      expect(shown.last, 1, reason: name);
+      await page.cancel();
+    }
+    // With the old answer, a second source of the kind would be added here.
+    await dao.sourceOfKind(pk, ExternalSourceKind.notification, label: "Notifications");
+    expect(await dao.getSources(pk), hasLength(1));
   });
 
   test('unlinking writes one delete log, removes everything below and keeps Cashcaval transactions',

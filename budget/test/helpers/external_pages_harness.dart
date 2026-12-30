@@ -109,6 +109,8 @@ Future<void> pumpExternalApp(
   AllLinks links = const AllLinks.empty(),
   AllComposites composites = const AllComposites.empty(),
   Locale locale = const Locale("en"),
+  // Without it, the caller pumps every frame after the first one itself.
+  bool settled = true,
 }) async {
   await tester.pumpWidget(
     EasyLocalization(
@@ -153,7 +155,7 @@ Future<void> pumpExternalApp(
       ),
     ),
   );
-  await settle(tester);
+  if (settled) await settle(tester);
 }
 
 // Pumps a page with an "open" button that runs `open`, and taps it.
