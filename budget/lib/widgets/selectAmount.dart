@@ -178,8 +178,9 @@ class _SelectAmountState extends State<SelectAmount> {
 
   FocusNode _focusNode = FocusNode();
   late FocusAttachment _focusAttachment;
-  late String? walletPkForCurrency;
-  late String? selectedWalletPk = widget.selectedWalletPk;
+  // The account whose currency and decimals the amount has. Some pads name only the account whose amount they show.
+  late String? selectedWalletPk =
+      widget.selectedWalletPk ?? widget.walletPkForCurrency;
   late String? originalCurrency = widget.originalCurrency;
 
   TransactionWallet? getSelectedWallet({required bool listen}) {
@@ -207,16 +208,9 @@ class _SelectAmountState extends State<SelectAmount> {
       originalCurrency ??
       getSelectedWallet(listen: listen)?.currency;
 
-  // The currency to compare the amount with the limit in. Some pads name only the account whose amount they show.
-  String? get _hiddenCurrency =>
-      _amountCurrency(listen: false) ??
-      Provider.of<AllWallets>(context, listen: false)
-          .indexedByPk[widget.walletPkForCurrency]
-          ?.currency;
-
   Future<void> _unlock(double amount) async {
     bool unlocked =
-        await unlockAmount(context, amount, currency: _hiddenCurrency);
+        await unlockAmount(context, amount, currency: _amountCurrency(listen: false));
     if (!mounted) return;
     if (unlocked) {
       setState(() => locked = false);
@@ -236,12 +230,11 @@ class _SelectAmountState extends State<SelectAmount> {
   void initState() {
     // print(widget.allWallets);
     super.initState();
-    walletPkForCurrency = widget.walletPkForCurrency;
     double? passed = double.tryParse(widget.amountPassed);
     if (widget.canBeHidden &&
         widget.convertToMoney &&
         passed != null &&
-        needsUnlock(context, passed, currency: _hiddenCurrency)) {
+        needsUnlock(context, passed, currency: _amountCurrency(listen: false))) {
       locked = true;
       WidgetsBinding.instance.addPostFrameCallback((_) => _unlock(passed));
     }
@@ -257,6 +250,7 @@ class _SelectAmountState extends State<SelectAmount> {
     if (amount == "0") {
       amount = "";
     }
+    if (widget.allDecimals) _openedDecimals = countDecimalDigits(amount);
     // if (amount.endsWith(".0")) {
     //   amount = widget.amountPassed.replaceAll(".0", "");
     // }
@@ -673,7 +667,6 @@ class _SelectAmountState extends State<SelectAmount> {
       widget.setSelectedWalletPk!(wallet.walletPk);
     setState(() {
       selectedWalletPk = wallet.walletPk;
-      walletPkForCurrency = wallet.walletPk;
       // An account in the currency of the payment pays that amount.
       if (originalCurrency == wallet.currency) originalCurrency = null;
       try {
@@ -724,8 +717,6 @@ class _SelectAmountState extends State<SelectAmount> {
           Provider.of<AllWallets>(context, listen: false).list[index].walletPk);
     setState(() {
       selectedWalletPk =
-          Provider.of<AllWallets>(context, listen: false).list[index].walletPk;
-      walletPkForCurrency =
           Provider.of<AllWallets>(context, listen: false).list[index].walletPk;
       try {
         amount = (double.parse(amount) *
@@ -894,10 +885,16 @@ class _SelectAmountState extends State<SelectAmount> {
     );
   }
 
-  // The decimals of the amount's currency: the account's setting, or two for another currency.
-  int? get _shownDecimals => originalCurrency != null
-      ? 2
-      : getSelectedWallet(listen: false)?.decimals;
+  // The decimals of the amount that a pad with `allDecimals` opened with.
+  int _openedDecimals = 0;
+
+  // The decimals of the amount's currency: the account's setting, or two for another currency. An amount that opened
+  // with more decimals than its account has shows them all.
+  int? get _shownDecimals {
+    if (originalCurrency != null) return 2;
+    int? decimals = getSelectedWallet(listen: false)?.decimals;
+    return decimals == null ? null : max(decimals, _openedDecimals);
+  }
 
   @override
   Widget build(BuildContext context) =>

@@ -1,11 +1,15 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/initializeNotifications.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/upcomingTransactionsFunctions.dart';
 import 'package:budget/widgets/navigationFramework.dart';
+import 'package:budget/widgets/selectAmount.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart' hide Table;
@@ -30,7 +34,9 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     global.sharedPreferences = await SharedPreferences.getInstance();
     await EasyLocalization.ensureInitialized();
+    currenciesJSON = jsonDecode(File("assets/static/generated/currencies.json").readAsStringSync());
   });
+  tearDownAll(() => currenciesJSON = {});
 
   setUp(() => loadTestSettings({
         "selectedWalletPk": "card",
@@ -162,6 +168,64 @@ void main() {
     await payThroughPopup(tester, await read(tester, db, "out"), "75");
     expect((await read(tester, db, "out")).amount, -75);
     expect((await read(tester, db, "in")).amount, closeTo(15, 1e-9));
+    await dismissSnackbars(tester);
+  });
+
+  // The accounts of the legs in other currencies, next to the one selected on Home, which is in lei with two decimals.
+  AllWallets accountsIn(String outgoing, String incoming, {int decimals = 2}) {
+    List<TransactionWallet> accounts = [
+      testWallet("home", "Main", 0),
+      testWallet("card", "Card", 1).copyWith(currency: Value(outgoing), decimals: decimals),
+      testWallet("cash", "Savings", 2).copyWith(currency: Value(incoming), decimals: decimals),
+    ];
+    appStateSettings.addAll({
+      "selectedWalletPk": "home",
+      "customNumberFormat": true,
+      "cachedCurrencyExchange": {"eur": 0.8, "ron": 4.0, "btc": 0.00001},
+    });
+    return AllWallets(
+        list: accounts, indexedByPk: {for (TransactionWallet w in accounts) w.walletPk: w});
+  }
+
+  for (var (String name, String from, String to, double incoming, String leg, String scheduled, String typed,
+          (double, double) paid) in [
+    ("two EUR accounts", "eur", "eur", 150.0, "out", "€150", "120.55", (-120.55, 120.55)),
+    ("two EUR accounts", "eur", "eur", 150.0, "in", "€150", "120.55", (-120.55, 120.55)),
+    // The legs keep their rate, 5 lei for a euro.
+    ("a EUR and a RON account", "eur", "ron", 750.0, "out", "€150", "120.5", (-120.5, 602.5)),
+    ("a EUR and a RON account", "eur", "ron", 750.0, "in", "lei750", "601", (-120.2, 601)),
+    // The other leg is rounded to the decimals of its account.
+    ("a EUR and a RON account", "eur", "ron", 746.38, "out", "€150", "75.55", (-75.55, 375.93)),
+    ("a EUR and a RON account", "eur", "ron", 746.38, "in", "lei746.38", "380", (-76.37, 380)),
+  ]) {
+    testWidgets("$typed typed for the ${leg == "in" ? "incoming" : "outgoing"} leg of $scheduled between $name", (tester) async {
+      FinanceDatabase db = await openWithLegs(tester,
+          outgoing: -150, incoming: incoming, wallets: accountsIn(from, to));
+      openPayPopup(navigatorKey.currentContext!, await read(tester, db, leg));
+      await settle(tester);
+      await tester.tap(find.text(leg == "in" ? "Deposit" : "Pay").last);
+      await settle(tester);
+      expect(find.descendant(of: find.byType(SelectAmount), matching: find.text(scheduled)), findsOneWidget);
+      for (String key in typed.split("")) {
+        await tester.tap(find.text(key).last);
+        await tester.pump();
+      }
+      await tester.tap(find.byKey(const Key("addSuccess")));
+      await settle(tester);
+      expect(((await read(tester, db, "out")).amount, (await read(tester, db, "in")).amount), paid);
+      // The next occurrences keep their scheduled amounts.
+      expect((await read(tester, db, "out::predict::1")).amount, -150);
+      expect((await read(tester, db, "in::predict::1")).amount, incoming);
+      await dismissSnackbars(tester);
+    });
+  }
+
+  testWidgets("the scheduled amount keeps the decimals that only its account has", (tester) async {
+    FinanceDatabase db = await openWithLegs(tester,
+        outgoing: -0.00123456, incoming: 0.00123456, wallets: accountsIn("btc", "btc", decimals: 8));
+    await payThroughPopup(tester, await read(tester, db, "out"), "");
+    expect(((await read(tester, db, "out")).amount, (await read(tester, db, "in")).amount),
+        (-0.00123456, 0.00123456));
     await dismissSnackbars(tester);
   });
 

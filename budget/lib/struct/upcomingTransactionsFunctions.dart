@@ -513,6 +513,9 @@ Future<OccurrencePayment> markAsPaid({
           paidAmount: amount,
           currentRate: _currentRateBetween(otherLegOf, leg),
         );
+        // Like in a new transfer, an exchanged amount has the decimals of its account.
+        if (accountOf(leg)?.currency != accountOf(otherLegOf)?.currency)
+          amount = roundAmount(amount, accountOf(leg)?.decimals ?? 2);
       }
     }
     Transaction paid = leg.copyWith(
