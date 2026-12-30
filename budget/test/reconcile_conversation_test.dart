@@ -557,7 +557,7 @@ b2,2026-10-21,-45.30,"FRESHMART, CENTRU\"""");
       expect(conversation.transcript, contains('"decisions"'));
     });
 
-    test('without the decision model the text model judges, and without the text model the fits still count', () async {
+    test('without the decision model the text model judges, and without the text model there is no result', () async {
       CaseBuilder c = CaseBuilder();
       c.bank(10, -44.10, "FRESHMART");
       c.entry(10, -44.10, "Groceries");
@@ -574,13 +574,76 @@ b2,2026-10-21,-45.30,"FRESHMART, CENTRU\"""");
       expect((answer.findings.single.certainty, conversation.isDecided), (0.8, false));
       expect(model.only, [null, judgeFunction]);
 
-      ScriptedModel down = ScriptedModel([])..failure = const AiException(AiErrorKind.unavailable);
-      conversation = open();
-      answer = await conversation.run(converse: down.converse, decide: ScriptedDecider((_) => 0.9).decide);
-      expect((answer.findings.single.certainty, conversation.isReported), (0.9, false));
+      for (int? decisionsFailFrom in [null, 0]) {
+        await expectLater(
+            open().run(
+                converse: (ScriptedModel([])..failure = const AiException(AiErrorKind.unavailable)).converse,
+                decide: (ScriptedDecider((_) => 1)..failsFrom = decisionsFailFrom).decide),
+            throwsA(isA<AiException>().having((e) => e.kind, "kind", AiErrorKind.unavailable)));
+      }
+    });
+
+    test('a report in which everything is wrong is none, and one with a right finding counts', () async {
+      CaseBuilder c = CaseBuilder();
+      c.bank(10, -44.10, "FRESHMART");
+      c.entry(10, -44.10, "Groceries");
+      c.bank(20, -9.00, "KIOSK");
+      c.entry(20, -30.00, "Magazines");
+      Future<ReconcileAnswer> held(List<List<AiFunctionCall>> rounds) => ReconcileConversation(
+              buildReconcileConversation(ReconcileScribe(c.build()), model: "text", decisionModel: "decision"),
+              ReconcileScribe(c.build()))
+          .run(
+              converse: (ScriptedModel(rounds)..failure = const AiException(AiErrorKind.quota)).converse,
+              decide: ScriptedDecider((_) => 0.9).decide);
+      Map<String, Object?> wrong = finding("same_payment", ["b1", "b2"], ["a2"]);
+      await expectLater(held([[report([wrong], advice: "Look at the kiosk.")]]),
+          throwsA(isA<AiException>().having((e) => e.kind, "kind", AiErrorKind.quota)));
+      await expectLater(held(List.filled(reconcileRounds, [report([wrong])])),
+          throwsA(isA<AiException>().having((e) => e.kind, "kind", AiErrorKind.malformedAnswer)));
+      ReconcileAnswer answer = await held([[report([finding("same_payment", ["b2"], ["a2"]), wrong])]]);
+      expect([for (ReconcileFinding f in answer.findings) f.ids.join(" ")], ["b1 a1", "b2 a2"]);
+    });
+
+    test('asking again keeps what the models answered, as far as it is the same question', () async {
+      CaseBuilder c = CaseBuilder(people: ["Tudor Sava"]);
+      c.bank(10, -44.10, "Tudor Sava");
+      c.entry(10, -44.10, "Pizza");
+      ReconcileCase subject = c.build();
+      ReconcileConversation open({String model = "text", String decider = "decision", bool hidden = true}) {
+        ReconcileScribe scribe = ReconcileScribe(subject, hidden: hidden);
+        return ReconcileConversation(buildReconcileConversation(scribe, model: model, decisionModel: decider), scribe);
+      }
+
+      ScriptedDecider decider = ScriptedDecider((_) => 0.9);
+      ReconcileConversation first = open();
       await expectLater(
-          open().run(converse: down.converse, decide: (ScriptedDecider((_) => 1)..failsFrom = 0).decide),
+          first.run(
+              converse: (ScriptedModel([[fetch({"source": "bank"})]])..failure = const AiException(AiErrorKind.quota))
+                  .converse,
+              decide: decider.decide),
           throwsA(isA<AiException>()));
+      expect(open().after(first), same(first), reason: "it goes on with the rows that it fetched");
+      for (var (ReconcileConversation other, bool decided) in [
+        (open(model: "text 2").after(first), true),
+        (open(decider: "decision 2").after(first), false),
+        (open(hidden: false).after(first), false),
+      ]) {
+        expect((other.turns.length, other.isDecided), (0, decided));
+      }
+      ScriptedModel model = ScriptedModel([[report(const [])]]);
+      ReconcileAnswer answer =
+          await open(model: "text 2").after(first).run(converse: model.converse, decide: decider.decide);
+      expect((answer.findings.single.certainty, decider.requests.length), (0.9, 1));
+
+      // Once the rounds are used up, the next conversation starts over with the same answers.
+      ReconcileConversation used = open();
+      await expectLater(
+          used.run(
+              converse: ScriptedModel(List.filled(reconcileRounds, [fetch({"source": "bank"})])).converse,
+              decide: decider.decide),
+          throwsA(isA<AiException>()));
+      ReconcileConversation again = open().after(used);
+      expect((again == used, again.turns.length, again.isDecided), (false, 0, true));
     });
 
     test('of two likely fits with one row, the exact one counts, then the one with the closer days', () async {

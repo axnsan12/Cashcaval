@@ -86,7 +86,7 @@ Future<Map<String, ReconcileOutcome>> sendReconcileConversation(
         breakdown: outcome.breakdown,
         difference: outcome.difference,
         found: outcome.suggestions.length,
-        model: conversation.isReported ? conversation.request.model : conversation.request.first!.model,
+        model: conversation.request.model,
         advice: answer.advice,
       ),
     );
@@ -264,9 +264,12 @@ Future<bool> askAiAboutAccounts(
   int conflicts = subject.gaps.length + subject.questions.length;
   DateTime first = subject.askedAccounts.map(subject.startOf).reduce((a, b) => a.isBefore(b) ? a : b);
   String since = "gemini-reconcile-since".tr(args: [externalDateText(first)]);
+  // The conversation of the request that the sheet shows. One that failed goes on where it stopped when the same request
+  // is sent again, also after a visit to the AI settings.
+  ReconcileConversation? conversation;
   ReconcileConversation open(String model, bool hidden) {
     ReconcileScribe scribe = ReconcileScribe(subject, hidden: hidden);
-    return ReconcileConversation(
+    ReconcileConversation opened = ReconcileConversation(
       buildReconcileConversation(
         scribe,
         model: model,
@@ -288,13 +291,11 @@ Future<bool> askAiAboutAccounts(
       ),
       scribe,
     );
+    return conversation = conversation == null ? opened : opened.after(conversation!);
   }
 
-  // The conversation of the request that the sheet shows. One that failed goes on where it stopped when the same request
-  // is sent again.
-  ReconcileConversation conversation;
   try {
-    conversation = open("", true);
+    open("", true);
   } on ReconcileLeakException {
     await _showLeak(context);
     return false;
@@ -319,21 +320,15 @@ Future<bool> askAiAboutAccounts(
         description: "gemini-reconcile-hide-description".tr(),
       ),
     ],
-    buildRequest: (options, model) =>
-        (conversation = open(model, options[_hideOption] ?? true)).request,
+    buildRequest: (options, model) => open(model, options[_hideOption] ?? true).request,
     send: (request, cancellation) {
-      if (conversation.isOver) conversation = open(request.model, conversation.scribe.hidden);
-      return sendReconcileConversation(conversation, cancellation: cancellation);
+      ReconcileConversation held = conversation!;
+      if (held.isOver) held = open(request.model, held.scribe.hidden);
+      return sendReconcileConversation(held, cancellation: cancellation);
     },
     describeError: (error, request) =>
         _describeFailure(error, request, accounts.first.externalAccountPk),
   );
-  if (answer != null && !conversation.isReported) {
-    reviewSnackbar(
-      "gemini-reconcile-questions-only".tr(),
-      icon: externalIcon(Icons.info_outlined, Icons.info_rounded),
-    );
-  }
   return answer != null;
 }
 

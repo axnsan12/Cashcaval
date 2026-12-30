@@ -15,6 +15,7 @@ import 'package:budget/struct/external/reconcileQuestions.dart';
 import 'package:budget/struct/external/reviewQueue.dart'
     show ConflictCard, ReviewEntry, ReviewQueue, ReviewRow, SuggestionCard, loadReviewQueue;
 import 'package:budget/struct/transactionLinks.dart' show wholeCompositeKey;
+import 'package:flutter/foundation.dart' show listEquals;
 
 // The conversation with a model about the rows that no link settles (docs/features/external-accounts.md §7.8,
 // "The conversation"). It can be about several accounts at once, since money that moves between them only makes sense
@@ -1108,6 +1109,7 @@ class ReconcileConversation {
   String? _decided;
   List<ReconcileFinding> _kept = [];
   String? _advice;
+  // Whether the text model handed in a report that the app could use.
   bool _reported = false;
   // The lines that the report left out, once the model has been asked about them.
   List<ReconcileFit>? _asked;
@@ -1115,9 +1117,8 @@ class ReconcileConversation {
   bool _onlyReport = false;
   bool _done = false;
 
-  // Whether the decision model answered, and whether the text model did.
+  // Whether the decision model answered.
   bool get isDecided => _likely != null;
-  bool get isReported => _reported;
 
   // What both models said, as JSON, or null while neither did.
   String? get transcript {
@@ -1128,10 +1129,32 @@ class ReconcileConversation {
   // Whether another run would start over. The rounds are used up, or everything is answered.
   bool get isOver => _done || turns.length >= reconcileRounds;
 
-  // Asks the decision model, sends the rounds that are left, and returns what the models found, also when the rounds run
-  // out or a call fails after the first findings. `onFetched` hears how many more rows the text model got. Throws an
-  // AiException for a call that fails before there are any, after which another run goes on, or when the text model never
-  // hands anything in.
+  // Returns the conversation to hold when the user asks again after `earlier`, so that no model answers the same twice:
+  // `earlier` itself when it asks the same and isn't over, or else this one, with the decision model's answers of
+  // `earlier` when its questions were the same.
+  ReconcileConversation after(ReconcileConversation earlier) {
+    if (!earlier.isOver &&
+        earlier.request.model == request.model &&
+        earlier.request.first?.model == request.first?.model &&
+        earlier.request.instructions == request.instructions &&
+        listEquals(earlier.request.data, request.data)) {
+      return earlier;
+    }
+    AiRequest? questions = request.first, before = earlier.request.first;
+    if (questions != null &&
+        before?.model == questions.model &&
+        before?.instructions == questions.instructions &&
+        listEquals([for (AiQuestion q in before!.questions!) q.text], [for (AiQuestion q in questions.questions!) q.text])) {
+      _likely = earlier._likely;
+      _decided = earlier._decided;
+    }
+    return this;
+  }
+
+  // Asks the decision model, sends the rounds that are left, and returns what the models found. After the first report
+  // that the app could use, that is also what they found by the time the rounds run out or a call fails. `onFetched` hears
+  // how many more rows the text model got. Throws an AiException for a call that fails before such a report, after which
+  // another run goes on, or when the text model never hands one in: the decision model's answers alone are no result.
   Future<ReconcileAnswer> run({
     required ReconcileConverse converse,
     ReconcileDecide? decide,
@@ -1161,7 +1184,7 @@ class ReconcileConversation {
           cancellation: cancellation,
         );
       } on AiException {
-        if (!_reported && !isDecided) rethrow;
+        if (!_reported) rethrow;
         break;
       }
       turns.add((turn, [for (AiFunctionCall call in turn.calls) (call, _answer(turn, call))]));
@@ -1169,7 +1192,7 @@ class ReconcileConversation {
       // An answer in words instead of a call.
       if (turn.calls.isEmpty) _onlyReport = true;
     }
-    if (!_reported && !isDecided) {
+    if (!_reported) {
       throw AiException(AiErrorKind.malformedAnswer, detail: "no report", answer: transcript);
     }
     return (findings: isDecided ? await _settled(decide!, cancellation) : _kept, advice: _advice);
@@ -1234,7 +1257,6 @@ class ReconcileConversation {
     if (call.name == judgeFunction) return _judged(call.arguments["verdicts"]);
     if (call.name != reportFunction) return {"error": "There is no such function"};
     if (call.arguments["findings"] is! List) return {"error": "findings has to be a list"};
-    _reported = true;
     // Some models write next to the call what others put into it.
     String? written = [
       if (call.arguments["advice"] case String text) text,
@@ -1254,6 +1276,8 @@ class ReconcileConversation {
       for (var (int i, ReconcileFinding finding) in all.indexed)
         if (!problems.containsKey(i)) finding,
     ];
+    // A report in which everything is wrong says no more than none.
+    if (problems.isEmpty || _kept.isNotEmpty) _reported = true;
     if (problems.isNotEmpty) {
       return scribe.refusal({for (MapEntry<int, String> p in problems.entries) fresh[p.key - before].$1: p.value});
     }

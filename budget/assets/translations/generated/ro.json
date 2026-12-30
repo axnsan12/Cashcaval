@@ -3967,7 +3967,6 @@
   "ai-features-need-key": "Oprite până adaugi o cheie.",
   "gemini-kind-cancelled": "Plată anulată",
   "gemini-yes-no-questions": "Întrebări cu da sau nu",
-  "gemini-reconcile-questions-only": "Modelul de text nu a răspuns. Aceste sugestii vin din întrebările cu da sau nu.",
   "diagnostics-nothing-automatic-save": "Nimic nu se trimite automat. „Trimite prin e-mail” salvează fișierul criptat și începe un e-mail. Atașează fișierul la el și apasă acolo Trimite. „Salvează fișierul criptat” doar salvează fișierul.",
   "changelog-scan-progress": "Vezi când scanarea a citit ecranul",
   "changelog-scan-progress-description": "Un cerc din bara scanării se umple cât timp ecranul este citit, iar scanarea unește plățile pe care conexiunea cu banca le arată sub alt nume.",
@@ -4114,5 +4113,7 @@
   "changelog-shadow-accounts-description": "Noul nume al conturilor externe: o copie a ceea ce arată banca, lângă contul tău. Poți completa unul manual, fără o sursă sau acces la bancă.",
   "changelog-sync-every-change": "Sincronizare la fiecare schimbare",
   "changelog-sync-every-change-description": "Opțiunea acoperă acum totul, inclusiv bonurile, persoanele, fișierele, regulile de redenumire, conturile oglindă și rândurile de la bancă.",
-  "balance-use-bank-all": "Conexiunea bancară"
+  "balance-use-bank-all": "Conexiunea bancară",
+  "changelog-ai-unfinished": "Fără sugestii dintr-un răspuns neterminat",
+  "changelog-ai-unfinished-description": "Când modelul de text dă greș, Întreabă AI arată de ce și când să încerci din nou, în loc de sugestii neverificate."
 }

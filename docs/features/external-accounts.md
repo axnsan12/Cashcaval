@@ -1268,8 +1268,8 @@ of this document.
   §11.2), the model and a "See prompt" link (EA-45). It lists both sides, the possible matches, and what the model can ask
   for; while the model works, the sheet says how many more rows it got. The switch says that hidden data may degrade
   results.
-- A question that fails on the way goes on where it stopped when the user sends it again. What the model had reported by
-  then is kept.
+- A question that fails on the way shows why, and no suggestions; those of an earlier question stay. It goes on where it
+  stopped when the user sends it again. When the text model had handed in a report by then, that counts as the answer.
 - **A transfer is a suggestion for both its accounts**, whichever of them the question was about. It counts for each of
   them, and once for all of them. The page of each account shows the row of that account first, and the page of every
   account has the card once, under the account that it is stored with. When nobody has asked about the other account, its
@@ -3567,7 +3567,9 @@ and two models judge:
   - Of two findings with one row, an exact fit counts before a close amount, then the likelier one, then the one with the
     closer days.
   - When the decision model doesn't answer, the text model judges the fits (`judge`, below). When the text model doesn't
-    answer, the suggestions of the decision model are kept, and a snackbar says so.
+    hand in a report, the question fails: a yes of the decision model alone is no suggestion.
+  - Asking again asks neither model anything twice. The conversation goes on after its last turn. One with another model,
+    or after the rounds ran out, starts over with the answers of the decision model.
   - Both models are of one provider: the decision model of the AI settings when it is of the text model's provider, and
     else that provider's default. The sheet lists the questions with the model, and Prompt Preview shows them all.
   - The questions name the user as the texts do, because the bank prints their name on money between their own accounts.
@@ -3601,8 +3603,8 @@ and two models judge:
   answers with `judge`: yes or no for each line, and how sure it is. The device makes findings of the lines with a yes.
   Asked for another report instead, a model tends to repeat the first one. Close amounts are not asked about again.
 - **The rounds.** A conversation has at most 6 requests, and usually takes 1 to 3. In the last two, Gemini can only report.
-  When they run out, the findings that passed the check count. A conversation without any report is an answer that
-  can't be read.
+  When they run out or a request fails, the findings that passed the check count. A conversation without any report is an
+  answer that can't be read, and so is one whose reports hold nothing that passed.
 - **No code execution.** Gemini can run code of its own next to functions. With what the app works out, it found no more
   and used several times the tokens, because it types all rows into the code again in each round. The models of
   OpenRouter have no such tool.

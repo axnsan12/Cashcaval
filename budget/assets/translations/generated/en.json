@@ -3967,7 +3967,6 @@
   "ai-features-need-key": "Off until you add a key.",
   "gemini-kind-cancelled": "Cancelled payment",
   "gemini-yes-no-questions": "Yes/no questions",
-  "gemini-reconcile-questions-only": "The text model didn't answer. These suggestions come from the yes/no questions.",
   "diagnostics-nothing-automatic-save": "Nothing is sent automatically. “Send by Email” saves the encrypted file and starts an email. Attach the file to it and press Send there. “Save Encrypted File” only saves the file.",
   "changelog-scan-progress": "See when a scan has read the screen",
   "changelog-scan-progress-description": "A circle in the scan's bar fills while the screen is read, and a scan joins payments that the bank connection lists under another name.",
@@ -4114,5 +4113,7 @@
   "changelog-shadow-accounts-description": "The new name of external accounts: a copy of what your bank shows, beside your own account. You can fill one by hand, without a source or access to your bank.",
   "changelog-sync-every-change": "Sync on Every Change",
   "changelog-sync-every-change-description": "The option now covers everything, such as receipts, people, files, rename rules, Shadow Accounts and bank rows.",
-  "balance-use-bank-all": "Bank connection"
+  "balance-use-bank-all": "Bank connection",
+  "changelog-ai-unfinished": "No Guesses from an Unfinished Answer",
+  "changelog-ai-unfinished-description": "When the text model fails, Ask AI shows why and when to try again, instead of unchecked suggestions."
 }

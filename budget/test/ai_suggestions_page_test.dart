@@ -766,21 +766,67 @@ void main() {
     await dismissSnackbars(tester);
   });
 
-  testWidgets('a text model that is down leaves the suggestions of the decision model', (tester) async {
-    MatchingFixture f = await seeded(tester);
-    likely = (question) => question.contains("Parking") ? 0.97 : 0.02;
-    geminiClient = GeminiClient(
-        httpClient: () => MockClient((request) async => decided(request) ?? http.Response("{}", 500)));
-    await pumpAndPush(tester, AiSuggestionsPage(externalAccountPk: f.accountPk), size: const Size(400, 3200));
-    await tapKey(tester, "gemini-ask-again");
-    await tester.tap(find.text("Agree and Send"));
-    await settleLong(tester, rounds: 30);
-    expect(find.byType(SuggestionCard), findsOneWidget);
-    expect(find.textContaining("Gemini · gemini-decision-2"), findsOneWidget);
-    expect(find.textContaining("The text model didn't answer."), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await dismissSnackbars(tester);
-  });
+  for (bool anotherModel in [false, true]) {
+    testWidgets(
+        'a text model that fails shows why and no suggestions, and ${anotherModel ? "another model" : "Send"} asks nothing '
+        'twice', (tester) async {
+      MatchingFixture f = await seeded(tester);
+      List<AiSuggestion> earlier = await storeAnswer(tester, f);
+      likely = (question) => question.contains("Parking") ? 0.97 : 0.02;
+      geminiClient = GeminiClient(
+        httpClient: () => MockClient((request) async {
+          if (decided(request) case http.Response answer) return answer;
+          sent.add(request);
+          return switch (sent.length) {
+            1 => geminiTurn([fetch({"source": "bank"})]),
+            2 => http.Response(
+                jsonEncode({
+                  "error": {
+                    "message": "You exceeded your current quota.",
+                    "details": [
+                      {
+                        "violations": [
+                          {"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"},
+                        ],
+                      },
+                    ],
+                  },
+                }),
+                429),
+            _ => geminiTurn([report(const [], advice: "Nothing else.")]),
+          };
+        }),
+      );
+      await pumpAndPush(tester, AiSuggestionsPage(externalAccountPk: f.accountPk), size: const Size(400, 3200));
+      await tapKey(tester, "gemini-ask-again");
+      await tester.tap(find.text("Agree and Send"));
+      await settleLong(tester, rounds: 30);
+      expect(find.textContaining(RegExp(r"^Gemini's limit per day is used up\. Try again after \d+:00")), findsOneWidget);
+      expect(find.text("Gemini · gemini-flash-lite-latest"), findsOneWidget);
+      expect((await store.pending(f.accountPk)).map((s) => s.fingerprint), earlier.map((s) => s.fingerprint));
+      expect((decisionRequests, sent.length), (1, 2));
+
+      if (anotherModel) {
+        await tester.tap(find.byKey(const ValueKey("gemini-error-action")));
+        await settleLong(tester);
+        await tester.tap(find.byKey(const ValueKey("gemini-model-gemini-flash-latest")));
+        await settleLong(tester);
+      }
+      await tester.tap(find.text("Send"));
+      await settleLong(tester, rounds: 30);
+      expect((decisionRequests, sent.length), (1, 3), reason: "the decision model's answers are kept");
+      if (anotherModel) {
+        expect(sent[2].url.path, contains("gemini-flash-latest:"));
+      } else {
+        expect(sent[2].body, sent[1].body, reason: "the rows that the model got aren't asked for again");
+      }
+      expect(find.byType(SuggestionCard), findsOneWidget);
+      expect(find.text("Confidence 97%"), findsOneWidget);
+      expect(find.text("Nothing else."), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await dismissSnackbars(tester);
+    });
+  }
 
   testWidgets('a model that is sure of nothing says so', (tester) async {
     MatchingFixture f = await seeded(tester);
