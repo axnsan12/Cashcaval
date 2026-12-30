@@ -1709,8 +1709,8 @@ taken at the current minute, so that a payment later in the day comes after it.
 
 - Transactions ± starts at its balance, and the next line is checked against it.
 - Nothing dated before it shows in the review queue, in any segment, or as the cause of a difference. In the
-  list those rows are faint. They keep the links they have. A question that still waits about one of them
-  (EA-47) goes away, with its notification.
+  list those rows are faint. They keep the links they have, and the sure ones still get one, which never moves a
+  balance (§7.9.5). A question that still waits about one of them (EA-47) goes away, with its notification.
 - It counts as a balance reading, so Expected balance starts from it when it is the newest.
 - It corrects the Cashcaval account, so right after it all three numbers of the card are equal.
 
@@ -1813,11 +1813,12 @@ correction −12.50". The sheet of every clean slate has the same row, and so do
 opens, for an older pair of clean slates. The row counts in no badge, on the home page or in the queue, because
 a clean slate is there to take the backlog off the user's mind.
 
-**Ignoring it.** The row has the button that ignores an external transaction, a crossed-out eye. It says that the user will
-never review what lies before this clean slate. The row then goes from the account page, and nothing works the stretch
-out ahead of time any more. The sheet of the clean slate keeps the row, which says "Ignored", still opens the review, and
-has the open eye that takes the mark back. The mark is a note on the clean slate's balance (`ignoresBeforeNote`), so it
-syncs, also through devices with an older version. It goes when the clean slate is removed.
+**Ignoring it.** The row has the button that ignores an external transaction, a crossed-out eye. It says that the user
+will never review what lies before this clean slate. The row then goes from the account page, nothing works the
+stretch out ahead of time any more, and nothing in it is linked automatically. The sheet of the clean slate keeps the
+row, which says "Ignored", still opens the review, and has the open eye that takes the mark back. The mark is a note
+on the clean slate's balance (`ignoresBeforeNote`), so it syncs, also through devices with an older version. It goes
+when the clean slate is removed.
 
 **The page** (EA-65) is the review queue, titled "Nov 30 – Dec 14", or "Before Dec 14" when there is no older
 clean slate. Above the segments it has:
@@ -1836,9 +1837,12 @@ clean slate. Above the segments it has:
 - **The correction is the progress.** It is the part of the clean slate's balance that no transaction explains. A
   transaction added on a day before the clean slate changes the correction by the same amount, so the balance
   today stays (§7.9.5).
-- **Nothing happens on its own.** Cashcaval proposes matches while the page is open, and links or adds a row only
-  when the user says so, whatever the account's settings. Matched lists every automatic link of the stretch,
-  because an old one can be the mistake.
+- **Only sure pairs are linked on their own**, as in the rest of the account: the same amount, a day that fits and
+  the same name (§7.4.3), when "Link automatically" is on and the link moves no balance (§7.9.5). So a statement that is
+  imported after its clean slate leaves only what the user has to decide. Every other match is a proposal, and
+  nothing is added to Cashcaval on its own, whatever the account's settings.
+- **Matched lists every automatic link of the stretch**, because an old one can be the mistake. Unlinking one works as
+  anywhere else, and the pair stays apart.
 - **A match with a later entry** is proposed too, when Cashcaval has the payment on a day after the clean slate.
   Linking it does change today's balance: the clean slate held the payment already, and Cashcaval counted it a
   second time.
@@ -2956,8 +2960,9 @@ the next one the second ticket, which posted later. The balances tell them apart
 
 For external account A, linked to wallet W:
 
-- **External transactions** of A that its clean slate doesn't hold (§7.9.5), not voided, with no decision of kind
-  `confirmed`, `created` or `ignored`.
+- **External transactions** of A that its clean slate doesn't hold, not voided, with no decision of kind
+  `confirmed`, `created` or `ignored`. Those that it holds get only sure links, in a step of their own after the
+  passes (§7.9.5).
 - **Cashcaval candidates**: the Cashcaval entries of W (§9). Each qualifying transaction of W gives
   `entryRefOf(t)`: its composite when it is an item, else the transaction itself. A composite is
   therefore one candidate, with its total, and its items never stand alone. A transaction qualifies
@@ -3073,6 +3078,9 @@ Everything else is a suggestion. Groups are never linked automatically, and neit
 linking one marks it paid, which only the user does. A payment that has a pending entry for a candidate also
 isn't added as a new transaction by "Add directly" (§5.4).
 
+Before a clean slate, a pair of pass 1 needs the same, and must also move no balance (§7.9.5). Pass 9 links nothing
+there.
+
 #### 7.4.4 Effective link
 
 ```dart
@@ -3114,8 +3122,8 @@ both sides of a transfer, or updates its fees and refunds with it: the page show
 transaction would wait under Unmatched, where Add makes a duplicate. With another account or the other direction the engine
 decides, and so it does for a transaction that waits to be paid now. Rows the engine no longer looks at because they are
 voided get kind `none`; rows with a decision that settles them keep their match, so Matched can still say when they were
-linked, and so do rows before the clean slate, except for a transfer, which the other account's queue would go on
-showing. The run
+linked, and so do rows before the clean slate that get no new link (§7.9.5), except for a transfer, which the other
+account's queue would go on showing. The run
 ends with the bank's amounts of payments in another currency
 ([transaction-currency.md](transaction-currency.md#53-settlement)) and the balance corrections of the clean slates
 (§7.9.5).
@@ -3797,9 +3805,9 @@ Every balance is carried forward to now, so what the user entered since then can
   it, each with a delete log. Everything below is worked out from the stored rows on each read, so
   deleting the newest brings the one before it back without any other step.
 - **Which rows are before it:** the ones it holds.
-- **The engine** leaves them out as candidates, also for a transfer with a row of another account. It doesn't touch their
-  stored matches, so a clean slate set today keeps every automatic link, and the entry of such a link goes to no other
-  row. Only a proposed transfer goes.
+- **The engine** leaves them out as candidates, also for a transfer with a row of another account. It takes none of their
+  stored links away, so a clean slate set today keeps every automatic link, and the entry of such a link goes to no other
+  row. Only a proposed transfer goes. The sure pairs among them are linked after that (below).
 - **The queue** leaves them out of all four segments, and conflicts on them don't show. The badge counts
   leave them out too.
 - **Adding directly and asking** (§5.4) are only for rows that the newest clean slate doesn't hold. The asks
@@ -3859,6 +3867,30 @@ the bank's app adds (§5.7). It makes a new one only for the clean slates that t
 agreed with before. The run that this write starts finds nothing to change, and devices with the same data come to the same
 amounts. Cashcaval 7.3.0 made corrections after any edit. A device that still runs it can add one, which then counts as the
 user's.
+
+**Links before it.** After the passes, a match run also links the sure pairs among the rows that the clean slate holds and
+that nothing links yet (`slateLinks.dart`). It uses passes 8 and 1 with the rule of §7.4.3 and the account's "Link
+automatically", in every stretch that ends at a clean slate with a balance and that the user doesn't ignore (§7.9.9). A
+start without a balance ends no such stretch, since nobody reviews what lies before it. A pair is linked only when all of
+these hold as well:
+
+- **Every clean slate holds the external transaction and the whole entry, or neither of the two.** The link moves an entry
+  from its own date to the day of the bank's row (above). On one side of every clean slate, that changes neither what a
+  clean slate lacks, and so no correction, nor the account's balance today.
+- **The amounts agree in the account's own currency**, and the entry has no original amount in another one. The bank's
+  amount settles such an entry ([transaction-currency.md §5.3](transaction-currency.md#53-settlement)), which can change
+  what it holds.
+- **No row after the clean slate got the entry in this run**, as a link or as a proposal. Those rows go first. They, and the
+  rows of a stretch that the user ignores, also count when the pair has to be unique.
+
+The run only adds links there. It takes none away and moves none, also when an entry changes later. What isn't sure stays
+a proposal of the review (§7.9.9). Every device makes the same links from the same data, and one with Cashcaval 7.5.0 or
+older, which makes none there, leaves them as they are. Two devices can link one entry to two rows, when each has a row
+that the other one doesn't know yet. After a sync both links stay, and the review shows the conflict "Group doesn't add
+up" (§7.4.6).
+
+The run follows every edit, so it looks for entries of a fitting amount and day among what the balance check has read
+already. It reads names and notes only of the few entries that fit.
 
 **What must know about it.** The engine leaves balance corrections out already, unless `paired_transaction_fk`
 links two of them as the legs of a transfer. The correction of a clean slate never has that link. Two clean
@@ -4058,9 +4090,10 @@ For a clean slate `s` with a balance, and `r`, the clean slate before it by time
   Cashcaval's own entries after the start make up for it. That is so for a new account whose opening balance is
   dated after the start. The card then leaves the part out.
 - **The engine** looks at the rows of the stretch that nothing links when the page loads, with automatic links off
-  and the entries that other rows link left out. Its proposals stay in memory. The match run goes on leaving these rows alone.
+  and the entries that other rows link left out. Its proposals stay in memory. The sure pairs are links by then, because
+  the match run makes them after each change (§7.9.5).
 
-Nothing of a stretch is stored, so there is nothing to sync or migrate.
+Nothing of a stretch is stored but its links, so there is nothing else to sync or migrate.
 
 ---
 
@@ -4305,7 +4338,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA15 Inserting by hand | `typedRows.dart`, `externalImporter.dart` (`insertTyped`, `updateTyped`), `merge.dart` (what a typed row joins); `typedTransactionSheet.dart`, `externalTransactionsPage.dart`, `balanceLineRow.dart`, `externalTransactionPage.dart` | `test/external_typed_test.dart`, `test/external_typed_sheet_test.dart`, `test/external_backup_test.dart`, `test/cashew_export_test.dart` |
 | Editing (EA-72) | `editExternal.dart`, `editedValues.dart`, `merge.dart` (`withEdits`, `readings`), `externalImporter.dart`; `typedTransactionSheet.dart`, `externalTransactionPage.dart`, `reviewActions.dart` | `test/external_edit_test.dart`, `test/external_edit_sync_test.dart`, `test/external_edit_sheet_test.dart` |
 | EA16 Clean slates | `slateKeys.dart`, `cleanSlates.dart` (corrections, previews, how far a scan must go), `balanceLines.dart`, `reconcile.dart`, `matchRunner.dart`, `reviewQueue.dart`; `cleanSlateSheet.dart`, `balanceLineRow.dart`, `linkExternalAccountSheet.dart`, `balanceHistoryPage.dart`, `scanSourcePage.dart`, `scanPreviewPage.dart` | `test/clean_slate_test.dart`, `test/clean_slate_database_test.dart`, `test/clean_slate_sheet_test.dart`, `test/external_accounts_pages_test.dart`, `test/migration_test.dart` |
-| EA17 The introduction, and the review before a clean slate | `slateStretch.dart`, `slateHints.dart`, `reviewQueue.dart` (`loadStretchQueue`), `matchRunner.dart` (`proposalsFor`), `balanceLines.dart`, `reconcile.dart`; `slateIntroSheet.dart`, `slateReview.dart`, `reviewQueuePage.dart`, `externalTransactionsPage.dart`, `widgets/balanceNumbersCard.dart`, `widgets/balanceCheckCard.dart` | `test/slate_stretch_test.dart`, `test/slate_stretch_queue_test.dart`, `test/slate_review_test.dart` |
+| EA17 The introduction, and the review before a clean slate | `slateStretch.dart`, `slateLinks.dart`, `slateHints.dart`, `reviewQueue.dart` (`loadStretchQueue`), `matchRunner.dart` (`proposalsFor`), `balanceLines.dart`, `reconcile.dart`; `slateIntroSheet.dart`, `slateReview.dart`, `reviewQueuePage.dart`, `externalTransactionsPage.dart`, `widgets/balanceNumbersCard.dart`, `widgets/balanceCheckCard.dart` | `test/slate_stretch_test.dart`, `test/slate_stretch_queue_test.dart`, `test/slate_links_test.dart`, `test/slate_links_sync_test.dart`, `test/slate_review_test.dart` |
 | EA11 Other APIs | Not built. §5.4 describes the adapter; the first service also needs the pages of EA-43 and EA-20 and the API fetch of §8.1 | — |
 
 - **PDF text.** Text that a PDF draws several times over itself counts once, and a glyph taller than two
@@ -4558,6 +4591,9 @@ sync like other Cashcaval data. The user grants notification access in Android's
 34. **Editing [EA2].** **Decided:** the bank connection and the APIs are taken at their word, and what every other
     source reports can be edited. An edited value stays whatever these sources report later, and nothing asks about it.
     The linked transaction isn't changed: "Amounts differ" asks, as for any other difference.
+35. **Automatic links before a clean slate [EA17].** **Decided:** the match run links the sure pairs there too, as long as
+    a link moves neither the account's balance nor a correction, and nothing else happens on its own. The alternative is
+    to propose them all, which makes a user confirm every row of a statement that is imported after its clean slate.
 
 ---
 

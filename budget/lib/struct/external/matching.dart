@@ -502,8 +502,10 @@ class _Engine {
       x.originalCurrency == e.originalCurrency &&
       (x.originalAmount! - e.originalAmount!).abs() <= 0.005;
 
-  // Whether the amounts of a pair are equal: what was paid, or what the account paid.
-  bool exact(_Pair p) => p.sameOriginal || equal(p.x.amount!, p.e.total);
+  // Whether the amounts of a row and an entry are equal: what was paid, or what the account paid.
+  bool sameAmount(MatchExternal x, MatchEntry e) =>
+      sameOriginal(x, e) || (x.amount != null && equal(x.amount!, e.total));
+  bool exact(_Pair p) => sameAmount(p.x, p.e);
 
   // Whether a row that names no original amount is within `share` of the entry's estimate.
   bool nearEstimate(_Pair p, double share) =>
@@ -528,11 +530,12 @@ class _Engine {
     return _Pair(x, e, gap, similarity, namesEqual, same ? 0 : amount! - e.total, same);
   }
 
+  // Comparing the names takes long, so the amounts go first.
   List<_Pair> exactPairs(int days, {Iterable<MatchEntry>? entries, MatchExternal? of}) => [
         for (MatchExternal x in of == null ? externals : [of])
           if (!done(x))
             for (MatchEntry e in entries ?? input.entries)
-              if (pair(x, e) case _Pair p when exact(p) && p.gap.abs() <= days) p,
+              if (sameAmount(x, e) && dayGap(x.eventDate, e.date).abs() <= days) ?pair(x, e),
       ];
 
   // Returns the pairs of pass 9.
@@ -588,15 +591,15 @@ class _Engine {
         !interchangeable(o, p, taken));
   }
 
-  void record(_Pair p, ExternalMatchKind kind, int pass) {
-    results[p.x.pk] = MatchOutcome(
-      kind: kind,
-      entryKey: p.e.key,
-      pass: pass,
-      cost: double.parse(p.cost.toStringAsFixed(4)),
-      reason: p.reason.encode(),
-    );
-  }
+  MatchOutcome outcomeOf(_Pair p, ExternalMatchKind kind, int pass) => MatchOutcome(
+        kind: kind,
+        entryKey: p.e.key,
+        pass: pass,
+        cost: double.parse(p.cost.toStringAsFixed(4)),
+        reason: p.reason.encode(),
+      );
+
+  void record(_Pair p, ExternalMatchKind kind, int pass) => results[p.x.pk] = outcomeOf(p, kind, pass);
 
   Map<String, MatchOutcome> run() {
     passes();
@@ -620,6 +623,25 @@ class _Engine {
 
     return {
       for (MatchExternal x in externals) x.pk: results[x.pk] ?? MatchOutcome.none,
+    };
+  }
+
+  // The automatic links of pass 1, and nothing else. As in a whole run, a payment that a refund cancels out gets none.
+  Map<String, MatchOutcome> automaticLinks(
+    List<MatchExternal> rivals,
+    bool Function(MatchExternal x, MatchEntry e) allowed,
+  ) {
+    pairs();
+    List<_Pair> near = [
+      ...exactPairs(exactNearDays),
+      for (MatchExternal x in rivals) ...exactPairs(exactNearDays, of: x),
+    ];
+    List<_Pair> nearest = greedy([...near]);
+    Set<String> own = {for (MatchExternal x in externals) x.pk};
+    return {
+      for (_Pair p in nearest)
+        if (own.contains(p.x.pk) && automatic(p, near, nearest) && allowed(p.x, p.e))
+          p.x.pk: outcomeOf(p, ExternalMatchKind.autoLinked, 1),
     };
   }
 
@@ -1090,3 +1112,13 @@ class _Engine {
 
 // Returns the engine's result for every external transaction of the input.
 Map<String, MatchOutcome> runMatching(MatchInput input) => _Engine(input).run();
+
+// Returns only the links that pass 1 makes without asking (§7.4.3), by external transaction. A pair that isn't `allowed`
+// stays unlinked, and its entry goes to no other row. `rivals` are external transactions that get no result here, but may
+// be the payment of the same entries.
+Map<String, MatchOutcome> automaticLinks(
+  MatchInput input, {
+  List<MatchExternal> rivals = const [],
+  required bool Function(MatchExternal x, MatchEntry e) allowed,
+}) =>
+    _Engine(input).automaticLinks(rivals, allowed);

@@ -4235,5 +4235,7 @@
   "ai-error-name-rejected": "Request refused",
   "search-words-ai-errors": "AI errors, busy, failed requests, paused",
   "changelog-ai-errors": "AI Errors and Pauses",
-  "changelog-ai-errors-description": "The AI settings list failed requests, and show when category suggestions pause and let you resume them. A busy Gemini is asked less often, which saves your quota."
+  "changelog-ai-errors-description": "The AI settings list failed requests, and show when category suggestions pause and let you resume them. A busy Gemini is asked less often, which saves your quota.",
+  "changelog-slate-links": "Automatic Links before a Clean Slate",
+  "changelog-slate-links-description": "Older bank transactions that clearly match yours are linked for you there too, for example after you import an old statement. No balance changes, and the rest waits for your review."
 }

@@ -4235,5 +4235,7 @@
   "ai-error-name-rejected": "Cerere refuzată",
   "search-words-ai-errors": "erori AI, ocupat, cereri eșuate, pauză",
   "changelog-ai-errors": "Erori și pauze AI",
-  "changelog-ai-errors-description": "Setările AI listează cererile eșuate, arată când sugestiile de categorii sunt în pauză și le poți relua. Un Gemini ocupat e întrebat mai rar, ca să nu-ți consume limita."
+  "changelog-ai-errors-description": "Setările AI listează cererile eșuate, arată când sugestiile de categorii sunt în pauză și le poți relua. Un Gemini ocupat e întrebat mai rar, ca să nu-ți consume limita.",
+  "changelog-slate-links": "Legături automate înaintea unui start curat",
+  "changelog-slate-links-description": "Tranzacțiile bancare mai vechi care se potrivesc clar cu ale tale sunt legate automat și acolo, de exemplu după ce imporți un extras vechi. Niciun sold nu se schimbă, iar restul așteaptă revizuirea ta."
 }

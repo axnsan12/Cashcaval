@@ -19,6 +19,7 @@ import 'package:budget/struct/external/recordedReads.dart';
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/settlement.dart';
 import 'package:budget/struct/external/slateKeys.dart';
+import 'package:budget/struct/external/slateLinks.dart';
 import 'package:budget/struct/external/slateStretch.dart';
 import 'package:budget/struct/external/statementRates.dart';
 import 'package:budget/struct/storage/errorForLog.dart';
@@ -122,6 +123,41 @@ Future<List<MatchEntry>> matchEntriesOf(
   return entries;
 }
 
+// Returns an external transaction as the engine sees it. The group reference and the kind hint are those of its primary
+// source row, `decision` is the stored one, and `currency` the external account's.
+MatchExternal matchExternalOf(
+  ExternalTransaction x, {
+  String? groupRef,
+  required String? kindHint,
+  required ExternalMatchDecision? decision,
+  required String currency,
+  required int decimals,
+}) {
+  ({double amount, String currency})? original = namedOriginal(x, currency);
+  return MatchExternal(
+    pk: x.externalTransactionPk,
+    eventDate: x.eventDate,
+    timeKnown: x.eventTimeKnown,
+    amount: x.amount,
+    bookingDate: x.bookingDate,
+    displayName: x.displayName,
+    counterparty: x.counterparty,
+    note: x.note,
+    merchantKey: x.merchantKey,
+    groupRef: groupRef,
+    kindHint: kindHint,
+    originalAmount: original?.amount,
+    originalCurrency: original?.currency,
+    estimate: switch (x.amount == null ? estimateOf(x, currency) : null) {
+      double worth => roundAmount(worth, decimals),
+      null => null,
+    },
+    rejected: {...?decision?.rejectedEntryRefs},
+    // Only the user ends a pair, so no link takes its place by itself.
+    suggestOnly: namesCounterpart(decision),
+  );
+}
+
 // What one run of an account changed.
 class MatchRunResult {
   const MatchRunResult({required this.writes, required this.changedExternals});
@@ -130,9 +166,9 @@ class MatchRunResult {
 }
 
 // Loads the inputs of one account. Returns null when the account or its wallet is gone. Leaves out the
-// external transactions that the account's clean slate holds; `balances` is its balance check when the
-// caller has it. `only` limits the search to some external transactions, for which the engine then proposes
-// and never links.
+// external transactions that the account's clean slate holds, for which `linksBeforeSlate` looks; `balances` is its
+// balance check when the caller has it. `only` limits the search to some external transactions, for which the engine
+// then proposes and never links.
 Future<MatchInput?> loadMatchInput(
   FinanceDatabase db,
   String accountPk, {
@@ -163,27 +199,13 @@ Future<MatchInput?> loadMatchInput(
         ..where((x) => x.externalAccountFk.equals(accountPk)))
       .get();
   Map<String, ExternalSourceRow> primary = await _primaryRows(db, all);
-  MatchExternal externalOf(ExternalTransaction x) => MatchExternal(
-        pk: x.externalTransactionPk,
-        eventDate: x.eventDate,
-        timeKnown: x.eventTimeKnown,
-        amount: x.amount,
-        bookingDate: x.bookingDate,
-        displayName: x.displayName,
-        counterparty: x.counterparty,
-        note: x.note,
-        merchantKey: x.merchantKey,
+  MatchExternal externalOf(ExternalTransaction x) => matchExternalOf(
+        x,
         groupRef: primary[x.primaryRowFk]?.groupRef,
         kindHint: primary[x.primaryRowFk]?.kindHint,
-        originalAmount: namedOriginal(x, account.currency)?.amount,
-        originalCurrency: namedOriginal(x, account.currency)?.currency,
-        estimate: switch (x.amount == null ? estimateOf(x, account.currency) : null) {
-          double worth => roundAmount(worth, wallet.decimals),
-          null => null,
-        },
-        rejected: {...?decisions[x.externalTransactionPk]?.rejectedEntryRefs},
-        // Only the user ends a pair, so no link takes its place by itself.
-        suggestOnly: namesCounterpart(decisions[x.externalTransactionPk]),
+        decision: decisions[x.externalTransactionPk],
+        currency: account.currency,
+        decimals: wallet.decimals,
       );
   List<MatchExternal> externals = [
     for (ExternalTransaction x in all)
@@ -512,8 +534,8 @@ Future<Map<String, MatchOutcome>> _run(MatchInput input) async =>
         : runMatching(input);
 
 // Returns what the engine proposes for the external transactions of a stretch before a clean slate that
-// nothing links yet, by their keys. Writes nothing: the match run leaves these rows alone, and only the user
-// links them.
+// nothing links yet, by their keys. Writes nothing: of these rows, the match run links the sure ones, and the user
+// decides about the others.
 Future<Map<String, ExternalMatch>> proposalsFor(FinanceDatabase db, SlateStretch stretch) async {
   String accountPk = stretch.data.account.externalAccountPk;
   MatchInput? input = await loadMatchInput(
@@ -568,6 +590,7 @@ Future<_MatchPlan?> _planOf(FinanceDatabase db, String accountPk, DateTime? now)
   if (input == null) return null;
   Set<String> beforeSlate = balances.reconciler.lines.beforeSlate;
   Map<String, MatchOutcome> outcomes = await _run(input);
+  Map<String, MatchOutcome> older = await linksBeforeSlate(db, balances, input, outcomes);
   Map<String, ExternalMatch> stored = {
     for (ExternalMatch m in await (db.select(db.externalMatches)
           ..where((m) => m.externalAccountFk.equals(accountPk)))
@@ -583,7 +606,7 @@ Future<_MatchPlan?> _planOf(FinanceDatabase db, String accountPk, DateTime? now)
   };
   // Rows the engine no longer looks at, because they are voided, lose their proposal; rows with a decision
   // that settles them keep theirs, so Matched can still show when they were linked. So do the rows before the
-  // clean slate, which it leaves as they are, except for a transfer: the other account would go on asking about it.
+  // clean slate without a new link, except for a transfer: the other account would go on asking about it.
   for (MapEntry<String, ExternalMatch> m in stored.entries) {
     bool keeps = beforeSlate.contains(m.key)
         ? m.value.kind != ExternalMatchKind.transferSuggested
@@ -592,6 +615,7 @@ Future<_MatchPlan?> _planOf(FinanceDatabase db, String accountPk, DateTime? now)
       outcomes[m.key] = MatchOutcome.none;
     }
   }
+  outcomes.addAll(older);
   Map<String, MatchOutcome> changed = {
     for (MapEntry<String, MatchOutcome> o in outcomes.entries)
       if (stored[o.key] case ExternalMatch? current
@@ -713,11 +737,16 @@ Future<MatchRunResult> runMatchingForAccount(FinanceDatabase db, String accountP
 // Returns the keys of the external transactions of an account that the engine would link with a Cashcaval entry by
 // itself. Writes nothing.
 Future<Set<String>> linkedByMatching(FinanceDatabase db, String accountPk) async {
-  MatchInput? input = await loadMatchInput(db, accountPk);
+  ExternalAccount? account = await db.externalAccountsDao.getAccount(accountPk);
+  if (account == null) return const {};
+  BalanceCheckData balances = await loadBalanceCheck(db, account);
+  MatchInput? input = await loadMatchInput(db, accountPk, balances: balances);
+  if (input == null) return const {};
+  Map<String, MatchOutcome> outcomes = await _run(input);
   return {
-    if (input != null)
-      for (MapEntry<String, MatchOutcome> o in (await _run(input)).entries)
-        if (o.value.kind == ExternalMatchKind.autoLinked) o.key,
+    for (MapEntry<String, MatchOutcome> o in outcomes.entries)
+      if (o.value.kind == ExternalMatchKind.autoLinked) o.key,
+    ...(await linksBeforeSlate(db, balances, input, outcomes)).keys,
   };
 }
 

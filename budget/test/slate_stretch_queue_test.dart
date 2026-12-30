@@ -11,7 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'helpers/matching_fixture.dart';
 
 // The review of the stretch before a clean slate in the database (docs/features/external-accounts.md §7.9.9):
-// what it lists, that it only proposes, and what its actions do to the balance correction. Data is invented.
+// what it lists, that it writes nothing, and what its actions do to the balance correction. Data is invented.
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
 
@@ -33,7 +33,7 @@ void main() {
       referenceDate: at);
 
   // Clean slates on Dec 1 and Dec 10. Between them, the bank has a payment that Cashcaval lacks and one that
-  // it has under another name. After them, both have a payment of the same amount.
+  // both have. After them, both have a payment of the same amount.
   setUp(() async {
     f = MatchingFixture();
     await f.setUp(matchFrom: DateTime(2026, 11, 1));
@@ -63,17 +63,17 @@ void main() {
   Future<double?> correction() async =>
       (await f.db.tryGetTransactionFromPk(correctionKey(newest)))?.amount;
 
-  test("lists what lies between the two clean slates, and only proposes", () async {
+  test("lists what lies between the two clean slates, with the link that the match run made", () async {
     List<ExternalMatch> stored = await f.db.select(f.db.externalMatches).get();
     ReviewQueue queue = await stretch();
     expect([for (ReviewRow r in queue.unmatched) r.x.amount], [-12.50]);
-    // The engine is sure of this pair, and still leaves the link to the user.
-    SuggestionCard card = queue.suggested.single;
-    expect([card.kind, card.row.x.eventDate, card.entry!.key],
-        [ExternalMatchKind.suggested, dec(5), "t:groceries"]);
-    expect(queue.matched, isEmpty);
+    // The names, the days and the amounts agree, so nobody has to confirm this pair.
+    expect(queue.suggested, isEmpty);
+    expect([for (var (ReviewRow row, ReviewEntry entry) in queue.matched) (row.x.eventDate, entry.key)],
+        [(dec(5), "t:groceries")]);
     expect(queue.stretch!.start!.row.key, older);
     expect(queue.balances.check.difference, closeTo(-12.50, 1e-9));
+    // Loading the review writes nothing.
     expect(await f.db.select(f.db.externalMatches).get(), stored);
     // The queue of the account is about what comes after.
     ReviewQueue current = await loadReviewQueue(f.db, f.account);
@@ -83,7 +83,11 @@ void main() {
   test("a link and an added transaction shrink the correction, and the balance today stays", () async {
     expect([await correction(), await account()], [-12.50, 347.50]);
     ReviewQueue queue = await stretch();
-    await linkExternal(f.db, queue.suggested.single.row.pk, queue.suggested.single.entry!.ref);
+    // Links move nothing in either direction, by hand or not.
+    String groceries = queue.matched.single.$1.pk;
+    await unlinkExternal(f.db, groceries);
+    expect([await correction(), await account()], [-12.50, 347.50]);
+    await linkExternal(f.db, groceries, queue.matched.single.$2.ref);
     expect([await correction(), await account()], [-12.50, 347.50]);
     String? added =
         await quickAddExternal(f.db, queue.unmatched.single.pk, categoryPk: "fees");
@@ -113,8 +117,7 @@ void main() {
     // The payment is as old as the bank's, so the correction shrinks by it.
     expect([await correction(), await account()], [null, 347.50]);
     queue = await stretch();
-    expect([for (SuggestionCard c in queue.suggested) c.entry!.key], ["t:groceries"]);
-    expect(queue.unmatched, isEmpty);
+    expect([queue.badgeCount, queue.matched.length], [0, 1]);
     expect(queue.stretch!.correction, 0);
   });
 
