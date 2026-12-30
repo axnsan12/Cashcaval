@@ -723,7 +723,10 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
       if (current.sameFile != null)
         StatementNotice(
           key: ValueKey("statement-preview-same-file"),
-          text: "statement-preview-same-file".tr(
+          text: (effect?.effect.changesNothing ?? true
+                  ? "statement-preview-same-file"
+                  : "statement-preview-same-file-changes")
+              .tr(
             namedArgs: {
               "date": getWordedDateShort(
                 current.sameFile!.dateCreated,

@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:budget/database/externalEnums.dart';
 import 'package:budget/struct/external/merge.dart';
 import 'package:budget/struct/external/parsedRow.dart';
+import 'package:budget/struct/external/statementTotals.dart' show statementChains;
 import 'package:budget/struct/merchantNames.dart';
 import 'package:crypto/crypto.dart';
 
@@ -65,7 +66,8 @@ bool _counted(ExternalSourceKind kind, ParsedRow row) =>
     (kind == ExternalSourceKind.psd2 && row.sourceId == null);
 
 // Returns the reference of each row, in order. Identical base references get "#1", "#2"… in the
-// order the rows came, so the third equal coffee of a day keeps "#3" on every re-import.
+// order the rows came, so the third equal coffee of a day keeps "#3" on every re-import. The rows of a
+// statement get theirs from `statementRefs`.
 List<String> sourceRefs(ExternalSourceKind kind, List<ParsedRow> rows, {required int decimals}) {
   Map<String, int> seen = {};
   return [
@@ -86,6 +88,7 @@ class StoredSourceRow {
     required this.pk,
     required this.sourceRef,
     required this.postingDate,
+    this.amount,
     this.eventDate,
     this.pending = false,
     this.parserVersion,
@@ -95,6 +98,7 @@ class StoredSourceRow {
   final String sourceRef;
   // The date a statement lists the row by: its booking date, else its event date.
   final DateTime postingDate;
+  final double? amount;
   final DateTime? eventDate;
   final bool pending;
   // The parser that read the row, with its version or template.
@@ -103,12 +107,21 @@ class StoredSourceRow {
   final ListingImport? listedBy;
 }
 
-// The import that wrote a stored row, and the days it covers.
+// The import that wrote a stored row, the days it covers, and the balances that a statement starts and ends with. These
+// are null unless the statement's totals passed their check.
 class ListingImport {
-  const ListingImport({required this.pk, required this.periodStart, required this.periodEnd});
+  const ListingImport({
+    required this.pk,
+    required this.periodStart,
+    required this.periodEnd,
+    this.openingBalance,
+    this.closingBalance,
+  });
   final String pk;
   final DateTime periodStart;
   final DateTime periodEnd;
+  final double? openingBalance;
+  final double? closingBalance;
 }
 
 // What an import does to its source's stored rows: update the rows it saw again, insert the new
@@ -137,6 +150,202 @@ bool followOneAnother(ListingImport a, DateTime start, DateTime end) {
   int shared = before ? days(start, to) : days(from, end);
   int shorter = min(days(start, end), days(from, to));
   return shared * 2 < shorter;
+}
+
+// A statement row's reference: "<day, amount and text>#<n>", or "…#<n>@<last day>" for a row of a statement that
+// continues another one with an equal row.
+final RegExp _statementRef = RegExp(r'^(.*)#(\d+)(?:@(\d{4}-\d{2}-\d{2}))?$', dotAll: true);
+
+({String base, int n, String of}) _partsOf(String ref) {
+  RegExpMatch? parts = _statementRef.firstMatch(ref);
+  return parts == null ? (base: ref, n: 0, of: "") : (base: parts[1]!, n: int.parse(parts[2]!), of: parts[3] ?? "");
+}
+
+Map<String, List<StoredSourceRow>> _byImport(List<StoredSourceRow> stored) {
+  Map<String, List<StoredSourceRow>> rows = {};
+  for (StoredSourceRow row in stored) {
+    if (row.listedBy case ListingImport import) rows.putIfAbsent(import.pk, () => []).add(row);
+  }
+  return rows;
+}
+
+bool _covers(ListingImport statement, DateTime day) =>
+    !_midnight(day).isBefore(_midnight(statement.periodStart)) &&
+    !_midnight(day).isAfter(_midnight(statement.periodEnd));
+
+// Whether two imports read one statement: it covers the same days, or the same balances when somebody changed the period.
+bool _sameStatement(ListingImport a, ListingImport b, int decimals) {
+  bool same(double? x, double? y) => x != null && y != null && statementChains(x, y, decimals: decimals);
+  if (dayGap(a.periodStart, b.periodStart) == 0 && dayGap(a.periodEnd, b.periodEnd) == 0) return true;
+  return same(a.openingBalance, b.openingBalance) &&
+      same(a.closingBalance, b.closingBalance) &&
+      !_midnight(a.periodStart).isAfter(_midnight(b.periodEnd)) &&
+      !_midnight(b.periodStart).isAfter(_midnight(a.periodEnd));
+}
+
+// The posting day and the amount of a payment.
+typedef _Posted = (DateTime day, double? amount);
+
+_Posted _storedPosted(StoredSourceRow row) => (row.postingDate, row.amount);
+
+// Whether a statement opens at the balance at which an earlier one closed.
+//
+// One that lists the last payments of the earlier one again opens at the balance before them. When this holds all the
+// same, those payments add up to zero, such as a payment and its refund. `_allNew` and `_noneRepeated` rule that out,
+// each from the payments of one of the two. All payments of the later one are then others.
+bool _opensWhereItClosed(ListingImport later, ListingImport earlier, int decimals) =>
+    _midnight(earlier.periodStart).isBefore(_midnight(later.periodStart)) &&
+    _midnight(earlier.periodEnd).isBefore(_midnight(later.periodEnd)) &&
+    earlier.closingBalance != null &&
+    later.openingBalance != null &&
+    statementChains(earlier.closingBalance!, later.openingBalance!, decimals: decimals);
+
+// Whether the payments of the later statement on the days of the earlier one all go one way, so that no part of them
+// adds up to zero. Some of the last day can be newer than the earlier statement, so their sum alone says too little.
+bool _allNew(Iterable<_Posted> ofLater, ListingImport earlier) {
+  List<double?> inside = [for (var (DateTime day, double? amount) in ofLater) if (_covers(earlier, day)) amount];
+  return inside.isNotEmpty &&
+      (inside.every((amount) => amount != null && amount > 0) ||
+          inside.every((amount) => amount != null && amount < 0));
+}
+
+// Whether the payments of the earlier statement don't add up to zero from any day on. The days after `from`, on which
+// the later one starts at the latest, can't be the first one that it repeats.
+bool _noneRepeated(Iterable<_Posted> ofEarlier, DateTime from, int decimals) {
+  List<_Posted> newestFirst = [...ofEarlier]..sort((a, b) => _midnight(b.$1).compareTo(_midnight(a.$1)));
+  double sum = 0;
+  bool nothing() => sum.abs() < 0.5 * pow(10, -decimals);
+  for (var (int i, (DateTime day, double? amount)) in newestFirst.indexed) {
+    if (amount == null) return false;
+    sum += amount;
+    bool wholeDay = i + 1 == newestFirst.length || dayGap(newestFirst[i + 1].$1, day) != 0;
+    if (wholeDay && dayGap(day, from) >= 0 && nothing()) return false;
+  }
+  return newestFirst.isNotEmpty && !nothing();
+}
+
+// Returns the first day that a statement is known to list.
+DateTime _firstDayOf(ListingImport statement, Iterable<StoredSourceRow> rows) => rows
+    .map((row) => row.postingDate)
+    .fold(statement.periodStart, (first, day) => day.isBefore(first) ? day : first);
+
+// Returns the imports of `stored` that `statement`, which has `rows`, continues, and those that continue it. The
+// payments of the two are certainly others (`_opensWhereItClosed`).
+({Set<String> before, Set<String> after}) statementsBeside({
+  required List<StoredSourceRow> stored,
+  required List<ParsedRow> rows,
+  required ListingImport statement,
+  required int decimals,
+}) {
+  List<_Posted> own = [for (ParsedRow row in rows) (row.bookingDate ?? row.eventDate, row.amount)];
+  Set<String> before = {};
+  Set<String> after = {};
+  _byImport(stored).forEach((pk, theirs) {
+    ListingImport other = theirs.first.listedBy!;
+    if (_opensWhereItClosed(statement, other, decimals) && _allNew(own, other)) before.add(pk);
+    if (_opensWhereItClosed(other, statement, decimals) &&
+        _noneRepeated(own, _firstDayOf(other, theirs), decimals)) {
+      after.add(pk);
+    }
+  });
+  return (before: before, after: after);
+}
+
+// Returns the reference of each row of a statement, in order. A row takes the reference of the stored row that it is,
+// if there is one: of the same day, amount and text, and not of one of the statements `beside` it. A new one gets the
+// next free number.
+//
+// A second ticket of one day can be on the statement after the one with the first ticket. Its reference then ends with
+// the last day of its statement, so that it is the same on a device that imports the two in another order, or only one
+// of them (`separatedStatementRefs`).
+List<String> statementRefs({
+  required List<StoredSourceRow> stored,
+  required List<ParsedRow> rows,
+  required ListingImport statement,
+  required ({Set<String> before, Set<String> after}) beside,
+  required int decimals,
+}) {
+  // What the references of this statement's rows end with, where they do.
+  Map<String, String> marks = {};
+  Map<String, List<({int n, String of})>> known = {};
+  for (StoredSourceRow s in stored) {
+    var (:String base, :int n, :String of) = _partsOf(s.sourceRef);
+    if (beside.before.contains(s.listedBy?.pk)) {
+      marks.putIfAbsent(base, () => _day(statement.periodEnd));
+    } else if (!beside.after.contains(s.listedBy?.pk)) {
+      known.putIfAbsent(base, () => []).add((n: n, of: of));
+      if (of != "" && s.listedBy != null && _sameStatement(s.listedBy!, statement, decimals)) marks[base] = of;
+    }
+  }
+  Map<String, Set<int>> used = {};
+  known.forEach((base, all) {
+    String own = marks[base] ?? "";
+    int rank(String of) => of == own ? 0 : (of == "" ? 1 : 2);
+    all.sort((a, b) {
+      int c = rank(a.of).compareTo(rank(b.of));
+      if (c == 0) c = a.of.compareTo(b.of);
+      return c != 0 ? c : a.n.compareTo(b.n);
+    });
+    used[base] = {for (var ref in all) if (ref.of == own) ref.n};
+  });
+  String text(String base, int n, String of) => of == "" ? "$base#$n" : "$base#$n@$of";
+  return [
+    for (ParsedRow row in rows)
+      () {
+        String base = baseSourceRef(ExternalSourceKind.statement, row, decimals: decimals);
+        List<({int n, String of})> stored = known[base] ?? [];
+        if (stored.isNotEmpty) {
+          var (:int n, :String of) = stored.removeAt(0);
+          return text(base, n, of);
+        }
+        Set<int> taken = used.putIfAbsent(base, () => {});
+        int n = 1;
+        while (!taken.add(n)) {
+          n++;
+        }
+        return text(base, n, marks[base] ?? "");
+      }(),
+  ];
+}
+
+// Returns the references that rows of one source's statements should have (`statementRefs`), by the keys of the rows
+// with another one. A device that didn't know the statement before gave them a plain number, and so does Cashcaval up to
+// 7.4.0, also beside a row of the same statement that has its mark.
+Map<String, String> separatedStatementRefs(List<StoredSourceRow> stored, {required int decimals}) {
+  Map<String, List<StoredSourceRow>> byImport = _byImport(stored);
+  List<StoredSourceRow> listed = [for (List<StoredSourceRow> rows in byImport.values) ...rows];
+  Map<String, List<StoredSourceRow>> equal = {};
+  for (StoredSourceRow row in listed) {
+    equal.putIfAbsent(_partsOf(row.sourceRef).base, () => []).add(row);
+  }
+  Map<(String, String), bool> continued = {};
+  // A stored row stands for the import that wrote it last, so neither statement has all of its rows for certain. Both
+  // tests have to pass.
+  bool continues(ListingImport later, ListingImport earlier) => continued.putIfAbsent((later.pk, earlier.pk), () {
+        if (!_opensWhereItClosed(later, earlier, decimals)) return false;
+        bool isLater(StoredSourceRow row) => _sameStatement(row.listedBy!, later, decimals);
+        return _allNew(
+                listed.where((row) => isLater(row) || _covers(later, row.postingDate)).map(_storedPosted), earlier) &&
+            _noneRepeated(listed.where((row) => _sameStatement(row.listedBy!, earlier, decimals)).map(_storedPosted),
+                _firstDayOf(later, listed.where(isLater)), decimals);
+      });
+  String? markOf(StoredSourceRow row, List<StoredSourceRow> equal) {
+    for (StoredSourceRow other in equal) {
+      String of = _partsOf(other.sourceRef).of;
+      if (of != "" && _sameStatement(other.listedBy!, row.listedBy!, decimals)) return of;
+    }
+    return equal.any((other) => continues(row.listedBy!, other.listedBy!)) ? _day(row.listedBy!.periodEnd) : null;
+  }
+
+  Map<String, String> corrected = {};
+  for (List<StoredSourceRow> rows in equal.values) {
+    if (rows.length < 2) continue;
+    for (StoredSourceRow row in rows) {
+      if (_partsOf(row.sourceRef).of != "") continue;
+      if (markOf(row, rows) case String mark) corrected[row.pk] = "${row.sourceRef}@$mark";
+    }
+  }
+  return corrected;
 }
 
 // Returns the parser of a `parserVersion` such as "btDirect@1" or "statementText:<template>", without

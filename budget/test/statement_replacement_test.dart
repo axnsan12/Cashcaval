@@ -110,4 +110,70 @@ void main() {
     );
     expect(deletes([orphan], DateTime(2026, 10, 6), DateTime(2026, 11, 5), october), ["Cafe"]);
   });
+
+  group("the references of a statement's rows", () {
+    DateTime nov4 = DateTime(2026, 11, 4);
+    String base = baseSourceRef(ExternalSourceKind.statement, row(nov4, -3, "Tram"), decimals: 2);
+    // Card statements from the 6th to the 5th. Each opens at the balance at which the one before it closed.
+    ListingImport statement(int month, {String device = "phone"}) => ListingImport(
+          pk: "$month $device",
+          periodStart: DateTime(2026, month, 6),
+          periodEnd: DateTime(2026, month + 1, 5),
+          openingBalance: -100.0 * month,
+          closingBalance: -100.0 * (month + 1),
+        );
+    StoredSourceRow tram(String number, int month, {String device = "phone"}) => StoredSourceRow(
+          pk: "$number $month $device",
+          sourceRef: "$base#$number",
+          postingDate: nov4,
+          amount: -3,
+          listedBy: statement(month, device: device),
+        );
+    List<String> numbers(List<StoredSourceRow> stored, int month, int rows) {
+      List<ParsedRow> trams = [for (int i = 0; i < rows; i++) row(nov4, -3, "Tram")];
+      ListingImport own = statement(month);
+      return [
+        for (String ref in statementRefs(
+          stored: stored,
+          rows: trams,
+          statement: own,
+          beside: statementsBeside(stored: stored, rows: trams, statement: own, decimals: 2),
+          decimals: 2,
+        ))
+          ref.substring(base.length + 1),
+      ];
+    }
+
+    test("name the stored rows first, then new ones", () {
+      expect(numbers([], 10, 2), ["1", "2"]);
+      expect(numbers([tram("1", 10)], 10, 2), ["1", "2"]);
+      expect(numbers([tram("2", 10), tram("1", 10)], 10, 1), ["1"]);
+      // The import with the first one was removed.
+      expect(numbers([tram("2", 10)], 10, 3), ["2", "1", "3"]);
+    });
+
+    test("tell the rows of two statements that follow one another apart, in either order", () {
+      expect(numbers([tram("1", 10)], 11, 2), ["1@2026-12-05", "2@2026-12-05"]);
+      expect(numbers([tram("1", 10), tram("1@2026-12-05", 11)], 11, 1), ["1@2026-12-05"]);
+      expect(numbers([tram("1", 10), tram("1@2026-12-05", 11)], 10, 1), ["1"]);
+      expect(numbers([tram("1", 11)], 10, 1), ["1"]);
+      // A statement is missing in between, so nothing says that the payments are others.
+      expect(numbers([tram("1", 9)], 11, 1), ["1"]);
+    });
+
+    test("become the same after a sync of devices that imported them in other orders", () {
+      Map<String, String> separated(List<StoredSourceRow> stored) => {
+            for (MapEntry<String, String> ref in separatedStatementRefs(stored, decimals: 2).entries)
+              ref.key: ref.value.substring(base.length + 1),
+          };
+      expect(separated([tram("1", 10), tram("1", 11, device: "laptop")]), {"1 11 laptop": "1@2026-12-05"});
+      expect(separated([tram("1", 10), tram("1@2026-12-05", 11), tram("1", 11, device: "laptop")]),
+          {"1 11 laptop": "1@2026-12-05"});
+      // A plain number beside a marked row of the same statement, without the earlier one.
+      expect(separated([tram("1@2026-12-05", 11), tram("1", 11, device: "laptop")]), {"1 11 laptop": "1@2026-12-05"});
+      expect(separated([tram("1", 10), tram("1", 10, device: "laptop")]), isEmpty);
+      expect(separated([tram("1", 11), tram("2", 11)]), isEmpty);
+      expect(separated([tram("1", 9), tram("1", 11)]), isEmpty);
+    });
+  });
 }

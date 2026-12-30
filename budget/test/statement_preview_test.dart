@@ -432,6 +432,19 @@ void main() {
     expectImportCounts(matched: 3);
     // The keep choice was made at the first upload.
     expect(find.text("Keep the Statement File"), findsNothing);
+
+    // A payment that isn't stored comes back with the file.
+    await tester.pumpWidget(const SizedBox());
+    await run(tester, () async {
+      ExternalSourceRow ride = (await db.select(db.externalSourceRows).get())
+          .firstWhere((r) => (r.counterparty ?? "").contains("ZIPRIDE"));
+      await db.externalAccountsDao.deleteRow(ride.externalSourceRowPk);
+      await db.externalAccountsDao.deleteEmptyTransactions([ride.externalTransactionFk!]);
+    });
+    await openPreview(tester, novemberStatement());
+    expectImportCounts(added: 1, matched: 2);
+    expect(textOf(tester, notice), startsWith("You imported this statement on "));
+    expect(textOf(tester, notice), isNot(contains("changes nothing")));
   });
 
   testWidgets('a storage that is out of reach keeps the file waiting, and the import is done', (tester) async {

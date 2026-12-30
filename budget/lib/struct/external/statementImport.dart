@@ -409,6 +409,15 @@ class StatementEffect {
   final List<ExternalTransaction> awaiting;
 }
 
+// Returns the figures that an import stores. One that failed its check was accepted by the user.
+ImportTotals _totalsOf(StatementTotalsResult totals) => ImportTotals(
+      openingBalance: totals.openingBalance,
+      closingBalance: totals.closingBalance,
+      totalDebits: totals.totalDebits,
+      totalCredits: totals.totalCredits,
+      check: totals.check == ExternalTotalsCheck.failed ? ExternalTotalsCheck.acceptedByUser : totals.check,
+    );
+
 // Returns what importing a previewed statement would do, without what the user left out. Nothing is written.
 Future<StatementEffect> tryStatement(
   FinanceDatabase db, {
@@ -428,6 +437,7 @@ Future<StatementEffect> tryStatement(
             periodEnd: preview.periodEnd,
             complete: true,
             choices: choices,
+            totals: _totalsOf(preview.totals),
           ),
           linkedAfter: () => linkedByMatching(db, account.externalAccountPk),
         )
@@ -488,9 +498,6 @@ Future<ExternalImportResult> importStatement(
       definition: pending.toJson(),
     );
   }
-  StatementTotalsResult totals = preview.totals;
-  ExternalTotalsCheck check = totals.check;
-  if (check == ExternalTotalsCheck.failed) check = ExternalTotalsCheck.acceptedByUser;
   ExternalSource current = await dao.getSource(source.externalSourcePk) ?? source;
   ExternalImportRequest request = ExternalImportRequest(
       accountPk: account.externalAccountPk,
@@ -500,13 +507,7 @@ Future<ExternalImportResult> importStatement(
       periodEnd: preview.periodEnd,
       complete: true,
       choices: choices,
-      totals: ImportTotals(
-        openingBalance: totals.openingBalance,
-        closingBalance: totals.closingBalance,
-        totalDebits: totals.totalDebits,
-        totalCredits: totals.totalCredits,
-        check: check,
-      ),
+      totals: _totalsOf(preview.totals),
       fileName: file.name,
       fileSha256: file.sha256,
       parserId: pending != null

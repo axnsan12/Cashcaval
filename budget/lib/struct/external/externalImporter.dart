@@ -105,6 +105,7 @@ class ExternalImportResult {
     this.deleted = 0,
     this.newTransactions = 0,
     this.joinedStored = false,
+    this.refs = const [],
   });
   // Null when the import changed no rows and wrote no import row.
   final String? importPk;
@@ -114,6 +115,8 @@ class ExternalImportResult {
   final int newTransactions;
   // Whether a scan without new or changed rows proved that stored transactions are one.
   final bool joinedStored;
+  // The reference of each row of the import, in order.
+  final List<String> refs;
 
   bool get changedNothing => inserted == 0 && updated == 0 && deleted == 0 && !joinedStored;
 }
@@ -150,6 +153,8 @@ class ImportEffect {
   final List<ImportedTransaction> others;
   // The keys of the transactions that were there before and that a row of the import belongs to.
   final Set<String> listed;
+
+  bool get changesNothing => [...rows, ...others].every((t) => t.leftOut || t.change == ImportChange.matched);
 
   int count(ImportChange change) =>
       [...rows, ...others].where((t) => !t.leftOut && t.change == change).length;
@@ -308,7 +313,13 @@ class ExternalImporter {
               ..where((i) => i.externalSourceFk.equals(sourcePk)))
             .get())
           i.externalImportPk:
-              ListingImport(pk: i.externalImportPk, periodStart: i.periodStart, periodEnd: i.periodEnd),
+              ListingImport(
+                pk: i.externalImportPk,
+                periodStart: i.periodStart,
+                periodEnd: i.periodEnd,
+                openingBalance: i.totalsCheck == ExternalTotalsCheck.passed ? i.openingBalance : null,
+                closingBalance: i.totalsCheck == ExternalTotalsCheck.passed ? i.closingBalance : null,
+              ),
       };
 
   Future<List<ExternalSourceRow>> _rowsOf(String externalTransactionPk) =>
@@ -382,7 +393,6 @@ class ExternalImporter {
         for (ParsedRow row in request.rows)
           row..amount = row.amount == null ? null : _round(row.amount!, decimals),
       ];
-      List<String> refs = sourceRefs(source.kind, rows, decimals: decimals);
       List<ExternalSourceRow> stored = await dao.rowsOfSource(source.externalSourcePk);
       Map<String, ExternalSourceRow> storedByPk = {
         for (ExternalSourceRow s in stored) s.externalSourceRowPk: s,
@@ -391,28 +401,42 @@ class ExternalImporter {
           ? await _importsOf(source.externalSourcePk)
           : const {};
       List<StoredSourceRow> storedRefs = [
-        for (ExternalSourceRow s in stored)
-          StoredSourceRow(
-            pk: s.externalSourceRowPk,
-            sourceRef: s.sourceRef,
-            postingDate: s.bookingDate ?? s.eventDate,
-            eventDate: s.eventDate,
-            pending: s.status == ExternalRowStatus.pending,
-            parserVersion: s.parserVersion,
-            listedBy: imports[s.externalImportFk],
-          ),
+        for (ExternalSourceRow s in stored) _storedRow(s, imports[s.externalImportFk]),
       ];
+      ListingImport? statement = source.kind == ExternalSourceKind.statement &&
+              request.periodStart != null &&
+              request.periodEnd != null
+          ? ListingImport(
+              pk: "",
+              periodStart: request.periodStart!,
+              periodEnd: request.periodEnd!,
+              openingBalance:
+                  request.totals.check == ExternalTotalsCheck.passed ? request.totals.openingBalance : null,
+              closingBalance:
+                  request.totals.check == ExternalTotalsCheck.passed ? request.totals.closingBalance : null,
+            )
+          : null;
+      List<String> refs = sourceRefs(source.kind, rows, decimals: decimals);
+      if (statement != null) {
+        var beside =
+            statementsBeside(stored: storedRefs, rows: rows, statement: statement, decimals: decimals);
+        refs = statementRefs(
+            stored: storedRefs, rows: rows, statement: statement, beside: beside, decimals: decimals);
+        // The plan leaves the payments of these statements alone.
+        storedRefs = [
+          for (StoredSourceRow s in storedRefs)
+            if (!beside.before.contains(s.listedBy?.pk) && !beside.after.contains(s.listedBy?.pk)) s,
+        ];
+      }
       List<(String, ParsedRow)> incoming = [
         for (int i = 0; i < rows.length; i++) (refs[i], rows[i]),
       ];
-      ReplacementPlan plan = source.kind == ExternalSourceKind.statement &&
-              request.periodStart != null &&
-              request.periodEnd != null
+      ReplacementPlan plan = statement != null
           ? planStatementReplacement(
               stored: storedRefs,
               incoming: incoming,
-              periodStart: request.periodStart!,
-              periodEnd: request.periodEnd!,
+              periodStart: statement.periodStart,
+              periodEnd: statement.periodEnd,
             )
           : source.kind == ExternalSourceKind.scan
           ? planScanReplacement(
@@ -469,6 +493,7 @@ class ExternalImporter {
         return ExternalImportResult(
           joinedStored: learned &&
               await consolidateAccount(account.externalAccountPk, context: context, kinds: kinds) > 0,
+          refs: refs,
         );
       }
 
@@ -650,6 +675,7 @@ class ExternalImporter {
         updated: changedUpdates.length,
         deleted: deletes.length + replaced,
         newTransactions: founded,
+        refs: refs,
       );
     });
   }
@@ -727,16 +753,14 @@ class ExternalImporter {
         Map<String, String?> transactionBefore = {
           for (ExternalSourceRow r in await sourceRows()) r.externalSourceRowPk: r.externalTransactionFk,
         };
-        await apply(request);
+        List<String> refs = (await apply(request)).refs;
         Set<String> linked = await linkedAfter?.call() ?? const {};
         Map<String, ExternalTransaction> after = await transactions();
         List<ExternalSourceRow> rowsAfter = await sourceRows();
 
-        ExternalAccount account = (await dao.getAccount(request.accountPk))!;
-        ExternalSource source = (await dao.getSource(request.sourcePk))!;
         Map<String, String?> byRef = {
           for (ExternalSourceRow r in rowsAfter)
-            if (r.externalSourceFk == source.externalSourcePk) r.sourceRef: r.externalTransactionFk,
+            if (r.externalSourceFk == request.sourcePk) r.sourceRef: r.externalTransactionFk,
         };
         ImportedTransaction existing(ExternalTransaction old, ExternalTransaction now) => ImportedTransaction(
             change: _looksSame(old, now) ? ImportChange.matched : ImportChange.changed, before: old, after: now);
@@ -749,7 +773,6 @@ class ExternalImporter {
         };
         Set<String> seen = {};
         List<ImportedTransaction> rows = [];
-        List<String> refs = sourceRefs(source.kind, request.rows, decimals: await decimalsOf(account));
         for (var (int i, String ref) in refs.indexed) {
           if (request.choices.leftOut.contains(i)) {
             rows.add(const ImportedTransaction(change: ImportChange.matched, leftOut: true));
@@ -1106,15 +1129,56 @@ class ExternalImporter {
         ));
   }
 
+  StoredSourceRow _storedRow(ExternalSourceRow s, ListingImport? listedBy) => StoredSourceRow(
+        pk: s.externalSourceRowPk,
+        sourceRef: s.sourceRef,
+        postingDate: s.bookingDate ?? s.eventDate,
+        amount: s.amount,
+        eventDate: s.eventDate,
+        pending: s.status == ExternalRowStatus.pending,
+        parserVersion: s.parserVersion,
+        listedBy: listedBy,
+      );
+
+  // Gives the rows of a statement that continues another one their references (`separatedStatementRefs`), when a device
+  // stored them without knowing the other one. Returns the rows of the account.
+  Future<List<ExternalSourceRow>> _separateStatements(String accountPk) async {
+    Future<List<ExternalSourceRow>> read() =>
+        (db.select(db.externalSourceRows)..where((r) => r.externalAccountFk.equals(accountPk))).get();
+    List<ExternalSourceRow> all = await read();
+    ExternalAccount? account = await dao.getAccount(accountPk);
+    if (account == null) return all;
+    bool changed = false;
+    for (ExternalSource source in await dao.getSources(accountPk)) {
+      if (source.kind != ExternalSourceKind.statement) continue;
+      Map<String, ListingImport> imports = await _importsOf(source.externalSourcePk);
+      if (imports.length < 2) continue;
+      Map<String, String> refs = separatedStatementRefs([
+        for (ExternalSourceRow r in all)
+          if (r.externalSourceFk == source.externalSourcePk) _storedRow(r, imports[r.externalImportFk]),
+      ], decimals: await decimalsOf(account));
+      for (ExternalSourceRow r in all) {
+        if (refs[r.externalSourceRowPk] case String ref) {
+          changed = true;
+          await (db.update(db.externalSourceRows)
+                ..where((x) => x.externalSourceRowPk.equals(r.externalSourceRowPk)))
+              .write(ExternalSourceRowsCompanion(
+            sourceRef: Value(ref),
+            dateTimeModified: Value(_newerThan(r.dateTimeModified)),
+          ));
+        }
+      }
+    }
+    return changed ? read() : all;
+  }
+
   // Keeps one row per source and reference (§7.9.6). Two devices that import the same file before they
   // sync store each of its rows twice, and an import updates only one of the two. The one seen first
   // stays, then the one with the smaller key. An external transaction that loses its last row goes, and
   // its decision moves to the kept row's when that has none. Returns how many rows went.
   Future<int> _dropRepeatedRows(String accountPk) async {
     Map<(String, String), List<ExternalSourceRow>> byReference = {};
-    for (ExternalSourceRow r in await (db.select(db.externalSourceRows)
-          ..where((r) => r.externalAccountFk.equals(accountPk)))
-        .get()) {
+    for (ExternalSourceRow r in await _separateStatements(accountPk)) {
       byReference.putIfAbsent((r.externalSourceFk, r.sourceRef), () => []).add(r);
     }
     int dropped = 0;

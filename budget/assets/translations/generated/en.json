@@ -1982,6 +1982,7 @@
   "statement-preview-issue-no-amount": "no amount",
   "statement-preview-issue-unreadable-amount": "the amount can't be read",
   "statement-preview-same-file": "You imported this statement on {date}. Importing it again changes nothing.",
+  "statement-preview-same-file-changes": "You imported this statement on {date}.",
   "statement-preview-chained": "The previous statement closed at {closing}, but this one opens at {opening}. A statement may be missing in between.",
   "statement-preview-rows": "Rows",
   "statement-preview-awaiting": "◷ {count} payments from {days} ({amount}) aren't on this statement yet. They stay, and wait for the next one.",

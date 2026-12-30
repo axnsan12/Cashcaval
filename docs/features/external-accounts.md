@@ -359,7 +359,8 @@ Works on every platform and needs no external service. It is the first source to
    Developers". The new template's rows replace the preview, and importing puts the new template in
    place of the stored one. Until then the stored one stays.
 7. **Same file again** (same SHA-256): "You imported this statement on Nov 8. Importing it again
-   changes nothing." Importing again is harmless (§7.3).
+   changes nothing." The second sentence is left out when it does change something, such as after a row was left out
+   or deleted. Importing again is harmless (§7.3).
 8. **Chained statements**: when the opening balance differs from the previous statement's closing
    balance, the preview shows a warning line.
 
@@ -2627,7 +2628,7 @@ list payments by posting date (§7.7).
 | PSD2, with `entry_reference` | `<entry_reference>\|<D or C>\|<amount>` | One bank reuses a reference across the legs of an operation |
 | PSD2, without `entry_reference` | `h:` + SHA-256 of (date, amount, currency, indicator, counterparty, remittance) + `#n` | n counts identical rows of the day. Status and booking date stay out, so the reference survives booking |
 | Notification | `n:` + SHA-256 of (package, title, text) + `@` + post time rounded down to 10 minutes | Android can repost one notification |
-| Statement | `s:<date>\|<amount>\|<normalised line text>#n`. For CSV and XLSX, the line text is the row's mapped description and note cells | No period in the key: an overlapping statement with the same text updates rows instead of adding them |
+| Statement | `s:<date>\|<amount>\|<normalised line text>#n`. For CSV and XLSX, the line text is the row's mapped description and note cells | No period in the key: an overlapping statement with the same text updates rows instead of adding them. A row of a statement that continues another one with an equal row ends with `@<last day of its statement>` (§7.3) |
 | Scan | `a:<date>\|<amount>\|<merchantKey>#n` | n comes from the aligned sequence (§7.3) |
 | API | `w:<provider>:<the service's ID>` | Updated in place when the service changes the row (a Splitwise expense, a broker's cash movement) |
 
@@ -2889,12 +2890,35 @@ says another amount than its source would not be found again by its reference (�
 
 | Source | Rule |
 |---|---|
-| Statement | An import covers [period start, period end] by posting date. A row with the same `sourceRef` is updated in place. The source's other rows inside the period are deleted; rows outside it stay. Rows of a statement that comes before or after this one stay too, although some of their days are in both periods: a statement that lists payments by the day they were made has a payment that posted after the previous one closed. Two statements follow one another when the same parser read them, each has days before or after the other's, they share less than half of the shorter period, and no row is on both. Rows of other sources are never deleted by a statement, inside its period or not; one that the statement lacks may be waiting for a later statement (§7.7). External transactions that lose their statement row keep their other rows. Those left empty wait: the import's new rows try them first, then the other candidates. Empty ones that nothing joined are deleted |
+| Statement | An import covers [period start, period end] by posting date. A row with the same `sourceRef` is updated in place. The source's other rows inside the period are deleted; rows outside it stay. Rows of a statement that comes before or after this one stay too, although some of their days are in both periods: a statement that lists payments by the day they were made has a payment that posted after the previous one closed. Two statements follow one another when the same parser read them, each has days before or after the other's, they share less than half of the shorter period, and no row is on both, or the balances prove it (below). Rows of other sources are never deleted by a statement, inside its period or not; one that the statement lacks may be waiting for a later statement (§7.7). External transactions that lose their statement row keep their other rows. Those left empty wait: the import's new rows try them first, then the other candidates. Empty ones that nothing joined are deleted |
 | PSD2, booked | Upsert by `sourceRef`. A fetch never deletes a booked row. When a later fetch over its date no longer returns it and a new booked row with the same amount and day appears, the queue shows "Possible duplicate from the bank" (some banks change a row's ID when they book it) |
 | PSD2, pending | The source's pending rows that a fetch no longer returns are deleted. Their external transaction keeps its other rows, usually the notification, which the booked row then joins |
 | Scan | Rows with the same `sourceRef` are updated and new ones are inserted. The source's other rows are deleted only on the days the scan read in full: strictly between its oldest and its newest day, without the days that a row which did not parse may belong to, and none when the scan skipped rows or the list is not in date order (§5.4). The snapshot merge places each snapshot where all overlapping rows agree, in their texts and in their dates where both are known, so identical rows keep their count, on one day or across days. Rows of other sources are never deleted by a scan. A scan's row in a transaction that a statement or a booked row of the bank connection confirms goes only when a new row of the scan takes its place there: one that fits the transaction, or the only new one of that day and amount, as when the app shows another name. Otherwise it stays, and the transaction keeps the name and day that the scan gave it |
 | Notification | Append only. The same `sourceRef` updates the row |
 | API | Upsert by the service's ID. A row the service reports deleted (a Splitwise expense with `deleted_at`) deletes its row. A service whose history covers only a window is complete only for that window |
+
+**Equal payments on two statements.** Two tickets of one day have the same day, amount and text. Two rows of one
+statement are always two payments. On two statements, the rows are one payment when the statements overlap, and two
+when one continues the other: a statement that lists payments by the day they were made can have the first ticket, and
+the next one the second ticket, which posted later. The balances tell them apart (`statementsBeside`):
+
+- The later one opens at the balance at which the earlier one closed. If it listed payments of the earlier one again,
+  it would open at the balance before them. So all its payments are others, unless the repeated ones add up to zero, such
+  as a payment and its refund. The app rules that out from the statement that it has whole, the one that is imported:
+  - The later one: its payments on the days of the earlier one all go one way, so that no part of them adds up to zero.
+  - The earlier one: its payments don't add up to zero from any day on that the later one may start with.
+- The balances count only when the totals of both statements passed their check. Without that proof, equal rows are one
+  payment. That goes for statements without balances, and when a statement in between is missing.
+- The rows of a statement beside this one are never updated or deleted by it. The reference of the later one's equal row
+  ends with the last day of its statement: `…#1` and `…#1@2026-12-05`. So the order of the imports makes no difference.
+- A device that imported only the later statement gave its row a plain number, and a version up to 7.4.0 always does.
+  `separatedStatementRefs` corrects the reference before rows that are stored twice are dropped (§7.9.6): when the
+  earlier statement is there and both tests above pass on the stored rows, or when another row of the same statement has
+  the mark. Two devices that each imported one of the statements, or both, then hold both payments once.
+- The import that wrote a row last stands for its statement. When an export of a longer time has listed both payments
+  since, uploading one of the two statements again deletes the payment that it doesn't list, together with its link.
+- Versions up to 7.4.0 always took the two for one payment. It comes back when both statements are uploaded again.
+  Uploading only one of them can change nothing, because the row stands for the statement that wrote it last.
 
 ### 7.4 Matching against Cashcaval transactions
 
