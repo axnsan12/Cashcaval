@@ -6,6 +6,7 @@ import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/merge.dart' show MergeContext;
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -317,7 +318,11 @@ class KeepExternalAccountSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     return PopupFramework(
       title: "external-unlink-keep-title".tr(),
-      subtitle: "external-unlink-keep-subtitle".tr(args: [targetWallet.name]),
+      customSubtitleWidget: AccountText(
+        text: "external-unlink-keep-subtitle".tr(args: [accountName(targetWallet)]),
+        fontSize: 15,
+        maxLines: 5,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -328,7 +333,7 @@ class KeepExternalAccountSheet extends StatelessWidget {
                 key: ValueKey("external-keep-" + account.externalAccountPk),
                 icon: externalLinkIcon(),
                 title: account.name,
-                description: TextFont(
+                description: AccountText(
                   text: _linkedTo(context, account),
                   fontSize: 13,
                   maxLines: 3,
@@ -351,7 +356,7 @@ class KeepExternalAccountSheet extends StatelessWidget {
 
   String _linkedTo(BuildContext context, ExternalAccount account) {
     String? walletName = account.externalAccountPk == target.externalAccountPk
-        ? targetWallet.name
+        ? accountName(targetWallet)
         : null;
     return [
       if (account.institution != null) account.institution!,

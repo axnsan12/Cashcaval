@@ -11,6 +11,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'helpers/account_text.dart';
 import 'helpers/matching_fixture.dart';
 import 'helpers/review_harness.dart';
 import 'helpers/widget_harness.dart';
@@ -72,7 +73,8 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const ValueKey("external-add-banner-account")),
-        matching: find.text("Card"),
+        matching: findAccountText("● Card"),
+        matchRoot: true,
       ),
       findsOneWidget,
     );

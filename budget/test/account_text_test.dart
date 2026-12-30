@@ -1,0 +1,117 @@
+import 'package:budget/database/tables.dart';
+import 'package:budget/pages/external/unlinkSheets.dart';
+import 'package:budget/widgets/accountText.dart';
+import 'package:budget/widgets/balanceNumbersCard.dart' show AccountColorDot;
+import 'package:budget/widgets/externalMatchCard.dart' show reviewCashcavalTag;
+import 'package:budget/widgets/openBottomSheet.dart';
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'helpers/account_text.dart';
+import 'helpers/external_pages_harness.dart' show testWallet;
+import 'helpers/statement_harness.dart';
+import 'helpers/widget_harness.dart' show loadAppFonts;
+
+// The circle in the color of a Cashcaval account before its name.
+void main() {
+  setUpAll(() async {
+    await setUpStatementTests();
+    await loadAppFonts();
+  });
+
+  TransactionWallet wallet = testWallet("card", "Card", 0).copyWith(colour: const Value("0xff123456"));
+  Finder dots = find.byType(AccountColorDot);
+
+  for (double scale in [1.0, 1.5]) {
+    testWidgets("stands before each name, level with it, at text scale $scale", (tester) async {
+      phoneScreen(tester, width: 360, height: 800);
+      await openStatementDatabase(tester);
+      await pumpAndOpen(
+        tester,
+        (context) => openBottomSheet(
+          context,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AccountText(text: "Into ${accountName(wallet)}", fontSize: 14),
+              const AccountText(text: "No account", fontSize: 14),
+              AccountText(
+                text: "In ${accountName(wallet)}, not ${accountName(wallet.copyWith(name: "Savings"))}. "
+                    "Wrong account? A long text takes more than one line.",
+                fontSize: 14,
+              ),
+              reviewCashcavalTag(context, wallet: wallet),
+            ],
+          ),
+        ),
+        textScale: scale,
+      );
+      expect(dots, findsNWidgets(4));
+      expectCircles(find.byType(AccountText));
+      expect(tester.widget<AccountColorDot>(dots.first).colour, "0xff123456");
+      Rect line = tester.getRect(findAccountText("Into ● Card"));
+      Rect plain = tester.getRect(findAccountText("No account"));
+      // The circle doesn't make the line higher, and its middle is near the middle of the line.
+      expect(line.height, plain.height);
+      expect(tester.getRect(dots.first).center.dy, closeTo(line.center.dy, 3 * scale));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets("stays on the line of the name in a narrow text, at text scale $scale", (tester) async {
+      phoneScreen(tester, width: 360, height: 800);
+      await openStatementDatabase(tester);
+      await pumpAndOpen(
+        tester,
+        (context) => openBottomSheet(
+          context,
+          Wrap(
+            children: [
+              for (double width = 60; width < 130; width += 10)
+                SizedBox(
+                  width: width * scale,
+                  child: AccountText(
+                    text: "Out of ${accountName(wallet.copyWith(name: "Savings account"))}",
+                    fontSize: 14,
+                    maxLines: 5,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        textScale: scale,
+      );
+      Finder words = find.text("Savings");
+      expect(words, findsNWidgets(7));
+      for (int i = 0; i < 7; i++) {
+        Rect dot = tester.getRect(dots.at(i));
+        Rect word = tester.getRect(words.at(i));
+        expect(dot.center.dy, closeTo(word.center.dy, 3 * scale));
+        expect(dot.right, lessThan(word.left));
+        // As large as beside text of the same size elsewhere, and scaled once.
+        expect(dot.width, closeTo(9 * scale, 0.1));
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets("the question which shadow account to keep has it, at text scale $scale", (tester) async {
+      phoneScreen(tester, width: 360, height: 1200);
+      var (_, ExternalAccount account) = await openStatementDatabase(tester);
+      await pumpAndOpen(
+        tester,
+        (context) => openBottomSheet(
+          context,
+          KeepExternalAccountSheet(
+            moved: account.copyWith(externalAccountPk: "other"),
+            target: account,
+            targetWallet: wallet,
+          ),
+        ),
+        textScale: scale,
+      );
+      expect(dots, findsNWidgets(2));
+      expectCircles(find.byType(AccountText));
+      expect(tester.takeException(), isNull);
+    });
+  }
+}

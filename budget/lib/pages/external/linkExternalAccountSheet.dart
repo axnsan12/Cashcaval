@@ -11,6 +11,7 @@ import 'package:budget/pages/external/notificationSetupPage.dart';
 import 'package:budget/pages/external/scanSourcePage.dart';
 import 'package:budget/pages/external/statementUploadPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -161,7 +162,7 @@ class _LinkExternalAccountSheetState extends State<LinkExternalAccountSheet> {
             value: "external-link-currency".tr(
               args: [
                 (widget.wallet.currency ?? "").toUpperCase(),
-                widget.wallet.name,
+                accountName(widget.wallet),
               ],
             ),
           ),
@@ -281,7 +282,7 @@ class _SheetField extends StatelessWidget {
             maxLines: 2,
             textColor: externalSecondaryText(context),
           ),
-          TextFont(text: value, fontSize: 16, maxLines: 3),
+          AccountText(text: value, fontSize: 16, maxLines: 3),
         ],
       ),
     );

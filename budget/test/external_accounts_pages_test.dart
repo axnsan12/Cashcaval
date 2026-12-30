@@ -21,6 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/account_text.dart';
 import 'helpers/external_pages_harness.dart';
 import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
@@ -75,7 +76,7 @@ void main() {
     FinanceDatabase db = await openTestDatabase(tester);
     Object? popped = await runLinkSheet(tester, () async {
       expect(find.text("Add Shadow Account"), findsOneWidget);
-      expect(find.text("RON · the currency of Card"), findsOneWidget);
+      expect(findAccountText("RON · the currency of ● Card"), findsOneWidget);
       expect(find.text("Bank connection"), findsOneWidget);
       expect(find.text("By hand"), findsOneWidget);
       // The bank connection comes after the ways that need no access to the bank.
@@ -477,7 +478,7 @@ void main() {
 
       await tester.tap(find.text("Add"));
       await settleIo(tester, until: appears(find.byType(LinkExternalAccountSheet)));
-      expect(find.text("RON · the currency of Card"), findsOneWidget);
+      expect(findAccountText("RON · the currency of ● Card"), findsOneWidget);
     });
   }
 

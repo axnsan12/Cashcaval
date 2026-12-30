@@ -171,6 +171,11 @@ transaction. On a screen, "external account" and "link" read like a login to the
 "Cont oglindă", because "cont umbră" is no common phrase. The invitations say what the feature does ("Compare with Your
 Bank") and that it needs no bank access.
 
+A shadow account often has the name of its Cashcaval account. So on every screen about shadow accounts, a Cashcaval
+account that is named has the circle in its color before the name, also inside a sentence: "In Cashcaval under ● Cash,
+not ● Card. Wrong account?" (`accountName` and `AccountText`). Titles, snackbars and
+system dialogs, which hold only text, go without the circle.
+
 | Term | Meaning |
 |---|---|
 | External account | Copy of one real account. Linked to exactly one Cashcaval account (wallet) with the same currency |

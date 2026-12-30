@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
 import 'helpers/matching_fixture.dart';
+import 'helpers/account_text.dart';
 import 'helpers/review_harness.dart';
 import 'helpers/statement_harness.dart' show setUpStatementTests;
 import 'helpers/two_accounts.dart';
@@ -65,15 +66,15 @@ void main() {
   List<String> lines(WidgetTester tester) => [
         for (ReviewPairLine line in tester.widgetList<ReviewPairLine>(find.descendant(
             of: find.byType(ExternalSuggestionCard), matching: find.byType(ReviewPairLine))))
-          "${line.name} ${line.amountText}",
+          "${shownAccountText(line.name)} ${line.amountText}",
       ];
   Finder create = find.text("Create Transfer");
 
   testWidgets('the card reads from the side of the queue that it stands in', (tester) async {
     var (MatchingFixture f, SecondAccount savings) = await open(tester);
     await pumpAndPush(tester, ReviewQueuePage(externalAccountPk: savings.pk));
-    expect(find.text("Card → Savings · looks like a transfer"), findsOneWidget);
-    expect(lines(tester), ["Into Savings +500.00 RON", "Out of Card −500.00 RON"]);
+    expect(findAccountText("● Card → ● Savings · looks like a transfer"), findsOneWidget);
+    expect(lines(tester), ["Into ● Savings +500.00 RON", "Out of ● Card −500.00 RON"]);
     expect(create, findsOneWidget);
 
     await tapKey(tester, "review-card-more");
@@ -90,8 +91,8 @@ void main() {
     // The queue of every account has the card of the account that the money left.
     for (String? account in [f.accountPk, null]) {
       await pumpAndPush(tester, ReviewQueuePage(externalAccountPk: account));
-      expect(find.text("Card → Savings · looks like a transfer"), findsOneWidget);
-      expect(lines(tester), ["Out of Card −500.00 RON", "Into Savings +500.00 RON"]);
+      expect(findAccountText("● Card → ● Savings · looks like a transfer"), findsOneWidget);
+      expect(lines(tester), ["Out of ● Card −500.00 RON", "Into ● Savings +500.00 RON"]);
       await back(tester, ReviewQueuePage);
     }
     expect(tester.takeException(), isNull);
@@ -152,9 +153,9 @@ void main() {
       return euro;
     });
     for ((String?, List<String>) queue in [
-      (f.accountPk, ["Out of Card −497.50 RON", "Into Euro +100.00 EUR"]),
-      (euro.pk, ["Into Euro +100.00 EUR", "Out of Card −497.50 RON"]),
-      (null, ["Out of Card −497.50 RON", "Into Euro +100.00 EUR"]),
+      (f.accountPk, ["Out of ● Card −497.50 RON", "Into ● Euro +100.00 EUR"]),
+      (euro.pk, ["Into ● Euro +100.00 EUR", "Out of ● Card −497.50 RON"]),
+      (null, ["Out of ● Card −497.50 RON", "Into ● Euro +100.00 EUR"]),
     ]) {
       await pumpAndPush(tester, ReviewQueuePage(externalAccountPk: queue.$1));
       expect(lines(tester), queue.$2);

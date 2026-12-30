@@ -10,6 +10,7 @@ import 'package:budget/pages/addTransactionPage.dart'
         deleteTransactionPopup,
         selectCategorySequence;
 import 'package:budget/pages/addTransactionPage.dart' show AddTransactionPage;
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/transactionItems/itemActions.dart' show pickRestCategory;
 import 'package:budget/widgets/transactionItems/pageItems.dart' show StartWithItems;
 import 'package:budget/pages/editWalletsPage.dart' show selectWalletPopup;
@@ -281,12 +282,12 @@ Future<String?> ensurePendingReimbursementsWallet(
   return picked.walletPk;
 }
 
-// The pending reimbursements account's name, or null while it isn't set.
+// The pending reimbursements account's `accountName`, or null while it isn't set.
 String? pendingReimbursementsWalletName(BuildContext context) {
   String? pk = appStateSettings["pendingReimbursementsWalletPk"];
-  return pk == null
-      ? null
-      : Provider.of<AllWallets>(context, listen: false).indexedByPk[pk]?.name;
+  TransactionWallet? wallet =
+      pk == null ? null : Provider.of<AllWallets>(context, listen: false).indexedByPk[pk];
+  return wallet == null ? null : accountName(wallet);
 }
 
 // Add.
@@ -1674,7 +1675,7 @@ class ReviewRowActionsSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     AllWallets wallets = Provider.of<AllWallets>(context);
-    String walletName = wallets.indexedByPk[account.walletFk]?.name ?? "";
+    String walletName = accountName(wallets.indexedByPk[account.walletFk]);
     String? pending = pendingReimbursementsWalletName(context);
     bool credit = cameIn([x]) ?? false;
     void pick(ReviewRowAction action) => popRoute(context, action);
@@ -1817,6 +1818,7 @@ class ReviewOption extends StatelessWidget {
 
   final IconData icon;
   final String title;
+  // An `accountName` in it gets its circle.
   final String? description;
   final Widget? trailing;
   final VoidCallback onTap;
@@ -1844,7 +1846,7 @@ class ReviewOption extends StatelessWidget {
                   if (description != null)
                     Padding(
                       padding: const EdgeInsetsDirectional.only(top: 2),
-                      child: TextFont(
+                      child: AccountText(
                         text: description!,
                         fontSize: 13,
                         maxLines: 4,

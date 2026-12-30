@@ -10,6 +10,7 @@ import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/struct/compositeTransactions.dart' show entryRefOf;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/decisions.dart';
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/renameRulePrompt.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -151,9 +152,7 @@ class ExternalAddBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     ExternalTransaction x = source.transaction;
     Color secondary = externalSecondaryText(context);
-    String? walletName = Provider.of<AllWallets>(
-      context,
-    ).indexedByPk[source.account.walletFk]?.name;
+    TransactionWallet? wallet = Provider.of<AllWallets>(context).indexedByPk[source.account.walletFk];
     String line = [
       externalDateText(x.eventDate, timeKnown: x.eventTimeKnown),
       externalWorthText(context, x, source.draft.amount, account: source.account),
@@ -226,7 +225,7 @@ class ExternalAddBanner extends StatelessWidget {
                         textColor: secondary,
                       ),
                     ),
-                  if (walletName != null)
+                  if (wallet != null)
                     Padding(
                       padding: const EdgeInsetsDirectional.only(top: 5),
                       child: Row(
@@ -241,9 +240,9 @@ class ExternalAddBanner extends StatelessWidget {
                           ),
                           SizedBox(width: 5),
                           Expanded(
-                            child: TextFont(
+                            child: AccountText(
                               key: const ValueKey("external-add-banner-account"),
-                              text: walletName,
+                              text: accountName(wallet),
                               fontSize: 13,
                               maxLines: 2,
                               textColor: secondary,

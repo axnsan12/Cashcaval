@@ -23,6 +23,8 @@ import 'package:budget/struct/external/matching.dart' show MatchReason, estimate
 import 'package:budget/struct/external/postingDelay.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/balanceNumbersCard.dart' show AccountColorDot;
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -148,7 +150,7 @@ class ReviewPairLine extends StatelessWidget {
             ),
             SizedBox(width: 6),
             Expanded(
-              child: TextFont(
+              child: AccountText(
                 text: name,
                 fontSize: 14,
                 maxLines: 2,
@@ -211,16 +213,16 @@ Widget _bankLine(
   amountText: externalRowAmountText(context, row, account: account),
 );
 
-// The pair line of a Cashcaval entry. `walletName` replaces the "Cashcaval" tag for an entry of another
+// The pair line of a Cashcaval entry. `wallet` replaces the "Cashcaval" tag for an entry of another
 // account; `due` marks an upcoming one.
 Widget _entryLine(
   BuildContext context,
   ReviewEntry entry,
   ExternalAccount account, {
-  String? walletName,
+  TransactionWallet? wallet,
   bool due = false,
 }) => ReviewPairLine(
-  badge: reviewCashcavalTag(context, walletName: walletName),
+  badge: reviewCashcavalTag(context, wallet: wallet),
   name: entry.resolved.title,
   date: due
       ? "review-due".tr(args: [externalDateText(entry.resolved.date)])
@@ -449,12 +451,18 @@ class _ReviewCardScope extends InheritedWidget {
 }
 
 // The tag of a Cashcaval entry on a card: "Cashcaval", or the account's name when it is in another one.
-Widget reviewCashcavalTag(BuildContext context, {String? walletName}) =>
+Widget reviewCashcavalTag(BuildContext context, {TransactionWallet? wallet}) =>
     TransactionTag(
-      color: walletName == null
+      leading: wallet == null
+          ? null
+          : Padding(
+              padding: const EdgeInsetsDirectional.only(end: 3),
+              child: AccountColorDot(wallet: wallet, size: 7),
+            ),
+      color: wallet == null
           ? Colors.grey
           : Theme.of(context).colorScheme.tertiary,
-      name: walletName ?? "review-cashcaval-tag".tr(),
+      name: wallet?.name ?? "review-cashcaval-tag".tr(),
       margin: EdgeInsetsDirectional.zero,
     );
 
@@ -491,7 +499,7 @@ class ReviewCardFrame extends StatelessWidget {
           children: [
             ExternalAmountRow(
               trailingShare: 0.4,
-              leading: TextFont(
+              leading: AccountText(
                 text: header,
                 fontSize: 12,
                 maxLines: 3,
@@ -507,7 +515,7 @@ class ReviewCardFrame extends StatelessWidget {
             ),
             _PairsBox(pairs: pairs),
             if (reason != null)
-              TextFont(
+              AccountText(
                 key: const ValueKey("review-card-reason"),
                 text: reason!,
                 fontSize: 13,
@@ -648,9 +656,8 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
   String money(double amount) =>
       externalAmountText(context, amount, account: account, plus: false);
 
-  String walletName(String walletPk) =>
-      Provider.of<AllWallets>(context, listen: false).indexedByPk[walletPk]?.name ??
-      "";
+  TransactionWallet? walletOf(String walletPk) =>
+      Provider.of<AllWallets>(context, listen: false).indexedByPk[walletPk];
 
   Future<void> act(Future<void> Function() action) async {
     if (busy) return;
@@ -820,8 +827,8 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
   Widget bankLine(ExternalTransaction row, {String? name}) =>
       _bankLine(context, row, account, widget.statementExtension, name: name);
 
-  Widget entryLine(ReviewEntry entry, {String? walletName, bool due = false}) =>
-      _entryLine(context, entry, account, walletName: walletName, due: due);
+  Widget entryLine(ReviewEntry entry, {TransactionWallet? wallet, bool due = false}) =>
+      _entryLine(context, entry, account, wallet: wallet, due: due);
 
   // Why the engine proposes the card's entry.
   String reasonWords() => matchReasonWords(
@@ -833,7 +840,7 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
   @override
   Widget build(BuildContext context) {
     ReviewEntry? entry = card.entry;
-    String accountWallet = walletName(account.walletFk);
+    String accountWallet = accountName(walletOf(account.walletFk));
     String header = account.name;
     String? reasonText;
     List<Widget> pairs = [];
@@ -864,10 +871,10 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
           others,
         ];
       case ExternalMatchKind.otherAccountSuggested:
-        String other = walletName(entry!.resolved.walletPk);
-        pairs = [bankLine(x), entryLine(entry, walletName: other)];
+        TransactionWallet? other = walletOf(entry!.resolved.walletPk);
+        pairs = [bankLine(x), entryLine(entry, wallet: other)];
         reasonText = "review-other-account-reason".tr(
-          namedArgs: {"other": other, "account": accountWallet},
+          namedArgs: {"other": accountName(other), "account": accountWallet},
         );
         buttons = [
           (primary, "review-move-and-link".tr(), () => act(moveAndLinkEntry)),
@@ -877,7 +884,7 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
         ExternalTransaction other = card.otherExternal!;
         String otherWallet = widget.otherAccount == null
             ? ""
-            : walletName(widget.otherAccount!.walletFk);
+            : accountName(walletOf(widget.otherAccount!.walletFk));
         bool out = (x.amount ?? 0) < 0;
         header =
             (out ? accountWallet : otherWallet) +
