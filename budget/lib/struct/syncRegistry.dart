@@ -41,6 +41,7 @@ class SyncedTable {
     this.updateLogType,
     this.parents = const [],
     this.choices = const [],
+    this.isDerived = false,
   });
   final String name;
   final String primaryKey;
@@ -50,6 +51,9 @@ class SyncedTable {
   final UpdateLogType? updateLogType;
   final List<SyncParent> parents;
   final List<SyncChoice> choices;
+  // Whether the app works out its rows by itself, from rows of other tables or while it asks a bank. Whatever the user
+  // changes or imports writes a row of another table too. These rows go along with the next sync and never start one.
+  final bool isDerived;
 
   bool get isGeneric => updateLogType == null;
 }
@@ -255,6 +259,7 @@ final List<SyncedTable> syncedTables = [
     "external_source_fk",
     DeleteLogType.ExternalSourceState.index,
     parents: [_externalSourceParent],
+    isDerived: true,
   ),
   SyncedTable(
     "external_imports",
@@ -267,6 +272,7 @@ final List<SyncedTable> syncedTables = [
     "external_transaction_pk",
     DeleteLogType.ExternalTransaction.index,
     parents: [_externalAccountParent],
+    isDerived: true,
   ),
   SyncedTable(
     "external_source_rows",
@@ -279,6 +285,7 @@ final List<SyncedTable> syncedTables = [
     "external_transaction_fk",
     DeleteLogType.ExternalMatch.index,
     parents: [_externalAccountParent, _externalTransactionParent],
+    isDerived: true,
   ),
   SyncedTable(
     "external_match_decisions",

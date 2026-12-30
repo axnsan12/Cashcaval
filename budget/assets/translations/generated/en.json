@@ -4110,5 +4110,7 @@
   "external-add-source-needs-bank-access": "needs bank access",
   "search-words-external-sources": "sources, statements, CSV, XLSX, PDF, notifications, notification transactions, app scans, scanning, bank connection, connect, link, open banking, Enable Banking, by hand, manually, import, Splitwise, broker",
   "changelog-shadow-accounts": "Shadow Accounts",
-  "changelog-shadow-accounts-description": "The new name of external accounts: a copy of what your bank shows, beside your own account. You can fill one by hand, without a source or access to your bank."
+  "changelog-shadow-accounts-description": "The new name of external accounts: a copy of what your bank shows, beside your own account. You can fill one by hand, without a source or access to your bank.",
+  "changelog-sync-every-change": "Sync on Every Change",
+  "changelog-sync-every-change-description": "The option now covers everything, such as receipts, people, files, rename rules, Shadow Accounts and bank rows."
 }

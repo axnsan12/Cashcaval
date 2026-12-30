@@ -5,6 +5,9 @@ import 'package:budget/database/rowVersions.dart' show hasUnsentVersions;
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/enableBanking/ebRuntime.dart' show isFetchingBanks;
+import 'package:budget/struct/external/matchRunner.dart' show matchScheduler;
+import 'package:budget/struct/files/fileUploads.dart';
 import 'package:budget/struct/googleAuthClient.dart';
 import 'package:budget/struct/localBackups.dart';
 import 'package:budget/struct/settings.dart';
@@ -20,7 +23,7 @@ import 'package:budget/struct/sync/syncFile.dart';
 import 'package:budget/struct/sync/syncLock.dart';
 import 'package:budget/struct/sync/syncState.dart';
 import 'package:budget/struct/sync/syncStorage.dart';
-import 'package:budget/struct/sync/syncTriggers.dart' show scheduleBackgroundSync;
+import 'package:budget/struct/sync/syncTriggers.dart' show retrySyncAfter, scheduleBackgroundSync;
 import 'package:budget/struct/tidyLabels.dart'
     show OldNotesUnreadException, labelsFromNotesPending, tidyLabelsIfPending;
 import 'package:budget/pages/storage/firstSyncPopup.dart';
@@ -70,28 +73,79 @@ bool get storageSignInFailed => isGoogleDriveStorage ? errorSigningInDuringCloud
 
 Debouncer syncAfterChangeDebounce = Debouncer(milliseconds: 5000);
 
-// Syncs 5 seconds after the last change, when the user turned on syncing every change. A change made
-// while a sync runs starts no new sync, and neither does one made before the user has answered
-// confirmSyncAfterRestore.
+// Whether a change starts a sync. None does before the user has answered confirmSyncAfterRestore.
+bool get _syncsEveryChange =>
+    storageConnection != null &&
+    !appDataClosed &&
+    appStateSettings["backupSync"] != false &&
+    appStateSettings["syncEveryChange"] != false &&
+    !storageSignInFailed &&
+    !_failedLately &&
+    sharedPreferences.getBool(askBeforeSyncPreference) != true;
+
+// Whether something was written while the sync that runs now was at work.
+bool _changedDuringSync = false;
+
+// Why the last sync failed, as the user has read it in the popup. A sync that the app starts by itself doesn't open the
+// popup for the same reason again until one comes through. Not set while the storage can't be reached.
+String? _toldError;
+
+// When a sync last failed for another reason than a missing connection or sign-in, such as a full storage. Each try sends
+// the whole file, so a change starts the next one only after `retrySyncAfter`, or once a sync has come through.
+@visibleForTesting
+DateTime? storageFailedAt;
+
+bool get _failedLately {
+  DateTime? failed = storageFailedAt;
+  if (failed == null) return false;
+  Duration since = DateTime.now().difference(failed);
+  return !since.isNegative && since < retrySyncAfter;
+}
+
+// Whether work goes on that can write more in a while: the matching after an import, an update of the banks one after
+// the other, the upload of several files, or what the app does at its start.
+bool get _writesMoreSoon =>
+    runningCloudFunctions || matchScheduler?.isBusy == true || isFetchingBanks || fileUploads.isRunning;
+
+// Runs out two minutes after the first change that waits for its sync. Later changes don't start it again.
+Timer? _longestWait;
+
+// Syncs 5 seconds after the last change, when the user turned on syncing every change. Each change starts these seconds
+// again, so many writes in a row, such as those of an import, make one sync. A change made while a sync runs gets one of
+// its own after it, unless that sync failed. What a sync merges is no change of this device and starts none.
 void syncAfterChange() {
-  if (storageConnection == null) return;
-  if (appStateSettings["backupSync"] == false) return;
-  if (appStateSettings["syncEveryChange"] == false) return;
-  if (storageSignInFailed) return;
-  if (canSyncData == false) return;
-  if (sharedPreferences.getBool(askBeforeSyncPreference) == true) return;
-  syncAfterChangeDebounce.run(() async {
-    BuildContext? context = navigatorKey.currentContext;
-    if (context == null || canSyncData == false) return;
-    loadingIndeterminateKey.currentState?.setVisibility(true, opacity: 0.4);
-    try {
-      await syncData(context, quiet: true);
-    } catch (e) {
-      print("Error syncing after a change: " + e.toString());
-    } finally {
-      loadingIndeterminateKey.currentState?.setVisibility(false);
-    }
-  });
+  if (!_syncsEveryChange) return;
+  if (!canSyncData) {
+    _changedDuringSync = true;
+    return;
+  }
+  if (_longestWait?.isActive != true) _longestWait = Timer(const Duration(minutes: 2), _syncChanges);
+  syncAfterChangeDebounce.run(() => _writesMoreSoon ? syncAfterChange() : _syncChanges());
+}
+
+Future<void> _syncChanges() async {
+  _longestWait?.cancel();
+  // Another sync has started meanwhile. It asks for one after it if this change came too late for it.
+  if (!canSyncData) return syncAfterChange();
+  BuildContext? context = navigatorKey.currentContext;
+  if (context == null || !_syncsEveryChange || !await _hasChangesToSync()) return;
+  loadingIndeterminateKey.currentState?.setVisibility(true, opacity: 0.4);
+  try {
+    await syncData(liveContext(context), quiet: true);
+  } catch (e) {
+    print("Error syncing after a change: " + e.toString());
+  } finally {
+    loadingIndeterminateKey.currentState?.setVisibility(false);
+  }
+}
+
+Future<bool> _hasChangesToSync() async {
+  try {
+    return await hasUnsentVersions(database, derivedToo: false);
+  } catch (e) {
+    print("Error looking for changes to sync: " + e.toString());
+    return false;
+  }
 }
 
 class SyncLog {
@@ -215,6 +269,7 @@ Future<void> resetSyncStateForNewData() async {
 // Forgets the devices and the time of the last sync, for a user who changes the storage. The next sync finds none of the
 // files that this device knows, and so writes one with all of its data.
 Future<void> forgetSyncedDevices() async {
+  _toldError = storageFailedAt = null;
   if (sharedPreferences.getString(syncStatePreference) != null) {
     await _storeSyncState(
       loadSyncState()
@@ -260,6 +315,8 @@ void resetSync() {
   canSyncData = true;
   requestSyncDataCancel = false;
   _runningSync = null;
+  _toldError = storageFailedAt = null;
+  _longestWait?.cancel();
   // ignore: invalid_use_of_visible_for_testing_member
   syncLock.reset();
 }
@@ -463,9 +520,12 @@ Future<bool> _syncData(
       appStateSettings["webForceLoginPopupOnLaunch"] != true) return false;
 
   canSyncData = false;
+  _changedDuringSync = false;
+  _longestWait?.cancel();
   Completer<void> running = _runningSync = Completer();
   FileStorage? files;
   FirstSyncPopup? firstSync;
+  bool completed = false;
   try {
     SyncStorage storage;
     SyncRemote? sharedFolder;
@@ -542,11 +602,13 @@ Future<bool> _syncData(
     Future.delayed(Duration(milliseconds: 300), () {
       loadingProgressKey.currentState?.setProgressPercentage(1);
     });
+    _toldError = null;
+    storageFailedAt = null;
     print("DONE SYNCING");
     firstSync?.close();
     // The sync has come to its end, so nothing waits for the user to close the popup.
     unawaited(tellSyncFailure(result.failure));
-    return true;
+    return completed = true;
   } on SyncCancelledException {
     print("Cancelling sync!");
     loadingProgressKey.currentState?.setProgressPercentage(0);
@@ -575,9 +637,13 @@ Future<bool> _syncData(
       UnreadableDeviceException() => "remove-device-unreadable".tr(),
       _ => storageErrorText(e),
     };
+    bool isKnown = _toldError == reason;
     if (removeDevice == null && !isConnectionProblem(e)) {
+      _toldError = reason;
+      if (!needsGoogleSignIn(e)) storageFailedAt = DateTime.now();
       await saveSyncState(loadSyncState()..failure = SyncFailure.ofSync(reason));
     }
+    if (quiet && !byUser && isKnown) return false;
     await openPopup(
       liveContext(context),
       title: "syncing-failed".tr(),
@@ -605,5 +671,7 @@ Future<bool> _syncData(
     canSyncData = true;
     _runningSync = null;
     running.complete();
+    // The file of this sync may lack the change.
+    if (completed && _changedDuringSync) syncAfterChange();
   }
 }

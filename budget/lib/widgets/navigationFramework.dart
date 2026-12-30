@@ -604,7 +604,7 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
         // If we remove this, it will ask the user to login though - but it can be annoying
         // Users can visually see the last time of sync, especially on web where sign-in is not automatic,
         // so it shouldn't be an issue
-        if (runningCloudFunctions == false && isStorageReady) {
+        if (isStorageReady) {
           syncAfterChange();
         }
       });

@@ -348,10 +348,25 @@ in 2,617 of 7,500 rows.
 
 ### 5.7 When a sync runs
 
-A sync runs at each start of the app, when the user asks for one, and after a change with "Sync on Every Change". That
-isn't enough for a server at home, which can be out of reach for days, or for a phone without a connection. So syncs also
-start by themselves (`struct/sync/syncTriggers.dart`):
+A sync runs at each start of the app and when the user asks for one. That isn't enough for a server at home, which can be
+out of reach for days, or for a phone without a connection. So syncs also start by themselves
+(`struct/sync/syncTriggers.dart`):
 
+- **After a change**, with "Sync on Every Change" on (`syncAfterChange`). It is on by default in the web app only, because
+  each of these syncs sends the whole file (§10).
+  - **What counts** is a write to any table of the sync registry, so a new table joins by itself. Tables with `isDerived`
+    don't count: the app works out their rows by itself, such as matches, the shown values of bank rows and the state of a
+    bank connection. These rows go along with the next sync.
+  - **When.** The sync starts 5 seconds after the last write, so an import, a tidy run or a CSV file makes one sync. Work
+    that can write more in a while holds it back: the matching, an update of the banks, the upload of files and the start of
+    the app. Two minutes after the first change, the sync starts whatever goes on, so a longer import makes several.
+  - **Only with something to send.** The app looks for unsent versions first (§5.1). What a sync merges isn't unsent, so it
+    starts no other sync. An update of a bank writes the balance of the day, also when the amount is the same, so each one
+    starts a sync. A write that came while a sync ran gets a sync of its own after it.
+  - **After a sync that failed**, the next change or one of the triggers below tries again. When the storage was there and
+    refused something, such as a file that has no room, a change tries again only after 15 minutes, because each try sends
+    the whole file. A sync that comes through ends that wait. The syncs that the app starts by itself say the same reason
+    only once, and the sync sheet shows it (§5.4).
 - **The user comes back to the app.** A sync runs when there are unsent changes, or when the last one is an hour old.
   After a failure it waits 15 minutes, unless the network changes.
 - **The phone joins a Wi-Fi network** while the app is in memory. When the app isn't in front, only unsent changes start
@@ -768,7 +783,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/test/`.
 | Sync on a storage | `struct/sync/driveSyncStorage.dart` and `struct/sync/folderSyncStorage.dart` behind `struct/sync/syncStorage.dart` | `sync_file_test.dart`, `webdav_sync_test.dart` |
 | Connection (§7) | `struct/storage/storageConnection.dart`, `pages/storage/storageFlow.dart` | `storage_connection_test.dart` |
 | Google's tokens and the reasons of a failure (§7) | `struct/googleAuthClient.dart`, `struct/storage/storageErrorText.dart` | `google_auth_client_test.dart`, `storage_pages_test.dart` |
-| Syncs by themselves (§5.7) | `struct/sync/syncTriggers.dart`, `struct/sync/syncLock.dart`, `StorageSync.kt`, `SyncLock.kt`, `CashcavalBackgroundWorker.kt` | `sync_triggers_test.dart`, `sync_lock_test.dart` |
+| Syncs by themselves (§5.7) | `struct/sync/syncTriggers.dart`, `struct/syncClient.dart`, `struct/sync/syncLock.dart`, `StorageSync.kt`, `SyncLock.kt`, `CashcavalBackgroundWorker.kt` | `sync_triggers_test.dart`, `sync_after_change_test.dart`, `sync_lock_test.dart` |
 | Storage screens (ST-01 to ST-04, ST-18) | `pages/accountsPage.dart`, `pages/storage/` | `storage_pages_test.dart` |
 | The popup of the first sync (§5.4, ST-19) | `pages/storage/firstSyncPopup.dart`, `struct/syncClient.dart` | `first_sync_popup_test.dart` |
 | Cloud backups (§8) | `struct/cloudBackups.dart`, `widgets/accountAndBackup.dart` | `cloud_backups_test.dart` |

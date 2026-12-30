@@ -1,6 +1,6 @@
 import 'package:budget/struct/databaseGlobal.dart' show uuid;
 import 'package:budget/struct/sync/syncFile.dart';
-import 'package:drift/remote.dart' show DriftRemoteException;
+import 'package:drift/isolate.dart' show DriftRemoteException;
 import 'package:sqlite3/common.dart' show SqliteException;
 
 // What this installation knows about the sync files. It lives in SharedPreferences, outside the database and the

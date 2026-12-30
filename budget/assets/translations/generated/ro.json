@@ -4110,5 +4110,7 @@
   "external-add-source-needs-bank-access": "cere acces la bancă",
   "search-words-external-sources": "surse, sursă, extrase de cont, CSV, XLSX, PDF, notificări, tranzacții din notificări, scanarea aplicației, conexiune bancară, conectare, leagă, open banking, Enable Banking, manual, import, Splitwise, broker",
   "changelog-shadow-accounts": "Conturi oglindă",
-  "changelog-shadow-accounts-description": "Noul nume al conturilor externe: o copie a ceea ce arată banca, lângă contul tău. Poți completa unul manual, fără o sursă sau acces la bancă."
+  "changelog-shadow-accounts-description": "Noul nume al conturilor externe: o copie a ceea ce arată banca, lângă contul tău. Poți completa unul manual, fără o sursă sau acces la bancă.",
+  "changelog-sync-every-change": "Sincronizare la fiecare schimbare",
+  "changelog-sync-every-change-description": "Opțiunea acoperă acum totul, inclusiv bonurile, persoanele, fișierele, regulile de redenumire, conturile oglindă și rândurile de la bancă."
 }

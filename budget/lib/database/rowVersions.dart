@@ -280,9 +280,16 @@ Future<void> writeRowVersions(
   }
 }
 
-// Whether this device made a change that it hasn't sent yet.
-Future<bool> hasUnsentVersions(DatabaseConnectionUser db) async =>
-    (await db.customSelect("SELECT 1 FROM row_versions WHERE unsent = 1 LIMIT 1").get()).isNotEmpty;
+// Whether this device made a change that it hasn't sent yet. Without `derivedToo`, rows that the app works out by itself
+// don't count (SyncedTable.isDerived).
+Future<bool> hasUnsentVersions(DatabaseConnectionUser db, {bool derivedToo = true}) async {
+  String derived = [
+    for (SyncedTable table in syncedTables)
+      if (table.isDerived) "'${table.name}'",
+  ].join(", ");
+  String only = derivedToo ? "" : "AND synced_table NOT IN ($derived) ";
+  return (await db.customSelect("SELECT 1 FROM row_versions WHERE unsent = 1 ${only}LIMIT 1").get()).isNotEmpty;
+}
 
 // The version of a change with the clock's error taken out: the time of the change by the server's clock, but always
 // above the version that the change replaced. `?` stands for the clock's error.

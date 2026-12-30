@@ -20,7 +20,7 @@ import 'package:budget/struct/categoryMerge.dart';
 import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, totalsFollowItems;
 import 'package:budget/struct/depositsCategory.dart' show depositsCategoryPk;
-import 'package:budget/struct/syncRegistry.dart' show rowsPerBatch;
+import 'package:budget/struct/syncRegistry.dart' show SyncedTable, rowsPerBatch, syncedTables;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/syncClient.dart';
 import 'package:budget/struct/labelNotes.dart'
@@ -9098,28 +9098,20 @@ class FinanceDatabase extends _$FinanceDatabase {
         .get();
   }
 
-  // Emits once when it is listened to, for what the start of the app has just written, and again after each write to one
-  // of the tables. navigationFramework then syncs once the changes have come to an end. The event says only that
-  // something changed: watching the rows would read every table again after each write, and turn every transaction into
-  // an object on the UI thread.
-  Stream<void> watchAllForAutoSync() => StreamGroup.merge([
-        Stream.value(null),
-        tableUpdates(TableUpdateQuery.onAllTables([
-          transactions,
-          categories,
-          wallets,
-          budgets,
-          categoryBudgetLimits,
-          budgetSpans,
-          associatedTitles,
-          objectives,
-          scannerTemplates,
-          tags,
-          customCurrencies,
-          customRates,
-          pinnedTransactions,
-        ])),
-      ]);
+  // Emits once when it is listened to, for what the start of the app has just written, and again after each write to a
+  // table that syncs. syncAfterChange then syncs once the changes have come to an end. The event says only that something
+  // changed: watching the rows would read every table again after each write, and turn every transaction into an object on
+  // the UI thread.
+  Stream<void> watchAllForAutoSync() {
+    Set<String> synced = {
+      for (SyncedTable table in syncedTables)
+        if (!table.isDerived) table.name,
+    };
+    return StreamGroup.merge([
+      Stream.value(null),
+      tableUpdates(TableUpdateQuery.onAllTables(allTables.where((table) => synced.contains(table.actualTableName)))),
+    ]);
+  }
 
   // Cashcaval: moves the rows whose main category is a subcategory under that category's own main
   // category, as createOrUpdateTransaction does when it saves one. deleteWanderingTransactions would

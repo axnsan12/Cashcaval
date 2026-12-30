@@ -771,6 +771,9 @@ class MatchScheduler {
   bool _running = false;
   bool _again = false;
 
+  // Whether a run is at work or about to start.
+  bool get isBusy => _running || _timer?.isActive == true;
+
   void start() {
     _subscription ??= db
         .tableUpdates(TableUpdateQuery.onAllTables([

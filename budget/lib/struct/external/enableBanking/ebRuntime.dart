@@ -82,6 +82,9 @@ class _BankRuntime with WidgetsBindingObserver {
 
 _BankRuntime? _bankRuntime;
 
+// Whether the app updates its bank sources now.
+bool get isFetchingBanks => _bankRuntime?._running != null;
+
 // Starts the bank sources in the app, on Android.
 Future<void> startBankSources(FinanceDatabase db) async {
   if (!ebKeys.available || _bankRuntime != null) return;
