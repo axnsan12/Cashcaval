@@ -248,13 +248,34 @@ nothing.
 **A file that can't be read**, because its database is damaged or half of it is missing, never stops a sync. The device
 goes on with the others and sends its own changes. The sync sheet names the device, and each sync tries the file again.
 
+**A step that fails.** An error in the work on the data doesn't keep this device's changes back: in a merge, in a repair, in
+the settings of a first sync, or with the shared database of older versions (§5.5). The sync goes on with the next step and
+writes its file. This is safe, because no device writes another one's file. A merge is one transaction, so one that failed
+leaves nothing behind. A repair writes in transactions that leave valid data by themselves. For the external accounts, that
+is one per account and a few for its matching, and an account that fails doesn't keep the others from being repaired. So
+every device can work with what a failed step leaves.
+
+- The next sync runs the step again. A file whose merge failed doesn't count as merged, and the shared database gets no
+  marker. The files under a former key of this device stay until the newest one is merged and a file under its new key
+  holds their changes.
+- While a new device hasn't taken over the settings of the others, its file has none. Another new device would take its
+  defaults otherwise. It sends them once it has the others' settings.
+- The app tells the user once, with "Sync Incomplete". It says so again only for another error, or when the same one
+  comes back after a sync without it. The sync sheet shows it for as long as it lasts, and also the last error that ended a
+  sync, unless the storage couldn't be reached.
+- An error that says that this device's own database can't be read, or lacks a table, stops the sync before the upload. So
+  does an error of the storage in the listing or in the upload. When only a download fails, this device still sends its
+  changes.
+- Old notes that couldn't be tidied stop the sync too, because the other devices would take the data for tidied and drop
+  tags (`OldNotesUnreadException`).
+
 **Removing a device.** The device that removes it first syncs and writes its own file, which holds everything it
 merged from the other one, and then deletes the files that it had listed. A removed device that comes back publishes
 again. A device with a newer schema can't be removed, because its last changes would be lost. One whose latest file
 can't be read goes after a warning.
 
 **The first sync of a device** reads the newest file of every device and takes the settings of the newest one, before it
-writes a file of its own. When it stops before that, the next sync does it.
+writes a file of its own. When it stops before that, or can't take them, the next sync does it.
 
 A popup covers the app meanwhile (ST-19, `pages/storage/firstSyncPopup.dart`), because the data of a whole device can take
 seconds to write, and the user would look at a part of it:
@@ -674,6 +695,7 @@ change to a row.
 | ST-17 | An opened image, and a file that can't be opened |
 | ST-18 | The folders on the server, to pick one from |
 | ST-19 | The popup of the first sync (§5.4) |
+| ST-20 | Sync Incomplete: what went wrong in a sync that sent this device's changes, and its row in the sync sheet |
 
 ST-07 and ST-08 differ from their mockups in one way: the link to the web app stays, below the devices. The sheet shows what the last sync saw, so it opens without a connection. The
 devices are hidden while sync is off.
@@ -681,7 +703,7 @@ devices are hidden while sync is off.
 ST-01 lists the storages that are built: Google Drive and WebDAV, then Local Folder with ST4 and S3 with ST5. For that
 reason ST-09 has a WebDAV button in the place of Other Storage until there is a second one. In ST-02, a user who is signed
 in to Google, or has files there, has a row for it below the buttons (ST-14). On the web, ST-01 leaves out Local Folder.
-ST-10 to ST-19 have no mockup.
+ST-10 to ST-20 have no mockup.
 
 ## 10. Risks
 
@@ -757,6 +779,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/test/`.
 | Change-over (§5.5) | `struct/sync/sharedDatabaseFolder.dart` | `shared_database_folder_test.dart` |
 | Wrong clock (§5.6) | `database/rowVersions.dart`, `struct/sync/serverClock.dart` | `clock_correction_test.dart` |
 | Sync sheet (ST-07, ST-08) | `widgets/syncSheet.dart`, `struct/syncClient.dart` | `sync_sheet_test.dart` |
+| A step that fails (§5.4, ST-20) | `struct/sync/deviceSync.dart`, `pages/storage/syncFailurePopup.dart` | `device_sync_test.dart`, `shared_database_folder_test.dart`, `first_sync_popup_test.dart` |
 
 `helpers/sync_harness.dart` runs several devices, each with a clock of its own, on one storage. The storage can stop a
 sync at any step, run another device's sync in the middle of it, or bring the files late, in any order and in halves.

@@ -114,8 +114,10 @@ Future<void> storeBudgetEdit(FinanceDatabase db, BudgetEdit edit) async {
 
 Future<void> _deleteBudgetSpans(FinanceDatabase db, List<String> pks) async {
   if (pks.isEmpty) return;
-  await db.createDeleteLogs(DeleteLogType.BudgetSpan, pks);
-  await (db.delete(db.budgetSpans)..where((s) => s.budgetSpanPk.isIn(pks))).go();
+  await db.transaction(() async {
+    await db.createDeleteLogs(DeleteLogType.BudgetSpan, pks);
+    await (db.delete(db.budgetSpans)..where((s) => s.budgetSpanPk.isIn(pks))).go();
+  });
 }
 
 /// Deletes the values that a budget had in past periods, with delete logs. Runs before the budget

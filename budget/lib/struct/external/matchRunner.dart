@@ -4,6 +4,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/database/transferLinks.dart' show transferSideKeys;
 import 'package:budget/struct/compositeCurrency.dart' show currencyOfItems;
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, isIncomeAsWhole;
+import 'package:budget/struct/databaseErrors.dart';
 import 'package:budget/struct/databaseGlobal.dart' show database;
 import 'package:budget/struct/external/backgroundReads.dart';
 import 'package:budget/struct/external/cancelledPairs.dart' show namesCounterpart, pairableEntries;
@@ -20,6 +21,7 @@ import 'package:budget/struct/external/settlement.dart';
 import 'package:budget/struct/external/slateKeys.dart';
 import 'package:budget/struct/external/slateStretch.dart';
 import 'package:budget/struct/external/statementRates.dart';
+import 'package:budget/struct/storage/errorForLog.dart';
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' show compute;
@@ -675,14 +677,17 @@ Future<MatchRunResult> runMatchingForAccount(FinanceDatabase db, String accountP
   Map<String, MatchOutcome> changed = plan.changed;
   if (changed.isNotEmpty) {
     DateTime written = DateTime.now();
-    await db.batch((batch) => batch.insertAllOnConflictUpdate(db.externalMatches, [
-          for (MapEntry<String, MatchOutcome> o in changed.entries)
-            _companionOf(accountPk, o.key, o.value, written),
-        ]));
-  }
-  // Automatic links that went give the bank's rate back.
-  for (CashcavalEntryRef entry in plan.unlinked) {
-    await clearStatementRateOf(db, entry);
+    // The next run knows of the links that went only from the matches, so both change together or not at all.
+    await db.transaction(() async {
+      await db.batch((batch) => batch.insertAllOnConflictUpdate(db.externalMatches, [
+            for (MapEntry<String, MatchOutcome> o in changed.entries)
+              _companionOf(accountPk, o.key, o.value, written),
+          ]));
+      // Automatic links that went give the bank's rate back.
+      for (CashcavalEntryRef entry in plan.unlinked) {
+        await clearStatementRateOf(db, entry);
+      }
+    });
   }
   int followed = 0;
   if (changed.isEmpty ||
@@ -722,20 +727,33 @@ Future<int> Function(ReadSession session) _countIdle(List<String> accountPks) =>
       return accountPks.length;
     };
 
-// Runs the engine for every external account. Returns whether it wrote anything.
+// Runs the engine for every external account. Returns whether it wrote anything. An account that fails doesn't keep the
+// others from their matches: the first error comes out once all accounts had their turn.
 Future<bool> runMatchingForAll(FinanceDatabase db) async {
   bool wrote = false;
+  FirstError failed = FirstError();
   bool background = await canReadInBackground(db);
   List<String> left = [
     for (ExternalAccount account in await db.externalAccountsDao.getAccounts()) account.externalAccountPk,
   ];
   while (left.isNotEmpty) {
-    // One isolate looks through all the accounts that have nothing to write.
-    if (background) left = left.sublist(await runReads(db, _countIdle(left)));
+    // One isolate looks through all the accounts that have nothing to write. It can't tell which account made it fail, so
+    // the next one then runs by itself.
+    if (background) {
+      try {
+        left = left.sublist(await runReads(db, _countIdle(left)));
+      } catch (e) {
+        print("Error looking for accounts to match: " + errorForLog(e));
+      }
+    }
     if (left.isEmpty) break;
-    MatchRunResult result = await runMatchingForAccount(db, left.removeAt(0));
-    wrote = wrote || result.writes > 0;
+    String account = left.removeAt(0);
+    await failed.guard("the matching of an account", () async {
+      MatchRunResult result = await runMatchingForAccount(db, account);
+      wrote = wrote || result.writes > 0;
+    });
   }
+  failed.rethrowIt();
   return wrote;
 }
 

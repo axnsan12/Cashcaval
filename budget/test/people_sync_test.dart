@@ -502,11 +502,11 @@ void main() {
     await a.db.customStatement(
       "CREATE TEMP TRIGGER cut BEFORE UPDATE OF note ON main.transactions BEGIN SELECT RAISE(ABORT, 'cut'); END",
     );
-    await expectLater(a.sync(remote, clock: clock), throwsException);
+    expect((await a.sync(remote, clock: clock)).failure!.step, "shared database");
     expect(await a.transactionNames(), isEmpty);
 
     await a.db.customStatement("DROP TRIGGER cut");
-    await a.sync(remote, clock: clock);
+    expect((await a.sync(remote, clock: clock)).failure, isNull);
     expect(await notes(a), {"t1": NoteState("Hotel #road_trip", {"#road_trip"})});
     await settle();
   });

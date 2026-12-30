@@ -253,6 +253,43 @@ void main() {
     await close(tester);
   });
 
+  for (double textScale in [1, 1.5]) {
+    testWidgets("shows what went wrong in the last sync at text scale $textScale", (tester) async {
+      await global.sharedPreferences.setString(
+        syncStatePreference,
+        json.encode(SyncState(
+          device: "me",
+          devices: {"me": device("Pixel 10a", now)},
+          failure: SyncFailure.of("links", StateError("no such link\nwith the values of a row")),
+        ).toJson()),
+      );
+      await open(tester, textScale: textScale);
+      expect(find.text("Sync Incomplete"), findsOneWidget);
+      expect(find.text("Bad state: no such link"), findsOneWidget);
+      await tester.tap(find.text("Sync Incomplete"));
+      await settle(tester);
+      expect(find.text("This device's changes were sent. The next sync tries the rest again."), findsOneWidget);
+      expect(find.textContaining("links\nBad state: no such link", findRichText: true), findsOneWidget);
+      await tester.tap(find.text("OK"));
+      await settle(tester);
+      // An error that ended the sync says nothing of changes that were sent.
+      await saveSyncState(loadSyncState()..failure = const SyncFailure.ofSync("Storage full"));
+      await settle(tester);
+      await tester.tap(find.text("Syncing Failed"));
+      await settle(tester);
+      expect(find.text("Storage full"), findsOneWidget);
+      expect(find.textContaining("Storage full", findRichText: true), findsNWidgets(2));
+      expect(find.textContaining("changes were sent"), findsNothing);
+      await tester.tap(find.text("OK"));
+      await settle(tester);
+      await saveSyncState(loadSyncState()..failure = null);
+      await settle(tester);
+      expect(find.text("Sync Incomplete"), findsNothing);
+      expect(find.text("Syncing Failed"), findsNothing);
+      await close(tester);
+    });
+  }
+
   testWidgets("names a device whose latest file can't be read, and warns before it goes", (tester) async {
     await storeDevices({
       "me": device("Pixel 10a", now),

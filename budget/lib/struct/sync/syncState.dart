@@ -1,5 +1,7 @@
 import 'package:budget/struct/databaseGlobal.dart' show uuid;
 import 'package:budget/struct/sync/syncFile.dart';
+import 'package:drift/remote.dart' show DriftRemoteException;
+import 'package:sqlite3/common.dart' show SqliteException;
 
 // What this installation knows about the sync files. It lives in SharedPreferences, outside the database and the
 // settings, so no backup or sync file carries it to another device.
@@ -49,6 +51,52 @@ class SyncedDevice {
       );
 }
 
+// What went wrong in the last sync. The next one tries it again.
+class SyncFailure {
+  const SyncFailure({required this.step, required this.kind, required this.text, this.endedSync = false});
+
+  // The error that ended a sync, as the user has read it.
+  const SyncFailure.ofSync(this.text)
+      : step = "sync",
+        kind = "",
+        endedSync = true;
+
+  // The first line of the error only, because SQLite adds the values that it was given on the next ones.
+  SyncFailure.of(this.step, Object error)
+      : endedSync = false,
+        kind = _kindOf(error),
+        text = error.toString().split("\n").first;
+
+  // The kind of an error: its type, and for an error of the database also SQLite's code and message, which name tables and
+  // columns but no values. The queries run in another isolate, which wraps every error in the same type.
+  static String _kindOf(Object error) => switch (error) {
+        DriftRemoteException(:var remoteCause) => _kindOf(remoteCause),
+        SqliteException(:var extendedResultCode, :var message) => "SqliteException $extendedResultCode $message",
+        _ => error.runtimeType.toString(),
+      };
+
+  // What the sync was doing, such as "links".
+  final String step;
+  final String kind;
+  final String text;
+  // Whether it ended the sync. Without that, only one step failed, and this device sent its changes.
+  final bool endedSync;
+
+  // The same for the same problem at the next sync, also when the text names another row.
+  String get key => "$step $kind";
+
+  Map<String, dynamic> toJson() => {"step": step, "kind": kind, "text": text, "endedSync": endedSync};
+
+  static SyncFailure? fromJson(Map<String, dynamic>? json) => json == null
+      ? null
+      : SyncFailure(
+          step: json["step"],
+          kind: json["kind"],
+          text: json["text"],
+          endedSync: json["endedSync"] == true,
+        );
+}
+
 String _newDeviceKey() => uuid.v4().replaceAll("-", "").substring(0, 16);
 
 class SyncState {
@@ -61,6 +109,8 @@ class SyncState {
     Map<String, SyncedDevice>? devices,
     Set<String>? formerDevices,
     this.formerMerged = false,
+    this.settingsLeftOut = false,
+    this.failure,
   })  : device = device ?? _newDeviceKey(),
         written = written ?? [],
         merged = merged ?? {},
@@ -87,6 +137,11 @@ class SyncState {
   // Whether this database holds changes from a file under a former key that no file of this device holds yet. They came
   // through a merge, so no row says that they are unsent.
   bool formerMerged;
+  // Whether the last file of this device lacks its settings, because it hadn't taken over those of the other devices yet.
+  bool settingsLeftOut;
+  // What went wrong in the last sync, or null when it came through without an error. A storage that can't be reached doesn't
+  // count while the app syncs by itself.
+  SyncFailure? failure;
 
   static const int _keptNames = 6;
 
@@ -105,6 +160,7 @@ class SyncState {
     number = 0;
     written = [];
     delivered = true;
+    failure = null;
   }
 
   Map<String, dynamic> toJson() => {
@@ -116,6 +172,8 @@ class SyncState {
         "devices": {for (var MapEntry(:key, :value) in devices.entries) key: value.toJson()},
         "formerDevices": formerDevices.toList(),
         "formerMerged": formerMerged,
+        "settingsLeftOut": settingsLeftOut,
+        "failure": failure?.toJson(),
       };
 
   static SyncState fromJson(Map<String, dynamic> json) => SyncState(
@@ -133,5 +191,7 @@ class SyncState {
         },
         formerDevices: Set<String>.from(json["formerDevices"]),
         formerMerged: json["formerMerged"] == true,
+        settingsLeftOut: json["settingsLeftOut"] == true,
+        failure: SyncFailure.fromJson(json["failure"]),
       );
 }

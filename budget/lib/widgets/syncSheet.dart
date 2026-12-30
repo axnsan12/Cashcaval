@@ -3,6 +3,7 @@ import 'package:budget/database/tables.dart' show schemaVersionGlobal;
 import 'package:budget/functions.dart';
 import 'package:budget/pages/aboutPage.dart' show AboutInfoBox;
 import 'package:budget/pages/storage/storageFlow.dart' show megabytesText;
+import 'package:budget/pages/storage/syncFailurePopup.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/storage/storageConnection.dart';
 import 'package:budget/struct/sync/syncFile.dart';
@@ -144,6 +145,16 @@ class _SyncSheetState extends State<SyncSheet> {
                       title: "sync-every-change".tr(),
                       icon: appStateSettings["outlinedIcons"] ? Icons.all_inbox_outlined : Icons.all_inbox_rounded,
                     ),
+                    if (state?.failure case SyncFailure failure)
+                      SettingsContainer(
+                        key: const ValueKey("sync-failure"),
+                        enableBorderRadius: true,
+                        title: syncFailureTitle(failure),
+                        description: failure.text,
+                        descriptionColor: getColor(context, "warningOrange"),
+                        icon: appStateSettings["outlinedIcons"] ? Icons.sync_problem_outlined : Icons.sync_problem_rounded,
+                        onTap: () => openSyncFailure(context, failure),
+                      ),
                     if (devices.isNotEmpty) SettingsHeader(title: "devices".tr()),
                     for (var MapEntry(:key, value: device) in devices)
                       SyncDeviceRow(

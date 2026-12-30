@@ -3685,6 +3685,8 @@
   "remove-device-newer-title": "Update Cashcaval First",
   "remove-device-newer": "This device has a newer version. Removing it now would lose its latest changes.",
   "sync-device-unreadable": "Latest file can't be read",
+  "sync-incomplete": "Sync Incomplete",
+  "sync-incomplete-description": "This device's changes were sent. The next sync tries the rest again.",
   "remove-device-unreadable": "Its latest file can't be read. Changes that only this file holds will be lost.",
   "device-removed": "Device Removed",
   "sign-in-again": "Sign in to Google again",

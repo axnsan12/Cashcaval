@@ -159,6 +159,30 @@ void main() {
     expect((await c.transactionNames())["t4"], "from the old version");
   });
 
+  // The marker says that a file of the device holds everything of the shared database.
+  test("a shared database that a device can't merge or lock stays without a marker, and the device syncs anyway", () async {
+    var (Device a, _) = await userOf720();
+    await a.db.customStatement("CREATE TRIGGER refuse BEFORE INSERT ON transactions WHEN NEW.name = 'only shared' "
+        "BEGIN SELECT RAISE(ABORT, 'refused'); END");
+    SyncResult result = await a.sync(remote, clock: clock, takeSettings: (_) async => throw "none to take yet");
+    expect((result.uploaded, result.failure!.step, result.settingsPending), (true, "shared database", true));
+    expect(remote.shared.names, [sharedDatabaseName]);
+    expect(remote.shared.files.values.single.$2, await shared720());
+    await a.db.customStatement("DROP TRIGGER refuse");
+
+    await a.addTransaction("t6", at(8));
+    remote.shared.before = () async => throw "no access";
+    await expectLater(a.sync(remote, clock: clock), throwsA("no access"));
+    expect(remote.numbersOf([a]), {"a": [1, 2]});
+    expect(remote.shared.files.values.first.$2, await shared720());
+
+    remote.shared.before = null;
+    now = now.add(const Duration(minutes: 2));
+    expect((await a.sync(remote, clock: clock)).failure, isNull);
+    expect(remote.shared.files.values.single.$2, sharedDatabaseMarker);
+    expect((await a.transactionNames()).keys, containsAll(["only shared", "t6"]));
+  });
+
   test("a new user gets no marker", () async {
     await device("a").sync(remote, clock: clock);
     expect(remote.shared.names, isEmpty);

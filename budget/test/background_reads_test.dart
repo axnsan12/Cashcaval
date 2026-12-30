@@ -24,6 +24,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart' show Database;
 
 import 'helpers/matching_fixture.dart';
+import 'helpers/two_accounts.dart';
 
 // The review queue and the matching in an isolate of their own, as on Android (docs/features/external-accounts.md
 // §7.10), against the same work in place. Data is invented.
@@ -166,6 +167,31 @@ void main() {
         expect(await deletionsOfIt(), 1);
         expect([for (var deleted in recentlyDeletedTransactions) deleted.key], ["fee", correctionKey(slate)]);
         expect(await repairExternalAccounts(f.db), false);
+      });
+
+      test("an account that fails doesn't keep the others from being repaired", () async {
+        // After the clean slate of the account.
+        await f.cashcaval("ride", "Zipride", -23.4, day(8));
+        await f.notify([MatchingFixture.row(day(8), -23.4, "Zipride")]);
+        List<SecondAccount> others = [
+          await SecondAccount.open(f, name: "Second"),
+          await SecondAccount.open(f, name: "Third", wallet: "euro", currency: "eur"),
+        ];
+        await f.cashcaval("tea", "Tea", -4, day(4), wallet: "savings");
+        await f.cashcaval("book", "Book", -9, day(5), wallet: "euro");
+        await others.first.notify([MatchingFixture.row(day(4), -4, "Tea")]);
+        await others.last.notify([MatchingFixture.row(day(5), -9, "Book")]);
+        // The account that comes first can't store its matches.
+        await f.db.customStatement("CREATE TRIGGER refuse BEFORE INSERT ON external_matches "
+            "WHEN NEW.external_account_fk = '${f.accountPk}' BEGIN SELECT RAISE(ABORT, 'refused'); END");
+        for (Future<bool> Function(FinanceDatabase) repair in [runMatchingForAll, repairExternalAccounts]) {
+          await f.db.delete(f.db.externalMatches).go();
+          await expectLater(repair(f.db), throwsA(anything));
+          Map<String, ExternalMatchKind> kinds = {
+            for (ExternalMatch m in await f.db.select(f.db.externalMatches).get()) m.externalAccountFk: m.kind,
+          };
+          expect(kinds, {for (SecondAccount a in others) a.pk: ExternalMatchKind.autoLinked});
+        }
       });
 
       test("the correction of a clean slate that is gone goes too", () async {

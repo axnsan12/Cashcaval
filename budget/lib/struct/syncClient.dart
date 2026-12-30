@@ -25,6 +25,7 @@ import 'package:budget/struct/tidyLabels.dart'
     show OldNotesUnreadException, labelsFromNotesPending, tidyLabelsIfPending;
 import 'package:budget/pages/storage/firstSyncPopup.dart';
 import 'package:budget/pages/storage/storageFlow.dart' show allowLocalNetwork, reconnectStorage;
+import 'package:budget/pages/storage/syncFailurePopup.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -218,7 +219,8 @@ Future<void> forgetSyncedDevices() async {
     await _storeSyncState(
       loadSyncState()
         ..devices.clear()
-        ..merged.clear(),
+        ..merged.clear()
+        ..failure = null,
     );
   }
   await sharedPreferences.remove(storageSyncedAtPreference);
@@ -541,6 +543,9 @@ Future<bool> _syncData(
       loadingProgressKey.currentState?.setProgressPercentage(1);
     });
     print("DONE SYNCING");
+    firstSync?.close();
+    // The sync has come to its end, so nothing waits for the user to close the popup.
+    unawaited(tellSyncFailure(result.failure));
     return true;
   } on SyncCancelledException {
     print("Cancelling sync!");
@@ -565,17 +570,20 @@ Future<bool> _syncData(
       _ => (null, "ok"),
     };
     storageRefused = solve != null;
+    String reason = switch (e) {
+      NewerDeviceException() => "remove-device-newer".tr(),
+      UnreadableDeviceException() => "remove-device-unreadable".tr(),
+      _ => storageErrorText(e),
+    };
+    if (removeDevice == null && !isConnectionProblem(e)) {
+      await saveSyncState(loadSyncState()..failure = SyncFailure.ofSync(reason));
+    }
     await openPopup(
       liveContext(context),
       title: "syncing-failed".tr(),
       descriptionWidget: Padding(
         padding: const EdgeInsetsDirectional.only(top: 8, bottom: 12),
-        child: CodeBlock(
-            text: switch (e) {
-          NewerDeviceException() => "remove-device-newer".tr(),
-          UnreadableDeviceException() => "remove-device-unreadable".tr(),
-          _ => storageErrorText(e),
-        }),
+        child: CodeBlock(text: reason),
       ),
       icon: appStateSettings["outlinedIcons"]
           ? Icons.sync_problem_outlined

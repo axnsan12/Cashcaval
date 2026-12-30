@@ -263,6 +263,7 @@ void main() {
         storage.failure = StorageException(problem.$1);
         server.completeError(StorageException(problem.$1));
         await expectFailed(tester, problem.$2);
+        expect(loadSyncState().failure?.endedSync, problem.$1 == StorageProblem.refused ? isTrue : isNull);
 
         storage.failure = null;
         storage.waitBeforeRead = null;
@@ -270,6 +271,7 @@ void main() {
         bool? Function() result = await start(tester);
         await settleIo(tester, until: () async => result() != null);
         expect(result(), isTrue);
+        expect(loadSyncState().failure, isNull);
         expect(covered, [true, false, true, false]);
         await tester.pump(const Duration(seconds: 1));
         expect(title, findsNothing);
@@ -283,6 +285,50 @@ void main() {
       await start(tester);
       await expectFailed(tester, "OK");
       expect(covered, [true, false]);
+    });
+
+    testWidgets('that can not merge the data says so once, and shows it again when it comes back', (tester) async {
+      final Finder incomplete = find.text("Sync Incomplete");
+      Future<void> refuse(bool refused) async => tester.runAsync(() => global.database.customStatement(refused
+          ? "CREATE TRIGGER refuse BEFORE INSERT ON transactions BEGIN SELECT RAISE(ABORT, 'refused'); END"
+          : "DROP TRIGGER refuse"));
+      Future<void> sync({bool quiet = false}) async {
+        bool? Function() result = await start(tester, quiet: quiet);
+        await settleIo(tester, until: () async => result() != null);
+        await tester.pump(const Duration(seconds: 1));
+        expect(result(), isTrue);
+        expect(title, findsNothing);
+      }
+
+      await open(tester);
+      await refuse(true);
+      await sync();
+      expect(incomplete, findsOneWidget);
+      expect(find.textContaining("This device's changes were sent."), findsOneWidget);
+      expect(find.textContaining("refused", findRichText: true), findsOneWidget);
+      expect(storage.writes.where((path) => path.startsWith("Sync/")), hasLength(2), reason: "one of each device");
+      expect(syncStateNotifier.value!.failure!.step, "merge");
+      // Another sync can run while the popup is open.
+      await sync(quiet: true);
+      expect(incomplete, findsOneWidget);
+      await tester.tap(find.text("OK"));
+      await settle(tester);
+      expect(incomplete, findsNothing);
+      await sync();
+      expect(incomplete, findsNothing);
+
+      await refuse(false);
+      await sync();
+      expect(syncStateNotifier.value!.failure, isNull);
+      expect((await tester.runAsync(() => global.database.select(global.database.transactions).get()))!.single.transactionPk, "tea");
+
+      await tester.runAsync(() => global.database.customStatement("DELETE FROM transactions"));
+      await tester.runAsync(forgetSyncedDevices);
+      await refuse(true);
+      await sync(quiet: true);
+      expect(incomplete, findsOneWidget);
+      await tester.tap(find.text("OK"));
+      await settle(tester);
     });
 
     testWidgets('that the app starts leaves what the user is typing', (tester) async {

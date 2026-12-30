@@ -6,8 +6,10 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/database/transferLinks.dart';
 import 'package:budget/struct/budgetHistoryStorage.dart';
 import 'package:budget/struct/compositeTransactions.dart';
+import 'package:budget/struct/databaseErrors.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/sharedSync.dart';
+import 'package:budget/struct/storage/errorForLog.dart';
 import 'package:budget/struct/sync/sharedDatabaseFolder.dart';
 import 'package:budget/struct/sync/syncFile.dart';
 import 'package:budget/struct/sync/syncState.dart';
@@ -25,6 +27,10 @@ import 'package:sqlite3/common.dart' show CommonDatabase;
 // - what it merged from another device is in that device's file already.
 // It also writes one before it deletes a file of another device, or when such a file has gone, because its own data
 // may then be the only copy. A device whose file can't be read never keeps the others from syncing.
+//
+// An error in a merge or in one of the steps after it doesn't keep this device from writing its file. A merge is one
+// transaction, and each repair writes in transactions that leave the data valid by themselves, one per account for the
+// external accounts. So a step that failed leaves data that every device can work with, and the next sync runs it again.
 
 // How many of its own files a device keeps. A device that has just listed the folder can still read the older one.
 const int _keptFiles = 2;
@@ -52,6 +58,7 @@ class SyncResult {
     required this.uploaded,
     required this.sharedDatabaseBusy,
     required this.settingsPending,
+    this.failure,
   });
   // Rows and deletions taken from other devices.
   final int appliedChanges;
@@ -61,7 +68,23 @@ class SyncResult {
   final bool sharedDatabaseBusy;
   // Whether other devices exist whose settings this sync couldn't read. `takeSettings` then waits for a later sync.
   final bool settingsPending;
+  // The first step that failed, when one did.
+  final SyncFailure? failure;
 }
+
+// The repairs that run after the merges, by the name that a SyncFailure gives them. Another device may have changed one item
+// of a composite alone, deleted a purchase that this device linked a refund to, linked one side of a transfer that this
+// device linked to another row, imported rows of purchases that this device's sources saw too, or deleted a budget whose
+// past periods this device changed. The repairs restore the rules and merge the external transactions. Their changes go
+// up with the rest.
+const List<(String, Future<bool> Function(FinanceDatabase db))> syncRepairs = [
+  ("receipts", repairComposites),
+  ("transfers", repairTransferLinks),
+  ("links", repairLinks),
+  ("currencies", repairTransactionCurrencies),
+  ("external accounts", repairExternalAccounts),
+  ("budgets", repairBudgetSpans),
+];
 
 // What a sync is doing: it downloads a file of another device, writes its data into the database, or uploads a file of its
 // own.
@@ -76,6 +99,7 @@ class DeviceSync {
     required this.deviceKind,
     this.sharedFolder,
     this.tables,
+    this.repairs = syncRepairs,
     this.beforeApplying,
     this.takeSettings,
     this.onStep,
@@ -91,6 +115,7 @@ class DeviceSync {
   final SyncRemote? sharedFolder;
   // The synced tables; syncedTables unless a test adds its own.
   final List<SyncedTable>? tables;
+  final List<(String, Future<bool> Function(FinanceDatabase db))> repairs;
   // Runs before a merge writes anything, with the number of local rows its deletions remove.
   final Future<void> Function(int localDeletions)? beforeApplying;
   // Takes over the settings in the newest file, for a device on its first sync. It runs before this device writes a file
@@ -105,7 +130,9 @@ class DeviceSync {
   // database, which it lets `prepare` change first. `removeDevice` is the key of a device whose files go away once this
   // device has written everything that it merged from them. Throws a SyncCancelledException when `shouldCancel` returns
   // true before a merge or before the upload, a NewerDeviceException for a device that can't be removed, and an
-  // UnreadableDeviceException for one that goes only with `removeUnreadable`.
+  // UnreadableDeviceException for one that goes only with `removeUnreadable`. An error of the storage comes out once this
+  // device has sent its changes, or when it can't. An error in the work on the data is in the result, unless this
+  // device's own database can't be read.
   Future<SyncResult> run({
     required FinanceDatabase local,
     required Future<FinanceDatabase> Function(Uint8List bytes) openShared,
@@ -145,8 +172,11 @@ class _Run {
   int _appliedChanges = 0;
   // The first error of the storage while it read a file.
   Object? _readError;
+  SyncFailure? _failure;
   // The devices whose newest file this sync couldn't read or merge as a whole.
   final Set<String> _unfinished = {};
+  // Whether a file went away after the listing, because its device had written a newer one.
+  bool _missedFile = false;
   String? _settingsJSON;
   DateTime? _settingsFrom;
 
@@ -162,6 +192,24 @@ class _Run {
 
   void _checkCancelled() {
     if (shouldCancel?.call() == true) throw SyncCancelledException();
+  }
+
+  void _failed(String step, Object error, StackTrace stackTrace) {
+    print("Error in a sync, $step: " + errorForLog(error));
+    print(stackTrace);
+    _failure ??= SyncFailure.of(step, error);
+  }
+
+  // Runs a step that this device can send its changes without. Returns whether it came to its end.
+  Future<bool> _try(String step, Future<Object?> Function() work) async {
+    try {
+      await work();
+      return true;
+    } catch (e, stackTrace) {
+      if (e is SyncCancelledException || isUnreadableDatabase(e)) rethrow;
+      _failed(step, e, stackTrace);
+      return false;
+    }
   }
 
   Future<SyncResult> run() async {
@@ -190,7 +238,14 @@ class _Run {
         sessionId: state.device,
         clock: () => sync.clock().add(Duration(milliseconds: _clockError ?? 0)),
       );
-      busy = !await shared.lock();
+      try {
+        busy = !await shared.lock();
+      } catch (e) {
+        print("Error locking the shared database: " + errorForLog(e));
+        _readError ??= e;
+        await shared.unlock();
+        busy = true;
+      }
       if (busy) shared = null;
     }
     try {
@@ -208,18 +263,17 @@ class _Run {
         bool unread = device?.unreadable == true || _unfinished.contains(removeDevice);
         if (unread && !removeUnreadable) throw UnreadableDeviceException();
       }
-      if (sync.takeSettings != null && _settingsJSON != null) await sync.takeSettings!(_settingsJSON!);
-
-      // Another device may have changed one item of a composite alone, deleted a purchase that this device linked a
-      // refund to, linked one side of a transfer that this device linked to another row, imported rows of purchases that
-      // this device's sources saw too, or deleted a budget whose past periods this device changed. The repairs restore
-      // the rules and merge the external transactions. Their changes go up with the rest.
-      await repairComposites(local);
-      await repairTransferLinks(local);
-      await repairLinks(local);
-      await repairTransactionCurrencies(local);
-      await repairExternalAccounts(local);
-      await repairBudgetSpans(local);
+      // A device whose file was read and has no settings has none to offer.
+      bool isUnread = busy || shared != null && mergedShared == null || _missedFile || _unfinished.isNotEmpty;
+      bool settingsLeft = _settingsJSON == null && isUnread;
+      if (sync.takeSettings != null && _settingsJSON != null) {
+        settingsLeft = !await _try("settings", () => sync.takeSettings!(_settingsJSON!));
+      }
+      // Another new device could take the settings of this one otherwise, which are the defaults until it has taken them over.
+      bool withoutSettings = sync.takeSettings != null && settingsLeft;
+      for (var (String name, Future<bool> Function(FinanceDatabase db) repair) in sync.repairs) {
+        await _try(name, () => repair(local));
+      }
 
       Set<String> goneDevices = {
         for (String device in {...state.merged.keys, ...state.devices.keys, ...state.formerDevices})
@@ -233,10 +287,11 @@ class _Run {
           state.formerMerged ||
           removeDevice != null ||
           mergedShared != null ||
+          state.settingsLeftOut && !withoutSettings ||
           await hasUnsentVersions(local);
       if (publish) {
         _checkCancelled();
-        await _publish();
+        await _publish(withoutSettings: withoutSettings);
       }
       goneDevices.forEach(_forget);
       for (String device in {...state.formerDevices}) {
@@ -250,6 +305,7 @@ class _Run {
         }
       }
       if (removeDevice != null) await _deleteFiles(removeDevice!);
+      state.failure = _failure;
       await _save();
       if (mergedShared != null) await shared!.leaveMarker(mergedShared);
       // This device's changes are sent. The user still has to learn about the error, such as an expired sign-in.
@@ -258,7 +314,8 @@ class _Run {
         appliedChanges: _appliedChanges,
         uploaded: publish,
         sharedDatabaseBusy: busy,
-        settingsPending: _settingsJSON == null && (busy || others.isNotEmpty),
+        settingsPending: settingsLeft,
+        failure: _failure,
       );
     } finally {
       await shared?.unlock();
@@ -311,20 +368,35 @@ class _Run {
   }
 
   // Merges the shared database of the versions before, under their lock. Returns the merged files, or null when one of
-  // them can't be read or merged as a whole. It then stays for a later sync.
+  // them can't be downloaded, read or merged as a whole. It then stays for a later sync.
   Future<List<RemoteFile>?> _mergeSharedDatabases(SharedDatabaseFolder shared) async {
-    List<RemoteFile> databases = SharedDatabaseFolder.databasesIn(await shared.remote.listFiles());
-    for (RemoteFile file in databases) {
-      _step(SyncStep.downloading);
-      Uint8List database = await shared.remote.download(file.id);
+    List<(RemoteFile, Uint8List)> databases = [];
+    try {
+      for (RemoteFile file in SharedDatabaseFolder.databasesIn(await shared.remote.listFiles())) {
+        _step(SyncStep.downloading);
+        databases.add((file, await shared.remote.download(file.id)));
+      }
+    } catch (e) {
+      print("Error downloading the shared database: " + errorForLog(e));
+      _readError ??= e;
+      return null;
+    }
+    for (var (_, Uint8List database) in databases) {
       String? problem = databaseFileProblem(database);
       if (problem != null) {
         print("Error reading the shared database: " + problem);
         return null;
       }
-      if (!await _merge(database)) return null;
+      try {
+        if (!await _merge(database)) return null;
+      } on SyncCancelledException {
+        rethrow;
+      } catch (e, stackTrace) {
+        _failed("shared database", e, stackTrace);
+        return null;
+      }
     }
-    return databases;
+    return [for (var (RemoteFile file, _) in databases) file];
   }
 
   // Merges the newest file of a device, unless this device has merged it already. When it can't be read, the one before
@@ -348,13 +420,17 @@ class _Run {
       String name = file.toString();
       if (known.contains(name)) continue;
       SyncedDevice? seen = state.devices[device];
-      if (seen?.file == name && _isNewer(seen)) continue;
+      if (seen?.file == name && _isNewer(seen)) {
+        unfinished(file);
+        continue;
+      }
 
       Uint8List bytes;
       try {
         _step(SyncStep.downloading);
         bytes = await storage.read(name);
       } on MissingSyncFile {
+        _missedFile = true;
         continue;
       } catch (e) {
         print("Error downloading the sync file $name: " + e.toString());
@@ -398,10 +474,14 @@ class _Run {
       } on SyncCancelledException {
         rethrow;
       } catch (e, stackTrace) {
-        print("Error merging the sync file $name: " + e.toString());
-        print(stackTrace);
         show(writer, schemaVersion, unreadable: true);
         unfinished(file);
+        // A damaged file is the other device's problem, and the sync sheet names that device.
+        if (isUnreadableDatabase(e)) {
+          print("Error reading the sync file $name: " + errorForLog(e));
+        } else {
+          _failed("merge", e, stackTrace);
+        }
         continue;
       }
       show(writer, schemaVersion);
@@ -417,11 +497,12 @@ class _Run {
   }
 
   // Writes a file with all the data of this device, and deletes the ones before the last two.
-  Future<void> _publish() async {
+  Future<void> _publish({required bool withoutSettings}) async {
     _step(SyncStep.uploading);
     late List<SentVersion> sent;
     Uint8List database = await snapshotLocal((snapshot) {
       sent = takeUnsentVersions(snapshot, _clockError ?? 0);
+      if (withoutSettings) snapshot.execute("DELETE FROM app_settings");
     });
     await storeSentVersions(local, sent);
     DateTime writtenAt = sync.clock().add(Duration(milliseconds: _clockError ?? 0));
@@ -440,6 +521,7 @@ class _Run {
     await storage.write(name, bytes);
     state.delivered = true;
     state.formerMerged = false;
+    state.settingsLeftOut = withoutSettings;
     await markVersionsSent(local, sent);
     state.devices[state.device] = SyncedDevice(
       name: sync.deviceName,

@@ -3685,6 +3685,8 @@
   "remove-device-newer-title": "Actualizează întâi Cashcaval",
   "remove-device-newer": "Acest dispozitiv are o versiune mai nouă. Dacă îl elimini acum, se pierd ultimele lui modificări.",
   "sync-device-unreadable": "Ultimul fișier nu poate fi citit",
+  "sync-incomplete": "Sincronizare incompletă",
+  "sync-incomplete-description": "Modificările de pe acest dispozitiv au fost trimise. Următoarea sincronizare încearcă din nou restul.",
   "remove-device-unreadable": "Ultimul lui fișier nu poate fi citit. Modificările aflate doar în el se vor pierde.",
   "device-removed": "Dispozitiv eliminat",
   "sign-in-again": "Conectează-te din nou la Google",

@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, ResolvedEntry, resolveEntry;
+import 'package:budget/struct/databaseErrors.dart';
 import 'package:budget/struct/databaseGlobal.dart' show uuid;
 import 'package:budget/struct/external/datedAmounts.dart';
 import 'package:budget/struct/external/editedValues.dart';
@@ -1426,17 +1427,22 @@ class ExternalImporter {
 
 // Consolidates every external account, rewrites merged values that differ from their rows, and runs
 // the matching engine. Runs after a sync (§6.5), so that rows another device imported join the
-// external transactions this device holds. Returns whether it wrote anything.
+// external transactions this device holds. Returns whether it wrote anything. An account that fails doesn't keep the
+// others from being repaired: the first error comes out at the end.
 Future<bool> repairExternalAccounts(FinanceDatabase db) async {
   bool wrote = false;
+  FirstError failed = FirstError();
   ExternalImporter importer = ExternalImporter(db);
   for (ExternalAccount account in await db.externalAccountsDao.getAccounts()) {
-    int writes = await db.transaction(
-      () => importer.consolidateAccount(account.externalAccountPk, refreshValues: true),
-    );
-    wrote = wrote || writes > 0;
+    await failed.guard("the repair of an external account", () async {
+      int writes = await db.transaction(
+        () => importer.consolidateAccount(account.externalAccountPk, refreshValues: true),
+      );
+      wrote = wrote || writes > 0;
+    });
   }
   // Rows and decisions from other devices change the candidates, so the engine runs after them.
-  wrote = await runMatchingForAll(db) || wrote;
+  await failed.guard("the matching", () async => wrote = await runMatchingForAll(db) || wrote);
+  failed.rethrowIt();
   return wrote;
 }
