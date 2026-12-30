@@ -744,6 +744,7 @@ void main() {
           "diagnostics-never-included",
           "diagnostics-acknowledgement",
           "diagnostics-send-by-mail",
+          "diagnostics-save-plain-file",
           "diagnostics-cancel",
         ]) {
           Finder part = find.byKey(ValueKey(key));
@@ -766,7 +767,7 @@ void main() {
         expect(link.left, other.left);
         expect(link.right, lessThanOrEqualTo(360));
         await tap(tester, sendFailed);
-        await tester.ensureVisible(find.byKey(const ValueKey("diagnostics-save-file")));
+        await tester.ensureVisible(find.byKey(const ValueKey("diagnostics-save-plain-file")));
         await settle(tester);
         expect(tester.takeException(), isNull);
       });

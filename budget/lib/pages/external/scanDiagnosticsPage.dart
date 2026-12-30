@@ -18,7 +18,6 @@ import 'package:budget/widgets/diagnosticsSheet.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/textWidgets.dart';
-import 'package:budget/widgets/util/saveFile.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
@@ -290,19 +289,6 @@ class _ScanSessionPageState extends State<ScanSessionPage> {
     await widget.store.flag(widget.meta.id, value);
   }
 
-  Future<void> exportPlain(BuildContext boxContext) async {
-    Map<String, Object?>? current = session;
-    if (current == null) return;
-    await saveFile(
-      boxContext: boxContext,
-      dataStore: null,
-      dataString: scanSessionPlainJson(current),
-      fileName: "cashcaval-scan-${widget.meta.id}.json",
-      successMessage: "scan-diagnostics-exported",
-      errorMessage: "scan-diagnostics-export-failed",
-    );
-  }
-
   Future<void> delete() async {
     await widget.store.delete(widget.meta.id);
     if (mounted) popRoute(context);
@@ -455,17 +441,8 @@ class _ScanSessionPageState extends State<ScanSessionPage> {
             key: const ValueKey("scan-session-send"),
             title: "diagnostics-send-to-developers".tr(),
             description: "scan-diagnostics-send-description".tr(),
-            icon: Icons.send_outlined,
+            icon: Icons.bug_report_outlined,
             onTap: data == null ? null : () => sendScanDiagnostics(context, widget.store, meta.id),
-          ),
-          Builder(
-            builder: (boxContext) => SettingsContainer(
-              key: const ValueKey("scan-session-export"),
-              title: "scan-diagnostics-export".tr(),
-              description: "scan-diagnostics-export-description".tr(),
-              icon: Icons.folder_open_outlined,
-              onTap: data == null ? null : () => exportPlain(boxContext),
-            ),
           ),
         ],
         Padding(

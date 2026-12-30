@@ -289,12 +289,12 @@ void main() {
     // app. The other platforms save the file and start an email without it.
     const Map<TargetPlatform, (String before, String after, String draft)> mailTexts = {
       TargetPlatform.android: (
-        "Nothing is sent automatically. After “Send by Email”, press Send in your email app. “Save Encrypted File” only saves the file.",
+        "Nothing is sent automatically. After “Send by Email”, press Send in your email app. “Save Encrypted File” and “Save Unencrypted File” only save the file.",
         "Press Send in your email app. Nothing is sent until you do.",
         "is attached.",
       ),
       TargetPlatform.windows: (
-        "Nothing is sent automatically. “Send by Email” saves the encrypted file and starts an email. Attach the file to it and press Send there. “Save Encrypted File” only saves the file.",
+        "Nothing is sent automatically. “Send by Email” saves the encrypted file and starts an email. Attach the file to it and press Send there. “Save Encrypted File” and “Save Unencrypted File” only save the file.",
         "The encrypted file was saved to C:/Users/test/Downloads/file.ccdg. Attach it to your email to cashcaval@cvjd.me and press Send there. Nothing is sent until you do.",
         "Please attach",
       ),
@@ -350,7 +350,11 @@ void main() {
           File("assets/translations/generated/$language.json").readAsStringSync(),
         );
         for (String key in ["diagnostics-nothing-automatic", "diagnostics-nothing-automatic-save"]) {
-          for (String button in ["diagnostics-send-by-mail", "diagnostics-save-file"]) {
+          for (String button in [
+            "diagnostics-send-by-mail",
+            "diagnostics-save-file",
+            "diagnostics-save-plain-file",
+          ]) {
             expect(
               texts[key],
               contains(language == "ro" ? "„${texts[button]}”" : "“${texts[button]}”"),
@@ -360,6 +364,29 @@ void main() {
         }
       });
     }
+
+    testWidgets('the unencrypted file needs no confirmation, and says that anyone can read it', (tester) async {
+      phone(tester, height: 2400);
+      await pumpApp(
+        tester,
+        Scaffold(body: SingleChildScrollView(child: await sheet())),
+      );
+      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isFalse);
+      expect(find.text("Anyone who gets the unencrypted file can read everything in it."), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey("diagnostics-save-plain-file")));
+      await settleIo(tester, until: appears(find.byKey(const ValueKey("diagnostics-outcome"))));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(delivery.calls, ["save:${bundle.plainFileName}"]);
+      expect(bundle.plainFileName, bundle.encryptedFileName.replaceAll(".ccdg", ".zip"));
+      Archive zip = ZipDecoder().decodeBytes(delivery.bytes!);
+      expect(zip.files.map((f) => f.name), bundle.files.map((f) => f.name));
+      expect(zip.findFile("statement.pdf")!.readBytes(), bundle.files[1].bytes);
+      expect(find.textContaining("Saved to C:/Users/test/Downloads/${bundle.plainFileName}"), findsOneWidget);
+      expect(find.textContaining("Anyone who gets this file can read everything in it"), findsOneWidget);
+      // Neither the address of the developers nor the word on who can open the encrypted file stands beside it.
+      expect(find.textContaining("cashcaval@cvjd.me"), findsNothing);
+      expect(find.textContaining("Only the developers can open"), findsNothing);
+    });
 
     testWidgets('closing the folder picker leaves the sheet as it was', (tester) async {
       phone(tester, height: 2400);
@@ -503,6 +530,7 @@ void main() {
           for (String key in [
             "diagnostics-send-by-mail",
             "diagnostics-save-file",
+            "diagnostics-save-plain-file",
             "diagnostics-cancel",
           ]) {
             Finder button = find.byKey(ValueKey(key));

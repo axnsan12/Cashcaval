@@ -1247,7 +1247,6 @@ void main() {
     expect(find.byKey(const ValueKey("scan-session-unreadable")), findsOneWidget);
     expect(find.byKey(const ValueKey("scan-session-screens")), findsNothing);
     expect(find.byKey(const ValueKey("scan-session-send")), findsNothing);
-    expect(find.byKey(const ValueKey("scan-session-export")), findsNothing);
     expect(find.text("2 rows read"), findsOneWidget);
     expect(find.byKey(const ValueKey("scan-session-delete")), findsOneWidget);
     expect(tester.takeException(), isNull);

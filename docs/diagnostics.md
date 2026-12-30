@@ -25,8 +25,10 @@ the statement's totals. It states, before anything else:
 
 It lists the files of the bundle with their sizes, says what is never included, and shows the
 fingerprint of the key the file is encrypted to. "Send by Email" and "Save Encrypted File" stay
-disabled until the user ticks "I understand". A failed attempt keeps the sheet's outcome with
-"Try Again".
+disabled until the user ticks "I understand". "Save Unencrypted File", under the list of files, saves them as a
+plain zip, for the user's own inspection. Nobody else gets it, so it needs no tick. A line under the button
+says that anyone who gets the unencrypted file can read everything in it. A failed attempt keeps the
+sheet's outcome with "Try Again".
 
 ## 2. The bundle
 
@@ -107,6 +109,7 @@ nowhere in it.
 - **Save Encrypted File:** always offered, for any mail app or a later send. A second user of an Android
   phone can't reach the Download folder. When the folder can't be written, the app asks for another one, as
   the CSV export does (`struct/writeUserFile.dart`). Closing the picker leaves the sheet as it was.
+- **Save Unencrypted File:** always offered, saved in the same place under the same name, as a `.zip`.
 
 ## 4. Encryption
 
@@ -165,9 +168,9 @@ outside the output folder.
 - `test/diagnostics_envelope_test.dart`: the round trip, a flipped byte at every position, a wrong
   key and a cut file, the bundle's zip, the production key's fingerprint, and the committed fixture
   through the Python script (skipped where `cryptography` is missing).
-- `test/diagnostics_sheet_test.dart`: the plain-statement warning, the confirmation that gates
-  both buttons, what the sheet says about sending on Android and on desktop, a bundle that never holds
-  the password, and the sheet at 360 dp and text scale 1.5.
+- `test/diagnostics_sheet_test.dart`: the plain-statement warning, the confirmation that gates the
+  buttons for the developers and not the unencrypted file, what the sheet says about sending on Android and on
+  desktop, a bundle that never holds the password, and the sheet at 360 dp and text scale 1.5.
 - `test/write_user_file_test.dart`: saving when the Download folder can't be written, with a folder picked
   and with the picker closed.
 - `test/receipt_diagnostics_test.dart`: the bundle of a receipt scan from the menu of the review, with

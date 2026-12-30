@@ -27,7 +27,7 @@ import 'helpers/settle_io.dart' show appears, settleIo;
 import 'helpers/widget_harness.dart';
 
 // The log of the phone's notification sources (docs/diagnostics.md): the source page sends it
-// encrypted through the confirmation sheet, and shares it as plain JSON. Every notification is
+// through the confirmation sheet, which encrypts it or saves it unencrypted. Every notification is
 // invented.
 
 const String _code = "Your login code is 448210";
@@ -135,10 +135,6 @@ void main() {
       textScale: 1.3,
     );
     await settle(tester);
-
-    // The plain file is a choice of its own, and says that it isn't encrypted.
-    expect(find.text("Share plain JSON"), findsOneWidget);
-    expect(find.textContaining("Not encrypted."), findsOneWidget);
 
     Finder send = find.byKey(const ValueKey("notification-source-send"));
     await tester.ensureVisible(send);

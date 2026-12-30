@@ -614,9 +614,9 @@ its source reference and outcome; per import, the counts and the stored row each
 holds; and what it did with new rows. Each log keeps between 1 and 2 MB in the app's private files.
 One JSON report joins both logs with the device's notification sources and templates, their rows of
 the last 60 days, the external transactions, matches and decisions behind them, and the linked
-transactions. The source page offers it in two ways: "Send to the Developers" encrypts it to the
-developers through the shared confirmation sheet ([../diagnostics.md](../diagnostics.md)), and "Share
-plain JSON" shares it unencrypted, for the user's own inspection.
+transactions. "Send to the Developers" on the source page opens the shared confirmation sheet
+([../diagnostics.md](../diagnostics.md)), which encrypts it to the developers or saves it unencrypted, for the
+user's own inspection.
 
 #### Scan of the bank's app (EA-18, EA-19, EA-44, EA-45, EA-68 to EA-70)
 
@@ -886,8 +886,8 @@ shows the session with a one-line verdict, shows why rows were left out, opens i
 opens the template editor on it or asks AI for a template, for the source that the scan was started for,
 flags a session as "didn't parse properly", and offers "Send to the developers" (the shared
 encrypted-bundle sheet, `cashcaval@cvjd.me`, with a plain-words warning that real names, amounts and
-account numbers are in the bundle and that people and automated tools may read it), the encrypted file, and an
-unencrypted JSON export for the user's own inspection. A preview with no rows, or a template that
+account numbers are in the bundle and that people and automated tools may read it). The sheet can also save the
+file, encrypted or, for the user's own inspection, unencrypted. A preview with no rows, or a template that
 failed its check, shows "Send diagnostics" inline: three taps from a bad scan to the mail.
 
 **Recorded screens** (EA-69) shows the screens of a recording one at a time, each as a tree of nodes that

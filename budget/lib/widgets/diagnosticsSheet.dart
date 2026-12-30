@@ -11,11 +11,12 @@ import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/viewAllTransactionsButton.dart' show LowKeyButton;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
 // The confirmation before a diagnostics bundle leaves the app (docs/diagnostics.md). It says in plain
-// words what is sent, lists the files, and does nothing until the user ticks the acknowledgement
+// words what is sent, lists the files, and sends nothing until the user ticks the acknowledgement
 // and presses a button. Statements, the accessibility scan, the reconciliation, the notification
 // log and the receipt scan all use it.
 
@@ -57,6 +58,14 @@ Future<DiagnosticsDeliveryResult?> openSendToDevelopers(
   return result is DiagnosticsDeliveryResult ? result : null;
 }
 
+// What the buttons of the sheet do with a bundle.
+enum _Delivery {
+  mail,
+  encryptedFile,
+  // The bundle's files in a plain zip, for the user's own inspection.
+  plainFile,
+}
+
 class SendToDevelopersSheet extends StatefulWidget {
   const SendToDevelopersSheet({
     required this.bundle,
@@ -80,34 +89,46 @@ class SendToDevelopersSheet extends StatefulWidget {
 
 class _SendToDevelopersSheetState extends State<SendToDevelopersSheet> {
   bool understood = false;
+  // What a button is doing now or did last.
+  _Delivery? delivery;
   bool working = false;
   DiagnosticsDeliveryResult? result;
 
   Color get secondary => getColor(context, "black").withValues(alpha: 0.7);
 
-  Future<void> deliver({required bool mail}) async {
-    if (!understood || working) return;
-    setState(() => working = true);
+  // Whether `delivery` can go ahead. The acknowledgement is about who reads what the user sends, and nobody else gets
+  // the plain file.
+  bool allows(_Delivery delivery) => !working && (understood || delivery == _Delivery.plainFile);
+
+  Future<void> deliver(_Delivery delivery) async {
+    if (!allows(delivery)) return;
+    setState(() {
+      this.delivery = delivery;
+      working = true;
+    });
+    DiagnosticsBundle bundle = widget.bundle;
+    Future<Uint8List> encrypted() => bundle.encrypt(recipientPublicKey: widget.recipientPublicKey);
     DiagnosticsDeliveryResult delivered;
     try {
-      Uint8List encrypted = await widget.bundle.encrypt(
-        recipientPublicKey: widget.recipientPublicKey,
-      );
-      String name = widget.bundle.encryptedFileName;
-      delivered = mail
-          ? await diagnosticsDelivery.sendByMail(
-              fileName: name,
-              bytes: encrypted,
-              subject: diagnosticsMailSubject(widget.bundle),
-              body: diagnosticsMailBody(
-                widget.bundle,
-                attached: diagnosticsDelivery.attachesToMail,
-              ),
-            )
-          : await diagnosticsDelivery.saveFile(
-              fileName: name,
-              bytes: encrypted,
-            );
+      delivered = await switch (delivery) {
+        _Delivery.mail => diagnosticsDelivery.sendByMail(
+            fileName: bundle.encryptedFileName,
+            bytes: await encrypted(),
+            subject: diagnosticsMailSubject(bundle),
+            body: diagnosticsMailBody(
+              bundle,
+              attached: diagnosticsDelivery.attachesToMail,
+            ),
+          ),
+        _Delivery.encryptedFile => diagnosticsDelivery.saveFile(
+            fileName: bundle.encryptedFileName,
+            bytes: await encrypted(),
+          ),
+        _Delivery.plainFile => diagnosticsDelivery.saveFile(
+            fileName: bundle.plainFileName,
+            bytes: bundle.toZip(),
+          ),
+      };
     } catch (e) {
       delivered = DiagnosticsDeliveryResult(error: e.runtimeType.toString());
     }
@@ -200,6 +221,25 @@ class _SendToDevelopersSheetState extends State<SendToDevelopersSheet> {
           ),
         ),
         const SizedBox(height: 10),
+        // For a look at the files, so it stands with them and not with the buttons that are for the developers.
+        Center(
+          child: LowKeyButton(
+            key: const ValueKey("diagnostics-save-plain-file"),
+            text: "diagnostics-save-plain-file".tr(),
+            color: Theme.of(context).colorScheme.secondaryContainer,
+            textColor: Theme.of(context).colorScheme.onSecondaryContainer,
+            onTap: () => deliver(_Delivery.plainFile),
+          ),
+        ),
+        const SizedBox(height: 6),
+        TextFont(
+          key: const ValueKey("diagnostics-plain-file-note"),
+          text: "diagnostics-plain-file-note".tr(),
+          fontSize: 13,
+          maxLines: 6,
+          textColor: secondary,
+        ),
+        const SizedBox(height: 10),
         TextFont(
           key: const ValueKey("diagnostics-never-included"),
           text: widget.neverIncluded ?? "diagnostics-never-included".tr(),
@@ -258,19 +298,20 @@ class _SendToDevelopersSheetState extends State<SendToDevelopersSheet> {
           key: const ValueKey("diagnostics-send-by-mail"),
           label: "diagnostics-send-by-mail".tr(),
           expandedLayout: true,
-          disabled: !understood || working,
-          loading: working,
-          onTap: () => deliver(mail: true),
+          disabled: !allows(_Delivery.mail),
+          loading: working && delivery == _Delivery.mail,
+          onTap: () => deliver(_Delivery.mail),
         ),
         const SizedBox(height: 8),
         Button(
           key: const ValueKey("diagnostics-save-file"),
           label: "diagnostics-save-file".tr(),
           expandedLayout: true,
-          disabled: !understood || working,
+          disabled: !allows(_Delivery.encryptedFile),
+          loading: working && delivery == _Delivery.encryptedFile,
           color: Theme.of(context).colorScheme.secondaryContainer,
           textColor: Theme.of(context).colorScheme.onSecondaryContainer,
-          onTap: () => deliver(mail: false),
+          onTap: () => deliver(_Delivery.encryptedFile),
         ),
         const SizedBox(height: 8),
         Button(
@@ -324,6 +365,7 @@ class _SendToDevelopersSheetState extends State<SendToDevelopersSheet> {
   // What happened after the user pressed a button, and what is left for the user to do.
   Widget outcome(BuildContext context, DiagnosticsDeliveryResult delivered) {
     bool outlined = appStateSettings["outlinedIcons"] == true;
+    bool plain = delivery == _Delivery.plainFile;
     String where = switch (delivered.savedTo) {
       diagnosticsSavedInBrowser => "diagnostics-saved-browser".tr(),
       diagnosticsSavedShared => "diagnostics-saved-shared".tr(),
@@ -339,10 +381,10 @@ class _SendToDevelopersSheetState extends State<SendToDevelopersSheet> {
       message = "diagnostics-mail-opened-save".tr(
         args: [where, diagnosticsEmail],
       );
-    } else if (delivered.savedTo != null && result != null) {
-      message = "diagnostics-saved".tr(args: [where, diagnosticsEmail]);
     } else {
-      message = "diagnostics-failed".tr();
+      message = plain
+          ? "diagnostics-saved-plain".tr(args: [where])
+          : "diagnostics-saved".tr(args: [where, diagnosticsEmail]);
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -379,7 +421,7 @@ class _SendToDevelopersSheetState extends State<SendToDevelopersSheet> {
           const SizedBox(height: 10),
           TextFont(
             key: const ValueKey("diagnostics-outcome-note"),
-            text: "diagnostics-outcome-note".tr(),
+            text: (plain ? "diagnostics-outcome-note-plain" : "diagnostics-outcome-note").tr(),
             fontSize: 13,
             maxLines: 6,
             textColor: secondary,

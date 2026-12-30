@@ -70,6 +70,3 @@ DiagnosticsBundle scanDiagnosticsBundle(Map<String, Object?> session, {Diagnosti
     ],
   );
 }
-
-// Returns the session as plain, indented JSON for the user's own inspection.
-String scanSessionPlainJson(Map<String, Object?> session) => const JsonEncoder.withIndent("  ").convert(session);

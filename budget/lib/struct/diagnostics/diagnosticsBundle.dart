@@ -194,10 +194,15 @@ class DiagnosticsBundle {
   int get size => files.fold(0, (sum, file) => sum + file.size);
 
   // The file name of the encrypted bundle, such as "cashcaval-statement-20261121-1530.ccdg".
-  String get encryptedFileName {
+  String get encryptedFileName => _fileName + ".ccdg";
+
+  // The file name of the bundle's plain zip.
+  String get plainFileName => _fileName + ".zip";
+
+  String get _fileName {
     String two(int n) => n.toString().padLeft(2, "0");
     DateTime t = createdAt.toUtc();
-    return "cashcaval-$kind-${t.year}${two(t.month)}${two(t.day)}-${two(t.hour)}${two(t.minute)}.ccdg";
+    return "cashcaval-$kind-${t.year}${two(t.month)}${two(t.day)}-${two(t.hour)}${two(t.minute)}";
   }
 
   // Returns the files packed into one zip.
