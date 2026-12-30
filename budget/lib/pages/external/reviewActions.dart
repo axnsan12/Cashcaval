@@ -57,6 +57,7 @@ import 'package:budget/struct/transactionLinks.dart'
     show LinkCandidate, isTransferSide, isWholeComposite, lastBackOfTransferCategory, refundItemsDraft, refundableItemsOf;
 import 'package:budget/struct/upcomingTransactionsFunctions.dart'
     show OccurrencePayment, markAsPaid, undoPayment;
+import 'package:budget/widgets/balanceNumbersCard.dart' show LinkedAccountName;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
@@ -913,8 +914,8 @@ class _EntryPickerSheetState extends State<_EntryPickerSheet> {
   @override
   Widget build(BuildContext context) {
     ExternalAccount account = widget.account;
-    String walletName =
-        Provider.of<AllWallets>(context).indexedByPk[account.walletFk]?.name ?? account.name;
+    TransactionWallet? wallet = Provider.of<AllWallets>(context).indexedByPk[account.walletFk];
+    TextFont subtitle(String text) => TextFont(text: text, fontSize: 15, maxLines: 5);
     double? total = totalOfRows(widget.rows);
     bool sameAmount(ReviewEntryChoice c) => c.hasOpen(total);
     bool byMatch = sort.field == PickerSortField.bestMatch;
@@ -950,11 +951,15 @@ class _EntryPickerSheetState extends State<_EntryPickerSheet> {
     int hidden = scheduled.length - shownScheduled.length;
     return PopupFramework(
       title: "review-link-title".tr(),
-      subtitle: [
-        reviewRowsTitle(context, [for (ExternalTransaction x in widget.rows) (x, account)]),
-        walletName,
-        if (choices.any((c) => c.pending)) "review-link-marks-paid".tr(),
-      ].join("\n"),
+      customSubtitleWidget: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          subtitle(reviewRowsTitle(context, [for (ExternalTransaction x in widget.rows) (x, account)])),
+          // The shadow account often has the same name.
+          if (wallet != null) LinkedAccountName(wallet: wallet, arrow: false),
+          if (choices.any((c) => c.pending)) subtitle("review-link-marks-paid".tr()),
+        ],
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -976,7 +981,7 @@ class _EntryPickerSheetState extends State<_EntryPickerSheet> {
           if (choices.isEmpty)
             PickerEmpty(searching
                 ? "external-transactions-no-match".tr()
-                : "review-link-none".tr(args: [walletName, days.toString()])),
+                : "review-link-none".tr(args: [days.toString()])),
           LongColumn(
             children: [
               if (best.isNotEmpty) PickerSectionTitle("best-match".tr()),

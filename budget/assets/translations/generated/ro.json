@@ -2460,7 +2460,7 @@
   "review-added-several": "Au fost adăugate {} tranzacții",
   "review-added-several-one": "A fost adăugată o tranzacție",
   "review-link-title": "Leagă de una existentă",
-  "review-link-none": "Nicio tranzacție în {} în {} de zile.",
+  "review-link-none": "Nicio tranzacție în {} de zile.",
   "review-other-amount": "Suma în {}",
   "review-transfer-pick-account": "Celălalt cont al transferului",
   "review-transferred": "Înregistrată ca transfer",

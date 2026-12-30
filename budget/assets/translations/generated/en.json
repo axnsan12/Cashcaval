@@ -2460,7 +2460,7 @@
   "review-added-several": "Added {} transactions",
   "review-added-several-one": "Added 1 transaction",
   "review-link-title": "Link to Existing",
-  "review-link-none": "No transactions in {} within {} days.",
+  "review-link-none": "No transactions within {} days.",
   "review-other-amount": "Amount in {}",
   "review-transfer-pick-account": "The other account of the transfer",
   "review-transferred": "Recorded as a transfer",

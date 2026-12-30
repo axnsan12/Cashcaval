@@ -4,13 +4,13 @@ import 'package:budget/pages/external/reviewActions.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/balanceNumbersCard.dart' show AccountColorDot, LinkedAccountName;
 import 'package:budget/widgets/bankRowPicker.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/externalTransactionChip.dart';
 import 'package:budget/widgets/navigationFramework.dart' show snackbarKey;
 import 'package:budget/widgets/linkPickerSheet.dart' show openLinkPicker;
 import 'package:budget/widgets/textInput.dart' show TextInput;
-import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionPicker.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
@@ -212,6 +212,11 @@ void main() {
       textScale: 1.3,
     );
     await settleLong(tester);
+    // The shadow account often has the name of the Cashcaval account, which has the circle in its colour.
+    Finder name = find.byType(LinkedAccountName);
+    expect(find.descendant(of: name, matching: find.byType(AccountColorDot)), findsOneWidget);
+    expect(find.descendant(of: name, matching: find.text("Card")), findsOneWidget);
+    expect(tester.getTopLeft(name).dx, tester.getTopLeft(find.textContaining("Zipride").first).dx);
     expect(entries.names(tester), ["t:same", "t:lunch"]);
     expect([for (Element e in find.byType(PickerSectionTitle).evaluate()) (e.widget as PickerSectionTitle).text],
         ["Best match", "Other transactions"]);
