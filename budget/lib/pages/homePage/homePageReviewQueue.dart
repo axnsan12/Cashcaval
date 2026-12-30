@@ -1,12 +1,15 @@
 import 'package:budget/colors.dart';
+import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalAccountsPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/pages/homePage/homeExternalData.dart';
+import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/external/reviewStore.dart';
+import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/externalMatchCard.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -14,20 +17,27 @@ import 'package:budget/widgets/util/keepAliveClientMixin.dart';
 import 'package:budget/widgets/util/rememberedSpace.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
-/// How many suggestion cards the home section shows under its summary. The
+/// How many suggestion cards the home section can show under its summary. The
 /// rest wait in Review All.
-const int homeReviewQueueCardCount = 1;
+const List<int> homeReviewQueueCardCounts = [0, 1, 3];
+
+int homeReviewQueueCardCount() {
+  dynamic stored = appStateSettings["homeReviewQueueCards"];
+  return homeReviewQueueCardCounts.contains(stored) ? stored as int : 1;
+}
 
 /// The home section for the external accounts (docs/features/external-accounts.md
 /// §5.6). While something waits in the review queue, it shows a summary with the
-/// count and the segments, and the newest suggestion as the review queue's own
-/// card. A tap on the summary or on Review All opens the combined queue.
+/// count and the segments, and the newest suggestions as the review queue's own
+/// cards. A tap on the summary or on Review All opens the combined queue.
 ///
-/// While nothing needs review, it states how many external accounts have a
-/// matching balance and opens the Shadow Accounts list. While no external
+/// While nothing needs review, it states how many balances differ, or else how
+/// many match, and opens the Shadow Accounts list. While no external
 /// account is linked, it invites the user to link one and opens that same
-/// (empty) list. While the queue loads, it keeps the space of the last time.
+/// (empty) list. With Hide When Empty (docs/features/balance-checks.md, BC-15), it
+/// takes no space in both cases. While the queue loads, it keeps the space of the last time.
 class HomePageReviewQueue extends StatefulWidget {
   const HomePageReviewQueue({super.key});
 
@@ -91,6 +101,8 @@ class _HomePageReviewQueueState extends State<HomePageReviewQueue>
 
   Widget _section(BuildContext context, HomeExternalData home) {
     ReviewQueues loaded = home.queues;
+    if (loaded.badgeCount == 0 && appStateSettings["homeReviewQueueHideEmpty"] == true)
+      return SizedBox.shrink();
     if (loaded.queues.isEmpty) return _shortcut(
       key: const ValueKey("home-review-queue-link"),
       icon: Icons.account_balance_outlined,
@@ -98,9 +110,24 @@ class _HomePageReviewQueueState extends State<HomePageReviewQueue>
       subtitle: "review-home-link-description".tr(),
     );
     if (loaded.badgeCount == 0) {
-      int matching = home.checks.values
-          .where((check) => check.allMatch)
+      // The accounts that the home page shows cards for.
+      Map<String, TransactionWallet> wallets = Provider.of<AllWallets>(context).indexedByPk;
+      List<BalanceCheck> checks = [
+        for (ReviewAccountQueue q in loaded.queues)
+          if (wallets[q.account.walletFk]?.archived != true) q.queue.balances.check,
+      ];
+      int matching = checks.where((check) => check.allMatch).length;
+      int differing = checks
+          .where((check) =>
+              check.kind == BalanceCheckKind.difference || !check.transactionsMatch)
           .length;
+      if (differing > 0) return _shortcut(
+        key: const ValueKey("home-review-queue-differs"),
+        icon: Icons.warning_amber_rounded,
+        iconColor: getColor(context, "warningOrange"),
+        title: externalCount("review-home-balance-differs", differing),
+        subtitle: matching > 0 ? externalCount("review-home-others-match", matching) : null,
+      );
       return _shortcut(
         key: const ValueKey("home-review-queue-clear"),
         icon: Icons.check_circle_outline_rounded,
@@ -170,7 +197,7 @@ class _HomePageReviewQueueState extends State<HomePageReviewQueue>
               ),
             ),
             for ((ReviewAccountQueue, SuggestionCard) c
-                in cards.take(homeReviewQueueCardCount))
+                in cards.take(homeReviewQueueCardCount()))
               ExternalSuggestionCard(
                 key: ValueKey("home-review-card-" + c.$2.id),
                 card: c.$2,

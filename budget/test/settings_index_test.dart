@@ -80,8 +80,9 @@ const Set<String> rowsWithoutPopup = {
   "balance-history",
   "rename-rules-row-title",
   "external-account-unlink",
-  "review-queue",
+  "home-review-queue-open",
   "pinned-transactions",
+  // Asks for the order of the cards.
   "external-accounts",
   // Lists the uses the user agreed to, and is no row that opens anything.
   "gemini-consent",

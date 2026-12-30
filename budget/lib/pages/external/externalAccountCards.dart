@@ -1,6 +1,7 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/modified/reorderable_list.dart';
 import 'package:budget/pages/external/externalAccountPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/linkExternalAccountSheet.dart';
@@ -17,7 +18,7 @@ import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/util/tabStreamBuilder.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide ReorderableDragStartListener;
 import 'package:provider/provider.dart';
 
 // The external account's cards and rows outside its own pages: the list of EA-04, the status card
@@ -249,9 +250,11 @@ class ExternalButtonRow extends StatelessWidget {
 // A card of the external account list (EA-04): the name, the Cashcaval account it mirrors, the source
 // badges and the status line. A tap opens the account's page.
 class ExternalAccountCard extends StatelessWidget {
-  const ExternalAccountCard({required this.account, super.key});
+  const ExternalAccountCard({required this.account, this.reorderIndex, super.key});
 
   final ExternalAccount account;
+  // The card's place in a list that the user can reorder. Adds the drag handle at the end of the card.
+  final int? reorderIndex;
 
   @override
   Widget build(BuildContext context) {
@@ -275,12 +278,8 @@ class ExternalAccountCard extends StatelessWidget {
               initialAccount: account,
             ),
           ),
-          child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 16,
-              vertical: 13,
-            ),
-            child: Column(
+          child: _withHandle(
+            Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Wrap(
@@ -315,6 +314,55 @@ class ExternalAccountCard extends StatelessWidget {
       ),
     );
   }
+
+  // The handle takes the full height of the card, as in Edit Accounts. Its bars end as far from the edge as the text
+  // starts from the other one.
+  Widget _withHandle(Widget content) {
+    if (reorderIndex == null) {
+      return Padding(
+        padding: const EdgeInsetsDirectional.symmetric(horizontal: 16, vertical: 13),
+        child: content,
+      );
+    }
+    return Stack(
+      children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.only(
+            start: 16,
+            end: _handleWidth + _handleMargin,
+            top: 13,
+            bottom: 13,
+          ),
+          child: content,
+        ),
+        PositionedDirectional(
+          top: 0,
+          bottom: 0,
+          end: _handleMargin,
+          child: ReorderableDragStartListener(
+            index: reorderIndex!,
+            child: Tappable(
+              key: ValueKey("external-account-handle-" + account.externalAccountPk),
+              color: Colors.transparent,
+              borderRadius: 15,
+              onTap: () {},
+              child: SizedBox(
+                width: _handleWidth,
+                child: Center(
+                  child: Icon(
+                    externalIcon(Icons.drag_handle_outlined, Icons.drag_handle_rounded),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  static const double _handleWidth = 40;
+  static const double _handleMargin = 4;
 }
 
 // The status card under the totals of a linked account's page (EA-01): the external account, its

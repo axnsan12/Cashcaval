@@ -1,7 +1,7 @@
 # Balance checks
 
 How a shadow account works while it has balances and few or no bank transactions, and how Cashcaval reminds the user to
-check them. Status: designed, not built. The parts are in §8.
+check them. Status: part BC5 is built (§10). The other parts are in §8.
 
 It builds on [external-accounts.md](external-accounts.md), cited as "external plan §n". Its screens are cited as EA-nn, and
 those of this document as BC-nn. Mockups: [mockups/balance-checks.html](mockups/balance-checks.html). All sample data is
@@ -186,7 +186,7 @@ A tap on Shadow Accounts in Edit Home opens a sheet with the order of the cards 
   check that is due, no balance yet, and the rest. Equal ones follow the custom order.
 - **Like Accounts**: the order of their Cashcaval accounts, so the two rows of cards line up.
 - **Custom Order**: that of the Shadow Accounts page, where the cards get the drag handle of Edit Accounts. The pencil at the
-  end of the row opens that page.
+  end of the row opens that page. A single account has no handle.
 
 ### BC-14: Working back
 
@@ -200,7 +200,7 @@ A tap on Review Queue in Edit Home opens a sheet too, instead of the queue itsel
 
 - **Suggestions on Home**: none, 1 (as in 7.5.0) or 3. With none, the section is one card with the counts.
 - **Hide When Empty**: leaves the section out while nothing waits for review. Off by default. A user whose accounts have only
-  balances has little use for a card that says that all is well.
+  balances has little use for a card that says that all is well. It hides the invitation to add a first account too.
 - **Open Review Queue**, which is what the tap does in 7.5.0.
 
 ---
@@ -368,3 +368,13 @@ BC4 changes the database schema, so it goes on top.
 - Reminders by day of the week or of the month.
 - Market values of a broker's positions. The balance that the user types can be the account's total value, and a clean slate or
   a transaction takes up the change.
+
+---
+
+## 10. Code and tests
+
+Code paths are relative to `budget/lib/` and tests to `budget/`.
+
+| Part | Code | Tests |
+|---|---|---|
+| BC5 Order on Home and the Review Queue section | `struct/external/accountOrder.dart`, `database/externalAccountsDao.dart` (`reorderAccounts`); `pages/homePage/homeExternalSettings.dart` (both sheets), `pages/homePage/homePageExternalAccounts.dart`, `pages/homePage/homePageReviewQueue.dart`, `pages/external/externalAccountsPage.dart` | `test/shadow_accounts_order_test.dart`, `test/home_review_queue_test.dart`, `test/home_external_accounts_test.dart` |

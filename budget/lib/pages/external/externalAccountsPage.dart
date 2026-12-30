@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/modified/reorderable_list.dart';
 import 'package:budget/pages/editWalletsPage.dart';
 import 'package:budget/pages/external/addSourceSheet.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
@@ -17,24 +20,119 @@ import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/util/whenPageOpened.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide SliverReorderableList;
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:provider/provider.dart';
 
 // Every external account with the Cashcaval account it mirrors, its sources and its status (EA-04),
-// then Add Shadow Account. A card on top counts the rows to review and opens the combined queue.
-class ExternalAccountsPage extends StatelessWidget {
+// then Add Shadow Account. A card on top counts the rows to review and opens the combined queue. The cards have the drag
+// handle of Edit Accounts. Their order is the custom one of the home page (docs/features/balance-checks.md, BC-13).
+class ExternalAccountsPage extends StatefulWidget {
   const ExternalAccountsPage({this.addAccount = false, super.key});
 
   // Whether the page starts Add Shadow Account by itself once it is open.
   final bool addAccount;
 
   @override
+  State<ExternalAccountsPage> createState() => _ExternalAccountsPageState();
+}
+
+class _ExternalAccountsPageState extends State<ExternalAccountsPage> {
+  late final StreamSubscription<List<ExternalAccount>> watch;
+  // Null until they are loaded.
+  List<ExternalAccount>? accounts;
+  bool dragging = false;
+
+  @override
+  void initState() {
+    super.initState();
+    watch = database.externalAccountsDao.watchAccounts().listen((loaded) {
+      if (mounted) setState(() => accounts = loaded);
+    });
+    if (!widget.addAccount) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) whenPageOpened(context, addAccount);
+    });
+  }
+
+  @override
+  void dispose() {
+    watch.cancel();
+    super.dispose();
+  }
+
+  Future<void> addAccount() async {
+    List<ExternalAccount> list =
+        await database.externalAccountsDao.getAccounts();
+    if (!mounted) return;
+    await linkExternalAccountToWallet(context, {
+      for (ExternalAccount account in list) account.walletFk,
+    });
+  }
+
+  Future<bool> reorder(int from, int to) async {
+    List<ExternalAccount> moved = [...accounts!];
+    moved.insert(from < to ? to - 1 : to, moved.removeAt(from));
+    // The card stays where it was dropped while the order is written.
+    setState(() => accounts = moved);
+    await database.externalAccountsDao.reorderAccounts([
+      for (ExternalAccount account in moved) account.externalAccountPk,
+    ]);
+    return true;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    List<ExternalAccount> list = accounts ?? const [];
     return PageFramework(
       title: "external-accounts".tr(),
       dragDownToDismiss: true,
+      dragDownToDismissEnabled: !dragging,
       horizontalPaddingConstrained: true,
-      listWidgets: [ExternalAccountsList(addAccount: addAccount)],
+      slivers: [
+        SliverToBoxAdapter(
+          child: accounts == null
+              ? null
+              : list.isEmpty
+                  ? const _NoExternalAccounts()
+                  : ExternalReviewAllCard(),
+        ),
+        SliverReorderableList(
+          itemCount: list.length,
+          itemBuilder: (context, index) => ExternalAccountCard(
+            key: ValueKey(list[index].externalAccountPk),
+            account: list[index],
+            reorderIndex: list.length > 1 ? index : null,
+          ),
+          onReorderStart: (_) {
+            HapticFeedback.heavyImpact();
+            setState(() => dragging = true);
+          },
+          onReorderEnd: (_) => setState(() => dragging = false),
+          onReorder: reorder,
+        ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsetsDirectional.only(
+              start: 13,
+              end: 13,
+              top: 8,
+              bottom: 20,
+            ),
+            child: ExternalOutlinedRow(
+              key: const ValueKey("external-accounts-link"),
+              icon: externalIcon(
+                Icons.add_outlined,
+                Icons.add_rounded,
+              ),
+              title: "external-account-link-action".tr(),
+              onTap: () => linkExternalAccountToWallet(context, {
+                for (ExternalAccount account in list) account.walletFk,
+              }),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -114,78 +212,6 @@ Future<void> addSourceToPickedAccount(
       addSource: true,
     ),
   );
-}
-
-class ExternalAccountsList extends StatefulWidget {
-  const ExternalAccountsList({this.addAccount = false, super.key});
-
-  final bool addAccount;
-
-  @override
-  State<ExternalAccountsList> createState() => _ExternalAccountsListState();
-}
-
-class _ExternalAccountsListState extends State<ExternalAccountsList> {
-  late final Stream<List<ExternalAccount>> accounts = database
-      .externalAccountsDao
-      .watchAccounts();
-
-  @override
-  void initState() {
-    super.initState();
-    if (!widget.addAccount) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) whenPageOpened(context, addAccount);
-    });
-  }
-
-  Future<void> addAccount() async {
-    List<ExternalAccount> list =
-        await database.externalAccountsDao.getAccounts();
-    if (!mounted) return;
-    await linkExternalAccountToWallet(context, {
-      for (ExternalAccount account in list) account.walletFk,
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return StreamBuilder<List<ExternalAccount>>(
-      stream: accounts,
-      builder: (context, snapshot) {
-        List<ExternalAccount> list = snapshot.data ?? const [];
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (list.isNotEmpty) ExternalReviewAllCard(),
-            if (snapshot.hasData && list.isEmpty)
-              const _NoExternalAccounts(),
-            for (ExternalAccount account in list)
-              ExternalAccountCard(account: account),
-            Padding(
-              padding: const EdgeInsetsDirectional.only(
-                start: 13,
-                end: 13,
-                top: 8,
-                bottom: 20,
-              ),
-              child: ExternalOutlinedRow(
-                key: const ValueKey("external-accounts-link"),
-                icon: externalIcon(
-                  Icons.add_outlined,
-                  Icons.add_rounded,
-                ),
-                title: "external-account-link-action".tr(),
-                onTap: () => linkExternalAccountToWallet(context, {
-                  for (ExternalAccount account in list) account.walletFk,
-                }),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
 }
 
 // Says what an external account is, while there is none, and names the ways to fill one.

@@ -90,6 +90,11 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     // Shadow Accounts list.
     "showReviewQueue": true,
     "showReviewQueueFullScreen": true,
+    // The suggestions under the summary of the review queue: 0, 1 or 3.
+    "homeReviewQueueCards": 1,
+    "homeReviewQueueHideEmpty": false,
+    // The order of the cards of the Shadow Accounts: a name of ExternalAccountsOrder.
+    "externalAccountsOrder": "issues",
     "showPinnedTransactions": false,
     "showPinnedTransactionsFullScreen": false,
     "showWalletList": false,

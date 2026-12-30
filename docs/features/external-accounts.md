@@ -206,12 +206,13 @@ system dialogs, which hold only text, go without the circle.
 ### 5.1 Entry points
 
 - **Home page**: the Review Queue section, on by default in place of Pinned Transactions (which stays in
-  Customize home). It shows "N to review in M accounts" with the counts per segment and Review All, and under
+  Edit Home). It shows "N to review in M accounts" with the counts per segment and Review All, and under
   them the newest suggestion card, with the same actions as in the queue. While nothing needs
-  review, it reads "Balances match" over "in N external accounts" (or "Nothing to review" when no balance
-  matches yet) and opens the Shadow Accounts list. While no account is linked, it reads "Compare with Your Bank"
-  over "From statements, notifications or by hand. No bank access needed." and opens the same, empty, list. While it
-  loads, it keeps the space that it had the last time (§7.10).
+  review, it reads "2 balances differ" over "2 match" when some do, else "Balances match" over "in N shadow accounts" (or
+  "Nothing to review" when no balance matches yet), and opens the Shadow Accounts list. While no account is linked, it
+  reads "Compare with Your Bank" over "From statements, notifications or by hand. No bank access needed." and opens the
+  same, empty, list. While it loads, it keeps the space that it had the last time (§7.10). A tap on it in Edit Home sets
+  how many suggestions it shows, and whether it goes while it is empty ([balance-checks.md](balance-checks.md), BC-15).
 - **Home page, Shadow Accounts** (EA-58): a row with a card per external account, drawn like the row of
   accounts. It is on by default, directly under the accounts and above the Review Queue; in the double column
   layout the Review Queue is at the top of the right column. A card shows:
@@ -234,6 +235,9 @@ system dialogs, which hold only text, go without the circle.
   its name or its balance, like the card of an account, and a status line shrinks when it would make the card as wide
   as the screen. As in the row of accounts, archived Cashcaval accounts are left out. With no external account to show,
   the section takes no space, and the Review Queue's invitation is the only one.
+
+  The cards of the accounts that need the user come first. A tap on the section in Edit Home changes the order
+  ([balance-checks.md](balance-checks.md), BC-12).
 - **Home layouts stored by an older version** get both sections once, on the first start after the update, or
   when a backup or another device brings the layout. A layout that shows the accounts, as cards or as a list,
   gets Shadow Accounts directly under them. It also gets the Review Queue, under Shadow Accounts, unless it
@@ -253,7 +257,8 @@ system dialogs, which hold only text, go without the circle.
   access needed." with "Add". Linked: its name and sources, and a tap opens it.
 - **Settings → Tools and extras → Shadow Accounts** (EA-04): every external account with its Cashcaval
   account and that account's color circle, review count and source health, plus "Review all". This page replaces the debug-only
-  "Notification Transactions" entry in `pages/settingsPage.dart`. Without an account, the page says what a shadow
+  "Notification Transactions" entry in `pages/settingsPage.dart`. The cards have a drag handle, and their order is the
+  custom one of the home page. Without an account, the page says what a shadow
   account is and that it doesn't need access to the bank, and names the ways to fill one in the order of EA-03. The
   bank connection adds "needs bank access".
 - **Search on the More page and in the settings**: the name of any source, and "notification transactions" as Cashew
@@ -4327,7 +4332,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA2 Merge engine | `struct/merchantNames.dart`, `parsedRow.dart`, `merge.dart`, `replacement.dart`, `externalImporter.dart` | `test/external_merge_test.dart`, `test/external_consolidation_test.dart` |
 | EA3 Statement upload (CSV and XLSX), statement files | `struct/csvParsing.dart`, `statementTableParser.dart`, `xlsxRows.dart`, `statementTotals.dart`, `statementImport.dart`, `statementFiles.dart`; `statementUploadPage.dart`, `statementColumnsPage.dart`, `statementPreviewPage.dart`, `statementSourcePage.dart` | `test/statement_table_test.dart`, `test/statement_files_test.dart`, `test/statement_upload_test.dart`, `test/statement_preview_test.dart` |
 | EA3 The external account screens | `externalAccountsPage.dart`, `externalAccountPage.dart`, `externalAccountCards.dart`, `linkExternalAccountSheet.dart`, `addSourceSheet.dart`, `externalTransactionsPage.dart`, `externalTransactionPage.dart`, `unlinkSheets.dart` | `test/external_accounts_pages_test.dart`, `test/external_link_flow_test.dart`, `test/external_transactions_page_test.dart`, `test/external_unlink_test.dart` |
-| EA3 The home section (EA-58) | `pages/homePage/homePageExternalAccounts.dart`, `pages/homePage/homeExternalData.dart` (one load for this section and the review queue's), `widgets/accountCard.dart` (the card shared with the accounts), `struct/homeLayoutDefaults.dart` | `test/home_external_accounts_test.dart`, `test/home_layout_update_test.dart` |
+| EA3 The home section (EA-58) | `pages/homePage/homePageExternalAccounts.dart`, `pages/homePage/homeExternalData.dart` (one load for this section and the review queue's), `accountOrder.dart`, `widgets/accountCard.dart` (the card shared with the accounts), `struct/homeLayoutDefaults.dart` | `test/home_external_accounts_test.dart`, `test/home_layout_update_test.dart` |
 | EA4 PDF statements and saved passwords | `pdfText.dart`, `pdfiumText.dart`, `issuers/`, `statementPasswords.dart`; `statementPasswordSheet.dart` | `test/statement_pdf_parsers_test.dart`, `test/statement_pdf_import_test.dart`, `test/statement_pdfium_test.dart`, `test/statement_passwords_test.dart`, `test/statement_password_sheet_test.dart` |
 | EA5 Matching | `matching.dart`, `matchRunner.dart`, `entryNet.dart`, `links.dart`, `linkState.dart`, `decisions.dart`, `entryCallbacks.dart`, `postingDelay.dart`, `statementRates.dart`, `settlement.dart` | `test/external_matching_test.dart`, `test/pending_entry_matching_test.dart`, `test/net_matching_test.dart`, `test/external_match_runner_test.dart`, `test/posting_delay_test.dart`, `test/statement_rates_test.dart` |
 | EA5 The review queue | `reviewQueue.dart`, `duePayments.dart`, `openAmount.dart`; `reviewQueuePage.dart`, `reviewActions.dart`, `addFromExternal.dart`, `awaitingStatementPage.dart`, `pages/homePage/homePageReviewQueue.dart`, `widgets/externalMatchCard.dart` | `test/review_queue_test.dart`, `test/review_queue_queries_test.dart`, `test/review_others_test.dart`, `test/add_from_external_test.dart`, `test/pending_entry_links_test.dart`, `test/pending_entry_reach_test.dart`, `test/due_payments_test.dart`, `test/entry_ranking_test.dart`, `test/home_review_queue_test.dart` |

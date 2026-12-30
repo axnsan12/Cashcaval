@@ -576,7 +576,14 @@ List<SettingsEntry> _homePage() => [
         ],
       ),
       const SettingsEntry("accounts"),
-      const SettingsEntry("review-queue"),
+      const SettingsEntry(
+        "review-queue",
+        settings: [
+          SettingsEntry("home-review-queue-cards"),
+          SettingsEntry("home-review-queue-hide-empty"),
+          SettingsEntry("home-review-queue-open"),
+        ],
+      ),
       const SettingsEntry("pinned-transactions"),
       SettingsEntry(
         "accounts-list",

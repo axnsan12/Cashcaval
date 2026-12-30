@@ -4239,5 +4239,20 @@
   "changelog-slate-links": "Legături automate înaintea unui start curat",
   "changelog-slate-links-description": "Tranzacțiile bancare mai vechi care se potrivesc clar cu ale tale sunt legate automat și acolo, de exemplu după ce imporți un extras vechi. Niciun sold nu se schimbă, iar restul așteaptă revizuirea ta.",
   "changelog-net-match": "O plată și comisionul ei într-un singur rând bancar",
-  "changelog-net-match-description": "Când banca arată o plată împreună cu comisionul sau cashbackul ei, revizuirea propune legarea rândului de acea plată."
+  "changelog-net-match-description": "Când banca arată o plată împreună cu comisionul sau cashbackul ei, revizuirea propune legarea rândului de acea plată.",
+  "external-accounts-order-issues": "Problemele întâi",
+  "external-accounts-order-issues-description": "Diferențe, revizuiri",
+  "external-accounts-order-accounts": "Ca la conturi",
+  "external-accounts-order-custom": "Ordine personalizată",
+  "home-review-queue-cards": "Sugestii pe pagina principală",
+  "home-review-queue-hide-empty": "Ascunde când e goală",
+  "home-review-queue-open": "Deschide coada de revizuire",
+  "review-home-balance-differs": "{} solduri diferă",
+  "review-home-balance-differs-one": "1 sold diferă",
+  "review-home-others-match": "{} se potrivesc",
+  "review-home-others-match-one": "1 se potrivește",
+  "changelog-shadow-accounts-order": "Conturile oglindă în ordinea ta",
+  "changelog-shadow-accounts-order-description": "Pe pagina principală, conturile oglindă care au nevoie de tine vin primele. Din Editați acasă poți alege și ordinea conturilor tale sau una făcută de tine, prin tragere.",
+  "changelog-review-queue-home": "Opțiuni pentru coada de revizuire",
+  "changelog-review-queue-home-description": "Alege câte sugestii apar pe pagina principală sau ascunde secțiunea când nu e nimic de revizuit. Acum spune și când soldurile diferă."
 }

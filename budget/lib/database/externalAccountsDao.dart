@@ -118,7 +118,7 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
     String? institution,
     DateTime? matchFrom,
   }) async {
-    int order = (await getAccounts()).length;
+    int? lastOrder = (await getAccounts()).lastOrNull?.order;
     ExternalAccountsCompanion row = ExternalAccountsCompanion.insert(
       name: name,
       kind: kind,
@@ -126,7 +126,7 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
       currency: currency.toLowerCase(),
       walletFk: walletPk,
       matchFrom: matchFrom ?? DateTime.now(),
-      order: order,
+      order: lastOrder == null ? 0 : lastOrder + 1,
       // A card's app usually shows the credit left, not what is owed. The limit then applies to
       // readings, app scans and the bank connection's available balance. Other accounts show the
       // balance; their readings and app scans still count as shown values, so "Includes pending
@@ -153,6 +153,26 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
 
   Future<void> updateAccount(ExternalAccount account) => into(externalAccounts)
       .insertOnConflictUpdate(account.copyWith(dateTimeModified: Value(DateTime.now())));
+
+  // Puts the accounts in the order of `accountPks`. Accounts that it leaves out come last, in the order they had. Writes
+  // only the rows whose place changes, so a sync brings no others.
+  Future<void> reorderAccounts(List<String> accountPks) => transaction(() async {
+        List<ExternalAccount> stored = await getAccounts();
+        List<ExternalAccount> ordered = [
+          for (String pk in accountPks) ...stored.where((a) => a.externalAccountPk == pk),
+          ...stored.where((a) => !accountPks.contains(a.externalAccountPk)),
+        ];
+        DateTime now = DateTime.now();
+        for (var (int order, ExternalAccount account) in ordered.indexed) {
+          if (account.order == order) continue;
+          await (update(externalAccounts)
+                ..where((a) => a.externalAccountPk.equals(account.externalAccountPk)))
+              .write(ExternalAccountsCompanion(
+            order: Value(order),
+            dateTimeModified: Value(now),
+          ));
+        }
+      });
 
   // Sources
 

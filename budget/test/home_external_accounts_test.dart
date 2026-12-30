@@ -6,7 +6,6 @@ import 'package:budget/functions.dart' show getWordedDateShort;
 import 'package:budget/pages/addButton.dart';
 import 'package:budget/pages/editHomePage.dart';
 import 'package:budget/pages/external/externalAccountPage.dart';
-import 'package:budget/pages/external/externalAccountsPage.dart';
 import 'package:budget/pages/external/linkExternalAccountSheet.dart';
 import 'package:budget/pages/homePage/homeExternalData.dart';
 import 'package:budget/pages/homePage/homePageExternalAccounts.dart';
@@ -404,6 +403,8 @@ void main() {
   for (double textScale in [0.72, 1.0, 1.3, 1.5, 2.0]) {
     testWidgets('the cards match the account cards at text scale $textScale', (tester) async {
       MatchingFixture f = await openReviewFixture(tester);
+      // Northbank card comes first, as it was added first.
+      appStateSettings["externalAccountsOrder"] = "custom";
       ExternalAccount savings = await dbWork(tester, () async {
         ExternalAccount a = await linkSavings(f,
             name: "Meridian International Premium Savings Account for the Whole Family");
@@ -623,8 +624,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       expect(appStateSettings["showExternalAccounts"], isTrue);
       await tester.tap(find.text("Shadow Accounts"));
-      await settleIo(tester, until: appears(find.byType(ExternalAccountsPage)));
-      expect(find.byType(ExternalAccountsPage), findsOneWidget);
+      await settleIo(tester, until: appears(find.text("Issues First")));
+      expect(find.text("Custom Order"), findsOneWidget);
     });
 
     testWidgets('switches the double column layout by itself', (tester) async {

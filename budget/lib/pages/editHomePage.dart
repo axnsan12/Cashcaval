@@ -3,6 +3,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/pages/addBudgetPage.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/editBudgetPage.dart';
+import 'package:budget/pages/homePage/homeExternalSettings.dart';
 import 'package:budget/pages/homePage/homePageAllSpendingSummary.dart';
 import 'package:budget/pages/homePage/homePageBudgets.dart';
 import 'package:budget/pages/homePage/homePageCreditDebts.dart';
@@ -12,8 +13,6 @@ import 'package:budget/pages/homePage/homePageNetWorth.dart';
 import 'package:budget/pages/homePage/homePageObjectives.dart';
 import 'package:budget/pages/homePage/homePageUpcomingTransactions.dart';
 import 'package:budget/pages/homePage/homePageWalletSwitcher.dart';
-import 'package:budget/pages/external/externalAccountsPage.dart';
-import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/pages/pinnedTransactionsPage.dart';
 import 'package:budget/pages/settingsPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
@@ -113,9 +112,7 @@ class _EditHomePageState extends State<EditHomePage> {
             onSwitched: (value) {
               switchHomeScreenSection(context, "showReviewQueue", value);
             },
-            onTap: () {
-              pushRoute(context, ReviewQueuePage());
-            },
+            onTap: () => openReviewQueueHomeSettings(context),
           ),
           "pinnedTransactions": EditHomePageItem(
             icon: pinIcon(),
@@ -159,9 +156,7 @@ class _EditHomePageState extends State<EditHomePage> {
             onSwitched: (value) {
               switchHomeScreenSection(context, "showExternalAccounts", value);
             },
-            onTap: () {
-              pushRoute(context, ExternalAccountsPage());
-            },
+            onTap: () => openShadowAccountsHomeSettings(context),
           ),
           "budgets": EditHomePageItem(
             icon: appStateSettings["outlinedIcons"]

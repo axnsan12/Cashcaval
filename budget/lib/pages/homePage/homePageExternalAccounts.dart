@@ -4,6 +4,7 @@ import 'package:budget/pages/external/externalAccountPage.dart';
 import 'package:budget/pages/external/externalAccountsPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/homePage/homeExternalData.dart';
+import 'package:budget/struct/external/accountOrder.dart';
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/external/reviewStore.dart';
@@ -19,7 +20,8 @@ import 'package:provider/provider.dart';
 
 /// The home section with a card per external account (EA-58,
 /// docs/features/external-accounts.md §5.1), drawn like the accounts of
-/// HomePageWalletSwitcher with a bank icon in the place of the color. The row ends with a card that links another account.
+/// HomePageWalletSwitcher with a bank icon in the place of the color. Edit Home sets their order
+/// (docs/features/balance-checks.md, BC-12). The row ends with a card that links another account.
 /// While there is no external account to show, the section takes no space: the
 /// review queue's section then invites the user to link one. While the accounts
 /// load, it keeps the space of the last time.
@@ -46,7 +48,8 @@ class _HomePageExternalAccountsState extends State<HomePageExternalAccounts>
   Widget _cards(BuildContext context, HomeExternalData loaded) {
     AllWallets wallets = Provider.of<AllWallets>(context);
     List<ReviewAccountQueue> shown = [
-      for (ReviewAccountQueue q in loaded.queues.queues)
+      for (ReviewAccountQueue q in orderedExternalAccounts(
+          loaded.queues.queues, externalAccountsOrder(), wallets.indexedByPk))
         if (wallets.indexedByPk[q.account.walletFk]?.archived != true) q,
     ];
     if (shown.isEmpty) return SizedBox.shrink();
