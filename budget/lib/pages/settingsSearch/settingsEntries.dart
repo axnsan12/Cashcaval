@@ -15,6 +15,7 @@ import 'package:budget/pages/editObjectivesPage.dart';
 import 'package:budget/pages/editPeoplePage.dart';
 import 'package:budget/pages/editTagsPage.dart';
 import 'package:budget/pages/editWalletsPage.dart';
+import 'package:budget/pages/external/balanceChecksPage.dart';
 import 'package:budget/pages/external/externalAccountPage.dart';
 import 'package:budget/pages/external/externalAccountsPage.dart';
 import 'package:budget/pages/external/notificationTemplatesPage.dart';
@@ -33,6 +34,7 @@ import 'package:budget/pages/renameRules/renameRulesPage.dart';
 import 'package:budget/pages/settingsPage.dart';
 import 'package:budget/pages/settingsSections.dart';
 import 'package:budget/pages/transactionsListPage.dart';
+import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/addTransactionPrompts.dart';
 import 'package:budget/struct/automationReceiver.dart';
 import 'package:budget/struct/cashewAttachments.dart';
@@ -40,6 +42,7 @@ import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/struct/ai/aiPrompts.dart';
 import 'package:budget/struct/ai/aiProvider.dart';
 import 'package:budget/struct/ai/aiSettings.dart' show AiFeature;
+import 'package:budget/struct/external/balanceDue.dart' show lastBalanceDues;
 import 'package:budget/struct/languageMap.dart';
 import 'package:budget/struct/morePageEntries.dart' show defaultMorePageOrder;
 import 'package:budget/struct/navBarIconsData.dart';
@@ -327,6 +330,16 @@ List<SettingsPageEntry> settingsTools({
                   addSourceToPickedAccount(context, externalAccounts),
             ),
           SettingsActionEntry(
+            "balance-checks",
+            words: "search-words-check-reminder",
+            icon: () => _icon(
+              Icons.account_balance_outlined,
+              Icons.account_balance_rounded,
+            ),
+            page: () => const BalanceChecksPage(),
+            isShown: (_) => externalAccounts.isNotEmpty,
+          ),
+          SettingsActionEntry(
             "external-account-link-action",
             words: "search-words-external-sources",
             icon: () => _icon(Icons.add_outlined, Icons.add_rounded),
@@ -569,6 +582,10 @@ List<SettingsEntry> _homePage() => [
           SettingsEntry(
             "overdue-banner-setting",
             description: "overdue-banner-setting-description",
+          ),
+          SettingsEntry(
+            "balance-checks-banner-setting",
+            description: "balance-checks-banner-setting-description",
           ),
           SettingsEntry(
             "extra-top-space",
@@ -957,6 +974,18 @@ List<SettingsEntry> _notifications() => [
         "upcoming-transactions",
         words: "search-words-upcoming",
       ),
+      SettingsEntry(
+        "balance-checks",
+        words: "search-words-check-reminder",
+        // The block needs a shadow account.
+        isShown: (_) => lastBalanceDues(database)?.isNotEmpty ?? false,
+      ),
+      SettingsEntry(
+        "balance-checks-time",
+        isShown: (_) =>
+            appStateSettings["notificationsBalanceChecks"] == true &&
+            (lastBalanceDues(database)?.isNotEmpty ?? false),
+      ),
     ];
 
 List<SettingsEntry> _importAndExport() => [
@@ -1094,6 +1123,7 @@ List<SettingsEntry> _externalAccount({required bool hasSource}) => [
       const SettingsEntry("name-placeholder"),
       const SettingsEntry("external-account-institution"),
       const SettingsEntry("clean-slate"),
+      const SettingsEntry("check-reminder", words: "search-words-check-reminder"),
       if (hasSource)
         const SettingsEntry(
           "external-account-posting-delay",

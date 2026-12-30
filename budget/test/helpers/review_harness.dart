@@ -65,6 +65,19 @@ DateTime daysAgo(int days) =>
 Future<T> dbWork<T>(WidgetTester tester, Future<T> Function() work) async =>
     (await tester.runAsync(work)) as T;
 
+// The same while a page with streams is open. After the first write, the page reads the database on the fake clock, and a
+// second write of `work` would wait for that read forever. This lets frames go on until `work` is through.
+Future<T> dbWorkBehind<T>(WidgetTester tester, Future<T> Function() work) async {
+  late T result;
+  bool done = false;
+  work().then((value) {
+    result = value;
+    done = true;
+  });
+  await settleIo(tester, until: () async => done);
+  return result;
+}
+
 // Pumps frames until database work and the engine's runs settle.
 Future<void> settleLong(WidgetTester tester, {int rounds = 14}) =>
     settle(tester, rounds: rounds);

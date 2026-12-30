@@ -141,6 +141,14 @@ final SyncChoice _filePlaceChoice = SyncChoice(
   appliesTo: (newer, _) => newer["provider"] == "",
 );
 
+// How often the balance of a shadow account is due to be checked. The app stores a number for every choice, also for the
+// default one, so null comes from an older version or from a device where nobody has chosen.
+final SyncChoice _checkDaysChoice = SyncChoice(
+  const ["check_every_days"],
+  isMade: (row) => row["check_every_days"] != null,
+  appliesTo: (newer, _) => newer["check_every_days"] == null,
+);
+
 final List<SyncedTable> syncedTables = [
   SyncedTable(
     "wallets",
@@ -247,6 +255,7 @@ final List<SyncedTable> syncedTables = [
     "external_accounts",
     "external_account_pk",
     DeleteLogType.ExternalAccount.index,
+    choices: [_checkDaysChoice],
   ),
   SyncedTable(
     "external_sources",

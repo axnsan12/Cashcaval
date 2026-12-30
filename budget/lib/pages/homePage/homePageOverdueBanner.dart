@@ -1,14 +1,6 @@
-import 'package:budget/database/tables.dart';
-import 'package:budget/functions.dart';
-import 'package:budget/pages/upcomingOverdueTransactionsPage.dart';
-import 'package:budget/struct/databaseGlobal.dart';
-import 'package:budget/struct/scheduledEntries.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
-import 'package:budget/widgets/util/tabStreamBuilder.dart';
-import 'package:budget/widgets/watchAllWallets.dart' show allCompositesOf;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
@@ -25,19 +17,28 @@ class HomePageBannerBar extends StatelessWidget {
     required this.text,
     required this.onTap,
     this.includeTopInset = true,
+    this.line = false,
   });
 
   final String text;
   final VoidCallback onTap;
   final bool includeTopInset;
+  // Draws a thin line above the bar, for one that stands right under another.
+  final bool line;
 
   @override
   Widget build(BuildContext context) {
+    Color textColor = Theme.of(context).colorScheme.onSecondaryContainer;
     return Tappable(
       borderRadius: 0,
       color: Theme.of(context).colorScheme.secondaryContainer,
       onTap: onTap,
-      child: Padding(
+      child: Container(
+        decoration: !line
+            ? null
+            : BoxDecoration(
+                border: Border(top: BorderSide(color: textColor.withValues(alpha: 0.2))),
+              ),
         padding: EdgeInsetsDirectional.only(
           start: 18,
           end: 14,
@@ -51,52 +52,18 @@ class HomePageBannerBar extends StatelessWidget {
                 text: text,
                 fontSize: 15,
                 maxLines: 3,
-                textColor: Theme.of(context).colorScheme.onSecondaryContainer,
+                textColor: textColor,
               ),
             ),
             Icon(
               appStateSettings["outlinedIcons"]
                   ? Icons.chevron_right_outlined
                   : Icons.chevron_right_rounded,
-              color: Theme.of(context).colorScheme.onSecondaryContainer,
+              color: textColor,
             ),
           ],
         ),
       ),
-    );
-  }
-}
-
-// A bar at the top of Home that says how many scheduled transactions are past due. It shows while
-// the "showOverdueTransactionsWarning" setting is on and at least one transaction is overdue, and
-// opens the Scheduled page on its Overdue tab.
-class HomePageOverdueBanner extends StatelessWidget {
-  const HomePageOverdueBanner({super.key, this.includeTopInset = true});
-
-  final bool includeTopInset;
-
-  @override
-  Widget build(BuildContext context) {
-    if (appStateSettings["showOverdueTransactionsWarning"] != true) {
-      return SizedBox.shrink();
-    }
-    return TabStreamBuilder<List<Transaction>>(
-      stream: database.watchAllOverdueUpcomingTransactions(true),
-      builder: (context, snapshot) {
-        int count =
-            scheduledEntries(snapshot.data ?? [], allCompositesOf(context)).length;
-        return AnimatedSizeSwitcher(
-          child: count == 0
-              ? SizedBox.shrink(key: ValueKey(0))
-              : HomePageBannerBar(
-                  key: ValueKey(1),
-                  text: overdueBannerText(count),
-                  includeTopInset: includeTopInset,
-                  onTap: () => pushRoute(context,
-                      UpcomingOverdueTransactions(overdueTransactions: true)),
-                ),
-        );
-      },
     );
   }
 }

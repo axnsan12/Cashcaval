@@ -91,14 +91,17 @@ Future<bool> openCleanSlateSheet(
   return true;
 }
 
-// Saves the clean slate that a sheet has popped, in place of `editing`.
-Future<void> saveCleanSlate(ExternalAccount account, BalanceRowInput slate, {String? editing}) =>
-    runReviewAction(() async {
-      // The user can have set what the bank's app shows from the sheet.
-      ExternalAccount current =
-          await database.externalAccountsDao.getAccount(account.externalAccountPk) ?? account;
-      await setSlate(database, await loadBalanceCheck(database, current), slate, editing: editing);
-    });
+// Saves the clean slate that a sheet has popped, in place of `editing`. Returns its key, or null after an error.
+Future<String?> saveCleanSlate(ExternalAccount account, BalanceRowInput slate, {String? editing}) async {
+  String? key;
+  await runReviewAction(() async {
+    // The user can have set what the bank's app shows from the sheet.
+    ExternalAccount current =
+        await database.externalAccountsDao.getAccount(account.externalAccountPk) ?? account;
+    key = await setSlate(database, await loadBalanceCheck(database, current), slate, editing: editing);
+  });
+  return key;
+}
 
 // Loads what lies before the clean slate `slateKey`, unless it is known. Gives up after a second, and the sheet then opens
 // without it.

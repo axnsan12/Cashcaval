@@ -62,6 +62,7 @@ import 'package:budget/pages/sharedFiles/sharedFilesFlow.dart' show sharedFilesI
 import 'package:budget/widgets/receiptScanFlow.dart' show offerLostReceiptPhotos;
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/showChangelog.dart';
+import 'package:budget/struct/external/balanceReminders.dart';
 import 'package:budget/struct/initializeNotifications.dart';
 import 'package:budget/widgets/globalLoadingProgress.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
@@ -582,6 +583,9 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
       // Cashcaval: from here on, every change to a transaction brings its notification up to date.
       watchUpcomingNotifications(database);
       await setUpcomingNotifications(context);
+      // Cashcaval: the same for the balances that are due to be checked.
+      watchBalanceReminders(database, () => navigatorKey.currentContext);
+      await setBalanceReminders(context);
 
       await database.releaseLeftoverItems();
       await database.deleteWanderingTransactions();

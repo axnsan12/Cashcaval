@@ -48,6 +48,9 @@ class ExternalImportRemovalCounts {
   final int onlyThisImport;
 }
 
+// An account with the time of its last balance of the bank's.
+typedef AccountLastBalance = ({ExternalAccount account, DateTime? lastBalance, bool archived});
+
 // Queries and writes of the external account tables and the rename rules. Deleting a parent writes
 // one delete log; its children go with it on every device through the sync's parent tombstones.
 @DriftAccessor(tables: [
@@ -102,6 +105,53 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
   Future<ExternalAccount?> getAccount(String accountPk) => (select(externalAccounts)
         ..where((a) => a.externalAccountPk.equals(accountPk)))
       .getSingleOrNull();
+
+  // Emits every account in the custom order with the time of its last balance of the bank's, and whether its Cashcaval
+  // account is archived. A clean slate without a balance, or as it is in Cashcaval, is none of the bank's. A statement's
+  // closing balance has the statement's last day. A balance of the bank connection counts up to its last successful
+  // update, because the bank can date it by the last movement.
+  Stream<List<AccountLastBalance>> watchLastBalances() => _lastBalances().watch();
+  Future<List<AccountLastBalance>> getLastBalances() => _lastBalances().get();
+
+  Selectable<AccountLastBalance> _lastBalances() => customSelect(
+        "SELECT a.*, w.archived AS wallet_archived, "
+        "(SELECT MAX(b.reference_date) FROM external_balances b "
+        "WHERE b.external_account_fk = a.external_account_pk "
+        "AND b.type NOT IN (${ExternalBalanceType.other.index}, ${ExternalBalanceType.cashcaval.index})) AS last_balance, "
+        "(SELECT MAX(i.period_end) FROM external_imports i "
+        "JOIN external_sources s ON s.external_source_pk = i.external_source_fk "
+        "WHERE i.external_account_fk = a.external_account_pk AND s.kind = ${ExternalSourceKind.statement.index} "
+        "AND i.status = ${ExternalImportStatus.applied.index} AND i.complete = 1 "
+        "AND i.closing_balance IS NOT NULL) AS last_closing, "
+        "(SELECT MAX(t.last_success) FROM external_source_states t "
+        "JOIN external_sources s ON s.external_source_pk = t.external_source_fk "
+        "WHERE s.external_account_fk = a.external_account_pk AND s.kind = ${ExternalSourceKind.psd2.index} "
+        "AND EXISTS (SELECT 1 FROM external_balances b WHERE b.external_account_fk = a.external_account_pk "
+        "AND b.external_source_fk = s.external_source_pk)) AS last_update "
+        "FROM external_accounts a LEFT JOIN wallets w ON w.wallet_pk = a.wallet_fk "
+        "ORDER BY a.\"order\", a.date_created",
+        readsFrom: {
+          externalAccounts,
+          externalBalances,
+          externalImports,
+          externalSources,
+          externalSourceStates,
+          db.wallets,
+        },
+      ).map((row) => (
+            account: externalAccounts.map(row.data),
+            lastBalance: [
+              for (String time in const ["last_balance", "last_closing", "last_update"])
+                ?row.readNullable<DateTime>(time),
+            ].fold<DateTime?>(null, (last, time) => last == null || time.isAfter(last) ? time : last),
+            archived: row.readNullable<bool>("wallet_archived") ?? false,
+          ));
+
+  // Sets every how many days the balance of an account is due to be checked. 0 turns the checks off.
+  Future<void> setCheckDays(String accountPk, int days) =>
+      (update(externalAccounts)..where((a) => a.externalAccountPk.equals(accountPk))).write(
+        ExternalAccountsCompanion(checkEveryDays: Value(days), dateTimeModified: Value(DateTime.now())),
+      );
 
   // Emits the account on every change, and null once it is unlinked.
   Stream<ExternalAccount?> watchAccount(String accountPk) => (select(externalAccounts)

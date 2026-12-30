@@ -223,8 +223,9 @@ system dialogs, which hold only text, go without the circle.
     page: the balance and not the available credit, with the rows seen after a reading counted in. "No
     balance yet" when no source reported one and the user recorded none. A yellow warning sign stands beside
     it while Transactions ± differs from it (§5.11), whatever the status line says;
-  - one status line: "3 to review" while rows wait for review; else "✓ Balance matches", "⚠ Balance differs by
-    12.50", or "⚠ 1 balance doesn't match" when only a balance line doesn't (§5.11); else, while the difference
+  - one status line: "3 to review" while rows wait for review; else "⚠ Balance differs by 12.50", or "⚠ 1 balance
+    doesn't match" when only a balance line doesn't (§5.11); else "Check due", with a clock beside the balance
+    ([balance-checks.md](balance-checks.md), BC-09); else "✓ Balance matches"; else, while the difference
     is only waiting, the day of the last balance ("Balance from Nov 30"). Without a balance, "No transactions
     yet" or "Nothing to review".
 
@@ -256,7 +257,8 @@ system dialogs, which hold only text, go without the circle.
   Balance and Transfer Balance (EA-02). Not linked, it reads "From statements, notifications or by hand. No bank
   access needed." with "Add". Linked: its name and sources, and a tap opens it.
 - **Settings → Tools and extras → Shadow Accounts** (EA-04): every external account with its Cashcaval
-  account and that account's color circle, review count and source health, plus "Review all". This page replaces the debug-only
+  account and that account's color circle and its state in one line. Two cards on top open Balance Checks and the combined
+  queue, and say what waits there: "4 due" and "Nothing · To review". This page replaces the debug-only
   "Notification Transactions" entry in `pages/settingsPage.dart`. The cards have a drag handle, and their order is the
   custom one of the home page. Without an account, the page says what a shadow
   account is and that it doesn't need access to the bank, and names the ways to fill one in the order of EA-03. The
@@ -307,7 +309,8 @@ Rules:
    totals OK · password saved". A tap opens the source's detail. Below: "Add source" (EA-06).
 5. **Coverage**: a strip for the last six months, one line per source. Days that a complete source
    covers are filled in. It explains where the balance check can start.
-6. **Settings**: Balance in the bank app (the offset, EA-38); Clean slate (§5.11); Link automatically (on by
+6. **Settings**: Balance in the bank app (the offset, EA-38); Clean slate (§5.11); Check Reminder
+   ([balance-checks.md](balance-checks.md), BC-11); Link automatically (on by
    default); "New transactions from notifications": Add directly (default), Ask me, or Review later;
    Balance history (EA-40); Upload statement; Remove Shadow Account (EA-36).
 7. **"+"**, with the menu of EA-52: Insert Transaction, Record Balance and Clean Slate.
@@ -2112,6 +2115,8 @@ class ExternalAccounts extends Table {
       boolean().withDefault(const Constant(true))();
   // The user's posting delay in days. Null: learned from the account's rows (§7.7).
   IntColumn get postingDelayDays => integer().nullable()();
+  // Every how many days a balance is due to be checked (balance-checks.md §4).
+  IntColumn get checkEveryDays => integer().nullable()();
   IntColumn get order => integer()();
   DateTimeColumn get dateCreated =>
       dateTime().clientDefault(() => DateTime.now())();

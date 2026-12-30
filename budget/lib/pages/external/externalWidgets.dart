@@ -412,6 +412,7 @@ class ExternalAmountRow extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) => Row(
         crossAxisAlignment: crossAxisAlignment,
+        textBaseline: TextBaseline.alphabetic,
         children: [
           Expanded(child: leading),
           SizedBox(width: 10),

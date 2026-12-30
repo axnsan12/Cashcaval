@@ -14413,6 +14413,17 @@ class $ExternalAccountsTable extends ExternalAccounts
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _checkEveryDaysMeta = const VerificationMeta(
+    'checkEveryDays',
+  );
+  @override
+  late final GeneratedColumn<int> checkEveryDays = GeneratedColumn<int>(
+    'check_every_days',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _orderMeta = const VerificationMeta('order');
   @override
   late final GeneratedColumn<int> order = GeneratedColumn<int>(
@@ -14464,6 +14475,7 @@ class $ExternalAccountsTable extends ExternalAccounts
     offsetAppliesTo,
     shownIncludesPending,
     postingDelayDays,
+    checkEveryDays,
     order,
     dateCreated,
     dateTimeModified,
@@ -14587,6 +14599,15 @@ class $ExternalAccountsTable extends ExternalAccounts
         ),
       );
     }
+    if (data.containsKey('check_every_days')) {
+      context.handle(
+        _checkEveryDaysMeta,
+        checkEveryDays.isAcceptableOrUnknown(
+          data['check_every_days']!,
+          _checkEveryDaysMeta,
+        ),
+      );
+    }
     if (data.containsKey('order')) {
       context.handle(
         _orderMeta,
@@ -14693,6 +14714,10 @@ class $ExternalAccountsTable extends ExternalAccounts
         DriftSqlType.int,
         data['${effectivePrefix}posting_delay_days'],
       ),
+      checkEveryDays: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}check_every_days'],
+      ),
       order: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}order'],
@@ -14743,6 +14768,7 @@ class ExternalAccount extends DataClass implements Insertable<ExternalAccount> {
   final int offsetAppliesTo;
   final bool shownIncludesPending;
   final int? postingDelayDays;
+  final int? checkEveryDays;
   final int order;
   final DateTime dateCreated;
   final DateTime? dateTimeModified;
@@ -14763,6 +14789,7 @@ class ExternalAccount extends DataClass implements Insertable<ExternalAccount> {
     required this.offsetAppliesTo,
     required this.shownIncludesPending,
     this.postingDelayDays,
+    this.checkEveryDays,
     required this.order,
     required this.dateCreated,
     this.dateTimeModified,
@@ -14810,6 +14837,9 @@ class ExternalAccount extends DataClass implements Insertable<ExternalAccount> {
     if (!nullToAbsent || postingDelayDays != null) {
       map['posting_delay_days'] = Variable<int>(postingDelayDays);
     }
+    if (!nullToAbsent || checkEveryDays != null) {
+      map['check_every_days'] = Variable<int>(checkEveryDays);
+    }
     map['order'] = Variable<int>(order);
     map['date_created'] = Variable<DateTime>(dateCreated);
     if (!nullToAbsent || dateTimeModified != null) {
@@ -14844,6 +14874,9 @@ class ExternalAccount extends DataClass implements Insertable<ExternalAccount> {
       postingDelayDays: postingDelayDays == null && nullToAbsent
           ? const Value.absent()
           : Value(postingDelayDays),
+      checkEveryDays: checkEveryDays == null && nullToAbsent
+          ? const Value.absent()
+          : Value(checkEveryDays),
       order: Value(order),
       dateCreated: Value(dateCreated),
       dateTimeModified: dateTimeModified == null && nullToAbsent
@@ -14883,6 +14916,7 @@ class ExternalAccount extends DataClass implements Insertable<ExternalAccount> {
         json['shownIncludesPending'],
       ),
       postingDelayDays: serializer.fromJson<int?>(json['postingDelayDays']),
+      checkEveryDays: serializer.fromJson<int?>(json['checkEveryDays']),
       order: serializer.fromJson<int>(json['order']),
       dateCreated: serializer.fromJson<DateTime>(json['dateCreated']),
       dateTimeModified: serializer.fromJson<DateTime?>(
@@ -14918,6 +14952,7 @@ class ExternalAccount extends DataClass implements Insertable<ExternalAccount> {
       'offsetAppliesTo': serializer.toJson<int>(offsetAppliesTo),
       'shownIncludesPending': serializer.toJson<bool>(shownIncludesPending),
       'postingDelayDays': serializer.toJson<int?>(postingDelayDays),
+      'checkEveryDays': serializer.toJson<int?>(checkEveryDays),
       'order': serializer.toJson<int>(order),
       'dateCreated': serializer.toJson<DateTime>(dateCreated),
       'dateTimeModified': serializer.toJson<DateTime?>(dateTimeModified),
@@ -14941,6 +14976,7 @@ class ExternalAccount extends DataClass implements Insertable<ExternalAccount> {
     int? offsetAppliesTo,
     bool? shownIncludesPending,
     Value<int?> postingDelayDays = const Value.absent(),
+    Value<int?> checkEveryDays = const Value.absent(),
     int? order,
     DateTime? dateCreated,
     Value<DateTime?> dateTimeModified = const Value.absent(),
@@ -14965,6 +15001,9 @@ class ExternalAccount extends DataClass implements Insertable<ExternalAccount> {
     postingDelayDays: postingDelayDays.present
         ? postingDelayDays.value
         : this.postingDelayDays,
+    checkEveryDays: checkEveryDays.present
+        ? checkEveryDays.value
+        : this.checkEveryDays,
     order: order ?? this.order,
     dateCreated: dateCreated ?? this.dateCreated,
     dateTimeModified: dateTimeModified.present
@@ -15007,6 +15046,9 @@ class ExternalAccount extends DataClass implements Insertable<ExternalAccount> {
       postingDelayDays: data.postingDelayDays.present
           ? data.postingDelayDays.value
           : this.postingDelayDays,
+      checkEveryDays: data.checkEveryDays.present
+          ? data.checkEveryDays.value
+          : this.checkEveryDays,
       order: data.order.present ? data.order.value : this.order,
       dateCreated: data.dateCreated.present
           ? data.dateCreated.value
@@ -15036,6 +15078,7 @@ class ExternalAccount extends DataClass implements Insertable<ExternalAccount> {
           ..write('offsetAppliesTo: $offsetAppliesTo, ')
           ..write('shownIncludesPending: $shownIncludesPending, ')
           ..write('postingDelayDays: $postingDelayDays, ')
+          ..write('checkEveryDays: $checkEveryDays, ')
           ..write('order: $order, ')
           ..write('dateCreated: $dateCreated, ')
           ..write('dateTimeModified: $dateTimeModified')
@@ -15061,6 +15104,7 @@ class ExternalAccount extends DataClass implements Insertable<ExternalAccount> {
     offsetAppliesTo,
     shownIncludesPending,
     postingDelayDays,
+    checkEveryDays,
     order,
     dateCreated,
     dateTimeModified,
@@ -15085,6 +15129,7 @@ class ExternalAccount extends DataClass implements Insertable<ExternalAccount> {
           other.offsetAppliesTo == this.offsetAppliesTo &&
           other.shownIncludesPending == this.shownIncludesPending &&
           other.postingDelayDays == this.postingDelayDays &&
+          other.checkEveryDays == this.checkEveryDays &&
           other.order == this.order &&
           other.dateCreated == this.dateCreated &&
           other.dateTimeModified == this.dateTimeModified);
@@ -15107,6 +15152,7 @@ class ExternalAccountsCompanion extends UpdateCompanion<ExternalAccount> {
   final Value<int> offsetAppliesTo;
   final Value<bool> shownIncludesPending;
   final Value<int?> postingDelayDays;
+  final Value<int?> checkEveryDays;
   final Value<int> order;
   final Value<DateTime> dateCreated;
   final Value<DateTime?> dateTimeModified;
@@ -15128,6 +15174,7 @@ class ExternalAccountsCompanion extends UpdateCompanion<ExternalAccount> {
     this.offsetAppliesTo = const Value.absent(),
     this.shownIncludesPending = const Value.absent(),
     this.postingDelayDays = const Value.absent(),
+    this.checkEveryDays = const Value.absent(),
     this.order = const Value.absent(),
     this.dateCreated = const Value.absent(),
     this.dateTimeModified = const Value.absent(),
@@ -15150,6 +15197,7 @@ class ExternalAccountsCompanion extends UpdateCompanion<ExternalAccount> {
     this.offsetAppliesTo = const Value.absent(),
     this.shownIncludesPending = const Value.absent(),
     this.postingDelayDays = const Value.absent(),
+    this.checkEveryDays = const Value.absent(),
     required int order,
     this.dateCreated = const Value.absent(),
     this.dateTimeModified = const Value.absent(),
@@ -15177,6 +15225,7 @@ class ExternalAccountsCompanion extends UpdateCompanion<ExternalAccount> {
     Expression<int>? offsetAppliesTo,
     Expression<bool>? shownIncludesPending,
     Expression<int>? postingDelayDays,
+    Expression<int>? checkEveryDays,
     Expression<int>? order,
     Expression<DateTime>? dateCreated,
     Expression<DateTime>? dateTimeModified,
@@ -15200,6 +15249,7 @@ class ExternalAccountsCompanion extends UpdateCompanion<ExternalAccount> {
       if (shownIncludesPending != null)
         'shown_includes_pending': shownIncludesPending,
       if (postingDelayDays != null) 'posting_delay_days': postingDelayDays,
+      if (checkEveryDays != null) 'check_every_days': checkEveryDays,
       if (order != null) 'order': order,
       if (dateCreated != null) 'date_created': dateCreated,
       if (dateTimeModified != null) 'date_time_modified': dateTimeModified,
@@ -15224,6 +15274,7 @@ class ExternalAccountsCompanion extends UpdateCompanion<ExternalAccount> {
     Value<int>? offsetAppliesTo,
     Value<bool>? shownIncludesPending,
     Value<int?>? postingDelayDays,
+    Value<int?>? checkEveryDays,
     Value<int>? order,
     Value<DateTime>? dateCreated,
     Value<DateTime?>? dateTimeModified,
@@ -15246,6 +15297,7 @@ class ExternalAccountsCompanion extends UpdateCompanion<ExternalAccount> {
       offsetAppliesTo: offsetAppliesTo ?? this.offsetAppliesTo,
       shownIncludesPending: shownIncludesPending ?? this.shownIncludesPending,
       postingDelayDays: postingDelayDays ?? this.postingDelayDays,
+      checkEveryDays: checkEveryDays ?? this.checkEveryDays,
       order: order ?? this.order,
       dateCreated: dateCreated ?? this.dateCreated,
       dateTimeModified: dateTimeModified ?? this.dateTimeModified,
@@ -15314,6 +15366,9 @@ class ExternalAccountsCompanion extends UpdateCompanion<ExternalAccount> {
     if (postingDelayDays.present) {
       map['posting_delay_days'] = Variable<int>(postingDelayDays.value);
     }
+    if (checkEveryDays.present) {
+      map['check_every_days'] = Variable<int>(checkEveryDays.value);
+    }
     if (order.present) {
       map['order'] = Variable<int>(order.value);
     }
@@ -15348,6 +15403,7 @@ class ExternalAccountsCompanion extends UpdateCompanion<ExternalAccount> {
           ..write('offsetAppliesTo: $offsetAppliesTo, ')
           ..write('shownIncludesPending: $shownIncludesPending, ')
           ..write('postingDelayDays: $postingDelayDays, ')
+          ..write('checkEveryDays: $checkEveryDays, ')
           ..write('order: $order, ')
           ..write('dateCreated: $dateCreated, ')
           ..write('dateTimeModified: $dateTimeModified, ')
@@ -37105,6 +37161,7 @@ typedef $$ExternalAccountsTableCreateCompanionBuilder =
       Value<int> offsetAppliesTo,
       Value<bool> shownIncludesPending,
       Value<int?> postingDelayDays,
+      Value<int?> checkEveryDays,
       required int order,
       Value<DateTime> dateCreated,
       Value<DateTime?> dateTimeModified,
@@ -37128,6 +37185,7 @@ typedef $$ExternalAccountsTableUpdateCompanionBuilder =
       Value<int> offsetAppliesTo,
       Value<bool> shownIncludesPending,
       Value<int?> postingDelayDays,
+      Value<int?> checkEveryDays,
       Value<int> order,
       Value<DateTime> dateCreated,
       Value<DateTime?> dateTimeModified,
@@ -37468,6 +37526,11 @@ class $$ExternalAccountsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<int> get checkEveryDays => $composableBuilder(
+    column: $table.checkEveryDays,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<int> get order => $composableBuilder(
     column: $table.order,
     builder: (column) => ColumnFilters(column),
@@ -37793,6 +37856,11 @@ class $$ExternalAccountsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get checkEveryDays => $composableBuilder(
+    column: $table.checkEveryDays,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get order => $composableBuilder(
     column: $table.order,
     builder: (column) => ColumnOrderings(column),
@@ -37903,6 +37971,11 @@ class $$ExternalAccountsTableAnnotationComposer
 
   GeneratedColumn<int> get postingDelayDays => $composableBuilder(
     column: $table.postingDelayDays,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get checkEveryDays => $composableBuilder(
+    column: $table.checkEveryDays,
     builder: (column) => column,
   );
 
@@ -38204,6 +38277,7 @@ class $$ExternalAccountsTableTableManager
                 Value<int> offsetAppliesTo = const Value.absent(),
                 Value<bool> shownIncludesPending = const Value.absent(),
                 Value<int?> postingDelayDays = const Value.absent(),
+                Value<int?> checkEveryDays = const Value.absent(),
                 Value<int> order = const Value.absent(),
                 Value<DateTime> dateCreated = const Value.absent(),
                 Value<DateTime?> dateTimeModified = const Value.absent(),
@@ -38225,6 +38299,7 @@ class $$ExternalAccountsTableTableManager
                 offsetAppliesTo: offsetAppliesTo,
                 shownIncludesPending: shownIncludesPending,
                 postingDelayDays: postingDelayDays,
+                checkEveryDays: checkEveryDays,
                 order: order,
                 dateCreated: dateCreated,
                 dateTimeModified: dateTimeModified,
@@ -38249,6 +38324,7 @@ class $$ExternalAccountsTableTableManager
                 Value<int> offsetAppliesTo = const Value.absent(),
                 Value<bool> shownIncludesPending = const Value.absent(),
                 Value<int?> postingDelayDays = const Value.absent(),
+                Value<int?> checkEveryDays = const Value.absent(),
                 required int order,
                 Value<DateTime> dateCreated = const Value.absent(),
                 Value<DateTime?> dateTimeModified = const Value.absent(),
@@ -38270,6 +38346,7 @@ class $$ExternalAccountsTableTableManager
                 offsetAppliesTo: offsetAppliesTo,
                 shownIncludesPending: shownIncludesPending,
                 postingDelayDays: postingDelayDays,
+                checkEveryDays: checkEveryDays,
                 order: order,
                 dateCreated: dateCreated,
                 dateTimeModified: dateTimeModified,

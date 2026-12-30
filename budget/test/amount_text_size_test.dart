@@ -453,6 +453,11 @@ void main() {
       MatchingFixture f = await pumpList(tester, 1, {"cash": 98.5, "card": 1234567.89});
       bool onOneLine() =>
           (nameOf(tester, "card").center.dy - amountOf(tester, "card").center.dy).abs() < 2;
+      // Without a balance, the account has the clock of a due check.
+      expect(find.byKey(const ValueKey("balance-due-mark-card")), findsOneWidget);
+      expect(onOneLine(), isFalse);
+      await dbWorkBehind(tester, () => f.db.externalAccountsDao.setCheckDays(f.accountPk, 0));
+      await settleIo(tester, until: disappears(find.byKey(const ValueKey("balance-due-mark-card"))));
       await tester.pump(const Duration(seconds: 3));
       Finder number = find.descendant(of: rowOf("card"), matching: find.byType(CountNumber));
       State counted = tester.state(number);

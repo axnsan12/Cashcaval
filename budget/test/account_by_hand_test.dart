@@ -73,19 +73,6 @@ void main() {
     return account;
   }
 
-  // A write while a page with streams is open. Frames go on until it is through, since the page's reads share the queue of
-  // the database.
-  Future<T> writeBehind<T>(WidgetTester tester, Future<T> Function() write) async {
-    late T result;
-    bool written = false;
-    write().then((value) {
-      result = value;
-      written = true;
-    });
-    await settleIo(tester, until: () async => written);
-    return result;
-  }
-
   Future<void> openPage(WidgetTester tester, ExternalAccount account,
       {double textScale = 1, double height = 2600}) async {
     await pumpAndPush(
@@ -186,7 +173,7 @@ void main() {
     MatchingFixture f = await openReviewFixture(tester);
     ExternalAccount account = await dbWork(tester, () => byHand(f));
     await openPage(tester, account);
-    String pk = await writeBehind(
+    String pk = await dbWorkBehind(
         tester,
         () => insertTypedTransaction(
             f.db, account, TypedTransaction(amount: -8, date: at(2), timeKnown: true, name: "Parking")));
@@ -202,7 +189,7 @@ void main() {
     expect(tester.getTopLeft(byKey("external-account-transactions")).dy,
         lessThan(tester.getTopLeft(byKey("external-account-balances")).dy));
 
-    await writeBehind(tester, () => f.db.externalAccountsDao.deleteTransactions([pk]));
+    await dbWorkBehind(tester, () => f.db.externalAccountsDao.deleteTransactions([pk]));
     await settleIo(tester, until: disappears(byKey("external-account-transactions")));
     await settleIo(tester, until: disappears(byKey("external-account-review")));
     expect(inKey("balance-card-difference", "48.00"), findsOneWidget);
@@ -212,7 +199,7 @@ void main() {
     MatchingFixture f = await openReviewFixture(tester);
     ExternalAccount account = await dbWork(tester, () => byHand(f));
     await openPage(tester, account);
-    ExternalSource source = await writeBehind(
+    ExternalSource source = await dbWorkBehind(
         tester,
         () => f.db.externalAccountsDao
             .sourceOfKind(account.externalAccountPk, ExternalSourceKind.statement, label: "Statements"));
@@ -221,7 +208,7 @@ void main() {
     expectShown(ofSources, true);
     expectShown(["external-account-balances", "external-account-add-source-row", "balance-correct"], false);
     expect(byKey("external-source-row-statement"), findsOneWidget);
-    await writeBehind(tester, () => f.db.externalAccountsDao.removeSource(source.externalSourcePk));
+    await dbWorkBehind(tester, () => f.db.externalAccountsDao.removeSource(source.externalSourcePk));
     await settleIo(tester, until: appears(byKey("external-account-add-source-row")));
     expectShown(ofSources, false);
     expect(byKey("external-account-balances"), findsOneWidget);
@@ -314,7 +301,7 @@ void main() {
         expect(find.textContaining("+50.00 • 1 transaction • since ${balanceDayText(daysAgo(38))}"), findsOneWidget);
         expect(tester.takeException(), isNull);
         // The correction stays, and so does the balance of today.
-        BalanceCheckData data = await writeBehind(tester, () => loadBalanceCheck(f.db, account));
+        BalanceCheckData data = await dbWorkBehind(tester, () => loadBalanceCheck(f.db, account));
         expect(data.corrections.values.single, closeTo(-200, 1e-9));
         expect(data.check.cashcaval, closeTo(435, 1e-9));
       });
@@ -351,7 +338,7 @@ void main() {
       MatchingFixture f = await openReviewFixture(tester);
       ExternalAccount account = await dbWork(tester, () => byHand(f));
       await openBack(tester, account);
-      await writeBehind(tester, () async {
+      await dbWorkBehind(tester, () async {
         await f.cashcaval("found", "Rent share", -200, at(33), wallet: "savings");
         await runMatchingForAccount(f.db, account.externalAccountPk);
       });

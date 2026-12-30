@@ -1052,8 +1052,8 @@ Future openHomePageBannerSettings(BuildContext context) {
   );
 }
 
-// The options above Home's sections: the overdue banner (H3), the space above the title, the
-// greeting and the name.
+// The options above Home's sections: the overdue banner (H3), the one of the balance checks, the
+// space above the title, the greeting and the name.
 class HomePageBannerSettings extends StatelessWidget {
   const HomePageBannerSettings({super.key});
 
@@ -1072,6 +1072,18 @@ class HomePageBannerSettings extends StatelessWidget {
                 updateGlobalState: false, pagesNeedingRefresh: [0]);
           },
           initialValue: appStateSettings["showOverdueTransactionsWarning"],
+        ),
+        SettingsContainerSwitch(
+          title: "balance-checks-banner-setting".tr(),
+          description: "balance-checks-banner-setting-description".tr(),
+          icon: appStateSettings["outlinedIcons"]
+              ? Icons.account_balance_outlined
+              : Icons.account_balance_rounded,
+          onSwitched: (value) {
+            updateSettings("showBalanceChecksBanner", value,
+                updateGlobalState: false, pagesNeedingRefresh: [0]);
+          },
+          initialValue: appStateSettings["showBalanceChecksBanner"],
         ),
         PopupPadding(
           child: HorizontalBreak(padding: EdgeInsetsDirectional.symmetric(vertical: 8)),

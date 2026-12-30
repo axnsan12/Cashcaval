@@ -5,11 +5,14 @@ import 'package:budget/pages/external/externalAccountsPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/homePage/homeExternalData.dart';
 import 'package:budget/struct/external/accountOrder.dart';
+import 'package:budget/struct/external/balanceDue.dart';
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/widgets/accountCard.dart';
 import 'package:budget/widgets/balanceCheckCard.dart';
+import 'package:budget/widgets/balanceDueMark.dart';
+import 'package:budget/widgets/balanceNumbersCard.dart' show balanceAmber;
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/util/keepAliveClientMixin.dart';
 import 'package:budget/widgets/util/rememberedSpace.dart';
@@ -49,7 +52,7 @@ class _HomePageExternalAccountsState extends State<HomePageExternalAccounts>
     AllWallets wallets = Provider.of<AllWallets>(context);
     List<ReviewAccountQueue> shown = [
       for (ReviewAccountQueue q in orderedExternalAccounts(
-          loaded.queues.queues, externalAccountsOrder(), wallets.indexedByPk))
+          loaded.queues.queues, externalAccountsOrder(), wallets.indexedByPk, loaded.dues))
         if (wallets.indexedByPk[q.account.walletFk]?.archived != true) q,
     ];
     if (shown.isEmpty) return SizedBox.shrink();
@@ -65,6 +68,7 @@ class _HomePageExternalAccountsState extends State<HomePageExternalAccounts>
                 account: q.account,
                 queue: q.queue,
                 check: loaded.checks[q.account.externalAccountPk]!,
+                due: loaded.dues[q.account.externalAccountPk],
                 wallet: wallets.indexedByPk[q.account.walletFk],
               ),
             AccountAddCard(
@@ -96,6 +100,7 @@ class HomeExternalAccountCard extends StatelessWidget {
     required this.account,
     required this.queue,
     required this.check,
+    required this.due,
     required this.wallet,
     super.key,
   });
@@ -103,18 +108,27 @@ class HomeExternalAccountCard extends StatelessWidget {
   final ExternalAccount account;
   final ReviewQueue queue;
   final BalanceCheck check;
+  // When its balance is due to be checked.
+  final BalanceDue? due;
   // The Cashcaval account it is linked to.
   final TransactionWallet? wallet;
 
   // The part of the screen's width that the status leaves free, so that the row shows it goes on.
   static const double _nextCardWidth = 48;
 
-  // The status: rows to review first, then the balance check's result, then the day of the last
-  // balance. Without a balance, whether the account has transactions yet.
+  // Whether a clock stands beside the amount. The triangle and the difference in the status are more urgent.
+  bool get _isDue =>
+      check.kind != BalanceCheckKind.difference &&
+      check.transactionsMatch &&
+      (due?.isDue(DateTime.now()) ?? false);
+
+  // The status: rows to review first, then what is wrong with the balance, then that its check is due, then that it
+  // matches or the day of the last balance. Without a balance, whether the account has transactions yet.
   (String, Color?) _status(BuildContext context) {
     if (queue.badgeCount > 0) {
       return (externalCount("review-count", queue.badgeCount), null);
     }
+    if (_isDue) return ("balance-check-due".tr(), balanceAmber(context));
     if (check.kind == BalanceCheckKind.ok ||
         check.kind == BalanceCheckKind.difference ||
         !check.transactionsMatch) {
@@ -139,13 +153,28 @@ class HomeExternalAccountCard extends StatelessWidget {
   Widget build(BuildContext context) {
     double? balance = check.bank;
     var (String line, Color? lineColor) = _status(context);
+    Widget withClock(Widget amount) => !_isDue
+        ? amount
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              amount,
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 4),
+                child: BalanceDueIcon(
+                  key: ValueKey("home-external-due-" + account.externalAccountPk),
+                  message: balanceLastCheckedText(due!),
+                ),
+              ),
+            ],
+          );
     return AccountCard(
       name: account.name,
       topIcon: externalSourceKindIcon(ExternalSourceKind.psd2),
       maxLineWidth: MediaQuery.sizeOf(context).width -
           _nextCardWidth -
           AccountCard.extraWidth,
-      amount: balance == null
+      amount: withClock(balance == null
           ? TextFont(
               text: "external-home-no-balance".tr(),
               fontSize: 17,
@@ -175,7 +204,7 @@ class HomeExternalAccountCard extends StatelessWidget {
                     ),
                   ),
               ],
-            ),
+            )),
       line: line,
       lineColor: lineColor,
       openPage: ExternalAccountPage(

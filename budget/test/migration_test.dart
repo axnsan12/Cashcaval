@@ -743,6 +743,17 @@ void main() {
     await db.close();
   });
 
+  test('a v1018 file has no frequency of the balance checks, which stands for the default', () async {
+    final schema = await verifier.schemaAt(1018);
+    schema.rawDatabase.execute("INSERT INTO external_accounts (external_account_pk, name, kind, currency, wallet_fk, "
+        "match_from, \"order\", date_created, date_time_modified) VALUES ('x', 'Northbank', 1, 'ron', 'w', 1000, 3, 900, 100)");
+    FinanceDatabase db = FinanceDatabase(schema.newConnection(), isMainDatabase: false);
+    ExternalAccount account = await db.select(db.externalAccounts).getSingle();
+    expect((account.name, account.order, account.checkEveryDays), ("Northbank", 3, null));
+    expect(account.dateTimeModified, DateTime.fromMillisecondsSinceEpoch(100000));
+    await db.close();
+  });
+
   test('recreates indexes that an imported file lacks', () async {
     final schema = await verifier.schemaAt(schemaVersionGlobal);
     for (final row in schema.rawDatabase

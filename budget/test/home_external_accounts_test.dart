@@ -183,6 +183,8 @@ void main() {
 
   testWidgets('an account without a balance says so instead of showing 0', (tester) async {
     MatchingFixture f = await openReviewFixture(tester);
+    // Without checks, the line says something about the account.
+    await dbWork(tester, () => f.db.externalAccountsDao.setCheckDays(f.accountPk, 0));
     await pumpSection(tester);
     Finder card = cardOf(f.accountPk);
     expect(textIn(card, "No balance yet"), findsOneWidget);
@@ -196,6 +198,7 @@ void main() {
     DateTime end = daysAgo(40);
     ExternalAccount savings = await dbWork(tester, () async {
       ExternalAccount a = await linkSavings(f);
+      await f.db.externalAccountsDao.setCheckDays(a.externalAccountPk, 90);
       await bankListsSince(f.db, a.externalAccountPk, daysAgo(90));
       await f.db.into(f.db.externalBalances).insert(ExternalBalancesCompanion.insert(
             externalAccountFk: a.externalAccountPk,
@@ -244,11 +247,11 @@ void main() {
     expect(find.byKey(linkKey), findsNothing);
     expect(tester.getSize(section).height, 0);
     // The first link brings the row, and unlinking takes it away again.
-    ExternalAccount savings = await dbWork(tester, () => linkSavings(f));
+    ExternalAccount savings = await dbWorkBehind(tester, () => linkSavings(f));
     await settleIo(tester, until: appears(cardOf(savings.externalAccountPk)));
     expect(find.byKey(linkKey), findsOneWidget);
     expect(tester.getSize(section).height, greaterThan(0));
-    await dbWork(
+    await dbWorkBehind(
         tester, () => f.db.externalAccountsDao.unlinkAccount(savings.externalAccountPk));
     await settleIo(tester, until: disappears(find.byKey(linkKey)));
     expect(tester.getSize(section).height, 0);
@@ -271,17 +274,17 @@ void main() {
     MatchingFixture f = await openReviewFixture(tester);
     await pumpSection(tester);
     expect(find.byType(HomeExternalAccountCard), findsOneWidget);
-    ExternalAccount savings = await dbWork(tester, () => linkSavings(f));
+    ExternalAccount savings = await dbWorkBehind(tester, () => linkSavings(f));
     await settleIo(tester, until: appears(cardOf(savings.externalAccountPk)));
     expect(find.byType(HomeExternalAccountCard), findsNWidgets(2));
     // The link card stays last.
     expect(tester.getRect(find.byKey(linkKey)).left,
         greaterThanOrEqualTo(tester.getRect(cardOf(savings.externalAccountPk)).right));
-    await dbWork(tester,
+    await dbWorkBehind(tester,
         () => f.db.externalAccountsDao.updateAccount(savings.copyWith(name: "Meridian Joint")));
     await settleIo(tester, until: appears(find.text("Meridian Joint")));
     expect(find.text("Meridian Savings"), findsNothing);
-    await dbWork(tester, () => f.db.externalAccountsDao.unlinkAccount(f.accountPk));
+    await dbWorkBehind(tester, () => f.db.externalAccountsDao.unlinkAccount(f.accountPk));
     await settleIo(tester, until: disappears(cardOf(f.accountPk)));
     expect(find.byType(HomeExternalAccountCard), findsOneWidget);
   });
@@ -385,7 +388,7 @@ void main() {
         same(dataOf(tester, HomePageReviewQueue)!.queues));
 
     // A change reaches both.
-    await dbWork(tester, () async {
+    await dbWorkBehind(tester, () async {
       await f.notify([MatchingFixture.row(daysAgo(1), -12, "CORNER KIOSK")]);
       await f.run();
     });
@@ -396,7 +399,7 @@ void main() {
 
     // The review queue goes on by itself after the cards are switched off.
     update(() => showCards = false);
-    await dbWork(tester, () async {
+    await dbWorkBehind(tester, () async {
       await f.notify([MatchingFixture.row(daysAgo(1), -13, "CORNER BAKERY")]);
       await f.run();
     });
@@ -528,7 +531,7 @@ void main() {
       expect(chain.top, greaterThan(dot.bottom));
       expect(tester.getRect(textIn(card, "transaction")).right, lessThanOrEqualTo(chain.left));
 
-      await dbWork(tester, () => f.db.externalAccountsDao.unlinkAccount(f.accountPk));
+      await dbWorkBehind(tester, () => f.db.externalAccountsDao.unlinkAccount(f.accountPk));
       await settleIo(tester, until: disappears(find.byIcon(Icons.link_rounded)));
       expect(card, findsOneWidget);
     });
@@ -572,7 +575,7 @@ void main() {
       RenderRepaintBoundary boundary =
           picture.currentContext!.findRenderObject()! as RenderRepaintBoundary;
       Offset origin = boundary.localToGlobal(Offset.zero);
-      (ByteData, int) pixels = await dbWork(tester, () async {
+      (ByteData, int) pixels = await dbWorkBehind(tester, () async {
         ui.Image image = await boundary.toImage(pixelRatio: scale);
         return ((await image.toByteData())!, image.width);
       });

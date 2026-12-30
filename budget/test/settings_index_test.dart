@@ -6,6 +6,7 @@ import 'package:budget/pages/external/externalAccountPage.dart';
 import 'package:budget/pages/settingsSearch/settingsEntries.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/defaultPreferences.dart';
+import 'package:budget/struct/external/balanceDue.dart' show watchBalanceDues;
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
@@ -35,6 +36,8 @@ import 'helpers/widget_harness.dart';
 const Map<String, Set<String>> rowsThatAreNoSettings = {
   // The bank's transactions.
   "external-account": {"external-account-transactions"},
+  // The accounts with their own check reminder.
+  "notifications": {"Meridian Card"},
   // Asks for access to Drive again.
   "backups": {"cloud-backups-need-access"},
 };
@@ -45,6 +48,7 @@ const Set<String> rowsWithoutPopup = {
   "font-scale",
   "widget-background-opacity",
   "alert-time",
+  "balance-checks-time",
   "username",
   // An explanation.
   "how-refunds-count",
@@ -412,7 +416,12 @@ void main() {
         FinanceDatabase db = await openTestDatabase(tester);
         ExternalAccount account = await dbRun(
           tester,
-          () async => (await seedCardAccount(db)).$1,
+          () async {
+            ExternalAccount account = (await seedCardAccount(db)).$1;
+            // Home has them before a search can start.
+            await watchBalanceDues(db).first;
+            return account;
+          },
         );
         Set<String> withSource = await dbRun(
           tester,

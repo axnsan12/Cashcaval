@@ -7,6 +7,7 @@ import 'package:budget/struct/backgroundJobs.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/datedRates.dart';
 import 'package:budget/struct/exchangeRateHistory.dart' show loadDatedRates;
+import 'package:budget/struct/external/balanceReminders.dart' show updateBalanceRemindersInBackground;
 import 'package:budget/struct/external/enableBanking/ebApp.dart';
 import 'package:budget/struct/external/enableBanking/ebFetch.dart';
 import 'package:budget/struct/external/enableBanking/ebReminders.dart';
@@ -136,6 +137,12 @@ Future<void> fetchBanksInBackground() async {
       shouldStop: backgroundUiActive,
     );
     await noteUnsentChanges(database);
+    try {
+      // The bank's balances start the time to the next checks over. The app does it itself when it starts.
+      if (!await backgroundUiActive()) await updateBalanceRemindersInBackground();
+    } catch (e) {
+      print("Error updating the notifications about balance checks: " + e.toString());
+    }
   } finally {
     await database.close();
   }

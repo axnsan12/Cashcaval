@@ -21,6 +21,7 @@ import 'package:budget/pages/external/slateReview.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
 import 'package:budget/struct/ai/aiSettings.dart' show AiFeature;
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/balanceDue.dart';
 import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/reconcile.dart';
@@ -29,6 +30,7 @@ import 'package:budget/struct/external/reviewQueue.dart' show ReviewSegment;
 import 'package:budget/struct/external/slateActions.dart' show correctToSlate;
 import 'package:budget/widgets/aiFeatureGate.dart';
 import 'package:budget/widgets/accountText.dart';
+import 'package:budget/widgets/balanceDueMark.dart';
 import 'package:budget/widgets/balanceNumbersCard.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
@@ -522,8 +524,18 @@ class BalanceLinesOff extends StatelessWidget {
   return (text, _resultColor(context, check.kind));
 }
 
-// The balance's one-line state on the account's cards: matches, differs, or timing. While the
-// account can't be checked, `fallback` shows instead.
+// Returns what a due check says on the account's cards. A balance that differs or that doesn't match its transactions is more
+// urgent, and an account without a balance says so instead. Null then, and while the check isn't due.
+String? dueTextOf(BalanceCheck? check, BalanceDue? due) {
+  if (check == null || due == null || !due.isDue(DateTime.now())) return null;
+  if (check.kind == BalanceCheckKind.difference ||
+      check.kind == BalanceCheckKind.cantCheck ||
+      !check.transactionsMatch) return null;
+  return balanceLastCheckedText(due);
+}
+
+// The balance's one-line state on the account's cards: matches, differs, timing, or its last check once a new one is
+// due. While the account can't be checked, `fallback` shows instead.
 class BalanceCheckLine extends StatelessWidget {
   const BalanceCheckLine({
     required this.account,
@@ -543,12 +555,23 @@ class BalanceCheckLine extends StatelessWidget {
       builder: (context, data) {
         (String, Color)? line =
             data == null ? null : balanceCheckLineOf(context, account, data.check);
-        return TextFont(
-          key: const ValueKey("balance-check-line"),
-          text: line?.$1 ?? fallback,
-          fontSize: fontSize,
-          maxLines: 3,
-          textColor: line?.$2 ?? externalSecondaryText(context),
+        return BalanceDuesWatch(
+          builder: (context, dues) {
+            if (dueTextOf(data?.check, dues?[account.externalAccountPk]) case String due) {
+              return BalanceDueLabel(
+                key: const ValueKey("balance-check-line"),
+                text: due,
+                fontSize: fontSize,
+              );
+            }
+            return TextFont(
+              key: const ValueKey("balance-check-line"),
+              text: line?.$1 ?? fallback,
+              fontSize: fontSize,
+              maxLines: 3,
+              textColor: line?.$2 ?? externalSecondaryText(context),
+            );
+          },
         );
       },
     );
@@ -587,11 +610,11 @@ class BalanceWarningIcon extends StatelessWidget {
   }
 }
 
-// A warning mark for a Cashcaval account whose external account's balance differs from Cashcaval's,
-// for the account cards and rows of the home page. Shows nothing for an account without an external
-// account, or whose balance matches or differs only by timing.
-class BalanceMismatchMark extends StatefulWidget {
-  const BalanceMismatchMark({
+// The mark of a Cashcaval account on its card and row on the home page: a triangle while the balance of its external account
+// differs, and otherwise a clock while the check of that balance is due. Shows nothing for an account without an external
+// account.
+class BalanceMark extends StatefulWidget {
+  const BalanceMark({
     required this.walletPk,
     this.fontSize = 17,
     this.builder,
@@ -606,14 +629,14 @@ class BalanceMismatchMark extends StatefulWidget {
   final Widget Function(BuildContext context, Widget? mark)? builder;
 
   @override
-  State<BalanceMismatchMark> createState() => _BalanceMismatchMarkState();
+  State<BalanceMark> createState() => _BalanceMarkState();
 }
 
-class _BalanceMismatchMarkState extends State<BalanceMismatchMark> {
+class _BalanceMarkState extends State<BalanceMark> {
   late Stream<ExternalAccount?> account = watchLinkedAccount(widget.walletPk);
 
   @override
-  void didUpdateWidget(BalanceMismatchMark oldWidget) {
+  void didUpdateWidget(BalanceMark oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.walletPk != widget.walletPk) account = watchLinkedAccount(widget.walletPk);
   }
@@ -629,17 +652,30 @@ class _BalanceMismatchMarkState extends State<BalanceMismatchMark> {
           accountPk: linked?.externalAccountPk,
           builder: (context, data) {
             BalanceCheck? check = data?.check;
-            Widget? mark =
-                linked == null || check == null || check.kind != BalanceCheckKind.difference
-                    ? null
-                    : BalanceWarningIcon(
-                        key: ValueKey("balance-mismatch-mark-" + widget.walletPk),
-                        fontSize: widget.fontSize,
-                        message: "balance-line-differs".tr(
-                          args: [balanceDifferenceMoney(context, linked, check.differenceToExplain)],
-                        ),
-                      );
-            return widget.builder?.call(context, mark) ?? mark ?? SizedBox.shrink();
+            return BalanceDuesWatch(
+              builder: (context, dues) {
+                Widget? mark;
+                if (linked != null && check != null) {
+                  BalanceDue? due = dues?[linked.externalAccountPk];
+                  if (check.kind == BalanceCheckKind.difference) {
+                    mark = BalanceWarningIcon(
+                      key: ValueKey("balance-mismatch-mark-" + widget.walletPk),
+                      fontSize: widget.fontSize,
+                      message: "balance-line-differs".tr(
+                        args: [balanceDifferenceMoney(context, linked, check.differenceToExplain)],
+                      ),
+                    );
+                  } else if (due != null && due.isDue(DateTime.now())) {
+                    mark = BalanceDueIcon(
+                      key: ValueKey("balance-due-mark-" + widget.walletPk),
+                      fontSize: widget.fontSize,
+                      message: balanceLastCheckedText(due),
+                    );
+                  }
+                }
+                return widget.builder?.call(context, mark) ?? mark ?? SizedBox.shrink();
+              },
+            );
           },
         );
       },

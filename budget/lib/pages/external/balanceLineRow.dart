@@ -299,6 +299,24 @@ class BalanceLineRow extends StatelessWidget {
   }
 }
 
+// Opens Cashcaval's add page with `missing`, which Cashcaval lacks of what the bank's balances say.
+Future<void> openMissingTransaction(BuildContext context, ExternalAccount account, TypedTransaction missing) async {
+  TransactionWallet? wallet =
+      Provider.of<AllWallets>(context, listen: false).indexedByPk[account.walletFk];
+  if (!await unlockAmount(context, missing.amount!, currency: account.currency)) return;
+  if (!context.mounted) return;
+  await pushRoute(
+    context,
+    AddTransactionPage(
+      routesToPopAfterDelete: RoutesToPopAfterDelete.None,
+      selectedAmount: missing.amount,
+      selectedWallet: wallet,
+      // Without a time to go by, in the middle of the day.
+      selectedDate: missing.timeKnown ? missing.date : missing.date.add(const Duration(hours: 12)),
+    ),
+  );
+}
+
 Future<void> openBalanceLineSheet(
   BuildContext context,
   BalanceCheckData data,
@@ -397,7 +415,7 @@ class BalanceLineSheet extends StatelessWidget {
               key: const ValueKey("balance-line-add"),
               title: "balance-line-add".tr(),
               icon: externalIcon(Icons.add_outlined, Icons.add_rounded),
-              onTap: () => leaveTo(context, () => _addMissing(page)),
+              onTap: () => leaveTo(context, () => openMissingTransaction(page, account, missingFrom(line))),
             ),
           // With a source that hasn't listed the payment yet, the user can say that the bank has it. Without any, a
           // transaction of the bank's would only be in the way.
@@ -466,25 +484,6 @@ class BalanceLineSheet extends StatelessWidget {
       titleWidget: AccountText(text: text, fontSize: 16, fontWeight: FontWeight.bold),
       icon: externalIcon(Icons.flag_outlined, Icons.flag_rounded),
       onTap: () => leaveTo(context, () => openCleanSlateSheet(page, account, from: line.row)),
-    );
-  }
-
-  // Opens the add page with what Cashcaval lacks, on a day before the balance.
-  Future<void> _addMissing(BuildContext context) async {
-    TypedTransaction missing = missingFrom(line);
-    TransactionWallet? wallet =
-        Provider.of<AllWallets>(context, listen: false).indexedByPk[account.walletFk];
-    if (!await unlockAmount(context, missing.amount!, currency: account.currency)) return;
-    if (!context.mounted) return;
-    await pushRoute(
-      context,
-      AddTransactionPage(
-        routesToPopAfterDelete: RoutesToPopAfterDelete.None,
-        selectedAmount: missing.amount,
-        selectedWallet: wallet,
-        // Without a time to go by, in the middle of the day.
-        selectedDate: missing.timeKnown ? missing.date : missing.date.add(const Duration(hours: 12)),
-      ),
     );
   }
 

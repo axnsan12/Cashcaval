@@ -7,6 +7,7 @@ import 'package:budget/struct/backgroundJobs.dart';
 import 'package:budget/struct/backupRetention.dart';
 import 'package:budget/struct/cloudBackups.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/balanceReminders.dart' show updateBalanceRemindersInBackground;
 import 'package:budget/struct/files/fileUploads.dart';
 import 'package:budget/struct/googleAuthClient.dart';
 import 'package:budget/struct/settings.dart';
@@ -279,9 +280,11 @@ Future<bool> syncInBackground() async {
       try {
         // The sync can have brought a deletion or another due day. The app does it itself when it starts.
         if (!uiStarted) await updateUpcomingNotificationsInBackground();
+        // It can have brought a balance too.
+        if (!uiStarted) await updateBalanceRemindersInBackground();
       } catch (e) {
         // The sync itself is done, so the job must not run again for it.
-        print("Error updating the notifications of upcoming transactions: " + errorForLog(e));
+        print("Error updating the scheduled notifications: " + errorForLog(e));
       }
     } finally {
       await database.close();

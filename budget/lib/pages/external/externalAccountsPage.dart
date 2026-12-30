@@ -5,11 +5,13 @@ import 'package:budget/functions.dart';
 import 'package:budget/modified/reorderable_list.dart';
 import 'package:budget/pages/editWalletsPage.dart';
 import 'package:budget/pages/external/addSourceSheet.dart';
+import 'package:budget/pages/external/balanceChecksPage.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalAccountPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/linkExternalAccountSheet.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart';
+import 'package:budget/pages/homePage/homeExternalData.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/widgets/balanceNumbersCard.dart' show LinkedAccountName;
 import 'package:budget/widgets/framework/pageFramework.dart';
@@ -17,6 +19,7 @@ import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openSnackbar.dart';
+import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/util/whenPageOpened.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -25,8 +28,8 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:provider/provider.dart';
 
 // Every external account with the Cashcaval account it mirrors, its sources and its status (EA-04),
-// then Add Shadow Account. A card on top counts the rows to review and opens the combined queue. The cards have the drag
-// handle of Edit Accounts. Their order is the custom one of the home page (docs/features/balance-checks.md, BC-13).
+// then Add Shadow Account. Two cards on top open Balance Checks and the combined queue, with what waits there. The other
+// cards have the drag handle of Edit Accounts. Their order is the custom one of the home page (docs/features/balance-checks.md, BC-13).
 class ExternalAccountsPage extends StatefulWidget {
   const ExternalAccountsPage({this.addAccount = false, super.key});
 
@@ -95,7 +98,7 @@ class _ExternalAccountsPageState extends State<ExternalAccountsPage> {
               ? null
               : list.isEmpty
                   ? const _NoExternalAccounts()
-                  : ExternalReviewAllCard(),
+                  : const _WaitingCards(),
         ),
         SliverReorderableList(
           itemCount: list.length,
@@ -212,6 +215,83 @@ Future<void> addSourceToPickedAccount(
       addSource: true,
     ),
   );
+}
+
+// How many balances are due to be checked, and how many rows of the bank's wait for review, beside each other.
+class _WaitingCards extends StatefulWidget {
+  const _WaitingCards();
+
+  @override
+  State<_WaitingCards> createState() => _WaitingCardsState();
+}
+
+class _WaitingCardsState extends State<_WaitingCards> with HomeExternalDataState {
+  Widget _card({
+    required String key,
+    required String title,
+    required String subtitle,
+    required Widget page,
+  }) =>
+      Tappable(
+        key: ValueKey(key),
+        color: externalCardFill(context),
+        borderRadius: 15,
+        onTap: () => pushRoute(context, page),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(15, 12, 8, 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    TextFont(text: title, fontSize: 16, fontWeight: FontWeight.bold, maxLines: 2),
+                    TextFont(
+                      text: subtitle,
+                      fontSize: 13,
+                      maxLines: 2,
+                      textColor: externalSecondaryText(context),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                externalIcon(Icons.chevron_right_outlined, Icons.chevron_right_rounded),
+                color: Theme.of(context).colorScheme.secondary,
+              ),
+            ],
+          ),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    HomeExternalData? data = externalData;
+    if (data == null) return SizedBox.shrink();
+    DateTime now = DateTime.now();
+    int due = data.dues.values.where((due) => due.isDue(now)).length;
+    int rows = data.queues.badgeCount;
+    return Padding(
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 4),
+      child: ExternalButtonRow(
+        children: [
+          _card(
+            key: "external-balance-checks",
+            title: due == 0 ? "balance-checks-none-due".tr() : externalCount("balance-checks-due", due),
+            subtitle: "balance-checks".tr(),
+            page: const BalanceChecksPage(),
+          ),
+          _card(
+            key: "external-review-all",
+            title: rows == 0 ? "external-review-none".tr() : rows.toString(),
+            subtitle: "external-review-waiting".tr(),
+            page: ReviewQueuePage(),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 // Says what an external account is, while there is none, and names the ways to fill one.

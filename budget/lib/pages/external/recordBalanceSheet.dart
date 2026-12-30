@@ -42,8 +42,9 @@ Future<bool> deleteBalancePopup(BuildContext context, ExternalBalance balance) a
 }
 
 // Opens Record Balance for a new reading, or for `reading`, a balance that the user entered, to change its
-// value or time or to delete it. With `day`, a new one starts at the end of that day.
-Future<void> openRecordBalanceSheet(
+// value or time or to delete it. With `day`, a new one starts at the end of that day. Returns the key of the balance that
+// the user saved, also when it became a clean slate.
+Future<String?> openRecordBalanceSheet(
   BuildContext context,
   ExternalAccount account, {
   ExternalBalance? reading,
@@ -52,9 +53,9 @@ Future<void> openRecordBalanceSheet(
   ExternalAccount current =
       await database.externalAccountsDao.getAccount(account.externalAccountPk) ?? account;
   BalanceCheckData data = await loadBalanceCheck(database, current);
-  if (!context.mounted) return;
-  if (reading != null && !await unlockAmount(context, reading.amount, currency: current.currency)) return;
-  if (!context.mounted) return;
+  if (!context.mounted) return null;
+  if (reading != null && !await unlockAmount(context, reading.amount, currency: current.currency)) return null;
+  if (!context.mounted) return null;
   dynamic result = await openBottomSheet(
     context,
     fullSnap: true,
@@ -62,14 +63,15 @@ Future<void> openRecordBalanceSheet(
     RecordBalanceSheet(data: data, reading: reading, day: day),
   );
   // The user went on to a clean slate.
-  if (result is BalanceRowInput) await saveCleanSlate(current, result);
+  if (result is BalanceRowInput) return saveCleanSlate(current, result);
+  return result is String ? result : null;
 }
 
 // The Record Balance sheet (docs/features/balance-checks.md, BC-04). The user types the value the bank's app shows; before
 // saving, the sheet shows the balance it stands for, Cashcaval's balance at that time and the difference, with the most
-// likely cause. A row under the difference turns the sheet into Clean Slate with the same amount, day and time, and it then
-// pops the clean slate to save. A value further from Cashcaval than the offset, or with the wrong sign for the setting,
-// asks whether the app showed available credit.
+// likely cause. The sheet pops the key of the balance that it saved. A row under the difference turns it into Clean Slate
+// with the same amount, day and time, and it then pops the clean slate to save. A value further from Cashcaval than the
+// offset, or with the wrong sign for the setting, asks whether the app showed available credit.
 class RecordBalanceSheet extends StatefulWidget {
   const RecordBalanceSheet({required this.data, this.reading, this.day, super.key});
 
@@ -202,14 +204,14 @@ class _RecordBalanceSheetState extends State<RecordBalanceSheet> with BalanceFor
     if (value == null || saving) return;
     if (!await checkForm(value) || !mounted) return;
     setState(() => saving = true);
-    await database.externalAccountsDao.saveReading(
+    String key = await database.externalAccountsDao.saveReading(
       balancePk: widget.reading?.externalBalancePk,
       accountPk: account.externalAccountPk,
       amount: typedAmount(value),
       referenceDate: time,
       type: type,
     );
-    if (mounted) popRoute(context);
+    if (mounted) popRoute(context, key);
   }
 
   Future<void> delete() async {

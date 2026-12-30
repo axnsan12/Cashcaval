@@ -130,6 +130,8 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "enableGreetingMessage": false,
     // Cashew 6.x name, so the setting carries over from imported backups.
     "showOverdueTransactionsWarning": true,
+    // The banner that counts the shadow accounts whose balance is due to be checked.
+    "showBalanceChecksBanner": true,
     "homePageOrder": [
       "wallets",
       "externalAccounts",
@@ -267,6 +269,10 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "notificationHour": 20,
     "notificationMinute": 0,
     "notificationsUpcomingTransactions": true,
+    // The reminders of the balance checks, and their time of day.
+    "notificationsBalanceChecks": true,
+    "balanceChecksNotificationHour": 10,
+    "balanceChecksNotificationMinute": 0,
     "notificationsReminderType": ReminderNotificationType.IfAppNotOpened.index,
     "appOpenedHour": DateTime.now().hour,
     "appOpenedMinute": DateTime.now().minute,

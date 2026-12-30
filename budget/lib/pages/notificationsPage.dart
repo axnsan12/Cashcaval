@@ -1,3 +1,4 @@
+import 'package:budget/pages/external/checkReminders.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/notificationsSettings.dart';
@@ -65,7 +66,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
             child: Column(
               children: [
                 DailyNotificationsSettings(),
-                UpcomingTransactionsNotificationsSettings()
+                UpcomingTransactionsNotificationsSettings(),
+                const BalanceChecksNotificationsSettings(),
               ],
             ),
           )

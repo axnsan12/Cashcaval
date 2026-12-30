@@ -144,7 +144,7 @@ void main() {
         await openReviewFixture(tester);
         await pumpAndRun(tester, openShadowAccountsHomeSettings,
             textScale: scale, size: const Size(360, 760));
-        expect(find.text("Differences, reviews"), findsOneWidget);
+        expect(find.text("Differences, reviews, due checks"), findsOneWidget);
         expect(
           tester.widget<RadioItems<Object?>>(find.byWidgetPredicate((w) => w is RadioItems)).initial.toString(),
           contains("issues"),
@@ -327,7 +327,7 @@ void main() {
       await pumpSection(tester);
       expect(find.byKey(const ValueKey("home-review-queue-clear")), findsNothing);
       expect(tester.getSize(find.byType(HomePageReviewQueue, skipOffstage: false)).height, 0);
-      await dbWork(tester, () => suggestions(f, 1));
+      await dbWorkBehind(tester, () => suggestions(f, 1));
       await settleIo(tester, until: appears(find.byKey(const ValueKey("home-review-queue"))));
       expect(find.text("1 to review"), findsOneWidget);
       await dismissSnackbars(tester);

@@ -22,6 +22,11 @@ Color buttonColor(BuildContext context, {Color? color, bool disabled = false}) {
       : Theme.of(context).colorScheme.secondaryContainer;
 }
 
+// Returns the color of the label of a Button without a color of its own.
+Color buttonTextColor(BuildContext context) => appStateSettings["materialYou"]
+    ? dynamicPastel(context, Theme.of(context).colorScheme.onPrimary, amount: 0.2)
+    : Theme.of(context).colorScheme.onSecondaryContainer;
+
 class Button extends StatefulWidget {
   Button({
     Key? key,
@@ -107,11 +112,7 @@ class _ButtonState extends State<Button> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    Color textColor = widget.textColor ??
-        (appStateSettings["materialYou"]
-            ? dynamicPastel(context, Theme.of(context).colorScheme.onPrimary,
-                amount: 0.2)
-            : Theme.of(context).colorScheme.onSecondaryContainer);
+    Color textColor = widget.textColor ?? buttonTextColor(context);
     Widget text = TextFont(
       text: widget.label,
       fontSize: widget.fontSize,

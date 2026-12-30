@@ -11,7 +11,7 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/styleSettings.dart';
 import 'package:budget/widgets/accountCard.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
-import 'package:budget/widgets/balanceCheckCard.dart' show BalanceMismatchMark, BalanceWarningIcon;
+import 'package:budget/widgets/balanceCheckCard.dart' show BalanceMark, BalanceWarningIcon;
 import 'package:budget/widgets/fadeIn.dart';
 import 'package:budget/widgets/nameAmountRow.dart';
 import 'package:budget/widgets/navigationFramework.dart';
@@ -77,7 +77,7 @@ class WalletEntry extends StatelessWidget {
           defaultColor: Theme.of(context).colorScheme.primary),
       bottomIcon: linked ? externalLinkIcon() : null,
       selected: selected,
-      amount: BalanceMismatchMark(
+      amount: BalanceMark(
         walletPk: walletWithDetails.wallet.walletPk,
         builder: (context, mark) => Row(
           mainAxisSize: MainAxisSize.min,
@@ -285,7 +285,7 @@ class WalletEntryRow extends StatelessWidget {
                 horizontal: 18, vertical: 8),
             child: isSummaryRow
                 ? buildNameAndAmount(context, null)
-                : BalanceMismatchMark(
+                : BalanceMark(
                     walletPk: walletWithDetails.wallet.walletPk,
                     fontSize: 18,
                     builder: buildNameAndAmount,

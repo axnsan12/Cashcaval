@@ -14,7 +14,7 @@ import 'package:budget/pages/homePage/homeTransactions.dart';
 import 'package:budget/pages/homePage/homePageBackupBanner.dart';
 import 'package:budget/pages/homePage/homePageLabelsFromNotesCard.dart';
 import 'package:budget/pages/homePage/homePageRatesByDateCard.dart';
-import 'package:budget/pages/homePage/homePageOverdueBanner.dart';
+import 'package:budget/pages/homePage/homePageBanners.dart';
 import 'package:budget/struct/backupRetention.dart';
 import 'package:budget/pages/homePage/homePagePinnedTransactions.dart';
 import 'package:budget/pages/homePage/homePageReviewQueue.dart';
@@ -256,12 +256,9 @@ class HomePageState extends State<HomePage> with TickerProviderStateMixin {
                   controller: _scrollController,
                   children: [
                     HomePageBackupBanner(),
-                    RememberedSpace.untilFilled(
-                      id: "home-overdue-banner",
-                      margin: null,
-                      child: HomePageOverdueBanner(
-                          includeTopInset: currentBackupWarning() ==
-                              BackupWarning.none),
+                    HomePageBanners(
+                      includeTopInset:
+                          currentBackupWarning() == BackupWarning.none,
                     ),
                     PreviewDemoWarning(),
                     if (useSmallBanner) SizedBox(height: 13),

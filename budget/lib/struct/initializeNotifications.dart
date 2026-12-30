@@ -5,9 +5,11 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/openTransaction.dart' show openStoredTransaction;
 import 'package:budget/pages/external/addFromExternal.dart';
+import 'package:budget/pages/external/balanceChecksPage.dart';
 import 'package:budget/pages/external/bankSourcePage.dart';
 import 'package:budget/pages/upcomingOverdueTransactionsPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/balanceReminders.dart' show balanceReminderPayload;
 import 'package:budget/struct/external/enableBanking/ebReminders.dart';
 import 'package:budget/struct/external/notificationRuntime.dart';
 import 'package:budget/struct/notificationsGlobal.dart';
@@ -91,6 +93,10 @@ Future<bool> runNotificationPayLoads(context) async {
       context,
       UpcomingOverdueTransactions(overdueTransactions: null),
     );
+    return true;
+  } else if (notificationPayload == balanceReminderPayload) {
+    notificationPayload = "";
+    pushRoute(context, const BalanceChecksPage());
     return true;
   } else if (await runExternalNotificationPayload(
     notificationPayload!,

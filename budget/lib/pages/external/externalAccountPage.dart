@@ -7,6 +7,7 @@ import 'package:budget/pages/external/addSourceSheet.dart';
 import 'package:budget/pages/external/balanceHistoryPage.dart';
 import 'package:budget/pages/external/bankSourcePage.dart';
 import 'package:budget/pages/external/cleanSlateSheet.dart';
+import 'package:budget/pages/external/checkReminders.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
@@ -568,6 +569,7 @@ class _AccountSettings extends StatelessWidget {
           onTap: () => editInstitution(context),
         ),
         CleanSlateSetting(account: account),
+        CheckReminderSetting(account: account),
         if (!byHand) PostingDelaySetting(account: account),
         BalanceSettingsRows(account: account, history: !byHand),
         if (byHand)

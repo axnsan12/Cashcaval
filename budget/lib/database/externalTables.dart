@@ -65,6 +65,9 @@ class ExternalAccounts extends Table {
       boolean().withDefault(const Constant(true))();
   // The user's posting delay in days. Null: learned from the account's rows.
   IntColumn get postingDelayDays => integer().nullable()();
+  // Every how many days a balance is due to be checked, and 0 for never. Null counts as defaultCheckDays: the user hasn't
+  // picked another value, or a version without the column wrote the row.
+  IntColumn get checkEveryDays => integer().nullable()();
   IntColumn get order => integer()();
   DateTimeColumn get dateCreated =>
       dateTime().clientDefault(() => DateTime.now())();

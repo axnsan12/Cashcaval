@@ -58,7 +58,7 @@ import 'package:flutter/material.dart' show RangeValues;
 import 'package:easy_localization/easy_localization.dart';
 part 'tables.g.dart';
 
-int schemaVersionGlobal = 1018;
+int schemaVersionGlobal = 1019;
 
 // Whether budgets and the Summary count a refund, cashback or reimbursement with the transaction it
 // is linked to: on that transaction's date and side ("Count with the Purchase").
@@ -1877,6 +1877,10 @@ class FinanceDatabase extends _$FinanceDatabase {
             from1017To1018: (m, schema) async {
               await _addColumnOnce(m, schema.compositeTransactions,
                   schema.compositeTransactions.dismissedHashtags);
+            },
+            // How often the balance of a shadow account is due to be checked. Accounts without a value have the default.
+            from1018To1019: (m, schema) async {
+              await _addColumnOnce(m, schema.externalAccounts, schema.externalAccounts.checkEveryDays);
             },
           ),
         );

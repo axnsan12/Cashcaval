@@ -1,4 +1,5 @@
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/external/balanceDue.dart';
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/struct/settings.dart';
@@ -17,27 +18,32 @@ enum ExternalAccountIssue {
   balanceDiffers,
   linesDiffer,
   toReview,
+  checkDue,
   noBalance,
   none,
 }
 
-ExternalAccountIssue externalAccountIssueOf(ReviewAccountQueue q) {
+// `due` says when the account's balance is due to be checked.
+ExternalAccountIssue externalAccountIssueOf(ReviewAccountQueue q, BalanceDue? due) {
   BalanceCheck check = q.queue.balances.check;
   if (check.kind == BalanceCheckKind.difference) return ExternalAccountIssue.balanceDiffers;
   if (!check.transactionsMatch) return ExternalAccountIssue.linesDiffer;
   if (q.queue.badgeCount > 0) return ExternalAccountIssue.toReview;
   if (check.kind == BalanceCheckKind.cantCheck) return ExternalAccountIssue.noBalance;
+  if (due?.isDue(DateTime.now()) ?? false) return ExternalAccountIssue.checkDue;
   return ExternalAccountIssue.none;
 }
 
-// Returns the accounts in `order`. They come in the custom order, which decides between equal ones.
+// Returns the accounts in `order`. They come in the custom order, which decides between equal ones. `dues` has the due days
+// of their checks, by account.
 List<ReviewAccountQueue> orderedExternalAccounts(
   List<ReviewAccountQueue> custom,
   ExternalAccountsOrder order,
   Map<String, TransactionWallet> wallets,
+  Map<String, BalanceDue> dues,
 ) {
   int rankOf(ReviewAccountQueue q) => switch (order) {
-        ExternalAccountsOrder.issues => externalAccountIssueOf(q).index,
+        ExternalAccountsOrder.issues => externalAccountIssueOf(q, dues[q.account.externalAccountPk]).index,
         // An account without its Cashcaval account comes last.
         ExternalAccountsOrder.accounts => wallets[q.account.walletFk]?.order ?? wallets.length,
         ExternalAccountsOrder.custom => 0,

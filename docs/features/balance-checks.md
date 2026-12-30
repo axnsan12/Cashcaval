@@ -1,7 +1,7 @@
 # Balance checks
 
 How a shadow account works while it has balances and few or no bank transactions, and how Cashcaval reminds the user to
-check them. Status: the parts BC1, BC2, BC3 and BC5 are built (§10). The other parts are in §8.
+check them. Status: built, in the parts of §8. §10 has the code and the tests.
 
 It builds on [external-accounts.md](external-accounts.md), cited as "external plan §n". Its screens are cited as EA-nn, and
 those of this document as BC-nn. Mockups: [mockups/balance-checks.html](mockups/balance-checks.html). All sample data is
@@ -159,7 +159,8 @@ The introduction to clean slates (EA-62) still opens before the first one.
 ### BC-07 and BC-08: Balance Checks
 
 One page for all shadow accounts, the one that has been due the longest first, and under Later the others by their next
-check. Each one shows the amount that the bank's app should show now, which is Expected balance with the offset added.
+check. Each one shows the amount that the bank's app should show now, which is Expected balance with the offset added, and
+the day of the balance that it comes from. A yellow clock marks the ones that are due.
 
 - **Up to Date** records that amount as a balance of now.
 - **Other Amount** opens Record Balance over the page.
@@ -167,6 +168,11 @@ check. Each one shows the amount that the bank's app should show now, which is E
   differs, it offers Correct It and Add Transaction.
 - **An account that differed before** keeps saying so. Up to Date confirms the bank's amount, not Cashcaval's.
 - **An account without a balance** proposes what Cashcaval has.
+- **Undo** takes one step back: first the correction, if the balance was recorded before it, and then the balance.
+- **Add Transaction** starts with the whole difference, on a day before the newest balance that shows a part of it.
+- **Under Later**, the tick is Up to Date, and a tap on the card is Other Amount. Accounts whose checks are off come last,
+  because they belong to a round over all accounts too. Accounts whose Cashcaval account is archived aren't on the page.
+- **A balance of an earlier day** that is too old to move the check leaves the account due.
 - **Checked together, due together.** Recording a balance starts the time over (§5.4). Accounts with the same frequency that
   are checked on one day are due on the same day from then on, as one round with one notification. An account that should come
   at another time gets another frequency.
@@ -176,21 +182,31 @@ It opens from the banner on Home, the notification, the Shadow Accounts page and
 ### BC-09: Home
 
 - **A second banner**, "4 balances to check", under the one for overdue transactions. It has a switch of its own in Edit
-  Home › Homepage Banner, on by default.
+  Home › Homepage Banner, on by default. Both come at once when Home opens, so nothing below them moves twice.
 - **A yellow clock** beside the amount of an account whose check is due: on the card or the row of the Cashcaval account, and
   on the card of the shadow account, which also says "Check due". The warning sign for a balance that differs takes its place
-  when both apply.
+  when both apply. Where an account's state is one line, such as on the Shadow Accounts page, it reads "Last checked
+  Nov 15", and "No balance yet" while there is none. The app never says since when a check is due: the day of the last
+  balance says more.
 - **The Review Queue card**, while nothing waits for review, says "2 balances differ" when some do. "Balances match" is for
   when none does.
 
 ### BC-10 and BC-11: Reminders
 
-Notifications gets a third block, Balance Checks: a switch, the time of day, and a row per shadow account with its own
-switch and how often. A tap on the row opens BC-11, which the account's settings open too. The choices are Off, every day,
+Notifications gets a third block, Balance Checks, once there is a shadow account: a switch, the time of day (Check Time,
+because the first block has an Alert Time), and a row per shadow account with its own switch and how often. A tap on the row opens BC-11, which the account's settings open too. The choices are Off, every day,
 every week, every two weeks, every month and every three months.
 
 - One notification covers all checks that become due on a day: "2 balances to check", with the names of the accounts. It comes
   once. The banner and the clock stay until the balance is recorded.
+- A check that was due before a notification could come, such as right after the update or after a restore, is told of at the
+  next alert time, together with those of that day. A notification that shows goes when all of its accounts are checked.
+- Each device remembers what it told of. They are scheduled again after a change of a balance, an account or a setting, after
+  a sync, after the bank connection's updates in the background and at the start of the app, with calls to the phone only
+  for what differs.
+- A choice in BC-11 counts at once. Under the choices stands "Next check Jan 10", or "Last checked Dec 3" once it is due.
+  The rows on Notifications say "Every 2 weeks · next Jan 10" or "· last Dec 3". The switch of a row turns the checks off,
+  and on again as they were.
 - The main switch is about notifications only. An account that is set to Off is never due, so it has no clock and doesn't
   count in the banner.
 - In the web app, Notifications stays greyed ("Android app only"). The banner, the clocks, the page and the setting of each
@@ -231,21 +247,24 @@ One new column, in the next schema version (1019):
 
 ```dart
 // ExternalAccounts
-// Every how many days a balance is due to be checked. 0 turns the checks off.
-IntColumn get checkEveryDays => integer().withDefault(const Constant(14))();
+// Every how many days a balance is due to be checked, and 0 for never. Null counts as the default, 14.
+IntColumn get checkEveryDays => integer().nullable()();
 ```
 
-- **Migration:** the column is added with its default, so the accounts that exist are checked every two weeks too.
+- **Null** says that the user hasn't picked a frequency, or that a version without the column wrote the row. With the default
+  stored in every row, nothing would tell a user who chose two weeks from an older version that never knew of a choice.
+- **Migration:** the column is added empty, so the accounts that exist are checked every two weeks too.
 - **Sync:** the row syncs as a whole. A device on an older version sends the row without the column. The app then keeps the
-  value it has, and doesn't take the default.
+  value it has, and doesn't take the default (`_checkDaysChoice` in `struct/syncRegistry.dart`).
 - **Backups and Export to Cashew:** Cashcaval's own backup carries the column. Export to Cashew leaves external accounts out.
 - **Months** are stored as 30 and 90 days, so a check never moves because a month is short.
 
 `external_accounts.order` exists and holds the custom order. New settings: `externalAccountsOrder` (`issues`, `accounts` or
 `custom`), `homeReviewQueueCards` (0, 1 or 3), `homeReviewQueueHideEmpty`, `showBalanceChecksBanner`,
-`notificationsBalanceChecks`, and the hour and minute of the notification.
+`notificationsBalanceChecks`, `balanceChecksNotificationHour` and `balanceChecksNotificationMinute` (10:00).
 
-Nothing else is stored. Which source covers which days, the lines and the due dates are worked out on each read, so older
+A device keeps the record of its scheduled notifications and of the checks that they tell of in its preferences
+(`balanceRemindersPlan` and `balanceRemindersTold`). Nothing else is stored. Which source covers which days, the lines and the due dates are worked out on each read, so older
 data gets the new checks without a step of its own.
 
 ---
@@ -327,7 +346,11 @@ from the balance and never from the day that the check was due, so a check that 
 
 - Every balance of the bank's counts, whoever reported it: a reading, a clean slate, a statement, a scan, the bank
   connection. A clean slate that is as in Cashcaval doesn't, because the bank never gave that balance.
-- An account without a balance is due from the day it was added.
+- The day of the bank connection's balance is that of its last successful update (`external_source_states.last_success`),
+  once it has reported a balance. Some banks date a balance by the last movement, so an account without one would become due
+  although it updates every day. When the updates stop or fail, the check is due that long after the last good one.
+- An account without a balance is due from the day it was added. In the order of BC-12 and in its one line it still counts as
+  "No balance yet".
 - An account whose Cashcaval account is archived is never due.
 
 ### 5.5 Worked examples
@@ -443,4 +466,8 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | BC1 Balances checked by Cashcaval's transactions | `struct/external/completeDays.dart` (§5.1), `struct/external/cashcavalLines.dart` (§5.2 and §5.3), `struct/external/reconcile.dart` (`lines`, `bankLines`, `entriesBetween`), `struct/external/balanceLines.dart`; `pages/external/balanceLineRow.dart`, `pages/external/balanceHistoryPage.dart`, `widgets/balanceNumbersCard.dart` | `test/cashcaval_lines_test.dart`, `test/balance_by_cashcaval_test.dart`, `test/balance_mixed_sources_test.dart` (a year of transactions, statements of six months, a scan, notifications, and the next statement) |
 | BC2 One form for Record Balance and Clean Slate | `pages/external/balanceForm.dart` (the form), `pages/external/recordBalanceSheet.dart`, `pages/external/cleanSlateSheet.dart` | `test/balance_form_test.dart`, `test/record_balance_test.dart`, `test/clean_slate_sheet_test.dart` |
 | BC3 The page without bank transactions, and working back | `pages/external/externalAccountPage.dart` (the sections and `LastBalances`), `widgets/balanceCheckCard.dart` (`byHand`), `pages/external/slateReview.dart` (`StretchBalances`), `pages/external/reviewQueuePage.dart`, `pages/external/linkExternalAccountSheet.dart`, `pages/settingsSearch/settingsEntries.dart` | `test/account_by_hand_test.dart` |
+| BC4 Reminders: due dates | `database/externalAccountsDao.dart` (`watchLastBalances`, `setCheckDays`), `struct/external/balanceDue.dart` (§5.4), `struct/syncRegistry.dart` | `test/balance_due_test.dart`, `test/migration_test.dart` |
+| BC4 Reminders: the Balance Checks page | `pages/external/balanceChecksPage.dart` | `test/balance_checks_page_test.dart` |
+| BC4 Reminders: the banner, the clocks and the settings | `pages/homePage/homePageBanners.dart`, `widgets/balanceDueMark.dart`, `widgets/balanceCheckCard.dart` (`BalanceMark`, `BalanceCheckLine`), `pages/external/checkReminders.dart`, `pages/external/externalAccountsPage.dart` | `test/check_reminders_test.dart` |
+| BC4 Reminders: notifications | `struct/external/balanceReminders.dart`, `struct/notificationPlans.dart` | `test/balance_due_test.dart`, `test/balance_reminders_app_test.dart` |
 | BC5 Order on Home and the Review Queue section | `struct/external/accountOrder.dart`, `database/externalAccountsDao.dart` (`reorderAccounts`); `pages/homePage/homeExternalSettings.dart` (both sheets), `pages/homePage/homePageExternalAccounts.dart`, `pages/homePage/homePageReviewQueue.dart`, `pages/external/externalAccountsPage.dart` | `test/shadow_accounts_order_test.dart`, `test/home_review_queue_test.dart`, `test/home_external_accounts_test.dart` |
