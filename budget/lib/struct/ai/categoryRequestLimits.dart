@@ -60,13 +60,7 @@ class CategoryRequestLimits {
     await sharedPreferences.setString(categoryPausePreference, jsonEncode(all));
   }
 
-  // Returns the start of the provider's next day. Google counts from midnight in California, where this takes winter
-  // time all year, and OpenRouter from midnight in UTC.
-  DateTime _nextDay(AiProvider provider) {
-    Duration behind = Duration(hours: provider == AiProvider.gemini ? 8 : 0);
-    DateTime there = _now().toUtc().subtract(behind);
-    return DateTime.utc(there.year, there.month, there.day + 1).add(behind);
-  }
+  DateTime _nextDay(AiProvider provider) => nextAiDay(provider, _now());
 
   String _day(AiProvider provider) => _nextDay(provider).toIso8601String();
 

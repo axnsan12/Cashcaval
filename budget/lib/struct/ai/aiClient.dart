@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:budget/functions.dart' show getWordedTime;
 import 'package:budget/struct/ai/aiProvider.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/ai/aiTestedModels.dart';
@@ -94,6 +95,14 @@ Duration? aiRetryAfter(http.Response response) {
   return seconds == null || seconds < 0 ? null : Duration(seconds: seconds);
 }
 
+// Returns when the next day of a provider's daily limits starts. Google counts from midnight in California, where this
+// takes winter time all year, and OpenRouter from midnight in UTC.
+DateTime nextAiDay(AiProvider provider, DateTime now) {
+  Duration behind = Duration(hours: provider == AiProvider.gemini ? 8 : 0);
+  DateTime there = now.toUtc().subtract(behind);
+  return DateTime.utc(there.year, there.month, there.day + 1).add(behind);
+}
+
 enum AiErrorKind {
   // No key is saved on this device. Nothing was sent.
   noKey,
@@ -138,6 +147,7 @@ class AiException implements Exception {
     this.answer,
     this.retryAfter,
     this.canRetry = false,
+    this.limitEnds,
   });
 
   final AiErrorKind kind;
@@ -153,6 +163,8 @@ class AiException implements Exception {
   // Whether the provider refused the request before any model worked on it, so that the same request can
   // be answered later.
   final bool canRetry;
+  // When a used-up quota is free again. Null when the provider doesn't say that it is one of the day.
+  final DateTime? limitEnds;
 
   // Whether the fix is in the AI settings, so the error can offer to open them.
   bool get fixInSettings =>
@@ -166,6 +178,8 @@ class AiException implements Exception {
   String message({String? model}) =>
       provider == AiProvider.gemini ? _geminiMessage(model) : _message(model);
 
+  static String _time(DateTime at) => getWordedTime(null, at.toLocal());
+
   String _message(String? model) {
     String name = provider.label;
     String shownModel = model == null ? name : testedAiModel(model)?.name ?? aiModelId(model);
@@ -173,7 +187,7 @@ class AiException implements Exception {
       AiErrorKind.noKey => "ai-error-no-key".tr(args: [name]),
       AiErrorKind.keyRejected => "ai-error-key-rejected".tr(args: [name]),
       AiErrorKind.billing => "ai-error-billing".tr(args: [name]),
-      AiErrorKind.quota => "ai-error-quota".tr(args: [name]),
+      AiErrorKind.quota => "ai-error-quota".tr(args: [name, _time(limitEnds ?? nextAiDay(provider, DateTime.now()))]),
       AiErrorKind.minuteLimit => "ai-error-minute-limit".tr(args: [name]),
       AiErrorKind.busy => "ai-error-busy".tr(args: [shownModel]),
       AiErrorKind.modelNotFound => "ai-error-model-not-found".tr(args: [name, shownModel]),
@@ -199,7 +213,7 @@ class AiException implements Exception {
       case AiErrorKind.billing:
         return "gemini-error-billing".tr();
       case AiErrorKind.quota:
-        return "gemini-error-quota".tr();
+        return limitEnds == null ? "gemini-error-quota".tr() : "gemini-error-day-limit".tr(args: [_time(limitEnds!)]);
       case AiErrorKind.minuteLimit:
         return "gemini-error-minute-limit".tr();
       case AiErrorKind.modelNotFound:

@@ -514,6 +514,8 @@ class _AskAiSheetState extends State<AskAiSheet> {
       );
     }
     if (error.kind == AiErrorKind.modelNotFound ||
+        // Each model has a limit per day of its own.
+        error.limitEnds != null ||
         (error.provider == AiProvider.openRouter && _anotherModelHelps.contains(error.kind))) {
       return AiSheetError(
         message: error.message(model: sent.model),

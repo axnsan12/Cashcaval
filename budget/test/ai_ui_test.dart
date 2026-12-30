@@ -1091,7 +1091,7 @@ void main() {
         phone(tester, height: 2400);
         store.values[geminiApiKeySecret] = testKey;
         answer = (_, __) async =>
-            throw const AiException(AiErrorKind.quota);
+            throw AiException(AiErrorKind.quota, limitEnds: DateTime(2026, 12, 31, 10));
         await runSheet(tester, sheet(), textScale: scale, act: () async {
           await tester.tap(find.text("Agree and Send"));
           await tester.pumpAndSettle();

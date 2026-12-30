@@ -511,6 +511,7 @@ void main() {
           : http.Response(error(429, "Token rate limit exceeded"), 429)).decide(decisionRequest()));
       expect(byKey.kind, AiErrorKind.quota);
       expect(byKey.canRetry, isFalse);
+      expect(byKey.limitEnds!.isAfter(DateTime.now()), isTrue);
     });
 
     test("OpenRouter's limit per minute is waited out, not taken for the one per day", () {
@@ -529,6 +530,7 @@ void main() {
       AiException day = limited(DateTime.utc(2026, 12, 27));
       expect(day.kind, AiErrorKind.quota);
       expect(day.canRetry, isFalse);
+      expect((minute.limitEnds, day.limitEnds), (null, DateTime.utc(2026, 12, 27)));
     });
 
     test('a model has longer to answer than OpenRouter itself', () async {

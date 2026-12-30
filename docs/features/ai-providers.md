@@ -300,7 +300,7 @@ confirms them where it can.
 | 400 "… is not a valid model ID" (seen) | "OpenRouter doesn't offer the model {}." | Pick Model |
 | 429 of the provider (seen), after the last try | "{model} is busy." | Pick Model |
 | 429 of the free requests per minute, after the last try | "OpenRouter's limit per minute is used up. Wait a minute, then send again." | — |
-| 429 of the free requests per day (seen) | "Today's free OpenRouter requests are used up." | Pick Model |
+| 429 of the free requests per day (seen) | "Today's free OpenRouter requests are used up. Try again after 02:00." | Pick Model |
 | 502, 503, 504, 529 (seen), after the last try | "OpenRouter didn't answer. Try again later." | Pick Model |
 | 408, or no answer in time (seen) | "{model} took too long to answer. Try again later." | Pick Model |
 | 200 with an `error`, an empty answer, or one that breaks the schema | "The answer couldn't be read, so Cashcaval didn't use it." | — |
@@ -313,6 +313,11 @@ The kinds of 429 must be told apart, because a used-up day is not worth a retry.
 per minute, and the next try waits for it; later it is the one per day. A busy provider has no such header. When a
 refusal of a free model has none, `GET /api/v1/key` tells: at the limit per day, its
 `free_model_daily_requests` has none left.
+
+Gemini's 429 names the limits in its `QuotaFailure` details, such as
+`GenerateRequestsPerDayPerProjectPerModel-FreeTier`, or the period in its message. An error for a used-up day says when
+the next one starts: at midnight in California for Gemini, taken as 08:00 UTC all year, and at midnight UTC for
+OpenRouter.
 
 ### 5.6 Tested models
 

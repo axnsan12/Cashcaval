@@ -490,6 +490,36 @@ void main() {
       expect(error.fixInSettings, isFalse);
     });
 
+    test('HTTP 429 of a text model names its limits, and one per day says when it ends', () {
+      AiException refused(List<String> limits) => GeminiClient.errorFor(
+            http.Response(
+                jsonEncode({
+                  "error": {
+                    "code": 429,
+                    "status": "RESOURCE_EXHAUSTED",
+                    "message": "You exceeded your current quota. Please retry in 31.2s.",
+                    "details": [
+                      {
+                        "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+                        "violations": [for (String id in limits) {"quotaId": id, "quotaValue": "20"}],
+                      },
+                      {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "31s"},
+                    ],
+                  }
+                }),
+                429),
+            now: DateTime.utc(2026, 12, 30, 21),
+          );
+      const String minute = "GenerateRequestsPerMinutePerProjectPerModel-FreeTier";
+      const String day = "GenerateRequestsPerDayPerProjectPerModel-FreeTier";
+      expect((refused([minute]).kind, refused([minute]).limitEnds), (AiErrorKind.minuteLimit, null));
+      for (List<String> limits in [[day], [minute, day]]) {
+        AiException error = refused(limits);
+        // Midnight in California.
+        expect((error.kind, error.limitEnds), (AiErrorKind.quota, DateTime.utc(2026, 12, 31, 8)));
+      }
+    });
+
     test('HTTP 404: an unknown model', () async {
       AiException error = await errorFor(
           404, errorBody(404, "NOT_FOUND", "models/x is not found."));

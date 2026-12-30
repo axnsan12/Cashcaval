@@ -235,7 +235,10 @@ class OpenRouterClient implements AiClient {
         aiModelId(request.model).endsWith(":free") &&
         await _freeRequestsUsedUp(cancellation)) {
       throw AiException(AiErrorKind.quota,
-          provider: AiProvider.openRouter, statusCode: error.statusCode, detail: error.detail);
+          provider: AiProvider.openRouter,
+          statusCode: error.statusCode,
+          detail: error.detail,
+          limitEnds: nextAiDay(AiProvider.openRouter, DateTime.now()));
     }
     throw error;
   }
@@ -425,11 +428,14 @@ class OpenRouterClient implements AiClient {
   static AiException errorFor(http.Response response, {DateTime? now}) {
     Object? decoded = _decode(response.body);
     Object? error = decoded is Map ? decoded["error"] : null;
+    now ??= DateTime.now();
+    Duration? ownLimitEnds = _ownLimitEnds(response, now);
     return _errorOf(
       error is Map ? error : const {},
       status: response.statusCode,
       retryAfter: aiRetryAfter(response),
-      ownLimitEnds: _ownLimitEnds(response, now ?? DateTime.now()),
+      ownLimitEnds: ownLimitEnds,
+      limitEnds: ownLimitEnds == null ? null : now.add(ownLimitEnds),
     );
   }
 
@@ -449,6 +455,7 @@ class OpenRouterClient implements AiClient {
     int? status,
     Duration? retryAfter,
     Duration? ownLimitEnds,
+    DateTime? limitEnds,
     bool answered = false,
   }) {
     Object? code = error["code"];
@@ -479,6 +486,7 @@ class OpenRouterClient implements AiClient {
       statusCode: statusCode,
       detail: message,
       retryAfter: kind == AiErrorKind.minuteLimit ? ownLimitEnds : retryAfter,
+      limitEnds: kind == AiErrorKind.quota ? limitEnds : null,
       canRetry: !answered &&
           (kind == AiErrorKind.busy ||
               kind == AiErrorKind.minuteLimit ||

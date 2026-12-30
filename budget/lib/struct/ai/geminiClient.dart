@@ -343,12 +343,14 @@ class GeminiClient implements AiClient {
     return null;
   }
 
-  // Returns the error for a response other than HTTP 200.
-  static AiException errorFor(http.Response response) {
+  // Returns the error for a response other than HTTP 200. `now` is for tests.
+  static AiException errorFor(http.Response response, {DateTime? now}) {
     int status = response.statusCode;
     String? message;
     String? reason;
     Object? code;
+    // The limits that a refusal names, such as "GenerateRequestsPerDayPerProjectPerModel-FreeTier".
+    List<String> limits = [];
     try {
       Map<String, dynamic> error = jsonDecode(response.body)["error"];
       message = error["message"] as String?;
@@ -356,6 +358,9 @@ class GeminiClient implements AiClient {
       for (dynamic detail in error["details"] as List<dynamic>? ?? []) {
         if (detail is Map && detail["reason"] is String) {
           reason ??= detail["reason"] as String;
+        }
+        if (detail case {"violations": List violations}) {
+          limits.addAll([for (Object? v in violations) if (v case {"quotaId": String id}) id]);
         }
       }
     } catch (e) {}
@@ -371,12 +376,15 @@ class GeminiClient implements AiClient {
           statusCode: status, detail: message);
     }
     if (status == 429) {
+      bool names(String id, String words) =>
+          limits.any((limit) => limit.contains(id)) || message?.contains(words) == true;
+      // A used-up day counts first: another minute doesn't help then.
+      bool day = names("PerDay", "per day");
       return AiException(
-          message?.contains("per minute") == true
-              ? AiErrorKind.minuteLimit
-              : AiErrorKind.quota,
+          !day && names("PerMinute", "per minute") ? AiErrorKind.minuteLimit : AiErrorKind.quota,
           statusCode: status,
-          detail: message);
+          detail: message,
+          limitEnds: day ? nextAiDay(AiProvider.gemini, now ?? DateTime.now()) : null);
     }
     if (_blockedCodes.contains(code)) {
       return AiException(AiErrorKind.blocked,

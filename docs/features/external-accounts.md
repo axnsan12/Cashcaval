@@ -1476,6 +1476,7 @@ the source; the rows below them go with the parent (§6.5).
 | Rows hidden from accessibility services | Scan source | "Meridian Pay hides its rows from Cashcaval." | None; use statements or notifications |
 | Accessibility service turned off | Scan source | "Scanning is off in Android's settings." | Turn on |
 | API key rejected (HTTP 401) | Source | "The Splitwise key no longer works." | Paste a new key |
+| Gemini's limit per day (HTTP 429 that names a day) | Where Gemini was asked | "Gemini's limit per day is used up. Try again after 10:00, or pick another model." | Pick Another Model, or Send again later |
 | Gemini HTTP 402, 429 or invalid key | Where Gemini was asked | "Gemini refused: this project has prepaid billing and no credit left" (402), "too many requests" (429), "key not valid" | On the Ask AI sheet: Send again, or Open AI Settings |
 | Gemini's limit per minute (HTTP 429 that names a minute) | Where Gemini was asked | "Gemini's limit per minute is used up. Wait a minute, then send again." | Send again |
 | Gemini's answer can't be read | Where Gemini was asked | "Gemini's answer couldn't be read, so Cashcaval didn't use it." | Send again; for a reconciliation also Send to the developers |

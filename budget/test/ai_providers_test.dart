@@ -525,6 +525,19 @@ void main() {
 
     AiException refusal(AiErrorKind kind) => AiException(kind, provider: AiProvider.openRouter);
 
+    testWidgets('a used-up day says when the next one starts, and leads to another model', (tester) async {
+      link(openRouter: true);
+      await setModelOf(AiModelKind.text, paidReader);
+      answer = () async => throw AiException(AiErrorKind.quota,
+          provider: AiProvider.openRouter, limitEnds: DateTime(2026, 12, 31, 2));
+      await open(tester);
+      await tester.tap(find.text("Agree and Send"));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(RegExp(r"^Today's free OpenRouter requests are used up\. Try again after 2:00")),
+          findsOneWidget);
+      expect(find.text("Pick Another Model"), findsOneWidget);
+    });
+
     testWidgets('a busy model leads to another one', (tester) async {
       link(openRouter: true);
       await setModelOf(AiModelKind.text, paidReader);
