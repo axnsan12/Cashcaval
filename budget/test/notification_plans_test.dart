@@ -220,7 +220,7 @@ void main() {
 
     // Runs the scheduler with a context from a themed app, outside the fake clock, since the
     // database answers on real timers.
-    Future<void> schedule(WidgetTester tester) async {
+    Future<void> schedule(WidgetTester tester, {bool afterChange = false}) async {
       late BuildContext context;
       await tester.pumpWidget(
         cashcavalTestApp(
@@ -233,7 +233,7 @@ void main() {
         ),
       );
       await tester.runAsync(() async {
-        await scheduleUpcomingTransactionsNotification(context);
+        await scheduleUpcomingTransactionsNotification(context, afterChange: afterChange);
       });
     }
 
@@ -355,6 +355,45 @@ void main() {
       expect(notifications.scheduled, isEmpty);
       expect(notifications.cancelled, [102]);
       expect(notifications.pending.keys, [101, 103]);
+    });
+
+    // Moves the due day of "rent" into the past, in the database and in the plan, as if time had passed.
+    Future<void> letRentFallDue(WidgetTester tester) async {
+      DateTime past = inDays(-4);
+      await tester.runAsync(() => change("rent", TransactionsCompanion(dateCreated: Value(past))));
+      String stored = global.sharedPreferences.getString(upcomingNotificationsPlanKey)!;
+      String moved = stored.replaceFirst(inDays(3).toIso8601String(), past.toIso8601String());
+      expect(moved, isNot(stored));
+      await global.sharedPreferences.setString(upcomingNotificationsPlanKey, moved);
+    }
+
+    testWidgets('a notification that shows stays through other changes while its transaction is due', (
+      tester,
+    ) async {
+      await setUpThree(tester);
+      await letRentFallDue(tester);
+      alarmChecks.clear();
+      await tester.runAsync(() => change("gym", TransactionsCompanion(paid: Value(true))));
+      await schedule(tester, afterChange: true);
+      expect(notifications.cancelled, [102]);
+      await tester.runAsync(() => insert("phone", inDays(4)));
+      await schedule(tester, afterChange: true);
+      expect(notifications.cancelled, [102]);
+      expect(notifications.bodies, {102: "Phone"});
+      expect(alarmChecks, isEmpty);
+
+      await tester.runAsync(() => change("rent", TransactionsCompanion(paid: Value(true))));
+      await schedule(tester, afterChange: true);
+      expect(notifications.cancelled, [102, 101]);
+      expect(notifications.scheduled, [102]);
+    });
+
+    testWidgets('the start of the app clears a notification that shows', (tester) async {
+      await setUpThree(tester);
+      await letRentFallDue(tester);
+      await schedule(tester);
+      expect(notifications.cancelled, [101]);
+      expect(notifications.scheduled, isEmpty);
     });
 
     testWidgets('a record of other shared values schedules everything again', (

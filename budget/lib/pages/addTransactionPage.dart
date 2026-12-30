@@ -93,7 +93,6 @@ import 'package:budget/widgets/selectedTransactionsAppBar.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/sliverStickyLabelDivider.dart';
 import 'package:budget/widgets/timeDigits.dart';
-import 'package:budget/struct/initializeNotifications.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/openSnackbar.dart';
@@ -914,9 +913,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         bool photosAttached =
             await attachReceipt(entryRefOf(transactionJustAdded));
         // Cashcaval: what follows the save of the fees and refunds that this page held.
-        var linkedSaved = await afterLinkedSaved();
-        if (!linkedSaved.attached) photosAttached = false;
-        if (linkedSaved.scheduled) setUpcomingNotificationsSoon();
+        if (!await afterLinkedSaved()) photosAttached = false;
         if (widget.transaction == null) {
           offerLinkSuggestion(transactionJustAdded);
           // Cashcaval: names the day of a transaction that the lists of today don't show.
@@ -983,14 +980,6 @@ class _AddTransactionPageState extends State<AddTransactionPage>
           await filesToAttach.attachTo(
               context, entryRefOf(transactionJustAdded));
         }
-      }
-
-      if ([
-        TransactionSpecialType.repetitive,
-        TransactionSpecialType.subscription,
-        TransactionSpecialType.upcoming
-      ].contains(createdTransaction.type)) {
-        setUpcomingNotificationsSoon();
       }
 
       // recentlyAddedTransactionID.value =

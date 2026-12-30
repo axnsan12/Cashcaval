@@ -8,9 +8,11 @@ import 'package:budget/pages/storage/storageFlow.dart' show useWebDavStorage;
 import 'package:budget/struct/backgroundJobs.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/matchRunner.dart' show runMatchingForAccount;
+import 'package:budget/struct/external/notificationRuntime.dart' show loadTranslationsInBackground;
 import 'package:budget/struct/external/slateKeys.dart';
 import 'package:budget/struct/files/fileUploads.dart';
 import 'package:budget/struct/files/localFiles.dart';
+import 'package:budget/struct/notificationPlans.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
@@ -27,6 +29,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart' show GoogleSignInPlatform;
 import 'package:googleapis/drive/v3.dart' show DetailedApiRequestError, DriveApi;
@@ -38,7 +41,9 @@ import 'fakes/fake_file_storage.dart';
 import 'fakes/fake_google_sign_in.dart';
 import 'fakes/memory_local_files.dart';
 import 'fakes/memory_secret_store.dart';
+import 'fakes/recording_notifications.dart';
 import 'helpers/settle_io.dart';
+import 'helpers/sync_harness.dart' show Device;
 import 'helpers/throwaway_database.dart';
 import 'helpers/widget_harness.dart';
 
@@ -329,6 +334,62 @@ void main() {
     expect(syncFiles(), hasLength(1));
     expect(await global.database.tryGetTransactionFromPk(correctionKey(slate)), isNull);
     expect([for (var deleted in recentlyDeletedTransactions) deleted.key], ["fee", correctionKey(slate)]);
+  });
+
+  test('the job takes along the reminders of what another device deleted or moved', () async {
+    RecordingNotifications notifications = RecordingNotifications();
+    FlutterLocalNotificationsPlatform.instance = notifications;
+    DateTime today = DateTime.now();
+    DateTime inDays(int days) => DateTime(today.year, today.month, today.day + days, 9);
+    FinanceDatabase db = global.database;
+    for (var (String pk, int days) in [("Rent", 3), ("Gym", 4), ("Phone", 5)]) {
+      await db.into(db.transactions).insert(TransactionsCompanion.insert(
+            transactionPk: Value(pk),
+            name: pk,
+            amount: -1,
+            note: "",
+            categoryFk: "0",
+            paid: const Value(false),
+            type: const Value(TransactionSpecialType.upcoming),
+            dateCreated: Value(inDays(days)),
+          ));
+    }
+    // What the app scheduled before it was closed.
+    await loadTranslationsInBackground();
+    List<PlannedNotification> plan = [
+      for (var (int i, String name) in ["Rent", "Gym", "Phone"].indexed)
+        PlannedNotification(
+            id: 101 + i, time: inDays(3 + i), title: "notification-upcoming-transaction-title".tr(), body: name),
+    ];
+    await rememberNotificationPlan(upcomingNotificationsPlanKey,
+        describeNotificationPlan(["upcomingTransactions", 2, "Europe/Bucharest", 0xFF2196F3], plan));
+    for (PlannedNotification n in plan) {
+      notifications.pending[n.id] = PendingNotificationRequest(n.id, n.title, n.body, "upcomingTransaction");
+    }
+
+    await syncStorageInBackground(JobStorage.folder(storage), shouldStop: () => false);
+    Device tablet = Device("tablet", folder);
+    addTearDown(tablet.db.close);
+    await tablet.sync(null, storage: FolderSyncStorage(storage));
+    await tablet.deleteTransaction("Gym");
+    await (tablet.db.update(tablet.db.transactions)..where((t) => t.transactionPk.equals("Phone")))
+        .write(TransactionsCompanion(dateCreated: Value(inDays(6)), dateTimeModified: Value(DateTime.now())));
+    await tablet.sync(null, storage: FolderSyncStorage(storage));
+
+    await saveWebDavConnection(nas, "x");
+    await global.sharedPreferences.setString("clientID", "test-device");
+    await global.sharedPreferences.setInt("startedSchemaVersion", schemaVersionGlobal);
+    await global.sharedPreferences.setString("userSettings",
+        json.encode({...appStateSettings, "backupSync": true, "shouldSyncSettings": false}));
+    await db.close();
+    await syncInBackground();
+    global.database = FinanceDatabase(throwawayDatabase(File("${folder.path}/db.sqlite")), isMainDatabase: true);
+
+    expect(await global.database.tryGetTransactionFromPk("Gym"), isNull);
+    expect({for (var p in notifications.pending.values) p.body}, {"Rent", "Phone"});
+    expect(notifications.cancelled, unorderedEquals([102, 103]));
+    expect(notifications.bodies.values, ["Phone"]);
+    expect(notifications.times.values.single.day, inDays(6).day);
   });
 
   test('nothing is sent before the tags of the old notes are read', () async {

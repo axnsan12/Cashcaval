@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
@@ -17,6 +19,7 @@ import 'package:budget/widgets/notificationsSettings.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/util/debouncer.dart';
+import 'package:drift/drift.dart' show TableUpdateQuery;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -146,20 +149,26 @@ bool get _upcomingNotificationsEnabled =>
 
 Future<void>? _upcomingNotificationsRun;
 bool _upcomingNotificationsOutdated = false;
+bool _checkUpcomingNotifications = false;
 
 /// Schedules the notifications of upcoming transactions. Two runs never overlap: a call during a run
-/// makes that run start over when it is done, and completes with it.
-Future<void> setUpcomingNotifications(context) {
+/// makes that run start over when it is done, and completes with it. With [afterChange], see
+/// [scheduleUpcomingTransactionsNotification].
+Future<void> setUpcomingNotifications(context, {bool afterChange = false}) {
   if (!_upcomingNotificationsEnabled) return Future.value();
   _upcomingNotificationsOutdated = true;
+  if (!afterChange) _checkUpcomingNotifications = true;
   return _upcomingNotificationsRun ??= _runUpcomingNotifications(context);
 }
 
 Future<void> _runUpcomingNotifications(context) async {
   while (_upcomingNotificationsOutdated) {
+    bool afterChange = !_checkUpcomingNotifications;
     _upcomingNotificationsOutdated = false;
+    _checkUpcomingNotifications = false;
     try {
-      await scheduleUpcomingTransactionsNotification(context);
+      await scheduleUpcomingTransactionsNotification(context,
+          afterChange: afterChange);
     } catch (e) {
       print(e.toString() +
           " Error setting up notifications for upcoming transactions");
@@ -168,15 +177,30 @@ Future<void> _runUpcomingNotifications(context) async {
   _upcomingNotificationsRun = null;
 }
 
+StreamSubscription<Object?>? _upcomingNotificationsWatch;
 final Debouncer _upcomingNotificationsDebounce = Debouncer(milliseconds: 500);
 
-/// Schedules the notifications of upcoming transactions half a second after the last call. The
-/// platform calls run on Android's main thread, so they wait until the popup has closed and the list
-/// shows the change.
-void setUpcomingNotificationsSoon() {
-  if (!_upcomingNotificationsEnabled) return;
-  _upcomingNotificationsDebounce.run(() {
-    BuildContext? context = navigatorKey.currentContext;
-    if (context != null) setUpcomingNotifications(context);
+/// Brings the notifications of upcoming transactions up to date after every change to the transactions,
+/// such as a payment, a deletion or a sync. No code that writes a transaction has to think of them.
+///
+/// Runs half a second after the last change. The platform calls run on Android's main thread, so they
+/// wait until the popup has closed and the list shows the change.
+void watchUpcomingNotifications(FinanceDatabase db) {
+  if (kIsWeb) return;
+  _upcomingNotificationsWatch?.cancel();
+  _upcomingNotificationsWatch = db
+      .tableUpdates(TableUpdateQuery.onAllTables([
+        db.transactions,
+        // The name of an itemized transaction, and of one without a name.
+        db.compositeTransactions,
+        db.categories,
+      ]))
+      .listen((_) {
+    if (!_upcomingNotificationsEnabled) return;
+    _upcomingNotificationsDebounce.run(() {
+      BuildContext? context = navigatorKey.currentContext;
+      if (context != null && !appDataClosed)
+        setUpcomingNotifications(context, afterChange: true);
+    });
   });
 }

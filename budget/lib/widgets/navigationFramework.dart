@@ -588,6 +588,8 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
 
       // Should do this after syncing and after the subscriptions/upcoming transactions auto paid for
       // The upcoming transactions may have been modified after a sync
+      // Cashcaval: from here on, every change to a transaction brings its notification up to date.
+      watchUpcomingNotifications(database);
       await setUpcomingNotifications(context);
 
       await database.releaseLeftoverItems();

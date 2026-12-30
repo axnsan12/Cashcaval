@@ -38,7 +38,7 @@ class _BankRuntime with WidgetsBindingObserver {
     await scheduleBankFetches(db, deviceId: clientID);
     await fetchIfDue();
     // Runs after the first fetch, by which time the app has set the local time zone.
-    await scheduleBankRenewalReminders(db, deviceId: clientID);
+    await keepBankRenewalReminders(db, deviceId: clientID);
   }
 
   @override

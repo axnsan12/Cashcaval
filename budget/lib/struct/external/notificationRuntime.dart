@@ -280,7 +280,7 @@ Future<bool> runExternalNotificationPayload(
 }
 
 // Loads the strings of the app's language for code that runs without the EasyLocalization widget.
-Future<void> _loadTranslations() async {
+Future<void> loadTranslationsInBackground() async {
   String code = appStateSettings["locale"]?.toString() ?? "System";
   if (code == "System") code = PlatformDispatcher.instance.locale.languageCode;
   Future<Map<String, dynamic>?> load(String c) async {
@@ -315,7 +315,7 @@ Future<void> drainNotificationsInBackground() async {
   loadStorageConnection();
   // A deletion adds to the list and stores all of it.
   await loadRecentlyDeletedTransactions();
-  await _loadTranslations();
+  await loadTranslationsInBackground();
   await loadCurrencyJSON();
   await flutterLocalNotificationsPlugin.initialize(
     settings: const InitializationSettings(

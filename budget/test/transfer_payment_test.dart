@@ -370,7 +370,8 @@ void main() {
                 dateCreated: Value(DateTime(now.year, now.month, now.day + 3 + i, 9))));
       }
     });
-    setUpcomingNotificationsSoon();
+    watchUpcomingNotifications(db);
+    await setUpcomingNotifications(navigatorKey.currentContext);
     await settle(tester);
     expect(notifications.scheduled, hasLength(12));
     notifications.clear();
@@ -381,7 +382,7 @@ void main() {
     await tester.tap(find.text("Pay").last);
     await settle(tester);
     await settle(tester);
-    expect(alarmChecks, 1);
+    expect(alarmChecks, 0);
     expect(notifications.cancelled, hasLength(2));
     expect(notifications.scheduled, hasLength(2));
     expect(notifications.bodies.values, ["Savings", "Savings"]);

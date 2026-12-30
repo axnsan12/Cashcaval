@@ -184,6 +184,18 @@ List<PlannedNotification>? scheduledNotifications(
   }
 }
 
+// Returns the shared values of the notifications last scheduled under [key], or null without a record.
+List<Object?>? scheduledSharedValues(String key) {
+  try {
+    String? stored = sharedPreferences.getString(key);
+    if (stored == null) return null;
+    return (jsonDecode(jsonDecode(stored)["description"]) as List).first;
+  } catch (e) {
+    print("Error reading the scheduled notifications: " + e.toString());
+    return null;
+  }
+}
+
 // Returns the ids of the notifications last scheduled under [key], whatever their shared values.
 List<int> scheduledNotificationIds(String key) {
   try {

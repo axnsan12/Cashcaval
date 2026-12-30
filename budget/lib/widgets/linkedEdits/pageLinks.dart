@@ -217,8 +217,8 @@ mixin PageLinks<T extends StatefulWidget> on State<T>, PageItems<T> {
   }
 
   // Runs after the save: attaches the photos of receipts, as the pages of the linked transactions would. Returns whether
-  // one of them is scheduled, and whether every photo is attached.
-  Future<({bool scheduled, bool attached})> afterLinkedSaved() async {
+  // every photo is attached.
+  Future<bool> afterLinkedSaved() async {
     bool attached = true;
     for (SavedLinkedEdit written in _written) {
       if (!mounted) break;
@@ -226,7 +226,7 @@ mixin PageLinks<T extends StatefulWidget> on State<T>, PageItems<T> {
         if (!await attach(context, entryRefOf(written.saved))) attached = false;
       }
     }
-    return (scheduled: _written.any((w) => isScheduledType(w.saved.type)), attached: attached);
+    return attached;
   }
 
   // The keys of the linked transactions that the last save added (linkedKeyOf).

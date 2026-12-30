@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/external/enableBanking/ebSources.dart';
 import 'package:budget/struct/notificationsGlobal.dart';
+import 'package:drift/drift.dart' show TableUpdateQuery, UpdateKind;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -25,7 +28,21 @@ Map<int, DateTime> ebReminderTimes(DateTime validUntil, DateTime now) => {
           days: DateTime(validUntil.year, validUntil.month, validUntil.day - days, 10),
     };
 
-// Schedules the reminders of this device's bank sources again, from their access end dates.
+// Schedules the reminders of this device's bank sources, and again each time a source goes: on its own page, with its
+// account, or by a sync.
+Future<StreamSubscription<Object?>> keepBankRenewalReminders(
+  FinanceDatabase db, {
+  required String deviceId,
+}) async {
+  StreamSubscription<Object?> removals = db
+      .tableUpdates(TableUpdateQuery.onTable(db.externalSources, limitUpdateKind: UpdateKind.delete))
+      .listen((_) => scheduleBankRenewalReminders(db, deviceId: deviceId));
+  await scheduleBankRenewalReminders(db, deviceId: deviceId);
+  return removals;
+}
+
+// Schedules the reminders of this device's bank sources again, from their access end dates. Those of a source that is
+// gone end.
 Future<void> scheduleBankRenewalReminders(
   FinanceDatabase db, {
   required String deviceId,
@@ -33,6 +50,11 @@ Future<void> scheduleBankRenewalReminders(
 }) async {
   if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
   DateTime at = now ?? DateTime.now();
+  for (PendingNotificationRequest pending in await flutterLocalNotificationsPlugin.pendingNotificationRequests()) {
+    if (pending.payload?.startsWith("$ebReminderPayload?") == true) {
+      await flutterLocalNotificationsPlugin.cancel(id: pending.id);
+    }
+  }
   for (ExternalSource s in await db.externalAccountsDao.sourcesOfKind(ExternalSourceKind.psd2)) {
     for (int days in ebReminderDays) {
       await flutterLocalNotificationsPlugin.cancel(id: ebReminderId(s.externalSourcePk, days));

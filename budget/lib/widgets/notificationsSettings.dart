@@ -6,6 +6,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/openTransaction.dart' show openStoredTransaction;
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/notificationRuntime.dart' show loadTranslationsInBackground;
 import 'package:budget/struct/initializeNotifications.dart';
 import 'package:budget/struct/notificationPlans.dart';
 import 'package:budget/struct/notificationsGlobal.dart';
@@ -23,6 +24,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:budget/widgets/timeDigits.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
 bool notificationsGlobalEnabled = kIsWeb == false;
@@ -199,7 +201,7 @@ class _UpcomingTransactionsNotificationsSettingsState
                 updateGlobalState: false);
             if (value == true) {
               await initializeNotificationsPlatform();
-              await scheduleUpcomingTransactionsNotification(context);
+              await setUpcomingNotifications(context);
             } else {
               await cancelUpcomingTransactionsNotification();
             }
@@ -268,8 +270,7 @@ class _UpcomingTransactionsNotificationsSettingsState
                                       await setReminder(
                                           database, transaction, value);
                                       await initializeNotificationsPlatform();
-                                      await scheduleUpcomingTransactionsNotification(
-                                          context);
+                                      await setUpcomingNotifications(context);
                                       return;
                                     },
                                     syncWithInitialValue: false,
@@ -414,17 +415,66 @@ const String _upcomingNotificationPayload = 'upcomingTransaction';
 // Schedules a notification for each upcoming transaction of the next year that has one turned on.
 // Makes platform calls only for the notifications that differ from the scheduled ones. Schedules all
 // of them again when their shared values changed or Android lost an alarm.
-Future<bool> scheduleUpcomingTransactionsNotification(context) async {
+//
+// With `afterChange`, only the data has changed since the app last scheduled them. Android can't have
+// lost an alarm while the app runs, so nothing asks for them. A notification that shows stays while
+// its transaction is due, because the user may not have seen it. Without it, every notification that
+// shows is cleared.
+Future<bool> scheduleUpcomingTransactionsNotification(context,
+        {bool afterChange = false}) =>
+    _scheduleUpcomingTransactions(
+      color: Theme.of(context).colorScheme.primary.toARGB32(),
+      afterChange: afterChange,
+    );
+
+// Brings the notifications up to date after a sync in a background job, with the colour and the time
+// zone that the app last scheduled them with. Without a record, the next start schedules them.
+Future<void> updateUpcomingNotificationsInBackground() async {
+  if (kIsWeb || appStateSettings["notificationsUpcomingTransactions"] != true)
+    return;
+  List<Object?>? shared = scheduledSharedValues(upcomingNotificationsPlanKey);
+  if (shared case [_, _, String timeZone, int color]) {
+    tz.initializeTimeZones();
+    tz.setLocalLocation(tz.getLocation(timeZone));
+    await loadTranslationsInBackground();
+    await _scheduleUpcomingTransactions(color: color, afterChange: true);
+  }
+}
+
+Future<bool> _scheduleUpcomingTransactions(
+    {required int color, required bool afterChange}) async {
   DateTime now = DateTime.now();
+  // The number is the plan's version. The plans of 7.1.1 have none and can miss pending notifications,
+  // so the first run after them cancels every pending one and schedules all again.
+  List<Object?> shared = ["upcomingTransactions", 2, tz.local.name, color];
+  List<PlannedNotification>? scheduled =
+      scheduledNotifications(upcomingNotificationsPlanKey, shared);
+  List<PlannedNotification> past = [
+    if (afterChange)
+      for (PlannedNotification n in scheduled ?? [])
+        if (!n.time.isAfter(now)) n
+  ];
   List<Transaction> upcomingTransactions = await transactionsToRemind(
     database,
     await database.getAllUpcomingTransactions(
-      startDate: now.justDay(dayOffset: -1),
+      startDate: [
+        now.justDay(dayOffset: -1),
+        for (PlannedNotification n in past) n.time.justDay(dayOffset: -1),
+      ].reduce((a, b) => a.isBefore(b) ? a : b),
       endDate: now.justDay(yearOffset: 1),
     ),
   );
   String title = 'notification-upcoming-transaction-title'.tr();
+  Set<(DateTime, String)> due = {
+    if (past.isNotEmpty)
+      for (Transaction t in upcomingTransactions)
+        if (t.upcomingTransactionNotification != false &&
+            !notificationMinute(t.dateCreated).isAfter(now))
+          (notificationMinute(t.dateCreated), await getTransactionLabel(t)),
+  };
   List<PlannedNotification> wanted = [
+    for (PlannedNotification n in past)
+      if (due.contains((n.time, n.body))) n,
     for ((int, Transaction) entry
         in upcomingTransactionsToNotify(upcomingTransactions, now))
       PlannedNotification(
@@ -434,26 +484,16 @@ Future<bool> scheduleUpcomingTransactionsNotification(context) async {
         body: await getTransactionLabel(entry.$2),
       ),
   ];
-  Color color = Theme.of(context).colorScheme.primary;
-  // The number is the plan's version. The plans of 7.1.1 have none and can miss pending notifications,
-  // so the first run after them cancels every pending one and schedules all again.
-  List<Object?> shared = [
-    "upcomingTransactions",
-    2,
-    tz.local.name,
-    color.toARGB32()
-  ];
-  List<PlannedNotification>? scheduled =
-      scheduledNotifications(upcomingNotificationsPlanKey, shared);
   NotificationPlanChange change = changeNotificationPlan(
       scheduled ?? [], wanted,
       firstId: upcomingNotificationIdStart + 1);
   Set<int> addedIds = {for (PlannedNotification n in change.added) n.id};
   bool keepsScheduled = scheduled != null &&
-      await scheduledNotificationsIntact(upcomingNotificationsPlanKey, [
-        for (PlannedNotification n in change.plan)
-          if (!addedIds.contains(n.id)) n.id
-      ]);
+      (afterChange ||
+          await scheduledNotificationsIntact(upcomingNotificationsPlanKey, [
+            for (PlannedNotification n in change.plan)
+              if (!addedIds.contains(n.id)) n.id
+          ]));
   if (keepsScheduled && change.isEmpty) {
     print("Upcoming notifications unchanged");
     return true;
@@ -476,7 +516,7 @@ Future<bool> scheduleUpcomingTransactionsNotification(context) async {
     'Upcoming Transactions',
     importance: Importance.max,
     priority: Priority.high,
-    color: color,
+    color: Color(color),
   );
 
   DarwinNotificationDetails darwinNotificationDetails =

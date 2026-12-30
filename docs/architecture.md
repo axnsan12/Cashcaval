@@ -280,7 +280,7 @@ Preview. [features/README.md](features/README.md) lists the documents of these f
 
 | Area | 5.4.3 | Cashcaval |
 |---|---|---|
-| Local notifications | `flutter_local_notifications`. Daily reminder (14 days pre-scheduled, three reminder modes) and upcoming-transaction reminders; payloads `addTransaction`, `upcomingTransaction` | Same plugin. A native check tells Dart which scheduled alarms still exist, so Cashcaval skips scheduling them again |
+| Local notifications | `flutter_local_notifications`. Daily reminder (14 days pre-scheduled, three reminder modes) and upcoming-transaction reminders; payloads `addTransaction`, `upcomingTransaction` | Same plugin. A native check tells Dart which scheduled alarms still exist, so Cashcaval skips scheduling them again. The reminders of scheduled transactions follow every change to the transactions (`watchUpcomingNotifications`), so code that writes one doesn't think of them |
 | Biometric lock | `local_auth`, whole-app gate, `requireAuth` | `requireAuth` turns the lock on and `authType` picks when it asks: on launch, or also after one or five minutes away |
 | Purchases | `in_app_purchase`. Pro = `purchaseID != null`. Unlocks multiple budgets, multiple goals/loans, past budget periods | None. Cashcaval has no Pro tier |
 | Notification listener | Plugin `notification_listener_service`, debug-only | Cashcaval's own `NotificationListenerService`. It keeps the notifications of the apps the user allows, which feed external accounts through notification templates. Cashew's scanner templates are converted to them |

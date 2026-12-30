@@ -50,14 +50,28 @@ List<ScheduledEntry> scheduledEntries(List<Transaction> rows, AllComposites comp
   return entries.values.toList();
 }
 
+// The rows that the transfer items among `rows` name. An item has the day and the state of its composite, so a list of
+// scheduled transactions holds all items of each composite that it has. Every change to a transaction asks for the
+// reminders, and reading all composites each time would take long.
+AllComposites _legsNamedIn(List<Transaction> rows) => AllComposites(
+      byPk: const {},
+      totals: const {},
+      itemCounts: const {},
+      categoryByComposite: const {},
+      itemByLegPk: {
+        for (Transaction t in rows)
+          if (t.compositeFk != null && t.categoryFk == balanceCorrectionCategoryPk && t.pairedTransactionFk != null)
+            t.pairedTransactionFk!: t,
+      },
+    );
+
 // The transactions among `rows` that get a reminder of their own. An itemized one gets one reminder, with its name.
 // A row that a transfer item names gets none, and neither does a linked transaction that is due on the day of its main
 // one, which reminds of both.
 Future<List<Transaction>> transactionsToRemind(FinanceDatabase db, List<Transaction> rows) async {
-  AllComposites composites = await loadAllComposites(db);
   List<Transaction> result = [];
   List<Transaction> firsts = [
-    for (ScheduledEntry entry in scheduledEntries(rows, composites)) entry.first
+    for (ScheduledEntry entry in scheduledEntries(rows, _legsNamedIn(rows))) entry.first
   ];
   Map<String, Transaction> mains = await mainTransactions(db, [
     for (Transaction t in firsts) ...[

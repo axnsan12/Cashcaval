@@ -394,6 +394,9 @@ out of reach for days, or for a phone without a connection. So syncs also start 
     account of the last sign-in as long as the user's consent holds. When Google wants the user, that counts as a refusal:
     the job says nothing, and the app asks for the sign-in at its next start. A token that Google refuses is dropped, and
     the job tries once more with a new one. Without the access to My Drive, the job syncs and makes no backup.
+  - **Reminders** of scheduled transactions follow what the sync brought, such as a deletion on another device. A phone
+    whose own changes are all sent has no job, so it learns of the deletion when the app opens, and the reminder can
+    come until then.
   - **The daily backup** goes along when it is due.
   - **With sync off**, the job runs only for files.
 - **Files that wait for their upload** (§8) go up after each of these syncs, also when no sync was due. The job uploads

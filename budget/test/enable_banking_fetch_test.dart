@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -12,14 +13,18 @@ import 'package:budget/struct/external/enableBanking/ebSources.dart';
 import 'package:budget/struct/external/enableBanking/jwt.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart' show appStateSettings;
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:timezone/data/latest_all.dart' as tz;
 
 import 'fakes/memory_secret_store.dart';
+import 'fakes/recording_notifications.dart';
 import 'helpers/slate_fixture.dart';
 import 'helpers/matching_fixture.dart';
+import 'helpers/settle_io.dart';
 
 // The bank connection of EA8 against a fake Enable Banking: a login links the bank's accounts to
 // external accounts; the first fetch asks for the longest history, later ones start 10 days before
@@ -357,5 +362,22 @@ void main() {
     expect(ebReminderTimes(until, DateTime(2027, 6, 5)).keys, [1]);
     expect(ebReminderTimes(until, DateTime(2027, 6, 9, 11)), isEmpty);
     expect(ebReminderId("s1", 14), isNot(ebReminderId("s1", 7)));
+  });
+
+  test('the renewal reminders of a removed source end', () async {
+    tz.initializeTimeZones();
+    RecordingNotifications notifications = RecordingNotifications();
+    FlutterLocalNotificationsPlatform.instance = notifications;
+    notifications.pending[101] = const PendingNotificationRequest(101, "", "Rent", "upcomingTransaction");
+    ExternalSource source = await connect();
+    await f.db.externalAccountsDao
+        .setConsentValidUntil(source.externalSourcePk, DateTime.now().add(const Duration(days: 60)));
+    StreamSubscription<Object?> watch = await keepBankRenewalReminders(f.db, deviceId: device);
+    addTearDown(watch.cancel);
+    expect(notifications.pending, hasLength(4));
+
+    await f.db.externalAccountsDao.removeSource(source.externalSourcePk);
+    await waitUntil(() => notifications.pending.length == 1);
+    expect(notifications.pending.keys, [101]);
   });
 }

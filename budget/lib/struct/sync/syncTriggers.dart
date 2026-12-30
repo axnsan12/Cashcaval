@@ -22,6 +22,7 @@ import 'package:budget/struct/syncClient.dart';
 import 'package:budget/struct/tidyLabels.dart' show OldNotesUnreadException;
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/navigationFramework.dart';
+import 'package:budget/widgets/notificationsSettings.dart' show updateUpcomingNotificationsInBackground;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -263,16 +264,25 @@ Future<bool> syncInBackground() async {
   try {
     database = await constructDb('db');
     try {
-      await retryWithNewGoogleToken(() async {
-        storage?.close();
-        JobStorage opened = storage = await openJobStorage(connection);
-        if (_maySync()) await syncStorageInBackground(opened, shouldStop: () => uiStarted);
-        await uploadFilesInBackground(opened, connection, shouldStop: () => uiStarted, sync: _maySync());
-      });
-    } catch (e) {
-      // The next job tries again, and so does the app when it starts.
-      print("The background sync failed: " + errorForLog(e));
-      if (!uiStarted) await noteRefusal(e);
+      try {
+        await retryWithNewGoogleToken(() async {
+          storage?.close();
+          JobStorage opened = storage = await openJobStorage(connection);
+          if (_maySync()) await syncStorageInBackground(opened, shouldStop: () => uiStarted);
+          await uploadFilesInBackground(opened, connection, shouldStop: () => uiStarted, sync: _maySync());
+        });
+      } catch (e) {
+        // The next job tries again, and so does the app when it starts.
+        print("The background sync failed: " + errorForLog(e));
+        if (!uiStarted) await noteRefusal(e);
+      }
+      try {
+        // The sync can have brought a deletion or another due day. The app does it itself when it starts.
+        if (!uiStarted) await updateUpcomingNotificationsInBackground();
+      } catch (e) {
+        // The sync itself is done, so the job must not run again for it.
+        print("Error updating the notifications of upcoming transactions: " + errorForLog(e));
+      }
     } finally {
       await database.close();
     }

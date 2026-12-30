@@ -4010,7 +4010,7 @@ work runs in place and lets the page draw before each query.
 | Notification capture | `CashcavalNotificationListener` | Per notification | Native; keeps the last 100 of all apps, queues only allowed packages |
 | Notification processing | App start and resume, and each notification while the app runs; a one-time job for what is left | Per notification; the job batches 10 seconds | §8.3 |
 | API fetch, per service | App start when the last fetch is over an hour old; WorkManager every 12 hours | At most 2 background fetches a day | Network connected |
-| Renewal reminders | Local notifications scheduled at `valid_until` minus 14, 7 and 1 days | 3 per consent | Rescheduled after each renewal |
+| Renewal reminders | Local notifications scheduled at `valid_until` minus 14, 7 and 1 days | 3 per consent | Rescheduled after each renewal, and cancelled when the source goes |
 | Consolidation and matching | After imports and syncs | — | UI isolate; matching reads and computes in an isolate of its own (§7.10) |
 | Statement upload, scan, readings, Gemini requests | User only | — | — |
 | Statement file upload | Right after an import, then as for attachments ([storage.md](storage.md) §8) | Once per file | Network connected |

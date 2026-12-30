@@ -9,7 +9,6 @@ import 'package:budget/struct/repeatDay.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
-import 'package:budget/struct/initializeNotifications.dart';
 import 'package:budget/struct/linkedFollow.dart';
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/pages/openTransaction.dart' show openStoredTransaction;
@@ -612,7 +611,6 @@ Future<OccurrencePayment> _finishComposite(
     return due == null ? null : await _nextOccurrenceMessage(context, series, due);
   });
   if (message != null && showMessage) openSnackbar(message);
-  setUpcomingNotificationsSoon();
   return OccurrencePayment(
     due: [],
     added: [],
@@ -673,7 +671,6 @@ Future<void> undoPayment(OccurrencePayment payment) async {
       ));
     }
   });
-  setUpcomingNotificationsSoon();
 }
 
 /// Marks a scheduled transaction as skipped, together with the other leg of a transfer unless it is paid, and
@@ -809,7 +806,6 @@ Future<OccurrencePayment> _finishOccurrence(
     return next;
   });
   if (message != null && showMessage) openSnackbar(message);
-  setUpcomingNotificationsSoon();
   return OccurrencePayment(
     due: [transaction, if (otherLeg != null && otherFinished != null) otherLeg],
     added: added,
@@ -840,7 +836,6 @@ Future<void> removePayment(Transaction transaction) async {
     sharedDateUpdated: Value(null),
     sharedStatus: Value(null),
   ));
-  setUpcomingNotificationsSoon();
 }
 
 /// Changes the whole composite that [transaction] is part of, and returns false when it is part of none.
@@ -852,7 +847,6 @@ Future<bool> _changeComposite(
   if (draft == null) return false;
   change(draft);
   await saveComposite(database, draft);
-  setUpcomingNotificationsSoon();
   return true;
 }
 
@@ -1041,7 +1035,6 @@ Future openRemoveSkipPopup(
       if (await _changeComposite(transaction, (draft) => draft.skipPaid = false)) return;
       Transaction transactionNew = transaction.copyWith(skipPaid: false);
       await database.createOrUpdateTransaction(transactionNew);
-      setUpcomingNotificationsSoon();
     },
   );
 }
