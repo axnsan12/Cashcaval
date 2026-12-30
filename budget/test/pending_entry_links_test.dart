@@ -363,7 +363,7 @@ void main() {
     await pumpAndRun(tester,
         (context) async => reviewLinkSeveral(context, [for (ExternalTransaction x in rows) (x, f.account)]));
     // The title gives no sum, because one is missing.
-    expect(find.textContaining("2 bank rows"), findsOneWidget);
+    expect(find.textContaining("2 bank transactions"), findsOneWidget);
     expect(find.textContaining("100"), findsNothing);
     await tapKey(tester, "review-entry-t:rent");
     await tapKey(tester, "review-link-confirm");

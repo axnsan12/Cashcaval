@@ -26,9 +26,9 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 
-// "Link Bank Rows" (EA-30): picks the bank rows of a Cashcaval entry, the other way round from the review queue. It
-// opens from the faded chip of an entry without a bank row, and with a long press on the chip of a linked one, whose
-// rows are then checked already.
+// "Link Bank Transactions" (EA-30): picks the bank transactions of a Cashcaval entry, the other way round from the review
+// queue. It opens with a tap on the bank box of a transaction. The linked ones are checked already. For an entry that
+// isn't saved yet, the page keeps what the user picks until its save (PageBankLinks).
 
 // The days around an entry whose bank rows the picker offers. A pending entry can have rows further away
 // (listedBankRows). A search finds rows of any day.
@@ -38,7 +38,7 @@ const int pickBankRowDays = 31;
 class BankRowChoice {
   const BankRowChoice(this.row, {this.linkedHere = false, this.inConflict = false, this.linkedTo});
   final ReviewRow row;
-  // Whether the entry has it already.
+  // Whether the entry has it already, or the user picked it for an entry that isn't saved yet.
   final bool linkedHere;
   final bool inConflict;
   // The other entry that a row in conflict is linked to. Picking the row takes it from there.
@@ -48,12 +48,14 @@ class BankRowChoice {
 }
 
 // Returns the bank rows of the account that can be linked to `entry`: its own ones, those that no entry has, and
-// those in conflict, whatever they are linked to. With `income`, only the rows that go that way.
+// those in conflict, whatever they are linked to. An entry that isn't saved yet has no `ref`, and its own ones are those
+// that the user picked for it before. With `income`, only the rows that go that way.
 Future<List<BankRowChoice>> bankRowChoices(
   FinanceDatabase db,
   ExternalAccount account,
-  CashcavalEntryRef ref,
+  CashcavalEntryRef? ref,
   ResolvedEntry entry, {
+  Set<String> picked = const {},
   bool? income,
 }) async {
   ReviewQueue? queue = (await ReviewStore.of(db).load(accountPk: account.externalAccountPk))
@@ -61,7 +63,7 @@ Future<List<BankRowChoice>> bankRowChoices(
       .firstOrNull
       ?.queue;
   if (queue == null) return const [];
-  String key = entryKey(ref);
+  String? key = ref == null ? null : entryKey(ref);
   Map<String, ReviewRow> conflicts = {
     for (ConflictCard card in queue.conflicts)
       for (ReviewRow r in [card.row, ...card.groupRows]) r.pk: r,
@@ -86,8 +88,13 @@ Future<List<BankRowChoice>> bankRowChoices(
         inConflict: conflicts.containsKey(pk),
       ),
     for (ReviewRow r in {...open, ...conflicts}.values)
-      if (r.link?.key != key && fits(r))
-        BankRowChoice(r, inConflict: conflicts.containsKey(r.pk), linkedTo: others[r.link?.ref]),
+      if ((key == null || r.link?.key != key) && fits(r))
+        BankRowChoice(
+          r,
+          linkedHere: picked.contains(r.pk),
+          inConflict: conflicts.containsKey(r.pk),
+          linkedTo: others[r.link?.ref],
+        ),
   ];
 }
 
@@ -155,33 +162,34 @@ List<BankRowChoice> listedBankRows(
     });
 }
 
-// Opens the picker for an entry and stores what the user picks: one row as a link, several as a group. Rows that the
-// user unchecks are unlinked. Rows for an entry that is still `due` mark it paid, after `beforePaying`, which returns
-// whether to go on. They fit the stored entry, so an entry that `beforePaying` moved to another account or turned
-// around isn't paid.
-Future<void> pickBankRowsFor(
+// What the user picked in the sheet, out of the choices that it showed.
+typedef PickedBankRows = ({Set<String> picked, List<BankRowChoice> choices});
+
+// Opens the picker for an entry and returns what the user picked, or null when they closed it. `ref` is null for an
+// entry that isn't saved yet, and `picked` then holds what the user picked for it before. An entry that is still `due` is
+// paid with the rows.
+Future<PickedBankRows?> chooseBankRows(
   BuildContext context,
-  CashcavalEntryRef ref,
+  CashcavalEntryRef? ref,
   ExternalAccount account,
   ResolvedEntry entry, {
   Transaction? due,
-  Future<bool> Function()? beforePaying,
+  Set<String> picked = const {},
 }) async {
   // Money that goes the other way can't pay the entry.
-  List<BankRowChoice> choices = await bankRowChoices(database, account, ref, entry, income: due?.income);
-  if (!context.mounted) return;
+  List<BankRowChoice> choices = await bankRowChoices(database, account, ref, entry, picked: picked, income: due?.income);
+  if (!context.mounted) return null;
   // The choices come from this result.
   ReviewAccountQueue? queue = ReviewStore.of(database)
       .last(accountPk: account.externalAccountPk)
       ?.queues
       .firstOrNull;
-  String? statementExtension = queue?.statementExtension;
-  double? sum = due != null
+  double? sum = due != null || ref == null
       ? null
       : (await linkedSums(database, account.walletFk,
           linked: {...?queue?.queue.state.externalsByEntry.keys}))[entryKey(ref)];
   double? net = sum == null ? null : entry.total + sum;
-  if (!context.mounted) return;
+  if (!context.mounted) return null;
   // Never disposed, because the sheet still builds rows with it while it slides out.
   _BankRowPick pick = _BankRowPick(choices);
   dynamic saved = await openBottomSheet(
@@ -192,21 +200,41 @@ Future<void> pickBankRowsFor(
       pick: pick,
       due: due,
       net: net,
-      statementExtension: statementExtension,
+      statementExtension: queue?.statementExtension,
     ),
     fullSnap: true,
     footer: (context) =>
-        _PickBankRowsFooter(account: account, entry: entry, net: net, pick: pick, pending: due != null),
+        _PickBankRowsFooter(account: account, entry: entry, net: net, pick: pick, pending: due != null && ref != null),
   );
-  Set<String> picked = pick.picked;
-  if (saved != true) return;
-  if (due != null && beforePaying != null && !await beforePaying()) return;
+  return saved == true ? (picked: {...pick.picked}, choices: choices) : null;
+}
+
+// Opens the picker for a saved entry and stores what the user picks: one row as a link, several as a group. Rows that the
+// user unchecks are unlinked. Rows for an entry that is still `due` mark it paid, after `beforePaying`, which saves the
+// page of the entry and returns the entry as it is saved, or null to stop. They fit the stored entry, so an entry that
+// `beforePaying` moved to another account or turned around isn't paid.
+Future<void> pickBankRowsFor(
+  BuildContext context,
+  CashcavalEntryRef ref,
+  ExternalAccount account,
+  ResolvedEntry entry, {
+  Transaction? due,
+  Future<CashcavalEntryRef?> Function()? beforePaying,
+}) async {
+  PickedBankRows? chosen = await chooseBankRows(context, ref, account, entry, due: due);
+  if (chosen == null) return;
+  CashcavalEntryRef? stored = due != null && beforePaying != null ? await beforePaying() : ref;
+  if (stored == null) return;
+  Set<String> linked = {
+    for (BankRowChoice c in chosen.choices)
+      if (c.linkedHere) c.pk,
+  };
   await runReviewAction(() => reviewLinkRows(
-        [...picked.difference(pick.linked)],
-        ref,
+        [...chosen.picked.difference(linked)],
+        stored,
         name: entry.name,
         asPayment: due != null,
-        unlink: [...pick.linked.difference(picked)],
+        unlink: [...linked.difference(chosen.picked)],
       ));
 }
 
@@ -264,6 +292,8 @@ class _PickBankRowsSheetState extends State<_PickBankRowsSheet> {
     ExternalAccount account = widget.account;
     ResolvedEntry entry = widget.entry;
     String day = externalDateText(entry.date);
+    // An entry that isn't saved yet can lack a title and an amount.
+    bool noAmount = entry.total == 0;
     List<BankRowChoice> rows = listedBankRows(
       widget.pick.choices,
       entry,
@@ -277,9 +307,9 @@ class _PickBankRowsSheetState extends State<_PickBankRowsSheet> {
       title: "external-pick-title".tr(),
       subtitle: [
         [
-          entry.title,
+          if (entry.title != "") entry.title,
           widget.due != null ? "review-due".tr(args: [day]) : day,
-          externalAmountText(context, entry.total, account: account),
+          if (!noAmount) externalAmountText(context, entry.total, account: account),
           if (widget.net != null)
             "links-net".tr(args: [externalAmountText(context, widget.net!, account: account)]),
         ].join(" · "),
@@ -385,7 +415,7 @@ class _PickBankRowsFooter extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (pick.picked.isNotEmpty)
+            if (pick.picked.isNotEmpty && entry.total != 0)
               Padding(
                 padding: const EdgeInsetsDirectional.only(bottom: 8),
                 child: TextFont(

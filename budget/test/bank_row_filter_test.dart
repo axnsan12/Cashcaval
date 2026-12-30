@@ -182,9 +182,9 @@ void main() {
       Finder search = find.byKey(const ValueKey("picker-search"));
       expect(tester.getRect(bankRow).bottom, lessThanOrEqualTo(tester.getRect(search).top));
       for ((bool?, String) state in [
-        (true, "Bank row linked"),
-        (false, "No bank row linked"),
-        (null, "Linked bank row"),
+        (true, "Bank transaction linked"),
+        (false, "No bank transaction linked"),
+        (null, "Linked bank transaction"),
       ]) {
         await tester.tap(bankRow);
         await settle(tester);

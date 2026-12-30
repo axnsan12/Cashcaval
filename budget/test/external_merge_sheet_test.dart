@@ -216,7 +216,7 @@ void main() {
       await openSheet(tester, ["ANA", "Credit Refund"]);
       expect(tester.takeException(), isNull);
       expect(inSheet("Linked Transaction"), findsOneWidget);
-      expect(inSheet("The other transaction stays in Cashcaval without a bank row."), findsOneWidget);
+      expect(inSheet("The other transaction stays in Cashcaval without a bank transaction."), findsOneWidget);
       expect((chosen(tester, "external-merge-link-t:rent"), chosen(tester, "external-merge-link-t:card")),
           (false, true));
       await tester.ensureVisible(byKey("external-merge-link-t:rent"));

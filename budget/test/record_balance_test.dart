@@ -348,7 +348,7 @@ void main() {
     expect(find.byKey(const ValueKey("balance-set-slate")), findsNothing);
     expect(find.text("Most Likely"), findsOneWidget);
     expect(find.text("Card fee"), findsOneWidget);
-    expect(find.textContaining("bank row not in Cashcaval"), findsOneWidget);
+    expect(find.textContaining("bank transaction not in Cashcaval"), findsOneWidget);
     expect(find.byKey(const ValueKey("balance-candidate-action-e-fee")), findsOneWidget);
     expect(tester.takeException(), isNull);
 

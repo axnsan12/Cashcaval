@@ -161,7 +161,7 @@ raw text stays as the bank wrote it.
   It turns amber when the rate is more than 10 % off the day's.
 - The rate line is faint grey on the category's colour today, and hardly readable. It gets a light colour there.
 - The day the bank booked the payment isn't shown here. The transaction knows only that its amount came from the
-  bank. The date belongs to the bank's row, which the chip "Seen by" opens (EA-30).
+  bank. The date belongs to the bank's row, which a long press on the bank box opens (EA-30).
 - A tap opens the **Exchange Rate** sheet (TC-04). It keeps its two fields, "1 EUR = … RON" and "Amount in RON", and its
   choice "Fixed rate" becomes two:
   - **Rate of the day**: 1 EUR = 4.9700 RON on Today.

@@ -204,7 +204,7 @@ void main() {
       ReviewQueuePage(externalAccountPk: f.accountPk, initialSegment: ReviewSegment.unmatched),
     );
     await pickFromMenu(tester, [rows[1], rows[2]], "Link to Existing");
-    expect(find.textContaining("2 bank rows · "), findsOneWidget);
+    expect(find.textContaining("2 bank transactions · "), findsOneWidget);
     double top(String pk) => tester.getTopLeft(find.byKey(ValueKey("review-entry-t:" + pk))).dy;
     expect(top("sum"), lessThan(top("near")));
     expect(top("near"), lessThan(top("one")));
@@ -259,7 +259,7 @@ void main() {
     }
     expect(unmatched(rows[1]), findsOneWidget);
     expect(unmatched(rows[0]), findsNothing);
-    await tester.tap(find.text("Ignored 2 bank rows"));
+    await tester.tap(find.text("Ignored 2 bank transactions"));
     await settleLong(tester);
     expect(unmatched(rows[0]), findsOneWidget);
     expect(unmatched(rows[2]), findsOneWidget);

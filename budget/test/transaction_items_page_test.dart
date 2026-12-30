@@ -312,7 +312,8 @@ void main() {
       expect(find.text(text), findsNWidgets(2));
     }
     expect(find.text("Delete"), findsNothing);
-    expect(find.byType(ExternalTransactionChip), findsOneWidget);
+    // One for the page and one for More Options. One of the two shows the box.
+    expect(find.byType(ExternalTransactionChip), findsNWidgets(2));
     await tapAndSettle(tester, find.text("Split into Items"));
     // The category of the whole transaction can't make it a transfer.
     await tapAndSettle(
@@ -325,8 +326,8 @@ void main() {
     await tapAndSettle(tester, categoryInPicker("food"));
     await addItem(tester, "Dish soap", "6.9");
     expect(await rows(tester), [before]);
-    // Paying a bank row would settle the transaction as it is saved, without the items.
-    expect(find.byType(ExternalTransactionChip), findsNothing);
+    // The box of the bank transaction stays while the items wait for the save.
+    expect(find.byType(ExternalTransactionChip), findsNWidgets(2));
 
     // Leaving asks, because the items would be lost.
     await tester.binding.handlePopRoute();

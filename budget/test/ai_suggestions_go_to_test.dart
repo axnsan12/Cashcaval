@@ -163,9 +163,9 @@ void main() {
       ];
     });
     await openMore(tester, made.single);
-    expect(find.textContaining("2 Bank Rows · "), findsOneWidget);
+    expect(find.textContaining("2 Bank Transactions · "), findsOneWidget);
     await tapKey(tester, "review-go-to-transaction");
-    expect(find.text("Which Bank Row?"), findsOneWidget);
+    expect(find.text("Which Bank Transaction?"), findsOneWidget);
     String tax = made.single.externalPks.last;
     // Equal rows differ by their day.
     for ((String, int) row in [(made.single.externalPks.first, 5), (tax, 3)]) {

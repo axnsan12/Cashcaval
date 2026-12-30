@@ -163,6 +163,17 @@ void main() {
       expect(await amountsOf(f.db, const CashcavalEntryRef(transactionPk: "fee")), [-2.49]);
     });
 
+    test("a chosen bank transaction that goes before its link is finished is left out", () async {
+      await f.notify([MatchingFixture.row(day(6), -90, "PIZZERIA NAPOLI")]);
+      await f.cashcaval("pizza", "Lunch", -70, day(6));
+      String pk = (await f.external("NAPOLI")).externalTransactionPk;
+      const CashcavalEntryRef pizza = CashcavalEntryRef(transactionPk: "pizza");
+      List<String> linked = await linkChosen(f.db, {pk: null}, pizza);
+      expect(linked, [pk]);
+      await (f.db.delete(f.db.externalTransactions)..where((x) => x.externalTransactionPk.equals(pk))).go();
+      await settleChosen(f.db, linked, {pk: null}, pizza);
+    });
+
     test("several bank transactions go along, and so does a difference that the user accepted", () async {
       await f.notify([
         MatchingFixture.row(day(6), -50, "PIZZERIA NAPOLI"),

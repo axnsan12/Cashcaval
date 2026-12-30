@@ -14,8 +14,8 @@ import 'helpers/matching_fixture.dart';
 import 'helpers/review_harness.dart';
 import 'helpers/statement_harness.dart' show setUpStatementTests;
 
-// The chip of a linked Cashcaval entry (EA-30): "Seen by Northbank card" with the badges of the sources,
-// "2 bank rows" when two rows map to one entry, on the edit page of a transaction and in a
+// The chip of a linked Cashcaval entry (EA-30): "Linked to Northbank card" with the badges of the sources,
+// "2 bank transactions" when two rows map to one entry, on the edit page of a transaction and in a
 // composite's editor but not on its items. Data is invented.
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -28,7 +28,7 @@ void main() {
 
   Finder chip() => find.byKey(const ValueKey("external-transaction-chip"));
 
-  testWidgets('a linked transaction shows the account and its sources, and opens the row',
+  testWidgets('a linked transaction shows the account and its sources; a tap picks and a long press opens',
       (tester) async {
     MatchingFixture f = await openReviewFixture(tester);
     await dbWork(tester, () async {
@@ -39,10 +39,15 @@ void main() {
     });
     await pumpAndPush(tester, chipPage(const CashcavalEntryRef(transactionPk: "zip")));
     expect(chip(), findsOneWidget);
-    expect(find.descendant(of: chip(), matching: find.text("Seen by Northbank card")),
+    expect(find.descendant(of: chip(), matching: find.text("Linked to Northbank card")),
         findsOneWidget);
     expect(find.descendant(of: chip(), matching: find.text("Notif")), findsOneWidget);
     await tester.tap(chip());
+    await settleLong(tester);
+    expect(find.text("Link Bank Transactions"), findsOneWidget);
+    Navigator.of(tester.element(find.text("Link Bank Transactions"))).pop();
+    await settleLong(tester);
+    await tester.longPress(chip());
     await settleLong(tester);
     expect(find.byType(ExternalTransactionPage), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -60,7 +65,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('two bank rows of one entry read "2 bank rows"', (tester) async {
+  testWidgets('two bank rows of one entry read "2 bank transactions"', (tester) async {
     MatchingFixture f = await openReviewFixture(tester);
     await dbWork(tester, () async {
       await f.statement(
@@ -86,11 +91,13 @@ void main() {
       );
     });
     await pumpAndPush(tester, chipPage(const CashcavalEntryRef(transactionPk: "interest")));
-    expect(find.descendant(of: chip(), matching: find.text("2 bank rows")), findsOneWidget);
-    await tester.tap(chip());
+    expect(find.descendant(of: chip(), matching: find.text("2 bank transactions")), findsOneWidget);
+    await tester.longPress(chip());
     await settleLong(tester);
-    expect(find.byKey(const ValueKey("external-transaction-chip")), findsOneWidget);
-    expect(find.textContaining("INTEREST"), findsWidgets);
+    expect(find.text("Open Bank Transaction"), findsOneWidget);
+    await tester.tap(find.text("Interest Tax"));
+    await settleLong(tester);
+    expect(find.byType(ExternalTransactionPage), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -149,7 +156,7 @@ void main() {
     CompositeDraft loaded = (await dbWork(tester, () => loadCompositeDraft(f.db, compositePk)))!;
     await pumpAndRun(tester, (context) => openDraft(context, loaded), size: const Size(400, 2400));
     expect(chip(), findsOneWidget);
-    expect(find.descendant(of: chip(), matching: find.text("Seen by Northbank card")),
+    expect(find.descendant(of: chip(), matching: find.text("Linked to Northbank card")),
         findsOneWidget);
     expect(tester.takeException(), isNull);
   });

@@ -742,6 +742,7 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
         context,
         PopupFramework(
           title: "review-pick-row".tr(),
+          hasPadding: false,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -749,6 +750,7 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
                 Builder(
                   builder: (sheetContext) => ExternalTransactionRow(
                     key: ValueKey("review-group-row-" + row.pk),
+                    inSheet: true,
                     transaction: row.x,
                     account: account,
                     statementExtension: widget.statementExtension,
@@ -757,8 +759,10 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
                 ),
               if (card.entry != null)
                 Builder(
-                  builder: (sheetContext) =>
-                      goToEntryOption(() => popRoute(sheetContext, ReviewGoTo.entry)),
+                  builder: (sheetContext) => Padding(
+                    padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
+                    child: goToEntryOption(() => popRoute(sheetContext, ReviewGoTo.entry)),
+                  ),
                 ),
               SizedBox(height: 10),
             ],
@@ -1100,8 +1104,9 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
     await openStoredTransaction(context, t);
   }
 
-  Future<T?> pickOne<T>(String title, List<(T, Widget Function(VoidCallback))> items) =>
-      reviewPickOne(context, title, items);
+  Future<T?> pickOne<T>(String title, List<(T, Widget Function(VoidCallback))> items,
+          {bool padded = true}) =>
+      reviewPickOne(context, title, items, padded: padded);
 
   Future<ReviewEntry?> pickDuplicate(String title) => pickOne<ReviewEntry>(title, [
     for (ReviewEntry e in card.duplicates)
@@ -1122,6 +1127,7 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
         (
           r,
           (onTap) => ExternalTransactionRow(
+            inSheet: true,
             key: ValueKey("review-group-row-" + r.pk),
             transaction: r.x,
             account: account,
@@ -1129,7 +1135,7 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
             onTap: onTap,
           ),
         ),
-    ]);
+    ], padded: false);
     if (row != null) await unlink(row);
   }
 
@@ -1169,6 +1175,7 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
         (
           o,
           (onTap) => ExternalTransactionRow(
+            inSheet: true,
             key: ValueKey("review-merge-" + o.externalTransactionPk),
             transaction: o,
             account: account,
@@ -1176,7 +1183,7 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
             onTap: onTap,
           ),
         ),
-    ]);
+    ], padded: false);
     if (picked == null || !mounted) return;
     await openMergeExternals(context, [(picked, account), (x, account)]);
   }

@@ -7,9 +7,11 @@ import 'package:budget/pages/openTransaction.dart' show openStoredTransaction;
 import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/bankChoice.dart';
 import 'package:budget/struct/linkedEdits.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionLinks.dart';
+import 'package:budget/widgets/bankChoice.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/linkedEdits/itemLinks.dart';
 import 'package:budget/widgets/linkedEdits/linkedPage.dart';
@@ -42,6 +44,8 @@ mixin PageLinks<T extends StatefulWidget> on State<T>, PageItems<T> {
   StreamSubscription<List<Transaction>>? _linkedRowsSubscription;
   final LinkedEdits linkedEdits = LinkedEdits();
   List<SavedLinkedEdit> _written = [];
+  // The bank transactions that the last save linked to each of them, by the key of the edit.
+  Map<String, List<String>> _bankLinks = {};
 
   // The transaction that the page opened with, or null for a new one.
   Transaction? get openedTransaction;
@@ -54,6 +58,8 @@ mixin PageLinks<T extends StatefulWidget> on State<T>, PageItems<T> {
   TransactionLinkType get linkType;
   // Links the transaction of the page to `main`.
   void linkTo(Transaction main);
+  // The bank transactions that the user chose for the transaction, while it isn't saved yet.
+  BankChoice? get bankChoice;
 
   // The main transaction that led back to this page, which had opened it with Linked To.
   EditedMain? _cameBackFrom;
@@ -214,16 +220,24 @@ mixin PageLinks<T extends StatefulWidget> on State<T>, PageItems<T> {
     }
     _written = await linkedEdits.save(database, saved,
         page: page, accounts: _accounts, savedKeys: hasItems ? items!.savedKeys : const {});
+    _bankLinks = {
+      for (SavedLinkedEdit written in _written)
+        if (written.edit.bankChoice case BankChoice choice)
+          written.edit.key: await linkBankChoice(database, choice, written.saved),
+    };
   }
 
-  // Runs after the save: attaches the photos of receipts, as the pages of the linked transactions would. Returns whether
-  // every photo is attached.
+  // Runs after the save: finishes the links to bank transactions, and attaches the photos of receipts, as the pages of the
+  // linked transactions would. Returns whether every photo is attached.
   Future<bool> afterLinkedSaved() async {
     bool attached = true;
     for (SavedLinkedEdit written in _written) {
       if (!mounted) break;
       if (written.edit.attach case _Attach attach) {
         if (!await attach(context, entryRefOf(written.saved))) attached = false;
+      }
+      if (written.edit.bankChoice case BankChoice choice) {
+        await settleBankChoice(choice, written.saved, _bankLinks[written.edit.key] ?? const []);
       }
     }
     return attached;
@@ -272,6 +286,7 @@ mixin PageLinks<T extends StatefulWidget> on State<T>, PageItems<T> {
         labels: noteLabels..stopWatching(),
         titleCategory: titleCategory,
         attach: attachBoth(page.edit?.attach, takeReceipt()),
+        bankChoice: bankChoice,
       ),
     );
   }

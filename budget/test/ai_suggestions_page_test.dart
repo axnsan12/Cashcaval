@@ -226,7 +226,7 @@ void main() {
     await storeAnswer(tester, f);
     await pumpAndPush(tester, AiSuggestionsPage(externalAccountPk: f.accountPk),
         size: const Size(400, 3200));
-    expect(find.textContaining("1 bank row has no sure match"), findsOneWidget);
+    expect(find.textContaining("1 bank transaction has no sure match"), findsOneWidget);
     await tapKey(tester, "gemini-open-queue");
     expect(find.byType(ReviewQueuePage), findsOneWidget);
     await dismissSnackbars(tester);
@@ -888,8 +888,8 @@ void main() {
       ];
       await pumpAndPush(tester, AiSuggestionsPage(externalAccountPk: f.accountPk), size: const Size(400, 3200));
       await tapKey(tester, "gemini-ask-again");
-      expect(find.text("Unlinked bank rows"), findsOneWidget);
-      expect(find.textContaining("4 bank rows · dates, amounts and texts since"), findsOneWidget);
+      expect(find.text("Unlinked bank transactions"), findsOneWidget);
+      expect(find.textContaining("4 bank transactions · dates, amounts and texts since"), findsOneWidget);
       expect(find.byKey(const ValueKey("gemini-send-functions")), findsOneWidget);
       expect(find.text("Gemini · gemini-flash-lite-latest"), findsOneWidget);
       expect(find.byKey(const ValueKey("gemini-send-questions")), findsNothing);

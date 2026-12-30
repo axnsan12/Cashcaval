@@ -1,5 +1,6 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart';
+import 'package:budget/struct/external/bankChoice.dart' show BankChoice;
 import 'package:budget/struct/labelNotes.dart' show LabelNames, storedLabel;
 import 'package:budget/struct/labels.dart' show Label;
 import 'package:budget/struct/linkedFollow.dart' show MainChange;
@@ -23,6 +24,7 @@ class LinkedEdit {
     this.labels,
     this.titleCategory,
     this.attach,
+    this.bankChoice,
     this.removed = false,
   });
 
@@ -38,6 +40,8 @@ class LinkedEdit {
   final TransactionCategory? titleCategory;
   // Attaches the photos of a receipt scan to the saved transaction.
   final Future<bool> Function(BuildContext context, CashcavalEntryRef saved)? attach;
+  // The bank transactions that the save links to it.
+  final BankChoice? bankChoice;
   // Whether the user took it out again.
   final bool removed;
 
@@ -50,6 +54,7 @@ class LinkedEdit {
         labels: labels,
         titleCategory: titleCategory,
         attach: attach,
+        bankChoice: bankChoice,
         removed: removed,
       );
 

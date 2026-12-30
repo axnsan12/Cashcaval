@@ -210,6 +210,61 @@ Future<void> keepAutomaticLinks(FinanceDatabase db, Transaction before, Transact
   }
 }
 
+// Links the external transactions that the user chose for an entry before its first save (§5.5). Runs in the database
+// transaction of that save, so the engine never sees the entry without them, and links no other one to it. `chosen` holds
+// what each of them was linked to when the user chose it, which it is taken from. One that has gone, or that somebody
+// linked or ignored since, stays as it is. Returns the ones that it linked, for `settleChosen`.
+Future<List<String>> linkChosen(
+    FinanceDatabase db, Map<String, CashcavalEntryRef?> chosen, CashcavalEntryRef ref) async {
+  List<String> linked = [];
+  for (MapEntry<String, CashcavalEntryRef?> choice in chosen.entries) {
+    ExternalTransaction? x = await db.externalAccountsDao.getTransaction(choice.key);
+    if (x == null || !await _stillAsChosen(db, x, choice.value)) continue;
+    ExternalMatchDecision? current = await db.externalAccountsDao.decisionOf(choice.key);
+    await _writeDecision(
+      db,
+      x,
+      kind: ExternalDecisionKind.confirmed,
+      entryRef: Value(ref),
+      rejected: {...?current?.rejectedEntryRefs, if (choice.value != null) entryKey(choice.value!)}.toList(),
+      acceptedDifference: false,
+    );
+    linked.add(choice.key);
+  }
+  return linked;
+}
+
+// Returns those of the chosen external transactions that are still as the user chose them (linkChosen).
+Future<List<String>> stillAsChosen(FinanceDatabase db, Map<String, CashcavalEntryRef?> chosen) async => [
+      for (MapEntry<String, CashcavalEntryRef?> choice in chosen.entries)
+        if (await db.externalAccountsDao.getTransaction(choice.key) case ExternalTransaction x)
+          if (await _stillAsChosen(db, x, choice.value)) choice.key,
+    ];
+
+Future<bool> _stillAsChosen(FinanceDatabase db, ExternalTransaction x, CashcavalEntryRef? linkedTo) async =>
+    x.status != ExternalRowStatus.voided &&
+    (await db.externalAccountsDao.decisionOf(x.externalTransactionPk))?.kind != ExternalDecisionKind.ignored &&
+    (await linkOf(db, x.externalTransactionPk))?.ref == linkedTo;
+
+// Does the rest of a link once the save is done: gives the entry the bank's amount or rate, takes that from the entries
+// that lost an external transaction, and runs the engine. `linked` is what linkChosen returned. One that has gone since,
+// such as with a merge, has nothing left to do.
+Future<void> settleChosen(FinanceDatabase db, List<String> linked, Map<String, CashcavalEntryRef?> chosen,
+    CashcavalEntryRef ref) async {
+  for (String pk in linked) {
+    if (chosen[pk] case CashcavalEntryRef before) await clearStatementRateOf(db, before);
+  }
+  List<ExternalTransaction> rows = [
+    for (String pk in linked) ?await db.externalAccountsDao.getTransaction(pk),
+  ];
+  if (rows.isEmpty) return;
+  if (linked.length == 1) {
+    await _mergeRowsWithoutAmount(db, rows.single, ref);
+    await syncStatementRate(db, linked.single);
+  }
+  await _rerun(db, rows.first.externalAccountFk);
+}
+
 // Records that the user created a Cashcaval entry from an external transaction: Add, Settle-up,
 // Split… and the refund actions.
 Future<void> recordCreated(FinanceDatabase db, String externalTransactionPk, CashcavalEntryRef ref,

@@ -22,7 +22,7 @@ import 'helpers/review_harness.dart';
 import 'helpers/statement_harness.dart' show setUpStatementTests;
 import 'helpers/widget_harness.dart' show dismissSnackbars;
 
-// The sheets that pick what a transaction is linked to: "Link Bank Rows" from the chip on a transaction (EA-30), and
+// The sheets that pick what a transaction is linked to: "Link Bank Transactions" from the chip on a transaction (EA-30), and
 // "Link to Existing" from bank rows (EA-25, EA-53). Data is invented.
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -80,7 +80,7 @@ void main() {
         textScale: scale,
       );
       Future<void> open() async {
-        await tester.longPress(key("external-transaction-chip"));
+        await tester.tap(key("external-transaction-chip"));
         await settleLong(tester);
       }
 
@@ -118,7 +118,7 @@ void main() {
     });
   }
 
-  testWidgets('the order of Link Bank Rows stays for the next time', (tester) async {
+  testWidgets('the order of Link Bank Transactions stays for the next time', (tester) async {
     MatchingFixture f = await openReviewFixture(tester);
     await dbWork(tester, () async {
       await f.notify([
@@ -309,7 +309,7 @@ void main() {
     await open();
     expect(find.text("Amount ↓"), findsOneWidget);
     expect(entries.names(tester), ["t:salary", "t:same", "t:lunch"]);
-    // "Link Bank Rows" has an order of its own.
+    // "Link Bank Transactions" has an order of its own.
     expect(PickerSort.of(PickerSort.bankRowsKey).field, PickerSortField.bestMatch);
     expect(tester.takeException(), isNull);
   });

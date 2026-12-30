@@ -162,17 +162,20 @@ Future<void> runReviewAction(Future<void> Function() action) async {
   }
 }
 
-// Lets the user pick one of `items` in a sheet titled `title`. Returns null when the user closes the sheet.
+// Lets the user pick one of `items` in a sheet titled `title`. With `padded` off, the items keep their own distance from
+// the sides of the sheet. Returns null when the user closes the sheet.
 Future<T?> reviewPickOne<T>(
   BuildContext context,
   String title,
-  List<(T, Widget Function(VoidCallback))> items,
-) async {
+  List<(T, Widget Function(VoidCallback))> items, {
+  bool padded = true,
+}) async {
   dynamic picked = await openBottomSheet(
     context,
     Builder(
       builder: (sheetContext) => PopupFramework(
         title: title,
+        hasPadding: padded,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

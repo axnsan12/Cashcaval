@@ -260,7 +260,7 @@ system dialogs, which hold only text, go without the circle.
   to add one. That is Add Source of each external account, which opens the account's page with EA-06 on top. Add
   Shadow Account comes after them, while a Cashcaval account has none yet, and starts §5.2 on the Shadow Accounts
   page.
-- **Transaction page**: a chip "Seen by Northbank card · Bank · Notif" (EA-30).
+- **Transaction page**: a box "Linked to Northbank card · Bank · Notif" (EA-30).
 - **Android notifications**: new transactions with Add and Edit actions, for the payments that Cashcaval
   asks about (EA-17), renewal reminders, sources that stopped working.
 - **When the app opens**: a sheet for each payment that Cashcaval still asks about (EA-47).
@@ -993,25 +993,50 @@ A list per external account, grouped by day like the transactions list:
   into an external transaction of its own, §7.2.5); Rename merchant (rename plan), unless the user typed the name.
   Merging starts from the list (EA-71, §5.11).
 
-**Transaction page chip** (EA-30): "Seen by Northbank card · Bank · Notif". A tap opens the external
-transaction. When several external transactions map to one Cashcaval entry, the chip reads "2 bank
-rows". A composite shows the chip on its page, not on each item. A paid entry that no external
-transaction maps to, dated after the clean slate of an account with an external account, shows an
-outline instead, "No bank row linked · Tap to pick". Both have the shape of the "Linked To" chip
-([linked-transactions.md](linked-transactions.md)), so the chips of the page line up (`linkChip.dart`).
+**The bank box of the transaction page** (EA-30) says what the bank saw of the transaction. It has the chain, which the
+lists and the account cards use for the same thing, and the word "linked". Fees and refunds use neither
+([linked-transactions.md](linked-transactions.md)).
 
-**Linked Bank Row** is a filter of Transactions and Search. When there is an external account, the list of accounts that
-their chips open has a box for it above the search. Each tap goes on to the next choice: any, "Bank row linked", and "No
-bank row linked". The last one leaves the entries whose page shows the outline, by the same rule: paid, in an account with
+- **Linked**: "Linked to Northbank card" with the badges of the sources, or "2 bank transactions". A tap opens Link Bank
+  Transactions, where the linked ones are checked. A long press opens the bank transaction. With several, the sheet "Open
+  Bank Transaction" asks which one.
+- **Empty**: an outline, "No bank transaction linked · Tap to choose". A tap opens Link Bank Transactions.
+- It shows only in an account with an external account. An itemized transaction has it on its page, not in the sheet of
+  an item.
+
+The box has two places. An empty one stands on the page only when a bank transaction should come: the transaction is paid
+and dated after the clean slate. Before the clean slate, and on a new transaction, the empty box stands under More
+Options, because nothing waits there. As soon as something is linked or chosen, the box stands on the page.
+
+**Before the first save**, the page keeps what the user chooses, and links it in the database transaction of the save
+(`PageBankLinks`, `linkChosen`). So the matching never sees the transaction without its link, and links no second one. This
+holds for a fee or a refund too, which waits for the save of its main transaction.
+
+| While the choice waits | What happens |
+|---|---|
+| The page has empty fields | Amount, day, title and category are filled in, as on the page that Add opens (EA-26). The amount is in the currency of the account. Nothing that the user typed changes, and neither does the due day of a scheduled transaction |
+| The user chooses another bank transaction, or none | A field that still has the value of the first one gets that of the new one, or is empty again. What the user changed since stays |
+| The user picks another account | The choice goes, because it belongs to the external account of the first one. Going back brings it back |
+| The user types another amount or day | The choice stays. "Amounts differ" asks about it after the save |
+| The transaction is upcoming or repeats | The box says "Saving marks the transaction paid". The save pays it with the bank's amount and day, as on the page of a saved one |
+| The user leaves without saving | The choice is dropped, after the question about unsaved changes |
+| It was linked or ignored in the meantime, here or on another device | The transaction is saved without it, and a snackbar names it |
+
+**While a saved transaction is split** and its items aren't saved yet, the box stays, and links at once as always. The save
+moves the links to the itemized transaction (§9, item 2), and merging moves them back.
+
+**Linked Bank Transaction** is a filter of Transactions and Search. When there is an external account, the list of accounts that
+their chips open has a box for it above the search. Each tap goes on to the next choice: any, "Bank transaction linked", and "No
+bank transaction linked". The last one leaves the entries whose page shows the empty box, by the same rule: paid, in an account with
 an external account, and after its clean slate (`database/bankRowSql.dart`). An entry that waits to be paid never counts,
-although its page can show the outline.
+although its page can show the box.
 
-**Link Bank Rows** (`bankRowPicker.dart`) opens with a tap on the outline, or with a long press on the chip of a
-linked entry. The rows of the entry then come first and are checked already.
+**Link Bank Transactions** (`bankRowPicker.dart`) opens with a tap on the box.
 
 - It lists the account's rows within 31 days of the entry that no entry has, and those in conflict, which say
   "⚠ Conflict" and, when another entry has them, "Linked to Lunch". A row that is picked from there turns the other
   entry down, as Change does.
+- The rows of the entry come first. Amount and day are compared with the page as it is, also before its save.
 - A search by merchant or amount finds rows of any day. A picked row stays in the list after the search.
 - Chips set the order: Best match (the same amount first, then rows that no entry has, then the nearest day), Date or
   Amount. The same amount is the entry's total, what its linked rows leave open of it, or its net (§5.6). A second tap
@@ -1020,7 +1045,7 @@ linked entry. The rows of the entry then come first and are checked already.
   a row that is unchecked is unlinked. The total of the picked rows shows against the entry's. One snackbar with Undo
   covers all of it.
 
-A pending entry (§7.4.1) shows the outline too, also when it was due before the clean slate. One that repeats shows it
+A pending entry (§7.4.1) shows the empty box too, also when it was due before the clean slate. One that repeats shows it
 once its due date is at most a period ahead, or 31 days when that is longer: until then, a payment belongs to an earlier
 occurrence. The list has the rows from 31 days before the due date on, however late, and those of the last 31 days that
 can pay it (§5.6). It leaves out money that goes the other way, says that linking marks the transaction paid, and has a
@@ -1101,7 +1126,7 @@ A tap on a row under Unmatched opens the row actions sheet, which offers:
 
 - Add: opens the prefilled add page (EA-26).
 - Link to existing…: Cashcaval entries (transactions and composites) of this account within 30 days, in the order
-  below. The chips of Link Bank Rows (§5.5) set another order, Date or Amount, which stays for the next time. A search
+  below. The chips of Link Bank Transactions (§5.5) set another order, Date or Amount, which stays for the next time. A search
   by title, note, item or amount finds entries of any day, and Show Older, a small button at the end of the list, adds
   a year each time. A tap chooses an entry with the radio button at its end, and Link stores the choice. The radio
   button of a composite has an arrow in it: the tap that chooses the composite also folds its items open, and the next
@@ -1153,7 +1178,7 @@ A tap on a row under Unmatched opens the row actions sheet, which offers:
 - Delete (§5.11).
 
 **Linking to a pending entry** marks it paid, from the Mark Paid card and from every picker: Link to
-existing, Others, Change, a selection, and the faded chip of the transaction page. Cashcaval never does it
+existing, Others, Change, a selection, and the box of the transaction page. Cashcaval never does it
 by itself (§7.4.3).
 
 - The entry takes the bank's amount and the day of the payment, whatever the setting "Paid Date" says. Several
@@ -1178,7 +1203,7 @@ primary one, and a row without an amount in its account's currency counts in the
 - **Add** takes the rows whose category is known at once. It asks about the others in the sheet of EA-47,
   one after another ("1 of 2"): a category adds the row, Edit opens the add page, and Review Later or
   closing the sheet leaves the row under Unmatched.
-- **Link to existing** links all of them to one Cashcaval entry, as the picker of the transaction page's faded chip
+- **Link to existing** links all of them to one Cashcaval entry, as the picker of the transaction page's box
   does from the other side (§5.5). The entries within 30 days of any of the rows, and the scheduled payments that any
   of them can pay, come ranked by how close what is open of them is to the rows' sum. An entry belongs to one account,
   so rows of several accounts don't link together; a snackbar says so. When the sum differs from the entry, the group
@@ -4252,7 +4277,8 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA3 The home section (EA-58) | `pages/homePage/homePageExternalAccounts.dart`, `pages/homePage/homeExternalData.dart` (one load for this section and the review queue's), `widgets/accountCard.dart` (the card shared with the accounts), `struct/homeLayoutDefaults.dart` | `test/home_external_accounts_test.dart`, `test/home_layout_update_test.dart` |
 | EA4 PDF statements and saved passwords | `pdfText.dart`, `pdfiumText.dart`, `issuers/`, `statementPasswords.dart`; `statementPasswordSheet.dart` | `test/statement_pdf_parsers_test.dart`, `test/statement_pdf_import_test.dart`, `test/statement_pdfium_test.dart`, `test/statement_passwords_test.dart`, `test/statement_password_sheet_test.dart` |
 | EA5 Matching | `matching.dart`, `matchRunner.dart`, `links.dart`, `linkState.dart`, `decisions.dart`, `entryCallbacks.dart`, `postingDelay.dart`, `statementRates.dart`, `settlement.dart` | `test/external_matching_test.dart`, `test/pending_entry_matching_test.dart`, `test/external_match_runner_test.dart`, `test/posting_delay_test.dart`, `test/statement_rates_test.dart` |
-| EA5 The review queue | `reviewQueue.dart`, `duePayments.dart`, `openAmount.dart`; `reviewQueuePage.dart`, `reviewActions.dart`, `addFromExternal.dart`, `awaitingStatementPage.dart`, `pages/homePage/homePageReviewQueue.dart`, `widgets/externalMatchCard.dart`, `widgets/externalTransactionChip.dart` | `test/review_queue_test.dart`, `test/review_queue_queries_test.dart`, `test/add_from_external_test.dart`, `test/external_transaction_chip_test.dart`, `test/link_from_entry_test.dart`, `test/pending_entry_links_test.dart`, `test/pending_entry_reach_test.dart`, `test/due_payments_test.dart`, `test/entry_ranking_test.dart`, `test/home_review_queue_test.dart` |
+| EA5 The review queue | `reviewQueue.dart`, `duePayments.dart`, `openAmount.dart`; `reviewQueuePage.dart`, `reviewActions.dart`, `addFromExternal.dart`, `awaitingStatementPage.dart`, `pages/homePage/homePageReviewQueue.dart`, `widgets/externalMatchCard.dart` | `test/review_queue_test.dart`, `test/review_queue_queries_test.dart`, `test/add_from_external_test.dart`, `test/pending_entry_links_test.dart`, `test/pending_entry_reach_test.dart`, `test/due_payments_test.dart`, `test/entry_ranking_test.dart`, `test/home_review_queue_test.dart` |
+| EA5 The bank box of the transaction page (EA-30) | `bankChoice.dart`, `decisions.dart` (`linkChosen`, `keepAutomaticLinks`); `widgets/externalTransactionChip.dart`, `widgets/linkChip.dart`, `widgets/bankRowPicker.dart`, `widgets/pageBankLinks.dart`, `widgets/bankChoice.dart` | `test/bank_box_test.dart`, `test/external_transaction_chip_test.dart`, `test/link_from_entry_test.dart`, `test/split_links_test.dart` |
 | EA5 The link in transaction lists | `linkState.dart` (`watchLinkedEntries`); `widgets/watchAllWallets.dart`, `widgets/transactionEntry/transactionEntryTag.dart` (`AccountTag`), `widgets/transactionEntry/compositeRows.dart` | `test/linked_icon_test.dart` |
 | EA6 Balance check, offsets and readings | `reconcile.dart`; `widgets/balanceCheckCard.dart`, `shownBalancePage.dart`, `recordBalanceSheet.dart`, `balanceHistoryPage.dart` | `test/reconcile_test.dart`, `test/record_balance_test.dart` |
 | EA7 Notifications | `notificationTemplate.dart`, `notificationSource.dart`, `notificationRuntime.dart`, `newRowAsks.dart`, `notificationFailures.dart`, `notificationDiagnostics.dart`, `notificationDiagnosticsBundle.dart`, `struct/backgroundJobs.dart`; `notificationSetupPage.dart`, `notificationTemplatePage.dart`, `notificationSourcePage.dart`, `newRowPrompt.dart`; `CashcavalNotificationListener.kt`, `NotificationIntake.kt`, `NotificationStore.kt`, `CashcavalNotifications.kt`, `NotificationDiagnostics.kt`, `CashcavalBackgroundWorker.kt` | `test/notification_template_test.dart`, `test/notification_source_test.dart`, `test/notification_runtime_test.dart`, `test/notification_pages_test.dart`, `test/new_row_prompt_test.dart`; `NotificationStoreTest.kt`, `ProcessesTest.kt` |

@@ -567,6 +567,7 @@ class ExternalTransactionRow extends StatelessWidget {
     this.inCashcaval = false,
     this.markedVoid = false,
     this.selected = false,
+    this.inSheet = false,
     this.onLongPress,
     super.key,
   });
@@ -583,10 +584,21 @@ class ExternalTransactionRow extends StatelessWidget {
   // Whether the user marked it void, which Cashcaval up to 7.1.1 offered.
   final bool markedVoid;
   final bool selected;
+  // Whether the row stands in a sheet that has no padding of its own. Its text then starts below the title of the sheet,
+  // its highlight has round corners, and it names its day, which a list has above it.
+  final bool inSheet;
   final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
+    if (!inSheet) return _row(context);
+    return Padding(
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 8, vertical: 1),
+      child: _row(context),
+    );
+  }
+
+  Widget _row(BuildContext context) {
     ExternalTransaction t = transaction;
     Color faint = getColor(context, "textLight");
     bool voided = t.status == ExternalRowStatus.voided || markedVoid;
@@ -605,12 +617,13 @@ class ExternalTransactionRow extends StatelessWidget {
             : appStateSettings["materialYou"] == true
             ? Theme.of(context).colorScheme.secondaryContainer.withValues(alpha: 0.8)
             : getColor(context, "black").withValues(alpha: 0.1),
+        borderRadius: inSheet ? 13 : 0,
         onTap: onTap,
         onLongPress: onLongPress,
         child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 18,
-            vertical: 7,
+          padding: EdgeInsetsDirectional.symmetric(
+            horizontal: inSheet ? 10 : 18,
+            vertical: inSheet ? 9 : 7,
           ),
           child: ExternalAmountRow(
             leading: Column(
@@ -630,6 +643,15 @@ class ExternalTransactionRow extends StatelessWidget {
                     runSpacing: 2,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
+                      if (inSheet)
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(end: 6),
+                          child: TextFont(
+                            text: externalDateText(t.eventDate),
+                            fontSize: 13,
+                            textColor: faint,
+                          ),
+                        ),
                       for (ExternalSourceKind kind in externalSourceKindsOf(
                         t.sourceKinds,
                       ))

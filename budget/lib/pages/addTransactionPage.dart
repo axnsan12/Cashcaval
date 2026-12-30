@@ -43,6 +43,7 @@ import 'package:budget/struct/linkedFollow.dart' show watchOtherSide;
 import 'package:budget/pages/external/addFromExternal.dart';
 import 'package:budget/widgets/renameRulePrompt.dart'
     show offerRenameRuleForTransaction;
+import 'package:budget/pages/external/externalTransactionsPage.dart' show externalTransactionName;
 import 'package:budget/widgets/externalTransactionChip.dart';
 import 'package:budget/pages/editAssociatedTitlesPage.dart';
 import 'package:budget/pages/editWalletsPage.dart';
@@ -78,9 +79,11 @@ import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/linkedEdits/linkedPage.dart';
 import 'package:budget/widgets/linkedEdits/pageLinks.dart';
+import 'package:budget/widgets/pageBankLinks.dart';
 import 'package:budget/widgets/linkPickerSheet.dart';
 import 'package:budget/widgets/transactionLinksSection.dart';
-import 'package:budget/struct/external/decisions.dart' show keepAutomaticLinks;
+import 'package:budget/struct/external/decisions.dart'
+    show ExternalDraft, draftFromExternal, keepAutomaticLinks, paymentTimeOf, totalOfRows;
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/struct/ai/categoryQuestion.dart';
 import 'package:budget/struct/ai/categorySuggester.dart';
@@ -252,8 +255,17 @@ class _AmountNotSaved implements Exception {
   const _AmountNotSaved();
 }
 
+// What the fields have that a bank transaction can fill.
+typedef _BankFields = ({
+  (double?, TransactionCurrency?) amount,
+  bool income,
+  DateTime date,
+  String title,
+  (TransactionCategory?, TransactionCategory?) category,
+});
+
 class _AddTransactionPageState extends State<AddTransactionPage>
-    with SingleTickerProviderStateMixin, SavesOnce, PageItems, SuggestsCategory, PageLinks {
+    with SingleTickerProviderStateMixin, SavesOnce, PageItems, SuggestsCategory, PageLinks, PageBankLinks {
   TransactionCategory? selectedCategory;
   TransactionCategory? selectedSubCategory;
   double? selectedAmount;
@@ -938,6 +950,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                 : Icons.warning_amber_rounded,
           ));
         }
+        // Cashcaval: finishes the links to the bank transactions that the user chose before this save.
+        await afterBankRowsLinked(transactionJustAdded);
         // Cashcaval: records the bank row's decision and offers a rename rule (EA-26, RR-02).
         if (widget.transaction == null &&
             widget.fromExternalTransaction != null &&
@@ -1069,6 +1083,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
             await keepAutomaticLinks(database, before, after);
           }
           await saveLinked(saved, page);
+          await linkBankRows(saved);
           return saved;
         });
     try {
@@ -1728,10 +1743,88 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   // The transaction as this page saved it last.
   Transaction? lastSaved;
 
+  @override
+  String get pageWalletPk => selectedWalletPk;
+
+  // The day that a new transaction opens with when nothing else sets one.
+  DateTime? _openedDate;
+
+  // The fields that a choice of bank transactions can fill, as they were before the last choice and after it.
+  (_BankFields, _BankFields)? _filled;
+
+  _BankFields get _bankFields => (
+        amount: (selectedAmount, selectedCurrency),
+        income: selectedIncome,
+        date: selectedDate,
+        title: (selectedTitle ?? "").trim(),
+        category: (pickedCategory, pickedSubCategory),
+      );
+
+  // Empties the fields that still have what the last choice filled in.
+  void _takeBackFill() {
+    if (_filled case (_BankFields before, _BankFields after)) {
+      _BankFields now = _bankFields;
+      if (items == null && now.amount == after.amount && now.amount != before.amount) {
+        setState(() {
+          selectedAmount = before.amount.$1;
+          selectedCurrency = before.amount.$2;
+          selectedAmountCalculation = null;
+        });
+        // The sign belongs to the amount, so one that the user typed keeps it, and so do items.
+        if (now.income == after.income && now.income != before.income && !signLocked) setSelectedIncome(before.income);
+      }
+      if (now.date == after.date && now.date != before.date) setState(() => selectedDate = before.date);
+      if (now.title == after.title && now.title != before.title) setSelectedTitle(before.title);
+      if (now.category == after.category && now.category != before.category) clearCategory();
+    }
+    _filled = null;
+  }
+
+  @override
+  Future<void> fillFromBank(List<ExternalTransaction> rows) async {
+    if (rows.isEmpty) return _takeBackFill();
+    ExternalDraft? draft = rows.length == 1
+        ? await draftFromExternal(database, rows.single.externalTransactionPk)
+        : null;
+    TransactionCategory? category = draft?.categoryPk == null
+        ? null
+        : await database.getCategoryInstanceOrNull(draft!.categoryPk!);
+    TransactionCategory? subCategory = category == null || draft?.subCategoryPk == null
+        ? null
+        : await database.getCategoryInstanceOrNull(draft!.subCategoryPk!);
+    if (!mounted) return;
+    _takeBackFill();
+    _BankFields before = _bankFields;
+    double amount = draft?.amount ?? totalOfRows(rows) ?? 0;
+    if (items == null && (selectedAmount ?? 0) == 0 && amount != 0) {
+      if (draft?.payment != null) {
+        setState(() => showCurrencyOf(draft!.toTransaction(categoryPk: "-1")));
+      } else {
+        // The bank's amount is in the currency of the account, also when the user has picked another one already.
+        setState(() => selectedCurrency = null);
+        setSelectedAmount(amount.abs(), "");
+      }
+      if (!signLocked) setSelectedIncome(amount > 0);
+    }
+    // The day of a scheduled transaction is the one that it is due on.
+    if (selectedDate == _openedDate && !isScheduledType(selectedType)) {
+      setState(() => selectedDate = rows.map(paymentTimeOf).reduce((a, b) => b.isAfter(a) ? b : a));
+    }
+    if ((selectedTitle ?? "").trim() == "") {
+      setSelectedTitle(draft?.title ?? externalTransactionName(rows.first));
+    }
+    if (pickedCategory == null && category != null) {
+      setSelectedCategory(category, setIncome: false);
+      setSelectedSubCategory(subCategory);
+    }
+    _filled = (before, _bankFields);
+    titleFinished();
+  }
+
   // Whether leaving the page would lose a change. The words of the note that are turned off are not part of the
   // transaction, so they are compared on their own.
   Future<bool> hasUnsavedChanges() async {
-    if (linkedEdits.isNotEmpty) return true;
+    if (linkedEdits.isNotEmpty || hasBankChoice) return true;
     if (openedItemsChanged case bool changed) return changed;
     if (noteLabels.offWordsChanged || hasItems) return true;
     Transaction? before = widget.transaction == null
@@ -1945,6 +2038,13 @@ class _AddTransactionPageState extends State<AddTransactionPage>
           watchOtherSide(database, widget.transaction!.transactionPk).listen((side) {
         if (mounted) setState(() => otherSide = side);
       });
+    }
+    takeBankChoice(widget.linkedPage?.edit?.bankChoice);
+    if (widget.transaction == null &&
+        widget.templateTransaction == null &&
+        widget.startWithItems == null &&
+        widget.selectedDate == null) {
+      _openedDate = selectedDate;
     }
     if (widget.transaction == null) {
       Future.delayed(Duration.zero, () {
@@ -2521,6 +2621,31 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     );
   }
 
+  // The box of the bank transactions (EA-30), in one of its two places. Null on the page that adds a bank row, whose
+  // banner names it, and for an item, whose composite has the box.
+  Widget? bankBox({required bool inMoreOptions}) {
+    Transaction? saved = widget.transaction;
+    String? categoryName = (shownSubCategory ?? shownCategory)?.name;
+    if (saved == null || isHeld) {
+      return widget.fromExternalTransaction != null
+          ? null
+          : unsavedBankBox(inMoreOptions: inMoreOptions, categoryName: categoryName);
+    }
+    if (saved.compositeFk != null && !isItemized) return null;
+    return ExternalTransactionChip(
+      key: ValueKey("bank-box-$inMoreOptions"),
+      entry: entryRefOf(saved),
+      inMoreOptions: inMoreOptions,
+      edited: () => entryAsEdited(categoryName: categoryName),
+      beforePaying: () async {
+        if (!await addTransaction()) return null;
+        if (context.mounted) popPage(context);
+        // Items that weren't saved yet make it another entry.
+        return entryRefOf(lastSaved ?? saved);
+      },
+    );
+  }
+
   Widget buildPage(BuildContext context) {
     followDateWithCurrency();
     pageToItems();
@@ -2854,22 +2979,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                   linked: otherSide!.$2,
                   onOpen: openOfOtherSide,
                 ),
-              // Cashcaval: the bank rows that saw the transaction (EA-30). A composite's items leave it to
-              // the composite's editor.
-              // Cashcaval: nor does it show beside unsaved items, whose save makes another entry of the transaction.
-              // Cashcaval: a fee that waits for the save of its main transaction has none yet.
-              if (widget.transaction != null &&
-                  !isHeld &&
-                  (isItemized ||
-                      widget.transaction!.compositeFk == null && !hasItems))
-                ExternalTransactionChip(
-                  entry: entryRefOf(widget.transaction!),
-                  beforePaying: () async {
-                    if (!await addTransaction()) return false;
-                    if (context.mounted) popPage(context);
-                    return true;
-                  },
-                ),
+              ?bankBox(inMoreOptions: false),
               AnimatedSizeSwitcher(
                 child: showMoreOptions == false
                     ? Padding(
@@ -2900,6 +3010,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                                   start: 22, end: 22, bottom: 8, top: 5),
                               child: AddLinkedButtons(onAdd: addLinked),
                             ),
+                          ?bankBox(inMoreOptions: true),
                           HorizontalBreakAbove(
                             enabled: enableDoubleColumn(context) &&
                                 (selectedType == null || showSplitButton),

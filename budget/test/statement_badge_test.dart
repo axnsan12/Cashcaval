@@ -41,7 +41,7 @@ void main() {
     expect(find.text("Statement"), findsNothing);
   }
 
-  testWidgets("the list, the linked card and Link Bank Rows say PDF", (tester) async {
+  testWidgets("the list, the linked card and Link Bank Transactions say PDF", (tester) async {
     MatchingFixture f = await openWithStatement(tester);
     await pumpAndPush(tester, ExternalTransactionsPage(account: f.account), size: const Size(400, 1600));
     await settleLong(tester);
@@ -59,9 +59,9 @@ void main() {
     );
     await settleLong(tester);
     expectPdf(atLeast: 1);
-    await tester.longPress(key("external-transaction-chip"));
+    await tester.tap(key("external-transaction-chip"));
     await settleLong(tester);
-    expect(find.text("Link Bank Rows"), findsOneWidget);
+    expect(find.text("Link Bank Transactions"), findsOneWidget);
     expectPdf(atLeast: 3);
     expect(tester.takeException(), isNull);
   });
@@ -80,7 +80,7 @@ void main() {
       size: const Size(400, 1600),
     );
     await settleLong(tester);
-    await tester.tap(key("external-transaction-chip"));
+    await tester.longPress(key("external-transaction-chip"));
     await settleLong(tester);
     expectPdf(atLeast: 2);
     await tester.pumpWidget(Container());
