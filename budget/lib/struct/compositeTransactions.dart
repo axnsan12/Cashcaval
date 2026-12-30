@@ -122,6 +122,9 @@ typedef GoalAndBudgets = ({
   List<String>? budgetFksExclude,
 });
 
+// The amounts of the two sides of a saved transfer item: the item's with its currency, and the leg's with its account.
+typedef SavedTransfer = ({double amount, String? currency, double legAmount, String? legWalletPk});
+
 // One item of a composite the editor is working on.
 class CompositeItemDraft {
   CompositeItemDraft({
@@ -145,7 +148,9 @@ class CompositeItemDraft {
     this.legPk,
     this.legAmount,
     this.savedAmount,
+    this.savedCurrency,
     this.savedLegAmount,
+    this.savedLegWalletPk,
     this.linkedTransactionFk,
     this.linkedCompositeFk,
     this.linkType,
@@ -188,9 +193,12 @@ class CompositeItemDraft {
   bool transfersIn;
   String? legPk;
   double? legAmount;
-  // The item's amount and its leg's amount as saved, for showing the leg before the next save.
+  // The item's amount and its leg's amount as saved, for showing the leg before the next save, with the currency of the
+  // first and the account of the second.
   double? savedAmount;
+  String? savedCurrency;
   double? savedLegAmount;
+  String? savedLegWalletPk;
   // The transaction this item gives money back for, such as a returned item of a refund receipt.
   String? linkedTransactionFk;
   // The composite that this item is linked to as a whole, instead of a transaction.
@@ -222,6 +230,16 @@ class CompositeItemDraft {
   }
 
   bool get isTransfer => kind == CompositeItemKind.transfer;
+
+  // The two amounts of a transfer as saved, or null before its first save.
+  SavedTransfer? get savedTransfer => savedAmount == null || savedLegAmount == null
+      ? null
+      : (
+          amount: savedAmount!,
+          currency: savedCurrency,
+          legAmount: savedLegAmount!,
+          legWalletPk: savedLegWalletPk,
+        );
 
   // Whether the item brings money into the composite's account. An item keeps its direction at an amount of 0.
   bool get income => switch (kind) {
@@ -284,7 +302,9 @@ class CompositeItemDraft {
         legPk: legPk,
         legAmount: legAmount,
         savedAmount: savedAmount,
+        savedCurrency: savedCurrency,
         savedLegAmount: savedLegAmount,
+        savedLegWalletPk: savedLegWalletPk,
         linkedTransactionFk: linkedTransactionFk,
         linkedCompositeFk: linkedCompositeFk,
         linkType: linkType,
@@ -1244,6 +1264,7 @@ CompositeItemDraft itemDraftOf(Transaction t,
     List<String>? personPks,
     Set<String>? offWords,
     TransactionCurrency? currency,
+    String? accountCurrency,
     int decimals = 2}) {
   double amount = currency == null
       ? t.amount
@@ -1271,7 +1292,9 @@ CompositeItemDraft itemDraftOf(Transaction t,
       transfersIn: t.income,
       legPk: t.pairedTransactionFk,
       savedAmount: amount,
+      savedCurrency: currency?.originalCurrency ?? accountCurrency,
       savedLegAmount: leg?.amount,
+      savedLegWalletPk: leg?.walletFk,
       linkedTransactionFk: t.linkedTransactionFk,
       linkedCompositeFk: linkedCompositeOf(t),
       linkType: t.linkType,
@@ -1292,7 +1315,8 @@ Future<CompositeDraft?> loadCompositeDraft(
   Set<String> sharedLinks = names.linksOf(notes.sharedNote, notes.sharedOff);
   Map<String, RowNote> rowNotes = {for (RowNote row in notes.rows) row.transactionPk: row};
   Transaction first = items.first;
-  int decimals = (await db.getWalletInstanceOrNull(first.walletFk))?.decimals ?? 2;
+  TransactionWallet? account = await db.getWalletInstanceOrNull(first.walletFk);
+  int decimals = account?.decimals ?? 2;
   TransactionCurrency? shared = currencyOfItems(items, decimals: decimals);
   TransactionCurrency? currency =
       items.every((t) => t.originalAmount != null) ? shared : null;
@@ -1312,6 +1336,7 @@ Future<CompositeDraft?> loadCompositeDraft(
         personPks: pksOfLinks(LabelKind.person, own),
         offWords: row.off,
         currency: currency,
+        accountCurrency: account?.currency,
         decimals: decimals));
   }
   return CompositeDraft(
@@ -1613,24 +1638,30 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
         Transaction? oldLeg = item.legPk == null
             ? null
             : await db.tryGetTransactionFromPk(item.legPk!);
-        bool sameLegAccount = oldLeg?.walletFk == other.walletPk;
-        double leg = transferLegAmount(
+        double? oldAmount = original == null ? old?.amount : old?.originalAmount;
+        double? leg = transferLegAmount(
           itemAmount: original ?? amount,
           currency: original == null ? null : amounts.whole!.originalCurrency,
           accountAmount: amount,
           from: account,
           to: other,
+          date: draft.date,
           draftLegAmount: item.legAmount,
-          oldItemAmount: !sameLegAccount
+          saved: oldAmount == null || oldLeg == null
               ? null
-              : original == null
-                  ? old?.amount
-                  : old?.originalAmount,
-          oldLegAmount: sameLegAccount ? oldLeg?.amount : null,
+              : (
+                  amount: oldAmount,
+                  currency: original == null ? wallets[old!.walletFk]?.currency : old!.originalCurrency,
+                  legAmount: oldLeg.amount,
+                  legWalletPk: oldLeg.walletFk,
+                ),
         );
+        if (leg == null) throw CompositeError("transfer-item-rate-missing");
         String legPk = oldLeg?.transactionPk ?? item.legPk ?? uuid.v4();
         item.legPk = legPk;
         item.savedLegAmount = leg;
+        item.savedLegWalletPk = other.walletPk;
+        item.savedCurrency = draft.currencyIn(account);
         rows.add(draft.schedule.on(Transaction(
           transactionPk: legPk,
           name: name,
@@ -1876,20 +1907,22 @@ Transaction _withItemCurrency(Transaction row, TransactionCurrency? whole, {doub
 }
 
 // The amount of a transfer item's leg. In one currency it is the item's amount negated. Across
-// currencies it is the draft's own leg amount, or the old leg scaled with the item so the transfer
-// keeps its rate, or the item converted at the known rate.
+// currencies it is the draft's own leg amount, or the saved leg scaled with the item so the transfer
+// keeps its rate, or the item converted at the rate of its day, `date`, or else at the one known today. The saved leg
+// counts only while the item has the currency and the other account that it was saved with. Returns null when nothing
+// gives a rate.
 //
 // `currency` is that of `itemAmount` in a composite in another currency, and `accountAmount` what the item takes from
 // its account. A leg in the account's currency then follows that, and one in `currency` holds the item's amount.
-double transferLegAmount({
+double? transferLegAmount({
   required double itemAmount,
   required TransactionWallet from,
   required TransactionWallet to,
+  required DateTime date,
   String? currency,
   double? accountAmount,
   double? draftLegAmount,
-  double? oldItemAmount,
-  double? oldLegAmount,
+  SavedTransfer? saved,
 }) {
   if (from.currency == to.currency) return -(accountAmount ?? itemAmount);
   if (currency != null && currency == to.currency) return roundToDecimals(-itemAmount, to.decimals);
@@ -1897,13 +1930,18 @@ double transferLegAmount({
   if (draftLegAmount != null && draftLegAmount != 0) {
     return roundToDecimals(-itemAmount.sign * draftLegAmount.abs(), decimals);
   }
-  if (oldItemAmount != null && oldItemAmount != 0 && oldLegAmount != null) {
+  if (itemAmount == 0) return 0;
+  String? itemCurrency = currency ?? from.currency;
+  if (saved != null &&
+      saved.amount != 0 &&
+      saved.legWalletPk == to.walletPk &&
+      saved.currency == itemCurrency) {
     return roundToDecimals(
-        -itemAmount.sign * oldLegAmount.abs() * itemAmount.abs() / oldItemAmount.abs(),
+        -itemAmount.sign * saved.legAmount.abs() * itemAmount.abs() / saved.amount.abs(),
         decimals);
   }
-  double rate = defaultTransferRate(currency ?? from.currency, to.currency) ?? 1;
-  return legAmount(itemAmount, rate, decimals);
+  double? rate = transferRateOn(date, itemCurrency, to.currency);
+  return rate == null ? null : legAmount(itemAmount, rate, decimals);
 }
 
 // Gives the items of a stored composite the two amounts of `whole`, which are those of its items with an original
@@ -2359,7 +2397,8 @@ Future<CashcavalEntryRef> combineIntoComposite(
     for (EntryNotes entry in await loadEntryNotes(db, transactionPks: transactionPks))
       for (RowNote row in entry.rows) row.transactionPk: row,
   };
-  int decimals = (await db.getWalletInstanceOrNull(rows.first.walletFk))?.decimals ?? 2;
+  TransactionWallet? account = await db.getWalletInstanceOrNull(rows.first.walletFk);
+  int decimals = account?.decimals ?? 2;
   TransactionCurrency? currency = _currencyOfRows(rows, decimals: decimals);
   // Payments in one currency make a composite in it. Otherwise each keeps its own amounts beside the others.
   bool inOneCurrency = currency != null &&
@@ -2393,7 +2432,9 @@ Future<CashcavalEntryRef> combineIntoComposite(
         legPk: other?.transactionPk,
         legAmount: other?.amount,
         savedAmount: amountOf(t),
+        savedCurrency: inOneCurrency ? currency.originalCurrency : account?.currency,
         savedLegAmount: other?.amount,
+        savedLegWalletPk: other?.walletFk,
       ));
     } else {
       items.add(CompositeItemDraft(

@@ -100,13 +100,14 @@ Future<MatchingFixture> openReviewFixture(
 }
 
 // Shows a page with an "open" button that runs `open`, and taps it. The app has Cashcaval's English
-// strings, the fixture's accounts and a snackbar host, at `textScale`. `observers` watch its navigator.
+// strings, the fixture's accounts or `wallets`, and a snackbar host, at `textScale`. `observers` watch its navigator.
 Future<void> pumpAndRun(
   WidgetTester tester,
   Future<void> Function(BuildContext context) open, {
   double textScale = 1,
   Size size = const Size(400, 2000),
   List<NavigatorObserver> observers = const [],
+  AllWallets? wallets,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -122,7 +123,7 @@ Future<void> pumpAndRun(
       child: Builder(
         builder: (context) => MultiProvider(
           providers: [
-            Provider<AllWallets>.value(value: reviewWallets),
+            Provider<AllWallets>.value(value: wallets ?? reviewWallets),
             Provider<AllTags>.value(value: AllTags(list: [], byTransactionPk: {})),
             Provider<AllPeople>.value(
               value: AllPeople(list: [], byTransactionPk: {}),

@@ -4303,5 +4303,6 @@
   "balance-line-waits": "{} not booked yet",
   "balance-line-not-booked": "{} {} • not booked yet",
   "changelog-late-payments": "Payments the Bank Books Later",
-  "changelog-late-payments-description": "A card repayment can take days to arrive. A shadow account's balances in between match now, and say how much isn't booked yet. When the statement lists the payment, it joins the one you typed."
+  "changelog-late-payments-description": "A card repayment can take days to arrive. A shadow account's balances in between match now, and say how much isn't booked yet. When the statement lists the payment, it joins the one you typed.",
+  "transfer-item-rate-missing": "Enter the amount of the transfer's other account"
 }

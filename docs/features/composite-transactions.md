@@ -329,8 +329,11 @@ body of the sheet instead. A transfer item's heading reads "Transfer" and has no
   - The other side, as a line under the chips: "Pending reimbursements receives +135.00". When the
     accounts use different currencies, the line shows the converted amount and the rate, ending in a
     blue "Edit" link that opens Enter Amount for the leg's amount, as the transfer page does
-    (`buildBalanceTransferLegs`, `defaultTransferRate`). Editing it fixes the transfer's own rate. An
+    (`buildBalanceTransferLegs`, `transferRateOn`). Editing it fixes the transfer's own rate, which holds until the
+    item gets another account or the composite's account another currency. An
     amount that a rate gave is a suggestion, so the first digit replaces it, as in a new item.
+  - Without a known rate between the two currencies the line has "–" in place of the amount, and "Enter Amount" is in
+    place of "Done". No save takes a rate that nobody knows.
   - Item note and item tags. A transfer item has no category, quantity, goal, budget exclusions or
     link: it is a Balance Correction row, which Summary and budgets leave out.
 - Buttons: "Delete Item" and "Done". An expense or income item needs a name and a category. "Enter Name" or the reason

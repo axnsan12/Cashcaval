@@ -628,6 +628,8 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
   Widget build(BuildContext context) {
     AllWallets wallets = Provider.of<AllWallets>(context);
     String? blocker = itemBlocker();
+    TransactionWallet? lacksLeg = blocker == null ? accountWithoutAmount(wallets) : null;
+    bool lacksValue = nameMissing || lacksMain || lacksLeg != null;
     // The item as others can be linked to it, and what is linked to it.
     EditedMain? main = item.isTransfer || widget.links == null ? null : widget.links!.withLinked(mainNow());
     Transaction? self = main?.at(item.key);
@@ -810,14 +812,16 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
                                 : lacksMain
                                     // Half as wide as the button of the page.
                                     ? "choose"
-                                    : "done"))
+                                    : lacksLeg != null
+                                        ? "enter-amount"
+                                        : "done"))
                         .tr(),
                     expandedLayout: true,
                     disabled: blocker != null,
-                    color: blocker == null && (nameMissing || lacksMain)
+                    color: blocker == null && lacksValue
                         ? Theme.of(context).colorScheme.tertiaryContainer
                         : null,
-                    textColor: blocker == null && (nameMissing || lacksMain)
+                    textColor: blocker == null && lacksValue
                         ? Theme.of(context).colorScheme.onTertiaryContainer
                         : null,
                     onTap: () {
@@ -827,6 +831,10 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
                       }
                       if (lacksMain) {
                         pickLink();
+                        return;
+                      }
+                      if (lacksLeg != null) {
+                        enterLegAmount(lacksLeg);
                         return;
                       }
                       item.name = nameController.text.trim();
@@ -857,6 +865,13 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
       return "item-needs-category";
     }
     return null;
+  }
+
+  // The other account of a transfer when no known rate gives its amount, which the user then has to enter.
+  TransactionWallet? accountWithoutAmount(AllWallets wallets) {
+    TransactionWallet? from = account;
+    TransactionWallet? to = item.isTransfer ? wallets.indexedByPk[item.transferWalletPk] : null;
+    return from != null && to != null && legAmountNow(from, to) == null ? to : null;
   }
 
   // Whether the name is empty. An item that is saved without one holds the Not itemized amount, so the user's own items
@@ -1067,6 +1082,29 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
     ];
   }
 
+  // What the other account gets, or null when no rate between the two currencies is known.
+  double? legAmountNow(TransactionWallet from, TransactionWallet to) {
+    TransactionCurrency? payment = widget.draft.payment;
+    return transferLegAmount(
+      itemAmount: item.amount,
+      currency: payment?.originalCurrency,
+      accountAmount: payment == null ? null : roundAmount(item.amount * payment.rate, from.decimals),
+      from: from,
+      to: to,
+      date: widget.draft.date,
+      draftLegAmount: item.legAmount,
+      saved: item.savedTransfer,
+    );
+  }
+
+  Future<void> enterLegAmount(TransactionWallet to, {double? initial, bool suggested = false}) => enterAmount(
+        title: "amount".tr(),
+        initial: initial,
+        suggested: suggested,
+        walletPk: to.walletPk,
+        onAmount: (amount) => item.legAmount = amount.abs(),
+      );
+
   // The line that says what the other account gets: "Savings receives +135.00". Across currencies
   // it adds the rate and an Edit link that sets the leg's own amount.
   Widget otherSide(
@@ -1077,32 +1115,26 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
     TransactionCurrency? payment = widget.draft.payment;
     // The leg in the account's currency follows what the item takes from the account.
     bool estimated = payment?.isEstimate == true && from.currency == to.currency;
-    double leg = transferLegAmount(
-      itemAmount: item.amount,
-      currency: payment?.originalCurrency,
-      accountAmount: payment == null ? null : roundAmount(item.amount * payment.rate, from.decimals),
-      from: from,
-      to: to,
-      draftLegAmount: item.legAmount,
-      oldItemAmount: item.savedAmount,
-      oldLegAmount: item.savedLegAmount,
-    );
+    double? known = legAmountNow(from, to);
+    double leg = known ?? 0;
     // Neither typed nor saved, the leg's amount comes from a rate.
     bool legIsSuggested = item.legAmount == null &&
-        (item.savedLegAmount == null ||
+        (item.savedLegWalletPk != to.walletPk ||
+            item.savedLegAmount == null ||
             leg.abs() != roundAmount(item.savedLegAmount!, to.decimals).abs());
     // A leg in one of the receipt's two currencies has no rate of its own.
     bool crossCurrency = from.currency != to.currency && currency != to.currency;
-    String amount =
-        (estimated ? "≈ " : "") +
-        (leg >= 0 ? "+" : "−") +
-        convertToMoney(
-          walletsForField(context, item.legAmount == null ? item.amount : leg),
-          leg.abs(),
-          currencyKey: to.currency,
-          decimals: to.decimals,
-        );
-    String text = (leg >= 0 ? "account-receives" : "account-sends").tr(
+    String amount = known == null
+        ? "–"
+        : (estimated ? "≈ " : "") +
+            (item.income ? "−" : "+") +
+            convertToMoney(
+              walletsForField(context, item.legAmount == null ? item.amount : leg),
+              leg.abs(),
+              currencyKey: to.currency,
+              decimals: to.decimals,
+            );
+    String text = (item.income ? "account-sends" : "account-receives").tr(
       args: [to.name, amount],
     );
     if (crossCurrency && item.amount != 0 && leg != 0) {
@@ -1134,13 +1166,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
                   key: const ValueKey("edit-leg-amount"),
                   color: Colors.transparent,
                   borderRadius: 5,
-                  onTap: () => enterAmount(
-                    title: "amount".tr(),
-                    initial: leg,
-                    suggested: legIsSuggested,
-                    walletPk: to.walletPk,
-                    onAmount: (amount) => item.legAmount = amount.abs(),
-                  ),
+                  onTap: () => enterLegAmount(to, initial: leg, suggested: legIsSuggested),
                   child: Text(
                     "edit".tr(),
                     style: TextStyle(

@@ -137,14 +137,8 @@ class _TransferBalancePageState extends State<TransferBalancePage>
   }
 
   // The rate of the transfer's day, or null when none is known.
-  double? get knownRate {
-    String? from = source?.currency;
-    String? to = destination?.currency;
-    if (destination == null) return null;
-    if (from == null || to == null || from == to) return defaultTransferRate(from, to);
-    return accountRateOn(selectedDate, currency: from, accountCurrency: to) ??
-        defaultTransferRate(from, to);
-  }
+  double? get knownRate =>
+      destination == null ? null : transferRateOn(selectedDate, source?.currency, destination!.currency);
 
   double? get rate => destination == null ? null : typed.rate(knownRate);
 

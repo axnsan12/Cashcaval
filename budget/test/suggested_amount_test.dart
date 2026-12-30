@@ -213,7 +213,9 @@ void main() {
                 kind: CompositeItemKind.transfer,
                 transferWalletPk: "euro",
                 savedAmount: saved == null ? null : -50,
+                savedCurrency: "ron",
                 savedLegAmount: saved,
+                savedLegWalletPk: "euro",
               ),
               draft: CompositeDraft(walletPk: "card", date: daysAgo(1), items: []),
               isNew: false));

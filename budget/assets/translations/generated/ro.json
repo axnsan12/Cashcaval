@@ -4303,5 +4303,6 @@
   "balance-line-waits": "{} încă neînregistrat",
   "balance-line-not-booked": "{} {} • încă neînregistrat",
   "changelog-late-payments": "Plăți înregistrate mai târziu de bancă",
-  "changelog-late-payments-description": "Rambursarea unui card poate dura câteva zile. Soldurile dintre timp ale unui cont oglindă se potrivesc acum și spun cât nu e încă înregistrat. Când extrasul listează plata, ea se unește cu cea scrisă de tine."
+  "changelog-late-payments-description": "Rambursarea unui card poate dura câteva zile. Soldurile dintre timp ale unui cont oglindă se potrivesc acum și spun cât nu e încă înregistrat. Când extrasul listează plata, ea se unește cu cea scrisă de tine.",
+  "transfer-item-rate-missing": "Introdu suma din celălalt cont al transferului"
 }

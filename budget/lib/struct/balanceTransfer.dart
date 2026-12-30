@@ -32,6 +32,13 @@ double? defaultTransferRate(String? fromCurrency, String? toCurrency,
   return amountRatioFromToCurrency(fromCurrency!, toCurrency!);
 }
 
+/// Returns the rate of a transfer on [date]: the one of that day, or else the one known today. Null without any.
+double? transferRateOn(DateTime date, String? fromCurrency, String? toCurrency) =>
+    fromCurrency == null || toCurrency == null || fromCurrency == toCurrency
+        ? defaultTransferRate(fromCurrency, toCurrency)
+        : accountRateOn(date, currency: fromCurrency, accountCurrency: toCurrency) ??
+            defaultTransferRate(fromCurrency, toCurrency);
+
 /// Rounds [value] to [decimals] decimal places.
 double roundToDecimals(double value, int decimals) {
   num factor = pow(10, decimals);
