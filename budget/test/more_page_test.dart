@@ -217,6 +217,68 @@ void main() {
     });
   });
 
+  group('Activity Log starts hidden', () {
+    // The settings that version 7.4.0 stored for an untouched More page.
+    Map<String, dynamic> layout740(Map<String, dynamic> defaults) => {
+          ...defaults,
+          "morePageActivityLog": true,
+        }..remove(morePageDefaultsSetting);
+
+    test('in the defaults, and the editor can show it', () async {
+      Map<String, dynamic> defaults = await getDefaultPreferences();
+      expect(isMorePageEntryShown(defaults, "morePageActivityLog"), isFalse);
+      expect(isMorePageEntryShown({}, "morePageActivityLog"), isFalse);
+      expect(defaultMorePageOrder, contains("morePageActivityLog"));
+      Map<String, dynamic> shown = {...defaults, "morePageActivityLog": true};
+      expect(withNewDefaultLayouts(shown, defaults), shown);
+    });
+
+    test('in an untouched layout, once', () async {
+      Map<String, dynamic> defaults = await getDefaultPreferences();
+      Map<String, dynamic> migrated =
+          withNewDefaultLayouts(layout740(defaults), defaults);
+      expect(migrated, defaults);
+      migrated["morePageActivityLog"] = true;
+      expect(withNewDefaultLayouts(migrated, defaults), migrated);
+    });
+
+    test('in an untouched layout of 7.0.1', () async {
+      Map<String, dynamic> defaults = await getDefaultPreferences();
+      Map<String, dynamic> stored = {
+        for (String key in defaults.keys)
+          if (!key.startsWith("morePage")) key: defaults[key],
+        "morePageActivityLog": true,
+        "morePageBillSplitter": true,
+      };
+      Map<String, dynamic> migrated = withNewDefaultLayouts(stored, defaults);
+      expect(isMorePageEntryShown(migrated, "morePageActivityLog"), isFalse);
+      expect(isMorePageEntryShown(migrated, "morePageBillSplitter"), isFalse);
+    });
+
+    test('in an order that misses the entries of later versions', () async {
+      Map<String, dynamic> stored = layout740(await getDefaultPreferences());
+      stored["morePageOrder"] = [...defaultMorePageOrder]
+        ..remove("morePagePeople");
+      stored.remove("morePagePeople");
+      expect(withMorePageActivityLogDefault(stored)["morePageActivityLog"],
+          isFalse);
+    });
+
+    test('but stays in a customized layout', () async {
+      Map<String, dynamic> untouched = layout740(await getDefaultPreferences());
+      Map<String, dynamic> hidden = {...untouched, "morePageGoals": false};
+      Map<String, dynamic> moved = {
+        ...untouched,
+        "morePageOrder": [...defaultMorePageOrder.reversed],
+      };
+      for (Map<String, dynamic> stored in [hidden, moved]) {
+        Map<String, dynamic> migrated = withMorePageActivityLogDefault(stored);
+        expect(migrated["morePageActivityLog"], isTrue);
+        expect({...migrated}..remove(morePageDefaultsSetting), stored);
+      }
+    });
+  });
+
   test('tab labels use the short label when there is one', () async {
     await loadTestSettings({});
     // Untranslated keys come back as the key itself.

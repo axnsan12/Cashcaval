@@ -4207,5 +4207,5 @@
   "search-words-transaction-search": "find transactions, filter",
   "search-words-tags": "labels, hashtags",
   "changelog-search-more": "Search on the More Page",
-  "changelog-search-more-description": "Find any page or setting from the top of the More page, also the tiles that you hid."
+  "changelog-search-more-description": "Find any page or setting from the top of the More page, also the tiles that you hid. Activity Log starts hidden there, because Settings has it too."
 }

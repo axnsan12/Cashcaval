@@ -63,6 +63,8 @@ const Set<String> wideMorePageEntries = {
 /// Entries hidden until the user shows them.
 const Set<String> hiddenByDefaultMorePageEntries = {
   "morePageTransactions",
+  // The settings have it under Tools & Extras.
+  "morePageActivityLog",
   "morePageBillSplitter",
 };
 
@@ -105,6 +107,30 @@ bool _isUntouchedMorePageLayout(Map<String, dynamic> stored) {
     if (stored[key] != (key != "morePageTransactions")) return false;
   }
   return true;
+}
+
+/// The setting that tells which defaults of the More page the stored layout has
+/// taken. Version 1 hides Activity Log.
+const String morePageDefaultsSetting = "morePageDefaultsVersion";
+const int morePageDefaultsVersion = 1;
+
+/// Returns the stored settings with Activity Log hidden on the More page, when
+/// the rest of the page is as the defaults have it. A customized layout keeps
+/// what it shows, and so does a layout that took these defaults before.
+Map<String, dynamic> withMorePageActivityLogDefault(
+    Map<String, dynamic> stored) {
+  if (stored[morePageDefaultsSetting] != null) return stored;
+  List<String> order =
+      fixMorePageOrder(stored["morePageOrder"] ?? [], defaultMorePageOrder);
+  bool isUntouched = order.join(",") == defaultMorePageOrder.join(",") &&
+      defaultMorePageOrder.every((key) =>
+          key == "morePageActivityLog" ||
+          isMorePageEntryShown(stored, key) == isMorePageEntryShown({}, key));
+  return {
+    ...stored,
+    morePageDefaultsSetting: morePageDefaultsVersion,
+    if (isUntouched) "morePageActivityLog": false,
+  };
 }
 
 /// Returns [stored] without unknown or repeated keys and with each missing key

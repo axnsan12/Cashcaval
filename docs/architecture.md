@@ -195,7 +195,8 @@ more than the usual limits gets its own `ScreenLimits`, with the reason.
   closes the top route. The pages that save transactions take no taps while they save
   (`lib/widgets/util/savesOnce.dart`).
 - In Cashcaval the More page can be reordered and its entries hidden (`morePageOrder`,
-  `lib/struct/morePageEntries.dart`). A left-handed mode moves the add button and the bars (`leftHandedFAB`, `leftHandedNavbar`, `leftHandedTabBar`),
+  `lib/struct/morePageEntries.dart`). Bill Splitter and Activity Log start hidden there, because the settings have them
+  too. A left-handed mode moves the add button and the bars (`leftHandedFAB`, `leftHandedNavbar`, `leftHandedTabBar`),
   and Android can show a floating tab bar.
 
 ### App links and automation entry points

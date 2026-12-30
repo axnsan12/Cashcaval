@@ -44,13 +44,13 @@ import 'package:budget/struct/storage/errorForLog.dart';
 
 /// Returns the stored settings with the layouts that new defaults changed: the
 /// home page sections and the More page entries. Each part leaves a layout
-/// alone when it already has the new entry.
+/// alone when it already has the new default.
 Map<String, dynamic> withNewDefaultLayouts(
         Map<String, dynamic> stored, Map<String, dynamic> defaults) =>
-    withMorePageExternalAccountsDefault(
+    withMorePageActivityLogDefault(withMorePageExternalAccountsDefault(
         withExternalAccountsHomeDefault(
             withReviewQueueHomeDefault(stored, defaults), defaults),
-        defaults);
+        defaults));
 
 Map<String, dynamic> appStateSettings = {};
 bool isDatabaseCorrupted = false;

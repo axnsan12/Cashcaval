@@ -62,6 +62,7 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     for (String key in defaultMorePageOrder)
       if (key != "morePageSettings")
         key: !hiddenByDefaultMorePageEntries.contains(key),
+    morePageDefaultsSetting: morePageDefaultsVersion,
     "tabBarLabels": true,
     // Cashew's key. On, the Android navigation bar floats as a card and lists
     // scroll under it.
