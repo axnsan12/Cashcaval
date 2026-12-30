@@ -90,7 +90,7 @@ One rule covers every case: a shared file waits until the user can see Cashcaval
 
 | Case | What happens |
 |---|---|
-| Cashcaval is closed | It starts, and the file opens as soon as Home shows, before the sync. The changelog, the rating question and the other startup dialogs wait for the next start |
+| Cashcaval is closed | It starts, and the file opens as soon as Home shows, before the sync. The changelog and the other startup dialogs wait for the next start |
 | App lock | Nothing about the file shows until the user unlocks. An unlock that fails keeps the file waiting while the app runs |
 | Introduction | The file waits until the introduction is done. When the introduction ends in an import from Cashew, the app restarts and the file is gone |
 | A page is open, such as a preview or a transaction being edited | The share opens on top of it. Closing it returns to that page, with its edits |

@@ -13,7 +13,7 @@ import 'package:budget/widgets/moreIcons.dart';
 import 'package:budget/widgets/navigationSidebar.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
-import 'package:budget/widgets/ratingPopup.dart';
+import 'package:budget/widgets/feedbackSheet.dart';
 import 'package:budget/widgets/settingHighlight.dart';
 import 'package:budget/widgets/showChangelog.dart';
 import 'package:budget/widgets/tappable.dart';
@@ -746,8 +746,8 @@ class AboutLinks extends StatelessWidget {
             _buildTappable(
               context: context,
               isExternalLink: false,
-              onTap: () =>
-                  openBottomSheet(context, RatingPopup(), fullSnap: true),
+              onTap: () => openBottomSheet(context, const FeedbackSheet(),
+                  fullSnap: true),
               icon: appStateSettings["outlinedIcons"]
                   ? Icons.rate_review_outlined
                   : Icons.rate_review_rounded,

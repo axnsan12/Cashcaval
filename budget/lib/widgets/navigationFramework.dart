@@ -58,7 +58,6 @@ import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/outlinedButtonStacked.dart';
 import 'package:budget/widgets/pinnedTransactionsList.dart';
-import 'package:budget/widgets/ratingPopup.dart';
 import 'package:budget/pages/sharedFiles/sharedFilesFlow.dart' show sharedFilesInbox;
 import 'package:budget/widgets/receiptScanFlow.dart' show offerLostReceiptPhotos;
 import 'package:budget/widgets/selectChips.dart';
@@ -532,16 +531,9 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
       if (isCashewAttachmentsOfferShown == false && isStartedByShare == false) {
         isChangelogShown = showChangelog(context);
       }
-      bool isRatingPopupShown = false;
-      if (isChangelogShown == false &&
-          isCashewAttachmentsOfferShown == false &&
-          isStartedByShare == false) {
-        isRatingPopupShown = openRatingPopupCheck(context);
-      }
-      // A startup that showed the changelog or the rating popup leaves the Cashew dialogs for the next.
+      // A startup that showed the changelog leaves the Cashew dialogs for the next.
       bool isCashewSupportShown = false;
       if (isChangelogShown == false &&
-          isRatingPopupShown == false &&
           isStartedByShare == false &&
           isCashewAttachmentsOfferShown == false) {
         isCashewSupportShown = openCashewSupportPromptCheck(context);
@@ -567,8 +559,7 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
       }
 
       // Do this after cloud functions attempt (i.e. if user is not signed in we can show it)
-      if (isRatingPopupShown == false &&
-          isChangelogShown == false &&
+      if (isChangelogShown == false &&
           isStartedByShare == false &&
           isCashewSupportShown == false &&
           isCashewAttachmentsOfferShown == false) {

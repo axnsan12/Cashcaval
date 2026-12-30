@@ -248,9 +248,6 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "lastLoginVersion": "",
     "numLogins": 0,
     "enableGoogleLoginFlyIn": false,
-    "openedStoreRating": false,
-    "dismissedStoreRating": false,
-    "submittedFeedback": false,
     // The dialogs that ask to support Cashew and thank those who do (struct/cashewSupport.dart)
     cashewSupporterSetting: false,
     cashewThanksShownSetting: false,

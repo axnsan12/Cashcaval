@@ -65,16 +65,12 @@ class ScaleIn extends StatefulWidget {
     this.duration,
     this.curve = const ElasticOutCurve(0.5),
     this.delay = Duration.zero,
-    this.loopDelay = Duration.zero,
-    this.loop = false,
   }) : super(key: key);
 
   final Widget child;
   final Duration? duration;
   final Curve curve;
   final Duration delay;
-  final Duration loopDelay;
-  final loop;
 
   @override
   _ScaleInState createState() => _ScaleInState();
@@ -104,19 +100,6 @@ class _ScaleInState extends State<ScaleIn> with SingleTickerProviderStateMixin {
         }
       });
     }
-
-    if (widget.loop)
-      _controller.addStatusListener((status) {
-        if (status == AnimationStatus.completed) {
-          Future.delayed(widget.loopDelay, () {
-            if (mounted) {
-              _controller.reverse();
-            }
-          });
-        } else if (status == AnimationStatus.dismissed) {
-          _controller.forward();
-        }
-      });
   }
 
   @override
@@ -139,74 +122,6 @@ class _ScaleInState extends State<ScaleIn> with SingleTickerProviderStateMixin {
         );
       },
       child: widget.child,
-    );
-  }
-}
-
-class ScalingWidget extends StatefulWidget {
-  final String keyToWatch;
-  final Widget child;
-
-  ScalingWidget({required this.keyToWatch, required this.child});
-
-  @override
-  _ScalingWidgetState createState() => _ScalingWidgetState();
-}
-
-class _ScalingWidgetState extends State<ScalingWidget>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late Animation<double> _scaleAnimation;
-  bool _isAnimating = false;
-  String _currentKey = '';
-
-  @override
-  void initState() {
-    super.initState();
-
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 200),
-    );
-
-    _scaleAnimation = Tween<double>(begin: 1.0, end: 0.8).animate(
-      CurvedAnimation(
-        parent: _controller,
-        curve: Curves.easeIn,
-      ),
-    );
-  }
-
-  @override
-  void didUpdateWidget(covariant ScalingWidget oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.keyToWatch != _currentKey && !_isAnimating) {
-      _currentKey = widget.keyToWatch;
-      _isAnimating = true;
-      _controller.forward().then((value) {
-        _controller.reverse().then((value) {
-          _isAnimating = false;
-        });
-      });
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _scaleAnimation,
-      builder: (BuildContext context, Widget? child) {
-        return Transform.scale(
-          scale: _isAnimating ? _scaleAnimation.value : 1.0,
-          child: widget.child,
-        );
-      },
     );
   }
 }

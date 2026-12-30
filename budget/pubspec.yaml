@@ -88,7 +88,6 @@ dependencies:
   flutter_lazy_indexed_stack: ^0.1.0 
   app_settings: ^9.1.0
   provider: ^6.1.2
-  in_app_review: ^2.0.9 
   flutter_timezone: ^5.1.1
   scrollable_positioned_list: ^0.3.8
   easy_localization: ^3.0.7

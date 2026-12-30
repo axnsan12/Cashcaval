@@ -32,7 +32,7 @@ import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/androidAppOnly.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
-import 'package:budget/widgets/ratingPopup.dart';
+import 'package:budget/widgets/feedbackSheet.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/notificationsSettings.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -349,7 +349,7 @@ Widget morePageEntryTile(BuildContext context, String key) {
 void openMorePageEntry(BuildContext context, String key) {
   switch (key) {
     case "morePageFeedback":
-      openBottomSheet(context, RatingPopup(), fullSnap: true);
+      openBottomSheet(context, const FeedbackSheet(), fullSnap: true);
       break;
     case "morePageFAQ":
       openUrl("https://cashcaval.cvjd.me/faq.html");

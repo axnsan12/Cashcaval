@@ -221,8 +221,7 @@ the Google Picker joins the files `drive.file` covers, so Cashcaval needs no bro
 - **The offer.** Importing a data file sets the device setting `cashewAttachmentsOfferPending` to whether
   the file is Cashew's (schema version below 1000). Restores keep the device's value. The first startup
   after the restart clears it, and on Android shows a popup when notes link Drive files. That startup
-  leaves the changelog, the rating popup, the Cashew support dialog and the backup reminder for the next
-  one.
+  leaves the changelog, the Cashew support dialog and the backup reminder for the next one.
 - The files stay where they are, and notes keep their links, until the user copies them to another storage
   ([storage.md](storage.md) §8). Cashcaval's own files go to its "Cashcaval" folder.
 

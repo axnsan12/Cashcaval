@@ -56,8 +56,6 @@ SETTINGS = {
     "animatedBudgetBackground": False,
     "canShowBackupReminderPopup": False,
     "canShowTransactionActionButtonTip": False,
-    "dismissedStoreRating": True,
-    "openedStoreRating": True,
     "cashewSupporter": True,
     "cashewThanksShown": True,
     "notifications": False,

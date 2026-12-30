@@ -79,9 +79,9 @@ only changes it for its child, such as `MediaQuery.removePadding`, sits in a sma
 Work after the first frame happens in `PageNavigationFrameworkState.initState`
 (`lib/widgets/navigationFramework.dart`):
 
-- database-corrupted popup, the notice after a restore (Cashcaval), notification permission, changelog
-  or rating popup. A start that brings shared files (Cashcaval) opens them and leaves these dialogs for the next
-  start. When neither shows, Cashcaval shows its dialog about supporting Cashew when one is
+- database-corrupted popup, the notice after a restore (Cashcaval), notification permission, changelog.
+  A start that brings shared files (Cashcaval) opens them and leaves these dialogs for the next
+  start. When the changelog doesn't show, Cashcaval shows its dialog about supporting Cashew when one is
   due (`openCashewSupportPromptCheck`)
 - daily notifications, default categories and wallet
 - notification and quick-action payloads
@@ -234,7 +234,7 @@ serves the same links under `/app/`.
 | `lib/struct/external/` | External accounts: statement import (CSV, XLSX, PDF), notification sources and templates, Enable Banking (`enableBanking/`), the app scan (`scan/`), per-bank statement parsers (`issuers/`), the merge and matching engine, the review queue |
 | `lib/struct/ai/` | The clients of Gemini and OpenRouter, requests, retries, settings and prompts (the built-in system prompts and the user's own), used only on request with the user's own key, and by the category suggestions once they are turned on |
 | `lib/struct/diagnostics/` | The encrypted files a user can send to the developers ([diagnostics.md](diagnostics.md)) |
-| `lib/widgets/` | Reusable UI: page/popup frameworks, transaction rows, CSV and DB import/export, Export to Cashew, account and backup UI, app links, widget launch, notification settings, rating popup |
+| `lib/widgets/` | Reusable UI: page/popup frameworks, transaction rows, CSV and DB import/export, Export to Cashew, account and backup UI, app links, widget launch, notification settings, feedback sheet |
 | `lib/pages/` | Screens (below); `pages/external/` and `pages/renameRules/` hold the external-account and rename-rule screens, `pages/settingsSearch/` the search on the More page and in the settings |
 | `lib/modified/` | Forked Flutter widgets |
 | `packages/` | Vendored and modified `sliding_sheet-0.5.2`, `implicitly_animated_reorderable_list-0.4.2` |

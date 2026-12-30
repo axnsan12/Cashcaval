@@ -1,11 +1,12 @@
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/struct/feedback.dart' show iconSuggestionMailSubject;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/textSearch.dart';
 import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/feedbackSheet.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
-import 'package:budget/widgets/ratingPopup.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/struct/iconObjects.dart';
 import 'package:budget/widgets/textInput.dart';
@@ -261,8 +262,11 @@ class SuggestIcon extends StatelessWidget {
       onTap: () {
         openBottomSheet(
           context,
-          SuggestIconPopup(),
-          popupWithKeyboard: true,
+          FeedbackSheet(
+            title: "suggest-icon".tr(),
+            mailSubject: iconSuggestionMailSubject,
+          ),
+          fullSnap: true,
           reAssignBottomSheetControllerGlobal: false,
           useCustomController: true,
         );
@@ -300,63 +304,6 @@ class SuggestIcon extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class SuggestIconPopup extends StatefulWidget {
-  const SuggestIconPopup({super.key});
-
-  @override
-  State<SuggestIconPopup> createState() => _SuggestIconPopupState();
-}
-
-class _SuggestIconPopupState extends State<SuggestIconPopup> {
-  TextEditingController _feedbackController = TextEditingController();
-
-  @override
-  void initState() {
-    super.initState();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return PopupFramework(
-      title: "suggest-icon".tr(),
-      child: Column(
-        children: [
-          TextInput(
-            labelText: "suggestion".tr(),
-            keyboardType: TextInputType.multiline,
-            maxLines: null,
-            minLines: 3,
-            padding: EdgeInsetsDirectional.zero,
-            controller: _feedbackController,
-            onChanged: (value) {
-              setState(() {});
-            },
-          ),
-          SizedBox(height: 10),
-          Opacity(
-            opacity: 0.4,
-            child: TextFont(
-              text: "icon-suggestion-privacy".tr(),
-              textAlign: TextAlign.center,
-              fontSize: 12,
-              maxLines: 5,
-            ),
-          ),
-          SizedBox(height: 15),
-          Button(
-            label: "submit".tr(),
-            onTap: () async {
-              shareFeedback(_feedbackController.text, "icon");
-              popRoute(context);
-            },
-            disabled: _feedbackController.text == "",
-          )
-        ],
       ),
     );
   }
