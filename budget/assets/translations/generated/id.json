@@ -1147,6 +1147,9 @@
   "duplicate-budget-question": "Anggaran Duplikat?",
   "duplicate-budget": "Anggaran Duplikat",
   "cashew-import-and-export": "Ekspor Impor",
+  "cashew-export-csv": "Ekspor file CSV",
+  "cashew-import-csv": "Impor file CSV",
+  "cashew-import-google-sheet": "Impor Google Sheet",
   "cashew-export-data-file": "Ekspor File Data",
   "cashew-import-data-file": "Impor file data"
 }

@@ -1147,6 +1147,9 @@
   "duplicate-budget-question": "Dubbele begroting?",
   "duplicate-budget": "Dubbele begroting",
   "cashew-import-and-export": "Importeren en exporteren",
+  "cashew-export-csv": "Exporteer CSV -bestand",
+  "cashew-import-csv": "CSV -bestand importeren",
+  "cashew-import-google-sheet": "Importeer Google -blad",
   "cashew-export-data-file": "Exporteer gegevensbestand exporteren",
   "cashew-import-data-file": "Het gegevensbestand importeren"
 }

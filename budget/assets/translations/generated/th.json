@@ -1147,6 +1147,9 @@
   "duplicate-budget-question": "งบประมาณซ้ำซ้อน?",
   "duplicate-budget": "งบประมาณซ้ำซ้อน",
   "cashew-import-and-export": "นำเข้าส่งออก",
+  "cashew-export-csv": "ส่งออกไฟล์ CSV",
+  "cashew-import-csv": "นำเข้าไฟล์ CSV",
+  "cashew-import-google-sheet": "นำเข้า Google Sheet",
   "cashew-export-data-file": "ไฟล์ข้อมูลส่งออก",
   "cashew-import-data-file": "นำเข้าไฟล์ข้อมูล"
 }

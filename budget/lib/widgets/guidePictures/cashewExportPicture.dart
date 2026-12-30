@@ -19,11 +19,13 @@ class CashewExportPicture extends StatelessWidget {
             GuideTitleBar(title: "cashew-import-and-export".tr()),
             GuideHeader(label: "spreadsheets".tr()),
             GuideRow(
-                icon: Icons.file_present_rounded, label: "export-csv".tr()),
-            GuideRow(icon: Icons.file_open_rounded, label: "import-csv".tr()),
+                icon: Icons.file_present_rounded,
+                label: "cashew-export-csv".tr()),
+            GuideRow(
+                icon: Icons.file_open_rounded, label: "cashew-import-csv".tr()),
             GuideRow(
                 icon: Icons.table_chart_rounded,
-                label: "import-google-sheet".tr()),
+                label: "cashew-import-google-sheet".tr()),
             GuideHeader(label: "backups".tr()),
             GuideRow(
               icon: Icons.upload_file_rounded,

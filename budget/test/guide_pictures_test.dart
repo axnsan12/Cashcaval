@@ -188,7 +188,7 @@ void main() {
       expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isFalse);
       expect(node.childrenCount, 0);
     }
-    for (String key in ["export-csv", "cashew-import-data-file", "android-app-info"]) {
+    for (String key in ["cashew-export-csv", "cashew-import-data-file", "android-app-info"]) {
       expect(find.text(texts[key]), findsOneWidget);
       expect(find.bySemanticsLabel(texts[key] as String), findsNothing);
     }

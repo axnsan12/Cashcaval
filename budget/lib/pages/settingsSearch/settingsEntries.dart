@@ -957,7 +957,11 @@ List<SettingsEntry> _importAndExport() => [
         "export-to-cashew",
         description: "export-to-cashew-subtitle",
       ),
-      const SettingsEntry("import-data-file", words: "search-words-data-file"),
+      const SettingsEntry(
+        "import-data-file",
+        description: "import-data-file-description",
+        words: "search-words-data-file",
+      ),
       SettingsEntry(
         "cashew-attachments",
         description: "cashew-attachments-description",

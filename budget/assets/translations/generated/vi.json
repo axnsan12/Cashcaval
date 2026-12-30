@@ -678,7 +678,7 @@
   "past-days": "Những ngày đã qua",
   "start-date": "Ngày bắt đầu",
   "export-data-file": "Xuất tệp dữ liệu Cashcaval",
-  "import-data-file": "Nhập tệp dữ liệu Cashcaval",
+  "import-data-file": "Nhập tệp dữ liệu",
   "google-drive": "Google Drive",
   "backup-your-data-reminder": "Sao lưu dữ liệu của bạn",
   "backup-your-data-reminder-description": "Tự động sao lưu dữ liệu của bạn với",
@@ -1147,6 +1147,9 @@
   "duplicate-budget-question": "Nhân đôi ngân sách?",
   "duplicate-budget": "Nhân đôi ngân sách",
   "cashew-import-and-export": "Nhập & xuất",
+  "cashew-export-csv": "Xuất tệp CSV",
+  "cashew-import-csv": "Nhập tệp CSV",
+  "cashew-import-google-sheet": "Nhập Google Sheet",
   "cashew-export-data-file": "Xuất tệp dữ liệu Cashew",
   "cashew-import-data-file": "Nhập tệp dữ liệu Cashew"
 }

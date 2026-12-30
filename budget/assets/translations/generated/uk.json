@@ -1147,6 +1147,9 @@
   "duplicate-budget-question": "Дубльований бюджет?",
   "duplicate-budget": "Дубльований бюджет",
   "cashew-import-and-export": "Імпорт та експорт",
+  "cashew-export-csv": "Експортувати файл CSV",
+  "cashew-import-csv": "Імпортувати файл CSV",
+  "cashew-import-google-sheet": "Імпортувати таблицю Google",
   "cashew-export-data-file": "Експорт файлу даних",
   "cashew-import-data-file": "Імпорт файлу даних"
 }

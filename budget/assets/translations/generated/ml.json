@@ -1147,6 +1147,9 @@
   "duplicate-budget-question": "ഡ്യൂപ്ലിക്കേറ്റ് ബജറ്റ്?",
   "duplicate-budget": "ഡ്യൂപ്ലിക്കേറ്റ് ബജറ്റ്",
   "cashew-import-and-export": "ഇറക്കുമതി കയറ്റുമതി",
+  "cashew-export-csv": "CSV ഫയൽ എക്സ്പോർട്ടുചെയ്യുക",
+  "cashew-import-csv": "CSV ഫയൽ ഇറക്കുമതി ചെയ്യുക",
+  "cashew-import-google-sheet": "Google ഷീറ്റ് ഇറക്കുമതി ചെയ്യുക",
   "cashew-export-data-file": "ഡാറ്റ ഫയൽ എക്സ്പോർട്ടുചെയ്യുക",
   "cashew-import-data-file": "ഡാറ്റ ഫയൽ ഇമ്പോർട്ടുചെയ്യുക"
 }

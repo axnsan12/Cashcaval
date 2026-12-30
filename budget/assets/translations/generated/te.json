@@ -1147,6 +1147,9 @@
   "duplicate-budget-question": "డూప్లికేట్ బడ్జెట్?",
   "duplicate-budget": "డూప్లికేట్ బడ్జెట్",
   "cashew-import-and-export": "దిగుమతి ఎగుమతి",
+  "cashew-export-csv": "CSV ఫైల్‌ను ఎగుమతి చేయండి",
+  "cashew-import-csv": "CSV ఫైల్‌ను దిగుమతి చేయండి",
+  "cashew-import-google-sheet": "గూగుల్ షీట్ దిగుమతి",
   "cashew-export-data-file": "డేటా ఫైల్ ఎగుమతి",
   "cashew-import-data-file": "డేటా ఫైల్‌ను దిగుమతి చేయండి"
 }

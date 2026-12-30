@@ -1147,6 +1147,9 @@
   "duplicate-budget-question": "Διπλότυπος προϋπολογισμός;",
   "duplicate-budget": "Διπλότυπος Προϋπολογισμός",
   "cashew-import-and-export": "Εισαγωγή εξαγωγή",
+  "cashew-export-csv": "Εξαγωγή αρχείου CSV",
+  "cashew-import-csv": "Εισαγωγή αρχείου CSV",
+  "cashew-import-google-sheet": "Εισαγωγή στο φύλλο Google",
   "cashew-export-data-file": "Αρχείο δεδομένων εξαγωγής",
   "cashew-import-data-file": "Εισαγωγή αρχείου δεδομένων"
 }

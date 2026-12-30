@@ -1147,6 +1147,9 @@
   "duplicate-budget-question": "Nakala ya Bajeti?",
   "duplicate-budget": "Nakala ya Bajeti",
   "cashew-import-and-export": "Kuagiza na kuuza nje",
+  "cashew-export-csv": "Kuuza nje faili ya CSV",
+  "cashew-import-csv": "Kuagiza faili ya CSV",
+  "cashew-import-google-sheet": "Ingiza Karatasi ya Google",
   "cashew-export-data-file": "Faili ya data ya kuuza nje",
   "cashew-import-data-file": "Kuagiza faili ya data"
 }

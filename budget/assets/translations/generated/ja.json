@@ -1147,6 +1147,9 @@
   "duplicate-budget-question": "予算が重複していますか?",
   "duplicate-budget": "予算の重複",
   "cashew-import-and-export": "インポート・エクスポート",
+  "cashew-export-csv": "CSVファイルをエクスポート",
+  "cashew-import-csv": "CSVファイルをインポート",
+  "cashew-import-google-sheet": "Googleシートをインポート",
   "cashew-export-data-file": "データファイルをエクスポート",
   "cashew-import-data-file": "データファイルをインポート"
 }

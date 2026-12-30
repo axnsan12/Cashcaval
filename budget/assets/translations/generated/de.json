@@ -1147,6 +1147,9 @@
   "duplicate-budget-question": "Doppeltes Budget?",
   "duplicate-budget": "Doppeltes Budget",
   "cashew-import-and-export": "Import & Export",
+  "cashew-export-csv": "CSV-Datei exportieren",
+  "cashew-import-csv": "CSV-Datei importieren",
+  "cashew-import-google-sheet": "Google Sheet importieren",
   "cashew-export-data-file": "Datendatei exportieren",
   "cashew-import-data-file": "Datendatei importieren"
 }

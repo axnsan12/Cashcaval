@@ -1147,6 +1147,9 @@
   "duplicate-budget-question": "Duplicate na Badyet?",
   "duplicate-budget": "Dobleng Badyet",
   "cashew-import-and-export": "I -import at I -export",
+  "cashew-export-csv": "I -export ang CSV file",
+  "cashew-import-csv": "I -import ang CSV file",
+  "cashew-import-google-sheet": "I -import ang Google Sheet",
   "cashew-export-data-file": "I -export ang file ng data",
   "cashew-import-data-file": "Mag -import ng file ng data"
 }

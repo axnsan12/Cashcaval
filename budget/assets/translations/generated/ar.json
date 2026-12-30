@@ -678,7 +678,7 @@
   "past-days": "الأيام الماضية",
   "start-date": "تاريخ البدء",
   "export-data-file": "تصدير ملف بيانات Cashcaval",
-  "import-data-file": "استيراد ملف بيانات Cashcaval",
+  "import-data-file": "استيراد ملف بيانات",
   "google-drive": "Google Drive",
   "backup-your-data-reminder": "نسخ احتياطي",
   "backup-your-data-reminder-description": "نسخ احتياطي  تلقائي",
@@ -1147,6 +1147,9 @@
   "duplicate-budget-question": "ميزانية مكررة؟",
   "duplicate-budget": "ميزانية مكررة",
   "cashew-import-and-export": "استيراد وتصدير",
+  "cashew-export-csv": "تصدير ملف CSV",
+  "cashew-import-csv": "استيراد ملف CSV",
+  "cashew-import-google-sheet": "استيراد Google Sheets",
   "cashew-export-data-file": "تصدير ملف بيانات Cashew",
   "cashew-import-data-file": "استيراد ملف بيانات Cashew"
 }

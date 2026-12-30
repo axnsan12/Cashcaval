@@ -1147,6 +1147,9 @@
   "duplicate-budget-question": "डुप्लिकेट बजेट?",
   "duplicate-budget": "डुप्लिकेट बजेट",
   "cashew-import-and-export": "आयात निर्यात",
+  "cashew-export-csv": "सीएसव्ही फाइल निर्यात करा",
+  "cashew-import-csv": "सीएसव्ही फाइल आयात करा",
+  "cashew-import-google-sheet": "गूगल शीट आयात करा",
   "cashew-export-data-file": "डेटा फाइल निर्यात करा",
   "cashew-import-data-file": "डेटा फाइल आयात करा"
 }

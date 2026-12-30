@@ -1147,6 +1147,9 @@
   "duplicate-budget-question": "நகல் பட்ஜெட்?",
   "duplicate-budget": "நகல் பட்ஜெட்",
   "cashew-import-and-export": "இறக்குமதி ஏற்றுமதி",
+  "cashew-export-csv": "CSV கோப்பை ஏற்றுமதி செய்யுங்கள்",
+  "cashew-import-csv": "CSV கோப்பை இறக்குமதி செய்ய",
+  "cashew-import-google-sheet": "கூகிள் தாளை இறக்குமதி செய்க",
   "cashew-export-data-file": "தரவு கோப்பு ஏற்றுமதி",
   "cashew-import-data-file": "தரவு கோப்பை இறக்குமதி செய்க"
 }

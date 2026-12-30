@@ -1147,6 +1147,9 @@
   "duplicate-budget-question": "Yinelenen Bütçe mi?",
   "duplicate-budget": "Yinelenen Bütçe",
   "cashew-import-and-export": "İçe Aktar & Dışa Aktar",
+  "cashew-export-csv": "CSV dosyasını dışa aktar",
+  "cashew-import-csv": "CSV dosyasını içe aktarın",
+  "cashew-import-google-sheet": "Google Sayfasını İçe Aktar",
   "cashew-export-data-file": "Dışa aktarma Dosyası",
   "cashew-import-data-file": "Veri Dosyasını İçe Aktar"
 }

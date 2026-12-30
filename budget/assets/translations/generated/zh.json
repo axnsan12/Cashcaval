@@ -1147,6 +1147,9 @@
   "duplicate-budget-question": "预算重复？",
   "duplicate-budget": "重复预算",
   "cashew-import-and-export": "导入 & 导出",
+  "cashew-export-csv": "导出 CSV 文件",
+  "cashew-import-csv": "导入 CSV 文件",
+  "cashew-import-google-sheet": "导入 Google 表格",
   "cashew-export-data-file": "导出数据文件",
   "cashew-import-data-file": "导入数据文件"
 }

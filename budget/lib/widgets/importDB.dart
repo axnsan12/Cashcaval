@@ -128,6 +128,7 @@ class ImportDB extends StatelessWidget {
         await importDB(context);
       },
       title: "import-data-file".tr(),
+      description: "import-data-file-description".tr(),
       icon: appStateSettings["outlinedIcons"]
           ? Icons.download_outlined
           : Icons.download_rounded,

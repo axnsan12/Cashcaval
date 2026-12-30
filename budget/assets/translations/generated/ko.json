@@ -1147,6 +1147,9 @@
   "duplicate-budget-question": "예산이 중복되나요?",
   "duplicate-budget": "중복 예산",
   "cashew-import-and-export": "수입 수출",
+  "cashew-export-csv": "CSV 파일 내보내기",
+  "cashew-import-csv": "CSV 파일을 가져옵니다",
+  "cashew-import-google-sheet": "Google 시트 가져 오기",
   "cashew-export-data-file": "내보내기 데이터 파일",
   "cashew-import-data-file": "가져 오기 데이터 파일"
 }

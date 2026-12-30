@@ -1147,6 +1147,9 @@
   "duplicate-budget-question": "بودجه تکراری؟",
   "duplicate-budget": "بودجه تکراری",
   "cashew-import-and-export": "واردات و صادرات",
+  "cashew-export-csv": "صادرات پرونده CSV",
+  "cashew-import-csv": "وارد کردن پرونده CSV",
+  "cashew-import-google-sheet": "وارد کردن برگه Google",
   "cashew-export-data-file": "پرونده داده صادر کردن",
   "cashew-import-data-file": "وارد کردن پرونده داده"
 }

@@ -1147,6 +1147,9 @@
   "duplicate-budget-question": "Belanjawan Pendua?",
   "duplicate-budget": "Belanjawan Pendua",
   "cashew-import-and-export": "Eksport import",
+  "cashew-export-csv": "Eksport fail CSV",
+  "cashew-import-csv": "Import fail CSV",
+  "cashew-import-google-sheet": "Import Lembaran Google",
   "cashew-export-data-file": "Fail data eksport",
   "cashew-import-data-file": "Import fail data"
 }

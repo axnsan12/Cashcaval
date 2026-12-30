@@ -1147,6 +1147,9 @@
   "duplicate-budget-question": "Päällekkäinen budjetti?",
   "duplicate-budget": "Päällekkäinen budjetti",
   "cashew-import-and-export": "Tuonti ja vienti",
+  "cashew-export-csv": "Vie CSV -tiedosto",
+  "cashew-import-csv": "Tuo CSV -tiedosto",
+  "cashew-import-google-sheet": "Tuo Google -arkki",
   "cashew-export-data-file": "Vientitiedosto",
   "cashew-import-data-file": "Tuo datatiedosto"
 }

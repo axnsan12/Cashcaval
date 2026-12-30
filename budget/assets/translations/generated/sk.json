@@ -1147,6 +1147,9 @@
   "duplicate-budget-question": "Duplicitný rozpočet?",
   "duplicate-budget": "Duplicitný rozpočet",
   "cashew-import-and-export": "Import & Export",
+  "cashew-export-csv": "Exportovať CSV súbor",
+  "cashew-import-csv": "Importovať CSV súbor",
+  "cashew-import-google-sheet": "Importujte Google Tabuľku",
   "cashew-export-data-file": "Exportovať súbor s údajmi",
   "cashew-import-data-file": "Importovať súbor s údajmi"
 }
