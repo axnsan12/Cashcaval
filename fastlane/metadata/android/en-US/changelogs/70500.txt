@@ -1,0 +1,8 @@
+• Notification templates: several per account, by card or currency
+• Receipts are checked again when they don't add up, and keep your names for shops and items
+• Add a scanned receipt to a transaction that exists
+• Fee and Refund are types of a transaction
+• Link a bank transaction before the first save
+• Search pages and settings on the More page
+• Sync covers every kind of change, and goes on when a step fails
+• Feedback by email

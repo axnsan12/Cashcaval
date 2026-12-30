@@ -4074,7 +4074,7 @@
   "changelog-shadow-accounts": "Shadow Accounts",
   "changelog-shadow-accounts-description": "The new name of external accounts: a copy of what your bank shows, beside your own account. You can fill one by hand, without a source or access to your bank.",
   "changelog-sync-every-change": "Sync on Every Change",
-  "changelog-sync-every-change-description": "The option now covers everything, such as receipts, people, files, rename rules, Shadow Accounts and bank rows.",
+  "changelog-sync-every-change-description": "The option now covers everything, such as receipts, people, files, rename rules, Shadow Accounts and bank transactions.",
   "balance-use-bank-all": "Bank connection",
   "changelog-ai-unfinished": "No Guesses from an Unfinished Answer",
   "changelog-ai-unfinished-description": "When the text model fails, Ask AI shows why and when to try again, instead of unchecked suggestions.",
