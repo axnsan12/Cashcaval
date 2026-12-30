@@ -267,13 +267,16 @@ Future<bool> askAiAboutAccounts(
   // The conversation of the request that the sheet shows. One that failed goes on where it stopped when the same request
   // is sent again, also after a visit to the AI settings.
   ReconcileConversation? conversation;
+  // The decision model that the user picked on the sheet.
+  String? pickedDecisionModel;
   ReconcileConversation open(String model, bool hidden) {
     ReconcileScribe scribe = ReconcileScribe(subject, hidden: hidden);
+    String decisionModel = decisionModelBeside(model, picked: pickedDecisionModel);
     ReconcileConversation opened = ReconcileConversation(
       buildReconcileConversation(
         scribe,
         model: model,
-        decisionModel: aiModelNeedsTraining(decisionModelBeside(model)) ? null : decisionModelBeside(model),
+        decisionModel: aiModelNeedsTraining(decisionModel) ? null : decisionModel,
         language: language,
         labels: [
           "gemini-reconcile-send-bank".tr(),
@@ -320,6 +323,7 @@ Future<bool> askAiAboutAccounts(
         description: "gemini-reconcile-hide-description".tr(),
       ),
     ],
+    onPickDecisionModel: (model) => pickedDecisionModel = model,
     buildRequest: (options, model) => open(model, options[_hideOption] ?? true).request,
     send: (request, cancellation) {
       ReconcileConversation held = conversation!;

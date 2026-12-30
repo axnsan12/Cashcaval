@@ -649,12 +649,13 @@ b2,2026-10-21,-45.30,"FRESHMART, CENTRU\"""");
               decide: decider.decide),
           throwsA(isA<AiException>()));
       expect(open().after(first), same(first), reason: "it goes on with the rows that it fetched");
-      for (var (ReconcileConversation other, bool decided) in [
-        (open(model: "text 2").after(first), true),
-        (open(decider: "decision 2").after(first), false),
-        (open(hidden: false).after(first), false),
+      for (var (ReconcileConversation other, int turns, bool decided) in [
+        (open(model: "text 2").after(first), 0, true),
+        // The text model goes on where it stopped, with the rows that it fetched.
+        (open(decider: "decision 2").after(first), 1, false),
+        (open(hidden: false).after(first), 0, false),
       ]) {
-        expect((other.turns.length, other.isDecided), (0, decided));
+        expect((other.turns.length, other.scribe.fetched, other.isDecided), (turns, turns, decided));
       }
       ScriptedModel model = ScriptedModel([[report(const [])]]);
       ReconcileAnswer answer =

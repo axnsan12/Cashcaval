@@ -20,7 +20,7 @@ import 'package:budget/struct/ai/openRouterClient.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/ai/aiSettings.dart';
 import 'package:budget/struct/secureSecrets.dart';
-import 'package:budget/struct/settings.dart' show updateSettings;
+import 'package:budget/struct/settings.dart' show appStateSettings, updateSettings;
 import 'package:budget/widgets/askAiSheet.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
@@ -742,8 +742,9 @@ void main() {
     ];
     await pumpAndPush(tester, AiSuggestionsPage(externalAccountPk: f.accountPk), size: const Size(400, 3200));
     await tapKey(tester, "gemini-ask-again");
-    expect(find.text("Yes/no questions"), findsOneWidget);
-    expect(find.textContaining(RegExp(r"^\d+ · Gemini · gemini-decision-2$")), findsOneWidget);
+    expect(find.descendant(
+        of: find.byKey(const ValueKey("gemini-send-decision-model")),
+        matching: find.textContaining(RegExp(r"^Gemini · gemini-decision-2 · \d+ questions$"))), findsOneWidget);
     await tester.tapOnText(find.textRange.ofSubstring("See prompt"));
     await settleLong(tester);
     // The questions stand below the conversation's own parts.
@@ -827,6 +828,83 @@ void main() {
       await dismissSnackbars(tester);
     });
   }
+
+  for (double scale in [1.0, 1.5]) {
+    testWidgets('the decision model can be picked for one question, at text scale $scale', (tester) async {
+      MatchingFixture f = await seeded(tester);
+      likely = (question) => question.contains("Parking") ? 0.97 : 0.02;
+      List<String> deciders = [];
+      geminiClient = GeminiClient(
+        httpClient: () => MockClient((request) async {
+          if (decided(request) case http.Response answer) {
+            deciders.add((jsonDecode(request.body) as Map)["model"] as String);
+            return answer;
+          }
+          sent.add(request);
+          if (sent.length == 2) return http.Response("{}", 500);
+          return geminiTurn(sent.length == 1 ? [fetch({"source": "bank"})] : [report(const [])]);
+        }),
+      );
+      await pumpAndPush(tester, AiSuggestionsPage(externalAccountPk: f.accountPk),
+          textScale: scale, size: const Size(360, 3200));
+      await tapKey(tester, "gemini-ask-again");
+      Finder row = find.byKey(const ValueKey("gemini-send-decision-model"));
+      Future<void> pick(String model) async {
+        await tester.tap(row);
+        await settleLong(tester);
+        expect(find.byKey(const ValueKey("gemini-model-gemini-flash-lite-latest")), findsNothing,
+            reason: "only decision models are offered");
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.byKey(ValueKey("gemini-model-" + model)));
+        await settleLong(tester);
+        expect(find.descendant(of: row, matching: find.textContaining("Gemini · " + model + " · ")), findsOneWidget);
+      }
+
+      await pick("gemini-decision-1");
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text("Agree and Send"));
+      await settleLong(tester, rounds: 30);
+      expect(find.byKey(const ValueKey("gemini-error")), findsOneWidget);
+      expect((deciders.join(" "), sent.length), ("gemini-decision-1", 2));
+
+      // Another one answers its own questions, and the text model goes on where it stopped.
+      await pick("gemini-decision-2");
+      await tester.tap(find.text("Send"));
+      await settleLong(tester, rounds: 30);
+      expect((deciders.join(" "), sent.length), ("gemini-decision-1 gemini-decision-2", 3));
+      expect(sent[2].body, sent[1].body);
+      expect(find.byType(SuggestionCard), findsOneWidget);
+      expect(appStateSettings[geminiDecisionModelSetting], isNot("gemini-decision-1"),
+          reason: "the AI settings keep their model");
+      expect(tester.takeException(), isNull);
+      await dismissSnackbars(tester);
+    });
+  }
+
+  testWidgets('beside a model of OpenRouter, only decision models of OpenRouter are offered', (tester) async {
+    secrets.values[openRouterApiKeySecret] = "fake-key";
+    MatchingFixture f = await seeded(tester);
+    await updateSettings(geminiModelSetting, openRouterModel("particle-ai/particle-1"), updateGlobalState: false);
+    await pumpAndPush(tester, AiSuggestionsPage(externalAccountPk: f.accountPk), size: const Size(400, 3200));
+    await tapKey(tester, "gemini-ask-again");
+    expect(find.textContaining("OpenRouter · respan/span-01-lite:free · "), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey("gemini-send-decision-model")));
+    await settleLong(tester);
+    expect(find.byKey(const ValueKey("openrouter-all-models")), findsOneWidget);
+    expect(find.byKey(const ValueKey("gemini-model-gemini-decision-2")), findsNothing);
+    await tester.tap(find.text("Gemini Decision 2"));
+    await settleLong(tester);
+    expect(find.textContaining("OpenRouter · google/gemini-decision-2 · "), findsOneWidget);
+
+    // With a text model of Gemini, a decision model of Gemini answers again.
+    await tester.tap(find.byKey(const ValueKey("gemini-send-model")));
+    await settleLong(tester);
+    await tester.tap(find.byKey(const ValueKey("gemini-model-gemini-flash-lite-latest")));
+    await settleLong(tester);
+    expect(find.textContaining("Gemini · gemini-decision-2 · "), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await dismissSnackbars(tester);
+  });
 
   testWidgets('a model that is sure of nothing says so', (tester) async {
     MatchingFixture f = await seeded(tester);

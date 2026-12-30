@@ -1139,15 +1139,21 @@ class ReconcileConversation {
   bool get isOver => _done || turns.length >= reconcileRounds;
 
   // Returns the conversation to hold when the user asks again after `earlier`, so that no model answers the same twice:
-  // `earlier` itself when it asks the same and isn't over, or else this one, with the decision model's answers of
-  // `earlier` when its questions were the same.
+  // `earlier` itself when it asks the same and isn't over, or else this one. It takes over the decision model's answers
+  // when its questions were the same, and the text model's turns when only the decision model is another one.
   ReconcileConversation after(ReconcileConversation earlier) {
     if (!earlier.isOver &&
         earlier.request.model == request.model &&
-        earlier.request.first?.model == request.first?.model &&
         earlier.request.instructions == request.instructions &&
         listEquals(earlier.request.data, request.data)) {
-      return earlier;
+      if (earlier.request.first?.model == request.first?.model) return earlier;
+      // Which lines a report leaves out depends on the decision model, so the turns count only up to the first report.
+      if (!earlier._reported) {
+        turns.addAll(earlier.turns);
+        scribe.fetched = earlier.scribe.fetched;
+        _onlyReport = earlier._onlyReport;
+        _advice = earlier._advice;
+      }
     }
     AiRequest? questions = request.first, before = earlier.request.first;
     if (questions != null &&

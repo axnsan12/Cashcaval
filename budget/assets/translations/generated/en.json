@@ -4193,5 +4193,9 @@
   "feedback-github-description": "Public · needs a GitHub account",
   "feedback-no-email-app": "Couldn't Open an Email App",
   "changelog-feedback-by-email": "Feedback by Email",
-  "changelog-feedback-by-email-description": "Write to the developers from your email app, or open a public issue on GitHub."
+  "changelog-feedback-by-email-description": "Write to the developers from your email app, or open a public issue on GitHub.",
+  "ai-questions": "{} questions",
+  "ai-questions-one": "1 question",
+  "changelog-ai-decision-pick": "Pick the Decision Model in Ask AI",
+  "changelog-ai-decision-pick-description": "When Ask AI compares unmatched rows, its sheet also lets you pick the model that answers the yes/no questions, for that request only."
 }

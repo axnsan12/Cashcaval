@@ -109,11 +109,12 @@ Both rows open the same model sheet:
 - The model in use has a tick. When the list lacks it, it comes first.
 - "Other model ID" takes any ID.
 
-**The decision model.** It answers yes/no questions, which no text model does, and judges the unmatched rows that
-fit by their numbers ([external-accounts.md](external-accounts.md) §7.8). The Decision Model row under Model holds it,
-`gemini-decision-2` until the user picks another, and opens the model sheet, which then lists only decision models. The
-Ask AI sheet names it beside the number of questions. Before a list is loaded, the sheet offers
-`gemini-decision-2` and `gemini-decision-1`, also when the kept list has none because an earlier version loaded it.
+**The decision model.** It answers yes/no questions, which no text model does, and judges the unmatched rows that fit
+by their numbers ([external-accounts.md](external-accounts.md) §7.8). The Decision Model row under Model holds it,
+`gemini-decision-2` until the user picks another, and opens the model sheet, which then lists only decision models.
+The Ask AI sheet has the same row with the number of questions, and picks a model for that request only. Before a list
+is loaded, the sheet offers `gemini-decision-2` and `gemini-decision-1`, also when the kept list has none because an
+earlier version loaded it.
 
 The defaults are ordinary settings, `geminiModel` and `geminiDecisionModel`, but they go with the key, which
 never leaves the device. A restore and the first sync after signing in therefore keep a model that was picked on this

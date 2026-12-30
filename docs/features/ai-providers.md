@@ -84,9 +84,10 @@ schema and call functions; for decisions, those of the decision list. Batch vari
 that pick a model themselves at an unknown price are left out. On
 2026-12-26 that left 247 text and 57 decision models. "Other model ID" takes any ID.
 
-**AP-06 Ask AI sheet.** The Model row names the model and its provider, and
-the privacy line is the provider's (§5.4). The first request of a kind to a provider asks for consent, so a
-user who agreed to send receipts to Gemini is asked again for OpenRouter.
+**AP-06 Ask AI sheet.** The Model row names the model and its provider, and the privacy line is the provider's (§5.4).
+When a decision model answers questions first, a Decision Model row below it does the same with the number of
+questions, and a tap picks another one for this request. The first request of a kind to a provider asks for consent,
+so a user who agreed to send receipts to Gemini is asked again for OpenRouter.
 
 **AP-07 Busy.** While the sheet waits for the next try, it says that the model is busy and counts down.
 Cancel works as during a request.
@@ -174,7 +175,8 @@ the defaults. So the text model can come from one provider and the decision mode
 Unmatched rows are compared by both ([external-accounts.md](external-accounts.md) §7.8): the decision model judges the rows
 that fit by their numbers, and the text model holds a conversation about the rest, with either provider. For that, the
 decision model always is of the text model's provider, so that the data goes to one provider. A picked one of another
-provider gives way to the default. OpenRouter's list therefore holds only models that also call functions (`tools` and `tool_choice`).
+provider gives way to the default. The Decision Model row of the Ask AI sheet therefore offers only the models of that
+provider. OpenRouter's list therefore holds only models that also call functions (`tools` and `tool_choice`).
 
 Cashcaval never moves a request to another provider by itself. When one fails, the user picks another model.
 

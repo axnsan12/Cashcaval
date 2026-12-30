@@ -45,6 +45,10 @@ String aiFileCount(int count) => count == 1
     ? "gemini-file-one".tr()
     : "gemini-files".tr(args: [count.toString()]);
 
+String aiQuestionCount(int count) => count == 1
+    ? "ai-questions-one".tr()
+    : "ai-questions".tr(args: [count.toString()]);
+
 String _modelLine(AiRequest request) =>
     request.modelKind == AiModelKind.decision
         ? "gemini-decision-model-line".tr(args: [request.model])

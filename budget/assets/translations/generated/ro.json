@@ -4193,5 +4193,9 @@
   "feedback-github-description": "Public · necesită un cont GitHub",
   "feedback-no-email-app": "Nu s-a putut deschide o aplicație de e-mail",
   "changelog-feedback-by-email": "Feedback prin e-mail",
-  "changelog-feedback-by-email-description": "Scrie-le dezvoltatorilor din aplicația ta de e-mail sau deschide un tichet public pe GitHub."
+  "changelog-feedback-by-email-description": "Scrie-le dezvoltatorilor din aplicația ta de e-mail sau deschide un tichet public pe GitHub.",
+  "ai-questions": "{} întrebări",
+  "ai-questions-one": "1 întrebare",
+  "changelog-ai-decision-pick": "Alege modelul de decizie în Întreabă AI",
+  "changelog-ai-decision-pick-description": "Când Întreabă AI compară rândurile nepotrivite, poți alege și modelul care răspunde la întrebările cu da sau nu, doar pentru acea cerere."
 }

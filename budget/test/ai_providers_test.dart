@@ -160,6 +160,20 @@ void main() {
       expect(currentModelOf(AiModelKind.decision), freeDecider);
     });
 
+    test('the decision model beside a text model is of its provider', () async {
+      link(gemini: true, openRouter: true);
+      await loadLinkedAiProviders();
+      String other = openRouterModel("google/gemini-decision-2");
+      expect(decisionModelBeside(defaultGeminiModel), defaultDecisionModel);
+      expect(decisionModelBeside(defaultGeminiModel, picked: "gemini-decision-1"), "gemini-decision-1");
+      expect(decisionModelBeside(defaultGeminiModel, picked: other), defaultDecisionModel);
+      expect(decisionModelBeside(freeReader), openRouterModel("respan/span-01-lite:free"));
+      await setModelOf(AiModelKind.decision, other);
+      expect(decisionModelBeside(freeReader), other);
+      expect(decisionModelBeside(freeReader, picked: "gemini-decision-1"), other,
+          reason: "a pick for the other provider gives way to the one of the AI settings");
+    });
+
     test('with OpenRouter alone, decisions work at once and text waits for permission', () async {
       link(openRouter: true);
       await loadLinkedAiProviders();

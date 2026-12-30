@@ -140,12 +140,13 @@ String currentModelOf(AiModelKind kind, [Map<String, dynamic>? settings]) {
   return defaultModelOf(kind);
 }
 
-// Returns the decision model that helps the text model `model`: the picked one when it is of the same provider, and else
-// the default of that provider. So what one use sends goes to one provider, which the user agreed to.
-String decisionModelBeside(String model) {
+// Returns the decision model that helps the text model `model`: `picked`, or else the one of the AI settings, when it is
+// of the same provider, and else the default of that provider. So what one use sends goes to one provider, which the user
+// agreed to.
+String decisionModelBeside(String model, {String? picked}) {
   AiProvider provider = aiProviderOf(model);
-  String picked = currentModelOf(AiModelKind.decision);
-  return aiProviderOf(picked) == provider ? picked : defaultModelOf(AiModelKind.decision, provider);
+  return [?picked, currentModelOf(AiModelKind.decision)].firstWhere((each) => aiProviderOf(each) == provider,
+      orElse: () => defaultModelOf(AiModelKind.decision, provider));
 }
 
 // Names a model with its provider, as the settings and the sheet show it.

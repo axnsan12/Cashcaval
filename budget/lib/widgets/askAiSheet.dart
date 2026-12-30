@@ -110,6 +110,10 @@ const Duration aiSlowAfter = Duration(seconds: 15);
 // `functionsSummary` says what a model can ask for in
 // a conversation.
 //
+// `onPickDecisionModel` hears which decision model the user picked for the questions that come before the request.
+// `buildRequest`, which runs right after, puts it into the request. Only models of the request's provider are offered,
+// since the user's consent is for one provider.
+//
 // When the user earlier chose "Don't ask again" for this kind (only offered with
 // `offerDontAskAgain`), the request goes out at once: the button that started the request is then the
 // user's go-ahead. The sheet's list shows only when that request fails or is cancelled.
@@ -130,6 +134,7 @@ Future<AiAnswer<T>?> askAi<T>(
   String? initialModel,
   AiModelKind modelKind = AiModelKind.text,
   String? functionsSummary,
+  void Function(String model)? onPickDecisionModel,
   Widget Function(BuildContext context, AiRequest request)? detailsBuilder,
 }) async {
   // The sheet opens at the height of its content, and the content depends on the keys.
@@ -168,6 +173,7 @@ Future<AiAnswer<T>?> askAi<T>(
       initialModel: initialModel,
       modelKind: modelKind,
       functionsSummary: functionsSummary,
+      onPickDecisionModel: onPickDecisionModel,
       detailsBuilder: detailsBuilder,
       footer: footer,
     ),
@@ -236,6 +242,7 @@ class AskAiSheet extends StatefulWidget {
     this.initialModel,
     this.modelKind = AiModelKind.text,
     this.functionsSummary,
+    this.onPickDecisionModel,
     this.detailsBuilder,
     this.footer,
     super.key,
@@ -269,6 +276,8 @@ class AskAiSheet extends StatefulWidget {
   final AiModelKind modelKind;
   // What the model can ask for in a conversation.
   final String? functionsSummary;
+  // Hears which decision model answers the questions before the request, just before the request is built again.
+  final void Function(String model)? onPickDecisionModel;
   // Shows what the request carries in more detail than its one-line rows, such as the sample rows.
   // Called again when an option changes the request.
   final Widget Function(BuildContext context, AiRequest request)? detailsBuilder;
@@ -575,6 +584,26 @@ class _AskAiSheetState extends State<AskAiSheet> {
     if (hadError) fitSheet();
   }
 
+  // Lets the user pick the decision model for the questions before the request, among those of the request's provider.
+  Future<void> pickDecisionModel() async {
+    dynamic picked = await openBottomSheet(
+      context,
+      fullSnap: true,
+      AiModelSheet(
+        hasKey: provider == AiProvider.gemini && hasKey == true,
+        hasOpenRouterKey: provider == AiProvider.openRouter,
+        current: request.first!.model,
+        kind: AiModelKind.decision,
+        subtitle: "gemini-model-for-request".tr(),
+      ),
+    );
+    if (picked is! String || !mounted) return;
+    setState(() {
+      widget.onPickDecisionModel!(picked);
+      updateModel();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     if (asking) {
@@ -633,6 +662,7 @@ class _AskAiSheetState extends State<AskAiSheet> {
             functionsSummary: widget.functionsSummary,
             attachmentsNote: widget.attachmentsNote,
             onPickModel: pickModel,
+            onPickDecisionModel: widget.onPickDecisionModel == null ? null : pickDecisionModel,
           ),
           if (widget.detailsBuilder != null) widget.detailsBuilder!(context, current),
           for (AiSendOption option in widget.options)
@@ -923,7 +953,7 @@ class _AiErrorCard extends StatelessWidget {
 }
 
 // The parts of a request, one row each: attachments, instructions, each data part, the questions and the
-// model.
+// models.
 class AiSendList extends StatelessWidget {
   const AiSendList({
     required this.request,
@@ -932,6 +962,7 @@ class AiSendList extends StatelessWidget {
     this.functionsSummary,
     this.attachmentsNote,
     this.onPickModel,
+    this.onPickDecisionModel,
     super.key,
   });
 
@@ -942,6 +973,8 @@ class AiSendList extends StatelessWidget {
   final String? attachmentsNote;
   // Opens the model sheet. The model's row is a button with it.
   final VoidCallback? onPickModel;
+  // The same for the row of the decision model that answers the questions before the request.
+  final VoidCallback? onPickDecisionModel;
 
   @override
   Widget build(BuildContext context) {
@@ -1004,13 +1037,6 @@ class AiSendList extends StatelessWidget {
           title: "gemini-more-rows".tr(),
           description: functionsSummary ?? request.functions.map((f) => f.name).join(", "),
         ),
-      if (request.first case AiRequest first when first.questions != null)
-        AiSendRow(
-          key: ValueKey("gemini-send-first-questions"),
-          icon: outlined ? Icons.quiz_outlined : Icons.quiz_rounded,
-          title: "gemini-yes-no-questions".tr(),
-          description: [first.questions!.length.toString(), aiModelLabel(first.model)].join(" · "),
-        ),
       if (request.questions != null)
         AiSendRow(
           key: ValueKey("gemini-send-questions"),
@@ -1028,6 +1054,14 @@ class AiSendList extends StatelessWidget {
         description: aiModelLabel(request.model),
         onTap: onPickModel,
       ),
+      if (request.first case AiRequest first when first.questions != null)
+        AiSendRow(
+          icon: outlined ? Icons.rule_outlined : Icons.rule_rounded,
+          key: ValueKey("gemini-send-decision-model"),
+          title: "gemini-decision-model".tr(),
+          description: [aiModelLabel(first.model), aiQuestionCount(first.questions!.length)].join(" · "),
+          onTap: onPickDecisionModel,
+        ),
     ];
     return Container(
       padding: const EdgeInsetsDirectional.symmetric(horizontal: 12, vertical: 2),

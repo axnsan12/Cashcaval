@@ -3605,10 +3605,12 @@ and two models judge:
     closer days.
   - When the decision model doesn't answer, the text model judges the fits (`judge`, below). When the text model doesn't
     hand in a report, the question fails: a yes of the decision model alone is no suggestion.
-  - Asking again asks neither model anything twice. The conversation goes on after its last turn. One with another model,
-    or after the rounds ran out, starts over with the answers of the decision model.
-  - Both models are of one provider: the decision model of the AI settings when it is of the text model's provider, and
-    else that provider's default. The sheet lists the questions with the model, and Prompt Preview shows them all.
+  - Asking again asks neither model anything twice. The conversation goes on after its last turn. One with another text
+    model, or after the rounds ran out, starts over with the answers of the decision model. With another decision model, the
+    questions are asked again, and the conversation goes on.
+  - Both models are of one provider: the decision model that the user picked on the sheet, or else the one of the AI
+    settings, when it is of the text model's provider, and else that provider's default. The sheet names it with the number
+    of questions, and Prompt Preview shows them all.
   - The questions name the user as the texts do, because the bank prints their name on money between their own accounts.
 
   Measured on 2026-12-28 on invented accounts that the questions weren't written for: Gemini Decision 2 found 70 of 72
