@@ -1,18 +1,23 @@
 import 'package:budget/database/tables.dart';
+import 'package:budget/pages/editPeoplePage.dart';
+import 'package:budget/pages/editTagsPage.dart';
 import 'package:budget/pages/external/externalAccountPage.dart';
+import 'package:budget/pages/morePageTiles.dart' show EditDataGrid, openEditDataSheet, otherDataEditors;
 import 'package:budget/pages/renameRules/editRenameRulePage.dart';
+import 'package:budget/pages/renameRules/itemRenameRulesPage.dart';
 import 'package:budget/pages/renameRules/renameRuleConflictPage.dart';
 import 'package:budget/pages/renameRules/renameRuleEditorParts.dart';
 import 'package:budget/pages/renameRules/renameRuleWidgets.dart';
 import 'package:budget/pages/renameRules/renameRulesPage.dart';
-import 'package:budget/pages/settingsSections.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/renameRuleService.dart';
 import 'package:budget/struct/merchantNames.dart';
 import 'package:budget/struct/renameRules.dart';
+import 'package:budget/struct/settings.dart' show appStateSettings;
 import 'package:budget/widgets/navigationFramework.dart' show snackbarKey;
+import 'package:budget/widgets/navigationSidebar.dart' show EditDataButtons;
 import 'package:budget/widgets/tappable.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:easy_localization/easy_localization.dart';
@@ -826,22 +831,61 @@ void main() {
     expect(find.text("ZIPRIDE* → ZipRide"), findsOneWidget);
   });
 
-  testWidgets('Tools & Extras lists the rename rules', (tester) async {
-    phoneScreen(tester);
+  for (double scale in [1.0, 1.5]) {
+    testWidgets('Edit Data opens the names, tags and people, two per row at text scale $scale', (tester) async {
+      phoneScreen(tester, width: 360);
+      await openTestDatabase(tester);
+      await pumpExternalApp(
+        tester,
+        Scaffold(body: ListView(children: const [EditDataGrid()])),
+        textScale: scale,
+      );
+      expect(tester.takeException(), isNull);
+      Rect at(String label) => tester.getRect(find.text(label));
+      for ((String, String) row in [("Merchant Names", "Receipt Items"), ("Tags", "People")]) {
+        expect(at(row.$1).right, lessThan(at(row.$2).left));
+        expect(at(row.$1).center.dy, at(row.$2).center.dy);
+      }
+      expect(at("Goals").bottom, lessThan(at("Merchant Names").top));
+      await tester.tap(find.text("Receipt Items"));
+      await settle(tester);
+      expect(find.byType(ItemRenameRulesPage), findsOneWidget);
+    });
+  }
+
+  testWidgets('Edit Data in the sidebar of a wide layout has the names, tags and people too', (tester) async {
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await openTestDatabase(tester);
+    appStateSettings["expandedNavigationSidebar"] = true;
+    await pumpExternalApp(tester, const Scaffold(body: SizedBox(width: 280, child: EditDataButtons(selectedIndex: 0))));
+    await tester.tap(find.text("Edit Data"));
+    await settle(tester);
+    expect([for (var editor in otherDataEditors()) editor.page.runtimeType],
+        [RenameRulesPage, ItemRenameRulesPage, EditTagsPage, EditPeoplePage]);
+    for (String label in ["Merchant Names", "Receipt Items", "Tags", "People"]) {
+      expect(find.text(label), findsOneWidget);
+    }
+    await tester.tap(find.text("Receipt Items"));
+    await settle(tester);
+    expect(find.byType(ItemRenameRulesPage), findsOneWidget);
+  });
+
+  testWidgets('the Edit Data sheet opens with all of its tiles on the screen', (tester) async {
+    phoneScreen(tester, width: 360, height: 780);
     await openTestDatabase(tester);
     await pumpExternalApp(
       tester,
       Scaffold(
         body: Builder(
-          builder: (context) => ListView(children: toolsAndExtrasRows(context)),
+          builder: (context) => TextButton(onPressed: () => openEditDataSheet(context), child: const Text("open")),
         ),
       ),
     );
-    expect(find.text("Merchant Rename Rules"), findsOneWidget);
-    expect(
-      find.text("Give bank merchant text the names you use"),
-      findsOneWidget,
-    );
+    await tester.tap(find.text("open"));
+    await settle(tester);
+    expect(tester.getRect(find.text("People")).bottom, lessThan(780));
   });
 
   testWidgets('the list and the editor hold at large text', (tester) async {

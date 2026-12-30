@@ -1,4 +1,5 @@
 import 'package:budget/functions.dart';
+import 'package:budget/pages/morePageTiles.dart' show otherDataEditors;
 import 'package:budget/main.dart';
 import 'package:budget/pages/editCategoriesPage.dart';
 import 'package:budget/pages/exchangeRatesPage.dart';
@@ -747,7 +748,7 @@ class _EdiDatatButtonsState extends State<EditDataButtons> {
           icon: Icons.edit_document,
           label: "edit-data".tr(),
           isSelected: showEditDataButtons == false &&
-              [9, 10, 11, 12].contains(widget.selectedIndex),
+              [9, 10, 11, 12, 15].contains(widget.selectedIndex),
           onTap: () {
             setState(() {
               showEditDataButtons = !showEditDataButtons;
@@ -813,6 +814,14 @@ class _EdiDatatButtonsState extends State<EditDataButtons> {
                         currentPageIndex: widget.selectedIndex,
                         useLongLabel: true,
                       ),
+                      // These load most of their data when they open, so each tap opens a new page.
+                      for (var editor in otherDataEditors())
+                        NavigationSidebarButton(
+                          icon: editor.icon,
+                          label: editor.label,
+                          isSelected: false,
+                          onTap: () => pushRoute(null, editor.page),
+                        ),
                     ],
                   ),
           ),

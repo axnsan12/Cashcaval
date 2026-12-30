@@ -12,6 +12,8 @@ import 'package:budget/pages/editBudgetPage.dart';
 import 'package:budget/pages/editCategoriesPage.dart';
 import 'package:budget/pages/editHomePage.dart';
 import 'package:budget/pages/editObjectivesPage.dart';
+import 'package:budget/pages/editPeoplePage.dart';
+import 'package:budget/pages/editTagsPage.dart';
 import 'package:budget/pages/editWalletsPage.dart';
 import 'package:budget/pages/external/externalAccountPage.dart';
 import 'package:budget/pages/external/externalAccountsPage.dart';
@@ -298,23 +300,6 @@ List<SettingsPageEntry> settingsTools({
           ),
         ],
       ),
-      SettingsPageEntry(
-        "rename-rules-title",
-        description: "rename-rules-settings-description",
-        words: "search-words-rename-rules",
-        icon: () => _icon(
-          Icons.drive_file_rename_outline_outlined,
-          Icons.drive_file_rename_outline_rounded,
-        ),
-        page: () => RenameRulesPage(),
-      ),
-      SettingsPageEntry(
-        "item-rename-rules-title",
-        description: "item-rename-rules-settings-description",
-        words: "search-words-item-rename-rules",
-        icon: () => _icon(Icons.receipt_long_outlined, Icons.receipt_long_rounded),
-        page: () => ItemRenameRulesPage(),
-      ),
     ];
 
 /// Returns the settings that only the ⋮ menus of other pages have.
@@ -442,6 +427,20 @@ List<SettingsEntry> _general() => [
         "long-term-loans",
         page: () => EditObjectivesPage(objectiveType: ObjectiveType.loan),
       ),
+      SettingsPageEntry(
+        "rename-rules-title",
+        description: "rename-rules-settings-description",
+        words: "search-words-rename-rules",
+        page: () => RenameRulesPage(),
+      ),
+      SettingsPageEntry(
+        "item-rename-rules-title",
+        description: "item-rename-rules-settings-description",
+        words: "search-words-item-rename-rules",
+        page: () => ItemRenameRulesPage(),
+      ),
+      SettingsPageEntry("tags", page: () => EditTagsPage()),
+      SettingsPageEntry("people", page: () => EditPeoplePage()),
     ];
 
 List<SettingsEntry> _homePage() => [

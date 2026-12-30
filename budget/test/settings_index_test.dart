@@ -93,6 +93,8 @@ const Set<String> pagesWithoutSettings = {
   "transaction-activity-log",
   "rename-rules-title",
   "item-rename-rules-title",
+  "tags",
+  "people",
   "accounts",
   "categories",
   "titles",

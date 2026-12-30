@@ -18,6 +18,8 @@ import 'package:budget/pages/editWalletsPage.dart';
 import 'package:budget/pages/external/externalAccountsPage.dart';
 import 'package:budget/pages/notificationsPage.dart';
 import 'package:budget/pages/objectivesListPage.dart';
+import 'package:budget/pages/renameRules/itemRenameRulesPage.dart';
+import 'package:budget/pages/renameRules/renameRulesPage.dart';
 import 'package:budget/pages/settingsPage.dart';
 import 'package:budget/pages/subscriptionsPage.dart';
 import 'package:budget/pages/transactionsSearchPage.dart';
@@ -213,10 +215,11 @@ Widget? morePageEntryPage(String key) {
   return null;
 }
 
-/// Opens the sheet with the six data editors.
+/// Opens the sheet with the data editors.
 void openEditDataSheet(BuildContext context) {
   openBottomSheet(
     context,
+    fullSnap: true,
     PopupFramework(
       title: "edit-data".tr(),
       subtitle: "edit-data-description".tr(),
@@ -225,8 +228,33 @@ void openEditDataSheet(BuildContext context) {
   );
 }
 
-/// Shows the six data editors as a grid of tiles, three per row: accounts,
-/// categories, titles, budgets, goals and long-term loans.
+/// The data editors that are no page of the navigation: merchant names, receipt
+/// items, tags and people.
+List<({String label, IconData icon, Widget page})> otherDataEditors() {
+  bool outlined = appStateSettings["outlinedIcons"] == true;
+  return [
+    (
+      label: "rename-rules-title".tr(),
+      icon: outlined ? Icons.storefront_outlined : Icons.storefront_rounded,
+      page: RenameRulesPage(),
+    ),
+    (
+      label: "item-rename-rules-title".tr(),
+      icon: outlined ? Icons.receipt_long_outlined : Icons.receipt_long_rounded,
+      page: ItemRenameRulesPage(),
+    ),
+    for (String key in const ["morePageTags", "morePagePeople"])
+      (
+        label: morePageEntryLabel(key),
+        icon: morePageEntryIcon(key),
+        page: morePageEntryPage(key)!,
+      ),
+  ];
+}
+
+/// Shows the data editors as a grid of tiles: accounts, categories, titles,
+/// budgets, goals and long-term loans, three per row, then merchant names,
+/// receipt items, tags and people, two per row for their longer names.
 class EditDataGrid extends StatelessWidget {
   const EditDataGrid({super.key});
 
@@ -241,27 +269,27 @@ class EditDataGrid extends StatelessWidget {
             isOutlined: true,
           ),
         );
+    var others = otherDataEditors();
+    Widget navBarTile(String key, Widget page) => tile(
+        navBarIconsData[key]!.label.tr(), navBarIconsData[key]!.iconData, page);
     return Column(
       children: [
         Row(children: [
-          tile(navBarIconsData["accountDetails"]!.label.tr(),
-              navBarIconsData["accountDetails"]!.iconData, EditWalletsPage()),
-          tile(navBarIconsData["categoriesDetails"]!.label.tr(),
-              navBarIconsData["categoriesDetails"]!.iconData,
-              EditCategoriesPage()),
-          tile(navBarIconsData["titlesDetails"]!.label.tr(),
-              navBarIconsData["titlesDetails"]!.iconData,
-              EditAssociatedTitlesPage()),
+          navBarTile("accountDetails", EditWalletsPage()),
+          navBarTile("categoriesDetails", EditCategoriesPage()),
+          navBarTile("titlesDetails", EditAssociatedTitlesPage()),
         ]),
         Row(children: [
-          tile(navBarIconsData["budgetDetails"]!.label.tr(),
-              navBarIconsData["budgetDetails"]!.iconData, EditBudgetPage()),
-          tile(navBarIconsData["goals"]!.label.tr(),
-              navBarIconsData["goals"]!.iconData,
-              EditObjectivesPage(objectiveType: ObjectiveType.goal)),
+          navBarTile("budgetDetails", EditBudgetPage()),
+          navBarTile("goals", EditObjectivesPage(objectiveType: ObjectiveType.goal)),
           tile("long-term-loans".tr(), navBarIconsData["loans"]!.iconData,
               EditObjectivesPage(objectiveType: ObjectiveType.loan)),
         ]),
+        for (int i = 0; i < others.length; i += 2)
+          Row(children: [
+            for (var editor in others.skip(i).take(2))
+              tile(editor.label, editor.icon, editor.page),
+          ]),
       ],
     );
   }

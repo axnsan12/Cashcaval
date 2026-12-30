@@ -80,8 +80,6 @@ void main() {
       "bill-splitter",
       "transaction-activity-log",
       "external-accounts",
-      "rename-rules-title",
-      "item-rename-rules-title",
     ]);
     expect(find.text("more-options"), findsNothing);
     double top(String text) => tester.getTopLeft(find.text(text)).dy;
@@ -89,7 +87,6 @@ void main() {
     expect(top("import-and-export") < top("gemini"), isTrue);
     expect(top("gemini") < top("about-app"), isTrue);
     expect(top("about-app") < top("Tools-and-extras"), isTrue);
-    expect(top("external-accounts") < top("rename-rules-title"), isTrue);
   });
 
   testWidgets('General holds the lock, home page, tabs and data editors', (
@@ -103,6 +100,10 @@ void main() {
       "navigation-bar",
       "Edit-data",
       "long-term-loans",
+      "rename-rules-title",
+      "item-rename-rules-title",
+      "tags",
+      "people",
     ]);
   });
 

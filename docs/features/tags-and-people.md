@@ -270,7 +270,7 @@ People behave as tags do, with `@`:
 - **Row** under the tags row (§4.1) with `BrowsableChips<Person>`; its list is TP-19.
 - **Notes**: `@dan` names a person the same way. A person's first character must be a letter when it is typed in a note,
   so `@5pm` makes nobody.
-- **People page** (a `morePagePeople` tile next to Tags on the More page, TP-20): the tags page of §4.5 for people. TP-21
+- **People page** (a `morePagePeople` tile next to Tags on the More page and in Edit Data, TP-20): the tags page of §4.5 for people. TP-21
   is its empty state. Its editor (TP-22) has the name, colour and icon or emoji, like a tag's. People have no extra fields
   yet (§8 explains where they would go).
 - **In the app**: entries show people as chips after the tags, with their icon or an `@` (TP-23, in the list layout that

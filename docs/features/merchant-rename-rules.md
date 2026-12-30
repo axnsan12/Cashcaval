@@ -65,7 +65,7 @@ When the rule sets none, associated titles still choose the category from the ne
 
 ### 4.1 Rule list (RR-01)
 
-Settings → Tools and extras → Merchant rename rules. Also reachable from an external account page and
+Edit Data → Merchant Names, on the More page and under Settings → General, and in the sidebar of a wide layout. Also reachable from an external account page and
 from the "Manage rules" link of RR-02.
 
 - A search field (pattern, name or merchant).
@@ -308,7 +308,7 @@ An item rename rule is the user's own name for a line of a scanned receipt. It c
 ([composite-transactions.md](composite-transactions.md), "The names of the lines"), without a question: renaming a line
 makes one, another name replaces it, and the printed name again removes it.
 
-Settings → Tools and extras → Receipt Items (RR-13) is a page of its own beside the merchant rules, because a user
+Edit Data → Receipt Items (RR-13) is a page of its own beside the merchant rules, because a user
 can have hundreds of these names. Each row shows the printed name, an arrow and the user's name, with a chip for the
 category if any, by the user's names. A search looks through both names. The page has no "+", since a rule needs the
 exact text that a receipt printed.
@@ -751,8 +751,8 @@ AI plays no part in them. It can only suggest a category in a rule's editor ([ai
    as text. The question of RR-02 holds no fields of its own, so a rule looks and works the same wherever it
    starts.
 8. **Names for receipt items [R7].** **Decided:** only the whole printed name matches. In a test on real receipts,
-   rules with wildcards learned from earlier lines gave too many later lines a wrong name. The names have a settings row
-   and a page of their own, apart from the merchant rules.
+   rules with wildcards learned from earlier lines gave too many later lines a wrong name. The names have a tile
+   and a page of their own in Edit Data, apart from the merchant rules.
 
 ## 11. Out of scope
 
