@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io' show Directory, File, Platform;
 
 import 'package:budget/struct/diagnostics/diagnosticsKey.dart';
+import 'package:budget/struct/writeUserFile.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
@@ -28,7 +29,15 @@ class DiagnosticsDeliveryResult {
     this.attached = false,
     this.savedTo,
     this.error,
-  });
+  }) : cancelled = false;
+
+  // The user closed the folder picker, and nothing was sent or saved.
+  const DiagnosticsDeliveryResult.cancelled()
+    : mailOpened = false,
+      attached = false,
+      savedTo = null,
+      error = null,
+      cancelled = true;
 
   // The system took the draft to the developers: Android opened an email app or its list of them, or the
   // mailto: link opened. The app can't tell which email app has the draft, or whether the user sends it.
@@ -38,6 +47,7 @@ class DiagnosticsDeliveryResult {
   // Where the file was saved, as a path or a place's name. Null when no file was saved.
   final String? savedTo;
   final String? error;
+  final bool cancelled;
 
   bool get ok => error == null && (mailOpened || savedTo != null);
 }
@@ -59,8 +69,8 @@ abstract class DiagnosticsDelivery {
     required String body,
   });
 
-  // Saves the file for the user: the Downloads folder on Android and desktop, a download in the
-  // browser, or the share sheet on iOS.
+  // Saves the file for the user: the Downloads folder on Android and desktop, or a folder that the user
+  // picks when that one can't be written, a download in the browser, or the share sheet on iOS.
   Future<DiagnosticsDeliveryResult> saveFile({
     required String fileName,
     required Uint8List bytes,
@@ -159,13 +169,13 @@ class PlatformDiagnosticsDelivery extends DiagnosticsDelivery {
             ? const DiagnosticsDeliveryResult(savedTo: diagnosticsSavedShared)
             : const DiagnosticsDeliveryResult(error: "share");
       }
-      Directory? directory = _android
-          ? Directory("/storage/emulated/0/Download")
-          : await getDownloadsDirectory();
-      directory ??= await getApplicationDocumentsDirectory();
-      File file = File("${directory.path}${Platform.pathSeparator}$fileName");
-      await file.writeAsBytes(bytes, flush: true);
-      return DiagnosticsDeliveryResult(savedTo: file.path);
+      String folder = _android
+          ? androidDownloadFolder
+          : (await getDownloadsDirectory() ?? await getApplicationDocumentsDirectory()).path;
+      String? path = await writeUserFile(folder: folder, fileName: fileName, bytes: bytes);
+      return path == null
+          ? const DiagnosticsDeliveryResult.cancelled()
+          : DiagnosticsDeliveryResult(savedTo: path);
     } catch (e) {
       return DiagnosticsDeliveryResult(error: e.runtimeType.toString());
     }

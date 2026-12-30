@@ -104,7 +104,9 @@ nowhere in it.
 - **Web, desktop and iOS:** the encrypted file is saved (a browser download, the downloads folder, or
   the share sheet on iOS), then a `mailto:` link starts an email. A link can't carry a file, so the
   sheet says where the file is and that the user attaches it.
-- **Save Encrypted File:** always offered, for any mail app or a later send.
+- **Save Encrypted File:** always offered, for any mail app or a later send. A second user of an Android
+  phone can't reach the Download folder. When the folder can't be written, the app asks for another one, as
+  the CSV export does (`struct/writeUserFile.dart`). Closing the picker leaves the sheet as it was.
 
 ## 4. Encryption
 
@@ -166,6 +168,8 @@ outside the output folder.
 - `test/diagnostics_sheet_test.dart`: the plain-statement warning, the confirmation that gates
   both buttons, what the sheet says about sending on Android and on desktop, a bundle that never holds
   the password, and the sheet at 360 dp and text scale 1.5.
+- `test/write_user_file_test.dart`: saving when the Download folder can't be written, with a folder picked
+  and with the picker closed.
 - `test/receipt_diagnostics_test.dart`: the bundle of a receipt scan from the menu of the review, with
   failed tries and the user's changes, and of a scan that failed; what it leaves out, its size with three
   photos, and that nothing of it is stored.

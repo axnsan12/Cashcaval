@@ -1,11 +1,10 @@
 import 'dart:convert';
-import 'dart:io';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/writeUserFile.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/openSnackbar.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
@@ -25,7 +24,6 @@ Future<bool> saveFile({
   required String fileName,
   required String successMessage,
   required String errorMessage,
-  String? customDirectory,
   bool shareFile = false,
 }) async {
   if (dataStore == null && dataString == null) {
@@ -128,17 +126,23 @@ Future<bool> saveFile({
   }
 
   try {
-    String directory = customDirectory ??
-        (getPlatform() == PlatformOS.isAndroid
-            ? "/storage/emulated/0/Download"
-            : (await getApplicationDocumentsDirectory()).path);
-
-    String filePath = "${directory}/${fileName}";
-    File savedFile = File(filePath);
-    if (dataStore != null) {
-      await savedFile.writeAsBytes(dataStore);
-    } else if (dataString != null) {
-      await savedFile.writeAsString(dataString);
+    String? filePath = await writeUserFile(
+      folder: getPlatform() == PlatformOS.isAndroid
+          ? androidDownloadFolder
+          : (await getApplicationDocumentsDirectory()).path,
+      fileName: fileName,
+      bytes: dataStore ?? utf8.encode(dataString!),
+    );
+    if (filePath == null) {
+      openSnackbar(SnackbarMessage(
+        title: errorMessage.tr(),
+        description: "no-folder-selected".tr(),
+        icon: appStateSettings["outlinedIcons"]
+            ? Icons.warning_outlined
+            : Icons.warning_rounded,
+      ));
+      print("No folder selected");
+      return false;
     }
 
     openSnackbar(SnackbarMessage(
@@ -152,40 +156,14 @@ Future<bool> saveFile({
     return true;
   } catch (e) {
     print("Error saving file to device: " + e.toString());
-    if (customDirectory == null) {
-      // Try again with selecting a custom directory
-      String? selectedDirectory = await FilePicker.getDirectoryPath();
-      if (selectedDirectory == null) {
-        openSnackbar(SnackbarMessage(
-          title: errorMessage.tr(),
-          description: "no-folder-selected".tr(),
-          icon: appStateSettings["outlinedIcons"]
-              ? Icons.warning_outlined
-              : Icons.warning_rounded,
-        ));
-        print("No folder selected");
-        return false;
-      } else {
-        return await saveFile(
-          boxContext: boxContext,
-          dataStore: dataStore,
-          dataString: dataString,
-          fileName: fileName,
-          successMessage: successMessage,
-          errorMessage: errorMessage,
-          customDirectory: selectedDirectory,
-        );
-      }
-    } else {
-      return await saveFile(
-        boxContext: boxContext,
-        dataStore: dataStore,
-        dataString: dataString,
-        fileName: fileName,
-        successMessage: successMessage,
-        errorMessage: errorMessage,
-        shareFile: true,
-      );
-    }
+    return await saveFile(
+      boxContext: boxContext,
+      dataStore: dataStore,
+      dataString: dataString,
+      fileName: fileName,
+      successMessage: successMessage,
+      errorMessage: errorMessage,
+      shareFile: true,
+    );
   }
 }

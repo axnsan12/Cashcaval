@@ -114,7 +114,8 @@ class _SendToDevelopersSheetState extends State<SendToDevelopersSheet> {
     if (!mounted) return;
     setState(() {
       working = false;
-      result = delivered;
+      // The form stays when the user closed the folder picker.
+      if (!delivered.cancelled) result = delivered;
     });
   }
 
@@ -374,13 +375,16 @@ class _SendToDevelopersSheetState extends State<SendToDevelopersSheet> {
             ],
           ),
         ),
-        const SizedBox(height: 10),
-        TextFont(
-          text: "diagnostics-outcome-note".tr(),
-          fontSize: 13,
-          maxLines: 6,
-          textColor: secondary,
-        ),
+        if (delivered.ok) ...[
+          const SizedBox(height: 10),
+          TextFont(
+            key: const ValueKey("diagnostics-outcome-note"),
+            text: "diagnostics-outcome-note".tr(),
+            fontSize: 13,
+            maxLines: 6,
+            textColor: secondary,
+          ),
+        ],
         const SizedBox(height: 14),
         if (!delivered.ok) ...[
           Button(

@@ -30,6 +30,8 @@ class _Delivery extends DiagnosticsDelivery {
     mailOpened: true,
     attached: true,
   );
+  // Whether the user closes the folder picker.
+  bool pickerClosed = false;
 
   @override
   Future<DiagnosticsDeliveryResult> sendByMail({
@@ -50,6 +52,7 @@ class _Delivery extends DiagnosticsDelivery {
   }) async {
     calls.add("save:$fileName");
     this.bytes = bytes;
+    if (pickerClosed) return const DiagnosticsDeliveryResult.cancelled();
     return DiagnosticsDeliveryResult(
       savedTo: "C:/Users/test/Downloads/$fileName",
     );
@@ -358,6 +361,28 @@ void main() {
       });
     }
 
+    testWidgets('closing the folder picker leaves the sheet as it was', (tester) async {
+      phone(tester, height: 2400);
+      delivery.pickerClosed = true;
+      await pumpApp(
+        tester,
+        Scaffold(body: SingleChildScrollView(child: await sheet())),
+      );
+      await tester.tap(find.byKey(const ValueKey("diagnostics-understood")));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.byKey(const ValueKey("diagnostics-save-file")));
+      await settleIo(tester, until: () async => delivery.calls.isNotEmpty);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byKey(const ValueKey("diagnostics-outcome")), findsNothing);
+      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
+
+      delivery.pickerClosed = false;
+      await tester.tap(find.byKey(const ValueKey("diagnostics-save-file")));
+      await settleIo(tester, until: appears(find.byKey(const ValueKey("diagnostics-outcome"))));
+      expect(find.byKey(const ValueKey("diagnostics-outcome")), findsOneWidget);
+      expect(find.byKey(const ValueKey("diagnostics-outcome-note")), findsOneWidget);
+    });
+
     testWidgets('saving says where the file went and what to do next', (
       tester,
     ) async {
@@ -398,6 +423,8 @@ void main() {
         await settleIo(tester, until: appears(find.textContaining("Nothing left the app.")));
         await tester.pump(const Duration(milliseconds: 300));
         expect(find.textContaining("Nothing left the app."), findsOneWidget);
+        // There is no file that the user could delete later.
+        expect(find.byKey(const ValueKey("diagnostics-outcome-note")), findsNothing);
         await tester.tap(find.byKey(const ValueKey("diagnostics-try-again")));
         await tester.pump(const Duration(milliseconds: 300));
         expect(
