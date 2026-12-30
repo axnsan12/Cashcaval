@@ -316,22 +316,35 @@ Future<Map<String, MoneyBack>> _signedBack(FinanceDatabase db, {Iterable<String>
 // Returns what the rows linked to each main transaction add up to, signed: the money that came back, and with `fees` the
 // fees too. `except` is a linked transaction that doesn't count, itemized or not.
 Future<Map<String, MoneyBack>> _signedSums(FinanceDatabase db,
+        {Iterable<String>? keys, bool fees = false, Transaction? except}) async =>
+    _sumsOf(await _signedRows(db, keys: keys, fees: fees, except: except));
+
+Map<String, MoneyBack> _sumsOf(Map<String, Map<String, MoneyBack>> rows) =>
+    {for (MapEntry<String, Map<String, MoneyBack>> main in rows.entries) main.key: _sumOf(main.value.values)};
+
+// Adds up linked rows of one main transaction, at least one. The sum has an original amount while every row has one.
+MoneyBack _sumOf(Iterable<MoneyBack> rows) {
+  double account = 0;
+  double? original = 0;
+  for (MoneyBack row in rows) {
+    account += row.account;
+    original = original == null || row.original == null ? null : original + row.original!;
+  }
+  double rounded(double sum) => double.parse(sum.toStringAsFixed(9));
+  return MoneyBack(
+    account: rounded(account),
+    original: original == null ? null : rounded(original),
+    currency: original == null ? null : rows.first.currency,
+  );
+}
+
+// Returns the amount of each row that _signedSums adds up, by the key of its main transaction and its own key.
+Future<Map<String, Map<String, MoneyBack>>> _signedRows(FinanceDatabase db,
     {Iterable<String>? keys, bool fees = false, Transaction? except}) async {
   Set<String>? wanted = keys?.toSet();
   if (wanted != null && wanted.isEmpty) return {};
   String kinds = fees ? "t.link_type IS NOT NULL" : "t.link_type <> ${TransactionLinkType.fee.index}";
-  Map<String, double> sums = {};
-  // The sums in the original currencies, null from the first row on that has none.
-  Map<String, double?> originals = {};
-  Map<String, String> currencies = {};
-  // Adds a linked row to its main transaction, whose original currency is `currency`.
-  void add(String? key, double amount, {double? original, String? currency}) {
-    if (key == null || (wanted != null && !wanted.contains(key))) return;
-    sums[key] = (sums[key] ?? 0) + amount;
-    double? before = originals.containsKey(key) ? originals[key] : 0;
-    originals[key] = original == null || before == null ? null : before + original;
-    if (currency != null) currencies[key] = currency;
-  }
+  Map<String, Map<String, MoneyBack>> rows = {};
 
   // The original currency of a whole composite is the one that all of its items have.
   String currencyOfWhole(String compositePk) =>
@@ -369,23 +382,22 @@ Future<Map<String, MoneyBack>> _signedSums(FinanceDatabase db,
     double amount = row.read<double>("amount") * ratio;
     double? original = row.readNullable<double>("original");
     String? currency = row.readNullable<String>("currency");
-    void addIn(String? key, String? mainCurrency) => add(key, amount,
-        original: currency == mainCurrency ? original : null, currency: mainCurrency);
-    addIn(row.readNullable<String>("target"), row.readNullable<String>("main_currency"));
-    String? composite = row.readNullable<String>("composite");
-    if (composite != null) {
-      addIn(wholeCompositeKey(composite), row.readNullable<String>("whole_currency"));
+    // Adds the row to a main transaction, whose original currency is `mainCurrency`.
+    void add(String? key, String? mainCurrency) {
+      if (key == null || (wanted != null && !wanted.contains(key))) return;
+      bool sameCurrency = original != null && currency == mainCurrency;
+      (rows[key] ??= {})[row.read<String>("pk")] = MoneyBack(
+        account: amount,
+        original: sameCurrency ? original : null,
+        currency: sameCurrency ? mainCurrency : null,
+      );
     }
+
+    add(row.readNullable<String>("target"), row.readNullable<String>("main_currency"));
+    String? composite = row.readNullable<String>("composite");
+    if (composite != null) add(wholeCompositeKey(composite), row.readNullable<String>("whole_currency"));
   }
-  double rounded(double sum) => double.parse(sum.toStringAsFixed(9));
-  return {
-    for (MapEntry<String, double> sum in sums.entries)
-      sum.key: MoneyBack(
-        account: rounded(sum.value),
-        original: originals[sum.key] == null ? null : rounded(originals[sum.key]!),
-        currency: originals[sum.key] == null ? null : currencies[sum.key],
-      ),
-  };
+  return rows;
 }
 
 // Returns what hasn't come back for `target` yet, unsigned and at least 0, and its currency: the target's original one,
@@ -1049,15 +1061,19 @@ Future<bool> repairLinks(FinanceDatabase db) async {
   return changed;
 }
 
-// What lists need to know about links: for each main transaction, the sum of the money that came back; for
-// each linked row, its main transaction. The keys are the ones of mainKeyOf.
+// What lists need to know about links: for each main transaction, the money that came back; for each linked
+// row, its main transaction. The keys are the ones of mainKeyOf.
 class AllLinks {
-  const AllLinks({required this.backByTarget, required this.targets});
+  AllLinks({required this.backRows, required this.targets}) : backByTarget = _sumsOf(backRows);
   const AllLinks.empty()
-      : backByTarget = const {},
+      : backRows = const {},
+        backByTarget = const {},
         targets = const {};
 
-  // The money that came back for each main transaction. A whole composite includes what came back for its items.
+  // The amount of each row that gave money back, by the key of its main transaction and its own key. A whole
+  // composite includes what came back for its items.
+  final Map<String, Map<String, MoneyBack>> backRows;
+  // The sum of those rows for each main transaction.
   final Map<String, MoneyBack> backByTarget;
   // The main transactions of linked rows, by key. A whole composite is there also when only its items have
   // linked rows.
@@ -1065,8 +1081,21 @@ class AllLinks {
 
   Transaction? targetOf(Transaction t) => targets[mainKeyOf(t)];
 
+  // Returns the money that came back for the main transaction with the key `key`, without the linked rows `except`.
+  // Null when nothing else came back.
+  MoneyBack? backWithout(String key, List<String> except) {
+    if (except.isEmpty) return backByTarget[key];
+    List<MoneyBack> rows = [
+      for (MapEntry<String, MoneyBack> row in (backRows[key] ?? const {}).entries)
+        if (!except.contains(row.key)) row.value
+    ];
+    return rows.isEmpty ? null : _sumOf(rows);
+  }
+
   bool sameAs(AllLinks other) =>
-      mapEquals(backByTarget, other.backByTarget) && mapEquals(targets, other.targets);
+      backRows.length == other.backRows.length &&
+      backRows.entries.every((main) => mapEquals(main.value, other.backRows[main.key])) &&
+      mapEquals(targets, other.targets);
 }
 
 // Emits the links again when a change to transactions or accounts shows in them, so a renamed purchase and
@@ -1098,7 +1127,7 @@ Future<AllLinks> loadAllLinks(FinanceDatabase db) async {
   }
   if (keys.isEmpty) return const AllLinks.empty();
   return AllLinks(
-    backByTarget: await _signedBack(db),
+    backRows: await _signedRows(db),
     targets: await mainTransactions(db, keys),
   );
 }

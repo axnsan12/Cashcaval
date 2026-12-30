@@ -220,7 +220,7 @@ class CompositeListEntry extends StatelessWidget {
                 mainCategoryPk:
                     composites.categoryByComposite[compositePk]?.categoryPk,
                 lastItem: entry.lastItem,
-                linkedBelow: entry.linkedBelow,
+                linkedPks: entry.linkedPks,
                 sharedMainKey: _sharedMainKey(entry.listedItems),
                 transferAccountName: Provider.of<AllWallets>(context)
                     .indexedByPk[composites.legAccountByItemPk[item
@@ -256,7 +256,7 @@ class CompositeListEntry extends StatelessWidget {
                 itemCount: composites.itemCounts[compositePk] ?? listed.length,
                 fullTotal: composites.totalOf(compositePk),
                 expanded: expanded,
-                linkedBelow: entry.linkedBelow,
+                linkedPks: entry.linkedPks,
                 aboveWidget: aboveHeader,
                 selected: selected,
                 background: containerColor,
@@ -403,7 +403,7 @@ class CompositeHeaderRow extends StatelessWidget {
     required this.fullTotal,
     required this.expanded,
     required this.onToggle,
-    this.linkedBelow = false,
+    this.linkedPks = const [],
     this.aboveWidget,
     this.onTap,
     this.onLongPress,
@@ -422,8 +422,9 @@ class CompositeHeaderRow extends StatelessWidget {
   final int itemCount;
   final double fullTotal;
   final bool expanded;
-  // Whether linked rows hang under the composite, so the connector starts at the icon without the items too.
-  final bool linkedBelow;
+  // The keys of the linked rows that hang under the composite. The connector then starts at the icon without the items
+  // too, and the chip of what came back leaves these rows out.
+  final List<String> linkedPks;
   final Widget? aboveWidget;
   final VoidCallback onToggle;
   final VoidCallback? onTap;
@@ -461,7 +462,7 @@ class CompositeHeaderRow extends StatelessWidget {
     }
     TransactionCategory icon = category ?? receiptWithoutCategory();
     AllLinks links = allLinksOf(context);
-    MoneyBack? back = links.backByTarget[wholeCompositeKey(compositePk)];
+    MoneyBack? back = links.backWithout(wholeCompositeKey(compositePk), linkedPks);
     Transaction? linkTarget =
         _sharedMainKey(listedItems) == null ? null : links.targetOf(first);
     // One circle pays the whole composite.
@@ -623,7 +624,7 @@ class CompositeHeaderRow extends StatelessWidget {
               child: CustomPaint(
                 painter: _ConnectorPainter(
                   color: connectorColor(context),
-                  part: expanded || linkedBelow
+                  part: expanded || linkedPks.isNotEmpty
                       ? _ConnectorPart.start
                       : _ConnectorPart.none,
                 ),
@@ -762,7 +763,7 @@ class CompositeItemRow extends StatelessWidget {
     required this.category,
     required this.mainCategoryPk,
     required this.lastItem,
-    this.linkedBelow = false,
+    this.linkedPks = const [],
     this.sharedMainKey,
     this.transferAccountName,
     this.onTap,
@@ -777,8 +778,9 @@ class CompositeItemRow extends StatelessWidget {
   final TransactionCategory? category;
   final String? mainCategoryPk;
   final bool lastItem;
-  // Whether linked rows hang under the last item, so the connector goes on.
-  final bool linkedBelow;
+  // The keys of the linked rows that hang under the last item. The connector goes on to them, and the chip of what came
+  // back leaves them out.
+  final List<String> linkedPks;
   // The link that the header shows for all items.
   final String? sharedMainKey;
   // For a transfer item, the other account's name.
@@ -809,7 +811,7 @@ class CompositeItemRow extends StatelessWidget {
     AllLinks links = allLinksOf(context);
     Transaction? linkTarget =
         mainKeyOf(item) == sharedMainKey ? null : links.targetOf(item);
-    MoneyBack? back = links.backByTarget[item.transactionPk];
+    MoneyBack? back = links.backWithout(item.transactionPk, linkedPks);
     List<Widget> chips = [
       if (linkTarget != null)
         KeyedSubtree(
@@ -889,7 +891,7 @@ class CompositeItemRow extends StatelessWidget {
                 key: const ValueKey("composite-connector"),
                 painter: _ConnectorPainter(
                   color: connectorColor(context),
-                  part: lastItem && !linkedBelow
+                  part: lastItem && linkedPks.isEmpty
                       ? _ConnectorPart.last
                       : _ConnectorPart.middle,
                 ),

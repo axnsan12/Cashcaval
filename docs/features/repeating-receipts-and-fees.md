@@ -299,8 +299,8 @@ and +1,000.00.
 today, and the fee with its own icon and title and the chip with the day of its transfer.
 
 **A purchase or an income** shows its linked transactions of the same day under it, as today, a fee like a refund or
-a cashback (RT-17). Those of other days stand on their own day with their chip, and the purchase has the chip "↩
-64.80 back", as today. Fees are not in that amount.
+a cashback (RT-17). Those of other days stand on their own day with their chip, and the purchase has a chip for them,
+such as "↩ 60.00 back". Money that has a row under the purchase isn't in that amount, and neither are fees.
 
 Each entry and row that is due has a pay circle. The circle of a side pays the whole transfer with its fees. The
 circle of a fee pays only the fee.
@@ -311,9 +311,10 @@ purchase too, where a refund has a large icon today.
 
 **An itemized transaction** looks as it does today, with its total, its item count and a chevron. Its linked
 transactions of the same day hang under it, after its items, whether they are for the whole one or for an item
-(RT-18). They stay visible when the items are collapsed, and one for an item has the chip "↩ Board game". The header
-has the chip "↩ 21.65 back", which adds up both. When all items are linked to the same transaction, as in an
-itemized refund, the header has the chip with its day, and the items don't repeat it.
+(RT-18). They stay visible when the items are collapsed, and one for an item has the chip "↩ Board game". What came
+back on other days is on the chip of the header, such as "↩ 21.65 back", which adds up the money for the whole one and
+for its items. An item has a chip for its own part. When all items are linked to the same transaction, as in an itemized
+refund, the header has the chip with its day, and the items don't repeat it.
 
 When it is due:
 

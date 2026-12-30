@@ -268,7 +268,10 @@ meta line show the link:
   another month, the row of the target on the refund's page adds "counts in March"; a third chip in the list would not fit
   next to the account chip.
 - **On the purchase's day** (screen 4): the purchase row shows a chip "↩ 40.00 back". The net is on the
-  purchase's "Fees and Refunds" card.
+  purchase's "Fees and Refunds" card. The chip leaves out money that has a row of its own in the same stack: under a
+  purchase, under a side of a transfer, or under the items of a receipt. Without any other money that came back, there
+  is no chip. Money of another day, an itemized refund and a refund that a filter leaves out have no row in the stack,
+  so the chip counts them.
 - When both rows are in the same day group (a same-day refund), the linked row nests under its target
   as a child row with the layout of a receipt's item, hung from a connector, without the "↩" chip.
 - Lists that show a budget's or a Summary category's transactions take linked rows by the date they

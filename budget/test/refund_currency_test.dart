@@ -81,6 +81,12 @@ void main() {
       await linkTransaction(f.db, await row("lei"), shirt, TransactionLinkType.refund);
       MoneyBack back = (await loadAllLinks(f.db)).backByTarget["shirt"]!;
       expect((back.amount, back.currency), (35, null));
+      // Each part counts in the currency that its own rows have.
+      AllLinks links = await loadAllLinks(f.db);
+      MoneyBack euros = links.backWithout("shirt", ["lei"])!, lei = links.backWithout("shirt", ["euros"])!;
+      expect((euros.amount, euros.currency), (5, "eur"));
+      expect((lei.amount, lei.currency), (10, null));
+      expect(links.backWithout("shirt", ["euros", "lei"]), null);
       Transaction draft = await refundDraft(f.db, shirt);
       expect((draft.amount, draft.originalAmount), (26.18, null));
     });

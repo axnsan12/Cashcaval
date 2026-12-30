@@ -40,7 +40,7 @@ class ListGroupedEntry<T> {
     this.compositePk,
     this.listedItems = const [],
     this.lastItem = false,
-    this.linkedBelow = false,
+    this.linkedPks = const [],
     this.namesItem = false,
   });
   final T item;
@@ -60,8 +60,8 @@ class ListGroupedEntry<T> {
   /// row under its main transaction.
   final bool lastItem;
 
-  /// Whether linked rows follow: under a single row, or for a composite's entries under its items.
-  final bool linkedBelow;
+  /// The keys of the linked rows that the list shows under this row, or for a composite's entries under its items.
+  final List<String> linkedPks;
 
   /// Whether this is a linked row under a composite that is linked to one of its items.
   final bool namesItem;
@@ -75,18 +75,20 @@ class ListGroupedEntry<T> {
       other.compositePk == compositePk &&
       listEquals(other.listedItems, listedItems) &&
       other.lastItem == lastItem &&
-      other.linkedBelow == linkedBelow &&
+      listEquals(other.linkedPks, linkedPks) &&
       other.namesItem == namesItem;
 
   @override
   int get hashCode => Object.hash(item, role, compositePk);
+
+  bool get linkedBelow => linkedPks.isNotEmpty;
 
   bool get isTransferRow =>
       role == ListEntryRole.transferFirst ||
       role == ListEntryRole.transferSecond ||
       role == ListEntryRole.transferLinked;
 
-  ListGroupedEntry<T> _with({ListEntryRole? role, bool? lastItem, bool? linkedBelow, bool? namesItem}) =>
+  ListGroupedEntry<T> _with({ListEntryRole? role, bool? lastItem, List<String>? linkedPks, bool? namesItem}) =>
       ListGroupedEntry(
         item,
         role ?? this.role,
@@ -94,7 +96,7 @@ class ListGroupedEntry<T> {
         compositePk: compositePk,
         listedItems: listedItems,
         lastItem: lastItem ?? this.lastItem,
-        linkedBelow: linkedBelow ?? this.linkedBelow,
+        linkedPks: linkedPks ?? this.linkedPks,
         namesItem: namesItem ?? this.namesItem,
       );
 
@@ -256,18 +258,21 @@ List<ListGroupedEntry<T>> _nestLinkedRows<T>(
     ];
   }
 
+  List<String> keysOf(List<ListGroupedEntry<T>> rows) =>
+      [for (ListGroupedEntry<T> e in rows) transactionOf(e.item).transactionPk];
+
   List<ListGroupedEntry<T>> out = [];
   for (ListGroupedEntry<T> e in entries) {
     String pk = transactionOf(e.item).transactionPk;
     if (moved.contains(pk)) continue;
     if (e.isCompositeRow) {
       List<ListGroupedEntry<T>> linked = under(wholeCompositeKey(e.compositePk!));
-      out.add(e._with(linkedBelow: linked.isNotEmpty));
+      out.add(e._with(linkedPks: keysOf(linked)));
       if (e.lastItem) out.addAll(linked);
       continue;
     }
     List<ListGroupedEntry<T>> linked = under(pk);
-    out.add(e.role == ListEntryRole.single ? e._with(linkedBelow: linked.isNotEmpty) : e);
+    out.add(e._with(linkedPks: keysOf(linked)));
     out.addAll(linked);
     if (e.role == ListEntryRole.transferSecond) out.add(out.removeLast()._with(lastItem: true));
   }

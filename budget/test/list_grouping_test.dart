@@ -137,7 +137,9 @@ void main() {
       "tea:single",
     ]);
     expect([for (var e in grouped) if (e.namesItem) e.item.transactionPk], ["soap-back"]);
-    expect([for (var e in grouped) if (e.linkedBelow) e.item.transactionPk], ["milk", "soap", "friends"]);
+    expect({for (var e in grouped) if (e.linkedBelow) e.item.transactionPk: e.linkedPks}, {
+      for (String item in ["milk", "soap", "friends"]) item: ["soap-back", "fee"],
+    });
     List<ListGroupedEntry<Transaction>> plain =
         groupListEntries([row("back", amount: 40, linkedTo: "shoes"), row("shoes"), row("tea")], (t) => t, composites);
     expect([for (var e in plain) if (e.linkedBelow) e.item.transactionPk], ["shoes"]);
@@ -166,8 +168,10 @@ void main() {
 
     test('stand with the money that came back', () {
       Transaction back = row("back", amount: 1, category: "fees", linkedTo: "out", type: TransactionLinkType.cashback);
-      expect(describe(groupListEntries([back, outFee, inn, out], (t) => t, composites)),
+      List<ListGroupedEntry<Transaction>> grouped = groupListEntries([back, outFee, inn, out], (t) => t, composites);
+      expect(describe(grouped),
           ["out:transferFirst", "back:transferLinked", "out-fee:transferLinked", "in:transferSecond!"]);
+      expect([for (var e in grouped) e.linkedPks], [["back", "out-fee"], [], [], []]);
     });
 
     test('hang under their side when it stands alone', () {

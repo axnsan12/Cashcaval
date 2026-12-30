@@ -49,6 +49,7 @@ class TransactionEntryTag extends StatelessWidget {
     this.receiptChip,
     this.nestedUnderTarget = false,
     this.namesItem = false,
+    this.linkedPks = const [],
     this.categoryChip,
     this.layoutTypeOverride,
     super.key,
@@ -59,6 +60,9 @@ class TransactionEntryTag extends StatelessWidget {
   final bool nestedUnderTarget;
   // Whether the purchase is an item of the composite above, whose chip then names it.
   final bool namesItem;
+  // The keys of the linked rows that the list shows under this one. The chip of what came back leaves them out, because
+  // their amounts are on the screen.
+  final List<String> linkedPks;
   final Transaction transaction;
   // Sizes the tags to their content instead of the full width available.
   final bool shrinkWrap;
@@ -84,7 +88,7 @@ class TransactionEntryTag extends StatelessWidget {
       nestedUnderTarget ? null : allLinksOf(context).targetOf(transaction);
 
   MoneyBack? _back(BuildContext context) =>
-      allLinksOf(context).backByTarget[transaction.transactionPk];
+      allLinksOf(context).backWithout(transaction.transactionPk, linkedPks);
 
   // Returns which of the chips the row shows, in the order in which build makes them.
   List<bool> _shownTags(BuildContext context) => [

@@ -3,6 +3,7 @@ import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionLinks.dart';
+import 'package:budget/struct/transactionSort.dart';
 import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/transactionEntries.dart';
 import 'package:budget/widgets/transactionEntry/chipLine.dart';
@@ -46,7 +47,11 @@ void main() {
 
   // Shows the list of all transactions, or of one account, on a screen that is 360 dp wide.
   Future<FinanceDatabase> pumpList(WidgetTester tester, Future<void> Function(FinanceDatabase db) seed,
-      {double scale = 1, SearchFilters? filters, Map<String, List<Tag>> Function()? tags}) async {
+      {double scale = 1,
+      SearchFilters? filters,
+      TransactionSort? sort,
+      AllWallets? wallets,
+      Map<String, List<Tag>> Function()? tags}) async {
     phoneScreen(tester, width: 360, height: 2000);
     FinanceDatabase db = await openTestDatabase(tester);
     await dbRun(tester, () async {
@@ -66,6 +71,7 @@ void main() {
               renderType: TransactionEntriesRenderType.nonSlivers,
               listID: "links",
               searchFilters: filters,
+              sort: sort,
             ),
           ),
         ),
@@ -78,6 +84,7 @@ void main() {
           : Provider<AllTags>.value(
               value: AllTags(list: [], byTransactionPk: tags()), child: list),
       textScale: scale,
+      allWallets: wallets,
     );
     await settle(tester);
     await settle(tester);
@@ -92,6 +99,16 @@ void main() {
   Rect amount(WidgetTester tester, Finder row) =>
       tester.getRect(find.descendant(of: row, matching: find.byType(TransactionEntryAmount)).first);
   double top(WidgetTester tester, Finder row) => tester.getRect(row).top;
+  // The chip of what came back for a row, for a whole composite or for an item.
+  Finder backChip(Finder row) => find.descendant(
+      of: row,
+      matching: find.byWidgetPredicate((w) =>
+          const [ValueKey("back-chip"), ValueKey("composite-back-chip"), ValueKey("item-back-chip")].contains(w.key)));
+  void expectBack(WidgetTester tester, Finder row, String? text, {String? reason}) {
+    expect(backChip(row), text == null ? findsNothing : findsOneWidget, reason: reason);
+    if (text == null) return;
+    expect(find.descendant(of: backChip(row), matching: find.text("↩ $text back")), findsOneWidget, reason: reason);
+  }
 
   // Returns where the pieces of the line of `row` are on the screen. An elbow is as high as its line and ends at
   // the icon.
@@ -131,11 +148,11 @@ void main() {
       // They stay visible while the items are collapsed.
       expect(find.byType(CompositeHeaderRow), findsOneWidget);
       expect(tester.getSize(entryOf("card fee")).height, greaterThan(30));
-      expect(find.descendant(of: find.byType(CompositeHeaderRow), matching: find.textContaining("7 RON back")),
-          findsOneWidget, reason: "the whole bill and its item together");
+      expectBack(tester, find.byType(CompositeHeaderRow), "2 RON", reason: "the money for the item has its own row");
       toggleCompositeExpanded(bill);
       await settle(tester);
       expect(tester.takeException(), isNull);
+      expectBack(tester, itemOf("TV"), null);
 
       List<Finder> rows = [itemOf("Plan"), itemOf("TV"), entryOf("card fee"), entryOf("tv back")];
       List<double> tops = [for (Finder r in rows) top(tester, r)];
@@ -189,6 +206,128 @@ void main() {
       expect(find.descendant(of: entryOf("late fee"), matching: find.textContaining("% Jan 28")), findsOneWidget);
     });
   }
+
+  for (double scale in [1.0, 1.3]) {
+    testWidgets('a side of a transfer has its account and not the cashback of its own group, at text scale $scale',
+        (tester) async {
+      TransactionWallet card = testWallet("card", "Meridian Visa", 0);
+      // Larger text leaves no room for an account beside the pay circle and the note.
+      bool due = scale == 1;
+      await pumpList(
+          tester,
+          scale: scale,
+          wallets: AllWallets(list: [card, testWallets.last], indexedByPk: {"card": card, "cash": testWallets.last}),
+          (db) async {
+        await addTransfer(db, repeats: due);
+        if (due) {
+          await (db.update(db.transactions)..where((t) => t.transactionPk.equals("out")))
+              .write(const TransactionsCompanion(note: Value("Monthly")));
+        }
+        await addRow(db, "fee", -1.99, category: "fees", to: "out", repeats: due);
+        await addRow(db, "cashback", 2.29, category: "games", to: "out", type: TransactionLinkType.cashback, repeats: due);
+      });
+      expect(tester.takeException(), isNull);
+      List<Finder> rows = [for (String pk in ["out", "cashback", "fee", "in"]) entryOf(pk)];
+      List<double> tops = [for (Finder r in rows) top(tester, r)];
+      expect(tops, [...tops]..sort());
+      expectBack(tester, entryOf("out"), null);
+      Finder account = find.descendant(of: entryOf("out"), matching: find.widgetWithText(AccountTag, "Meridian Visa"));
+      expect(tester.getSize(account).width, greaterThan(minShrunkChipWidth));
+      expect(find.descendant(of: entryOf("out"), matching: find.textContaining("+")), findsNothing);
+      expect(tester.getRect(account).right, lessThan(amount(tester, entryOf("out")).left));
+      expect(tester.getRect(account).left,
+          closeTo(tester.getRect(find.descendant(of: entryOf("in"), matching: find.byType(AccountTag))).left, 0.5));
+      // The other row of the account starts with the same chip.
+      expect(find.descendant(of: entryOf("cashback"), matching: find.widgetWithText(AccountTag, "Meridian Visa")),
+          findsOneWidget);
+    });
+
+    testWidgets('a purchase has the money that came back on other days, at text scale $scale', (tester) async {
+      DateTime later = dueDay.add(const Duration(days: 6));
+      FinanceDatabase db = await pumpList(tester, scale: scale, (db) async {
+        await addRow(db, "shoes", -120, repeats: false);
+        await addRow(db, "shoes cashback", 1.2, to: "shoes", type: TransactionLinkType.cashback, repeats: false);
+        await addRow(db, "shoes voucher", 5, to: "shoes", type: TransactionLinkType.refund, repeats: false);
+        await addRow(db, "shoes refund", 40, to: "shoes", type: TransactionLinkType.refund, repeats: false, date: later);
+        await addRow(db, "socks", -10, repeats: false);
+        await addRow(db, "socks refund", 10, to: "socks", type: TransactionLinkType.refund, repeats: false);
+        await addRow(db, "hat", -30, repeats: false);
+        await addRow(db, "hat refund", 30, to: "hat", type: TransactionLinkType.refund, repeats: false, date: later);
+      });
+      expect(tester.takeException(), isNull);
+      expectBack(tester, entryOf("shoes"), "40 RON");
+      expectBack(tester, entryOf("socks"), null);
+      expectBack(tester, entryOf("hat"), "30 RON");
+      // With larger text, only the row without the chip has room for the account.
+      for (String pk in ["socks", if (scale == 1) ...["shoes", "hat"]]) {
+        expect(find.descendant(of: entryOf(pk), matching: find.widgetWithText(AccountTag, "Card")), findsOneWidget);
+      }
+
+      // Money back that moves to another day joins the amount on the chip, although the purchase keeps a row under it.
+      await dbRun(
+          tester,
+          () => (db.update(db.transactions)..where((t) => t.transactionPk.equals("shoes voucher")))
+              .write(TransactionsCompanion(dateCreated: Value(later))));
+      await settle(tester);
+      expect(find.byKey(const ValueKey("linked-child-shoes cashback")), findsOneWidget);
+      expectBack(tester, entryOf("shoes"), "45 RON");
+    });
+  }
+
+  group('the chip of what came back counts', () {
+    testWidgets('money that the list leaves out', (tester) async {
+      await pumpList(tester, filters: SearchFilters(categoryPks: ["games"]), (db) async {
+        await addRow(db, "shoes", -120, repeats: false);
+        await addRow(db, "cashback", 1.2, category: "fees", to: "shoes", type: TransactionLinkType.cashback, repeats: false);
+        await addRow(db, "refund", 40, to: "shoes", type: TransactionLinkType.refund, repeats: false);
+      });
+      expect(entryOf("cashback"), findsNothing);
+      expect(entryOf("refund"), findsOneWidget);
+      expectBack(tester, entryOf("shoes"), "1.20 RON");
+    });
+
+    testWidgets('an itemized refund of the same day, which stands beside the purchase', (tester) async {
+      await pumpList(tester, (db) async {
+        await addRow(db, "game", -480, repeats: false);
+        await addBill(db, repeats: false, items: [
+          for (String name in ["Box", "Voucher"])
+            billItem(name, 30, "games")
+              ..linkedTransactionFk = "game"
+              ..linkType = TransactionLinkType.refund,
+        ]);
+      });
+      expect(find.byType(CompositeHeaderRow), findsOneWidget);
+      expectBack(tester, entryOf("game"), "60 RON");
+    });
+
+    testWidgets('nothing of another day in a list that is not sorted by date', (tester) async {
+      Future<void> seed(FinanceDatabase db) async {
+        await addRow(db, "shoes", -120, repeats: false);
+        await addRow(db, "refund", 40, to: "shoes", type: TransactionLinkType.refund, repeats: false,
+            date: dueDay.add(const Duration(days: 6)));
+      }
+
+      await pumpList(tester, sort: const TransactionSort(TransactionSortField.amount, descending: true), seed);
+      expect(find.byKey(const ValueKey("linked-child-refund")), findsOneWidget);
+      expectBack(tester, entryOf("shoes"), null);
+    });
+
+    testWidgets('for an item, what came back for it on other days', (tester) async {
+      late String bill;
+      await pumpList(tester, (db) async {
+        bill = await addBill(db, repeats: false);
+        String tv = (await itemsOf(db, bill)).last.transactionPk;
+        await addRow(db, "tv back", 5, category: "tv", to: tv, type: TransactionLinkType.refund, repeats: false);
+        await addRow(db, "late back", 2, category: "tv", to: tv, type: TransactionLinkType.refund, repeats: false,
+            date: dueDay.add(const Duration(days: 3)));
+      });
+      toggleCompositeExpanded(bill);
+      await settle(tester);
+      expectBack(tester, find.byType(CompositeHeaderRow), "2 RON");
+      expectBack(tester, itemOf("TV"), "2 RON");
+      expectBack(tester, itemOf("Plan"), null);
+    });
+  });
 
   // The name, the icon and the amount of `row` stand in its middle. The time over an amount belongs to it.
   void expectOneLine(WidgetTester tester, Finder row, String name) {

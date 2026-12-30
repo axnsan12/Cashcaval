@@ -162,7 +162,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
   // transfer leg, a composite's header or item, or a single row.
   Map<String, ListGroupedEntry<TransactionWithCategory>> groupedRoles = {};
   // The single rows with linked rows under them, by transaction key.
-  Set<String> rowsWithLinked = {};
+  Map<String, ListGroupedEntry<TransactionWithCategory>> rowsWithLinked = {};
   AllComposites composites = const AllComposites.empty();
 
   // The rows by transaction key.
@@ -193,7 +193,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
       item,
       _neighbours[pk],
       groupedRoles[pk],
-      rowsWithLinked.contains(pk),
+      rowsWithLinked[pk],
       enableFutureTransactionsDivider,
     );
     return _keptRows.row(
@@ -237,6 +237,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
       nestedUnderTarget: linkedChild,
       namesItem: grouped?.namesItem ?? false,
       transferLinkedRow: grouped?.role == ListEntryRole.transferLinked,
+      linkedPks: (grouped ?? rowsWithLinked[item.transaction.transactionPk])?.linkedPks ?? const [],
       showMainCurrency: widget.account == null,
       customPadding: linkedChild
           ? const EdgeInsetsDirectional.only(
@@ -305,7 +306,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
       return withLine("linked-child-",
           grouped!.lastItem ? LinkedRowPart.lastLinked : LinkedRowPart.linked);
     }
-    if (rowsWithLinked.contains(item.transaction.transactionPk)) {
+    if (rowsWithLinked.containsKey(item.transaction.transactionPk)) {
       row = withLine("linked-main-", LinkedRowPart.main);
     }
     // A plain row slides towards its start edge to reveal Split.
@@ -533,7 +534,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
                       entry.compositePk != null)
                     groupedRoles[entry.item.transaction.transactionPk] = entry;
                   if (entry.role == ListEntryRole.single && entry.linkedBelow)
-                    rowsWithLinked.add(entry.item.transaction.transactionPk);
+                    rowsWithLinked[entry.item.transaction.transactionPk] = entry;
                 }
               }
               if (transactionListForDay.length > 0) {
