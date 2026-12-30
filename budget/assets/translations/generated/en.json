@@ -4010,7 +4010,7 @@
   "private-mode-limit": "Largest Visible Amount",
   "hidden-amount": "hidden amount",
   "search-words-private-mode": "hide amounts, blur, fog, sums, discreet, eye, privacy, screenshot",
-  "changelog-private-mode": "Private mode",
+  "changelog-private-mode": "Private Mode",
   "changelog-private-mode-description": "The eye on Home hides all amounts, or only the large ones, while you show the app to someone.",
   "ai-feature-category-suggestions": "Category Suggestions",
   "ai-feature-category-suggestions-description": "Asks by itself about transactions, receipts and rename rules",

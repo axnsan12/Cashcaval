@@ -1,0 +1,10 @@
+• Private mode: hide all amounts, or only the large ones
+• Tags and people always stand in the note
+• Add fees and refunds while editing, for transfers too
+• Shadow Accounts: the new name of external accounts
+• Edit and merge bank transactions
+• Category suggestions by AI, off until you turn them on
+• Balance corrections only when you make them
+• Sync works again after a balance correction, and is faster
+
+All your devices need this version to keep syncing with each other.
