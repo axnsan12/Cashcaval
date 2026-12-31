@@ -1,0 +1,5 @@
+• Use Bank Amount sets a transaction to the sum of its bank transactions
+• A warning on Home whenever a shadow account's balance differs, also while transactions wait for review
+• The first balance of a bank connection says since when it matches
+• Go to Candidate shows the transactions of all accounts
+• The full IBAN when you link a bank's accounts
