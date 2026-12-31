@@ -76,7 +76,7 @@ void main() {
       await pumpAndOpen(tester, (context) async {
         answer = await openStatementPasswordSheet(
           context,
-          accountName: "Meridian Card",
+          accountName: "Card",
           fileName: "meridian-nov.pdf",
           prompt: prompt(text),
           askKeep: true,
@@ -87,7 +87,7 @@ void main() {
       expect(find.text("Password"), findsOneWidget);
       expect(find.text("This PDF is protected."), findsOneWidget);
       expect(find.text("meridian-nov.pdf"), findsOneWidget);
-      expect(find.text("Remember for Meridian Card"), findsOneWidget);
+      expect(find.text("Remember for Card"), findsOneWidget);
       expect(
         find.text(
           "Saved once the file opens, in this phone's secure storage. Never synced or backed up.",
@@ -141,7 +141,7 @@ void main() {
         answers.add(
           await openStatementPasswordSheet(
             context,
-            accountName: "Meridian Card",
+            accountName: "Card",
             fileName: "meridian-nov.pdf",
             prompt: prompt(text, savedFailed: true, canRemember: false),
           ),
@@ -197,7 +197,7 @@ void main() {
       expect(find.text("Statement file saved to $testServerPlace"), findsOneWidget);
       expect(reader.decryptedCopies, 1);
       expect(files.storage.files, {
-        "Statements/Meridian Card/2026-11-05 Meridian Card statement.pdf": FakePdfReader.decryptedBytes,
+        "Statements/Card/2026-11-05 Card statement.pdf": FakePdfReader.decryptedBytes,
       });
       ExternalImport stored = (await run(tester, () => db.select(db.externalImports).get())).single;
       expect(stored.parserId, "btDirect@1");
@@ -286,7 +286,7 @@ void main() {
     expect(find.text("Saved on this phone"), findsOneWidget);
     expect(
       find.text(
-        "Tried first on every Meridian Card statement. Kept in secure storage; never synced or "
+        "Tried first on every Card statement. Kept in secure storage; never synced or "
         "backed up.",
       ),
       findsOneWidget,
@@ -308,7 +308,7 @@ void main() {
     await settle(tester);
     expect(find.text("Remove the Saved Password?"), findsOneWidget);
     expect(
-      find.text("Cashcaval will ask for it at the next protected Meridian Card statement."),
+      find.text("Cashcaval will ask for it at the next protected Card statement."),
       findsOneWidget,
     );
     await tester.tap(find.text("Cancel"));

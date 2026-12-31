@@ -9,6 +9,7 @@ import 'package:budget/struct/external/statementPasswords.dart';
 import 'package:budget/struct/external/statementFiles.dart' show statementsFolderName,
         suggestedKeptCopy;
 import 'package:budget/struct/storage/storageConnection.dart' show storageFolderPlace;
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -369,7 +370,7 @@ class _ChangeStatementPasswordSheetState extends State<_ChangeStatementPasswordS
     return PopupFramework(
       title: "statement-password-change-title".tr(),
       subtitle: "statement-password-change-description".tr(
-        args: [widget.account.name.trim()],
+        args: [shadowAccountName(context, widget.account).trim()],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

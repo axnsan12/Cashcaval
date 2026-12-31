@@ -11,6 +11,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'helpers/account_text.dart';
 import 'helpers/matching_fixture.dart';
 import 'helpers/review_harness.dart';
 import 'helpers/statement_harness.dart' show setUpStatementTests;
@@ -55,10 +56,11 @@ void main() {
     await pumpAndPush(tester, ReviewQueuePage(externalAccountPk: f.accountPk));
     ExternalTransaction paid = await rowOf(tester, f, -14.12);
     Finder card = key("review-suggestion-" + paid.externalTransactionPk);
-    expect(within(card, find.text("Northbank card · looks cancelled")), findsOneWidget);
+    expect(within(card, findAccountText("● Card · looks cancelled")), findsOneWidget);
     expect(within(card, find.text("Same amount · same day · names agree")), findsOneWidget);
     expect(within(card, find.text("Not a Pair")), findsOneWidget);
-    expect(within(card, find.byType(AccountColorDot)), findsNothing);
+    // Only the header names an account.
+    expect(within(card, find.byType(AccountColorDot)), findsOneWidget);
 
     await tester.tap(within(card, find.text("Link Both")));
     await settleLong(tester);
@@ -91,8 +93,9 @@ void main() {
     await pumpAndPush(tester, ReviewQueuePage(externalAccountPk: f.accountPk));
     ExternalTransaction back = await rowOf(tester, f, 14.12);
     Finder card = key("review-suggestion-" + back.externalTransactionPk);
-    expect(within(card, find.text("Card")), findsOneWidget);
-    expect(within(card, find.byType(AccountColorDot)), findsOneWidget);
+    // In the header, and on the line of the Cashcaval transaction.
+    expect(within(card, find.text("Card")), findsNWidgets(2));
+    expect(within(card, find.byType(AccountColorDot)), findsNWidgets(2));
     expect(within(card, find.textContaining("Removes Zipride Trip from Cashcaval")), findsOneWidget);
     expect(within(card, find.text("Add as Refund")), findsOneWidget);
 

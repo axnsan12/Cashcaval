@@ -24,6 +24,7 @@ import 'package:budget/struct/external/pdfText.dart' show PdfStatementText;
 import 'package:budget/struct/external/statementDiagnostics.dart';
 import 'package:budget/struct/external/statementFiles.dart';
 import 'package:budget/struct/external/statementImport.dart';
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/aiFeatureGate.dart';
 import 'package:budget/widgets/externalMatchCard.dart' show reviewDateRange;
 import 'package:budget/struct/external/statementTableParser.dart';
@@ -453,7 +454,7 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
   Widget accountTile() {
     return SettingsContainer(
       key: const ValueKey("statement-preview-account"),
-      title: account.name,
+      title: shadowAccountName(context, account),
       description: "external-account".tr(),
       icon: externalIcon(
         Icons.account_balance_outlined,
@@ -881,7 +882,7 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
     return ExternalCard(
       key: ValueKey("statement-preview-keep-file"),
       child: StatementKeepChoice(
-        accountName: account.name,
+        accountName: shadowAccountName(context, account),
         selected: keep,
         offerDecrypted: flow.file.protected,
         onChanged: (value) => setState(() => keep = value),

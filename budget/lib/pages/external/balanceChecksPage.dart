@@ -4,7 +4,8 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/balanceLineRow.dart' show openMissingTransaction;
 import 'package:budget/pages/external/cleanSlateSheet.dart';
-import 'package:budget/pages/external/externalAccountCards.dart' show ExternalButtonRow, externalSecondaryText;
+import 'package:budget/pages/external/externalAccountCards.dart'
+    show ExternalButtonRow, ShadowAccountTitle, externalSecondaryText;
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/recordBalanceSheet.dart';
 import 'package:budget/pages/external/reviewActions.dart' show runReviewAction;
@@ -18,7 +19,6 @@ import 'package:budget/struct/external/slateActions.dart';
 import 'package:budget/struct/external/typedRows.dart';
 import 'package:budget/widgets/balanceCheckCard.dart';
 import 'package:budget/widgets/balanceDueMark.dart';
-import 'package:budget/widgets/balanceNumbersCard.dart' show LinkedAccountName;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/tappable.dart';
@@ -26,7 +26,6 @@ import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/util/onAppResume.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
 // The Balance Checks page (docs/features/balance-checks.md, BC-07 and BC-08): every shadow account with the amount that the
 // bank's app should show now. The user confirms it or records another one without leaving the page.
@@ -254,24 +253,6 @@ class _BalanceChecksPageState extends State<BalanceChecksPage> with HomeExternal
     );
   }
 
-  // "Meridian → ● Broker"
-  Widget _name(BuildContext context, ExternalAccount account) {
-    TransactionWallet? wallet = Provider.of<AllWallets>(context).indexedByPk[account.walletFk];
-    return Wrap(
-      spacing: LinkedAccountName.arrowGap,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        TextFont(text: account.name, fontSize: 16, fontWeight: FontWeight.bold, maxLines: 3),
-        if (wallet != null)
-          BesideLabel(
-            labelSize: 16,
-            textSize: LinkedAccountName.fontSize,
-            child: LinkedAccountName(wallet: wallet),
-          ),
-      ],
-    );
-  }
-
   Widget _amount(BuildContext context, ExternalAccount account, double amount,
           {double fontSize = 16, bool estimated = false}) =>
       TextFont(
@@ -318,7 +299,7 @@ class _BalanceChecksPageState extends State<BalanceChecksPage> with HomeExternal
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 ExternalAmountRow(
-                  leading: _name(context, account),
+                  leading: ShadowAccountTitle(account: account),
                   // The next line says when the balance was last checked.
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -418,7 +399,7 @@ class _BalanceChecksPageState extends State<BalanceChecksPage> with HomeExternal
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 ExternalAmountRow(
-                  leading: _name(context, account),
+                  leading: ShadowAccountTitle(account: account),
                   trailing: _amount(context, account, answer.amount),
                 ),
                 Row(
@@ -507,7 +488,7 @@ class _BalanceChecksPageState extends State<BalanceChecksPage> with HomeExternal
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _name(context, account),
+                    ShadowAccountTitle(account: account),
                     SizedBox(height: 2),
                     ExternalAmountRow(
                       crossAxisAlignment: CrossAxisAlignment.baseline,

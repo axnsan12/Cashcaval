@@ -3,11 +3,13 @@ import 'package:budget/functions.dart' show pushRoute;
 import 'package:budget/pages/external/balanceLineRow.dart' show BalanceLineRow;
 import 'package:budget/pages/external/externalTransactionPage.dart';
 import 'package:budget/pages/external/externalTransactionsPage.dart';
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/dateDivider.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'helpers/account_text.dart';
 import 'helpers/filter_chips.dart';
 import 'helpers/statement_harness.dart';
 
@@ -275,7 +277,7 @@ void main() {
       await seed(tester);
       await openList(tester);
 
-      expect(find.text("Meridian Card"), findsOneWidget);
+      expect(find.text("Card"), findsOneWidget);
       List<DateTime> days = [
         for (DateDivider divider in tester.widgetList<DateDivider>(
           find.byType(DateDivider),
@@ -465,17 +467,12 @@ void main() {
         find.descendant(of: merged, matching: find.textContaining("23.40")),
         findsOneWidget,
       );
-      String dates = tester
-          .widget<Text>(
-            find.descendant(
-              of: find.byKey(const ValueKey("external-merged-dates")),
-              matching: find.byType(Text),
-            ),
-          )
-          .data!;
+      String dates = shownAccountText(
+        tester.widget<AccountText>(find.byKey(const ValueKey("external-merged-dates"))).text,
+      );
       expect(dates, startsWith("Nov 13, "));
       expect(dates, contains("booked Nov 14"));
-      expect(dates, endsWith("Meridian Card"));
+      expect(dates, endsWith("● Card"));
       expect(find.text("Renamed by rule ZIPRIDE* → ZipRide"), findsOneWidget);
       expect(
         find.descendant(of: merged, matching: find.text("Booked")),

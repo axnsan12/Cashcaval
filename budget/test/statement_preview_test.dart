@@ -31,7 +31,7 @@ void main() {
 
   setUp(() async => files = await connectTestFiles());
 
-  const String novemberPath = "Statements/Meridian Card/2026-11-05 Meridian Card statement.csv";
+  const String novemberPath = "Statements/Card/2026-11-05 Card statement.csv";
 
   Future<void> seed(WidgetTester tester) async {
     (db, account) = await openStatementDatabase(tester);

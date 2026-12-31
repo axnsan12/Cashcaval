@@ -378,7 +378,7 @@ class _TypedTransactionSheetState extends State<TypedTransactionSheet> {
     growWith(same.length + said.length + (edits.isEmpty ? 0 : 1));
     return PopupFramework(
       title: (widget.editing == null ? "external-insert-title" : "external-insert-edit").tr(),
-      subtitle: widget.account.name,
+      customSubtitleWidget: BalanceFormAccount(account: widget.account),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

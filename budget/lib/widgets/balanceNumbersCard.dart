@@ -53,67 +53,6 @@ class AccountColorDot extends StatelessWidget {
   }
 }
 
-// The name of a Cashcaval account with the circle in the account's color before it, after a word or an
-// arrow: "mirrors ● Card", "→ ● Card".
-class LinkedAccountName extends StatelessWidget {
-  const LinkedAccountName({
-    required this.wallet,
-    this.arrow = true,
-    this.fontWeight = FontWeight.normal,
-    this.maxLines = 2,
-    super.key,
-  });
-
-  final TransactionWallet wallet;
-  // Whether an arrow comes before the name.
-  final bool arrow;
-  final FontWeight fontWeight;
-  final int maxLines;
-
-  // The space on both sides of the arrow, when the widget before this one is as far away.
-  static const double arrowGap = 8;
-  static const double fontSize = 14;
-
-  @override
-  Widget build(BuildContext context) {
-    Color color = externalSecondaryText(context);
-    TextFont text(String text, {FontWeight weight = FontWeight.normal}) => TextFont(
-          text: text,
-          fontSize: fontSize,
-          maxLines: maxLines,
-          fontWeight: weight,
-          textColor: color,
-        );
-    // Brings the arrow and the circle level with the capitals of the name.
-    Widget level(Widget child) => Transform.translate(
-          offset: Offset(0, textFontCapOffset(context, fontSize)),
-          child: child,
-        );
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (arrow) ...[
-          // The drawing fills the middle two thirds of the icon's box. Without the empty margins, the space
-          // on its two sides is what the layout gives it.
-          level(Align(
-            widthFactor: 2 / 3,
-            heightFactor: 1,
-            child: Icon(
-              externalIcon(Icons.arrow_forward_outlined, Icons.arrow_forward_rounded),
-              size: MediaQuery.textScalerOf(context).scale(16),
-              color: color,
-            ),
-          )),
-          SizedBox(width: arrowGap),
-        ],
-        level(AccountColorDot(wallet: wallet, size: 9)),
-        SizedBox(width: 5),
-        Flexible(child: text(wallet.name, weight: fontWeight)),
-      ],
-    );
-  }
-}
-
 class BalanceNumbersCard extends StatelessWidget {
   const BalanceNumbersCard({
     required this.data,

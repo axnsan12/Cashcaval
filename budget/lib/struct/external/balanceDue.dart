@@ -15,9 +15,16 @@ int checkDaysOf(ExternalAccount account) => account.checkEveryDays ?? defaultChe
 DateTime dayOf(DateTime time) => DateTime(time.year, time.month, time.day);
 
 class BalanceDue {
-  const BalanceDue({required this.account, required this.lastBalance, this.archived = false});
+  const BalanceDue({
+    required this.account,
+    required this.name,
+    required this.lastBalance,
+    this.archived = false,
+  });
 
   final ExternalAccount account;
+  // The name of its Cashcaval account, which it shares.
+  final String name;
   // The time of the last balance of the bank's. Null without one.
   final DateTime? lastBalance;
   // Whether its Cashcaval account is archived.
@@ -67,5 +74,5 @@ Future<List<BalanceDue>> loadBalanceDues(FinanceDatabase db) async =>
 
 List<BalanceDue> _duesOf(List<AccountLastBalance> rows) => [
       for (AccountLastBalance row in rows)
-        BalanceDue(account: row.account, lastBalance: row.lastBalance, archived: row.archived),
+        BalanceDue(account: row.account, name: row.name, lastBalance: row.lastBalance, archived: row.archived),
     ];

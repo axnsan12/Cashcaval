@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/account_text.dart';
 import 'helpers/external_pages_harness.dart';
 import 'helpers/widget_harness.dart';
 
@@ -88,7 +89,8 @@ void main() {
         unlinked = await openUnlinkAccountSheet(context, account);
       });
 
-      expect(find.text("Remove Meridian Card?"), findsOneWidget);
+      expect(find.text("Remove Shadow Account?"), findsOneWidget);
+      expect(findAccountText("● Card"), findsOneWidget);
       expect(find.text("This removes from Cashcaval:"), findsOneWidget);
       expect(find.text("the shadow account and its source"), findsOneWidget);
       expect(
@@ -175,7 +177,7 @@ void main() {
       });
 
       expect(find.text("Remove This Source?"), findsOneWidget);
-      expect(find.text("Removes 2 rows from Meridian Card."), findsOneWidget);
+      expect(find.text("Removes 2 rows from the shadow account."), findsOneWidget);
       expect(
         find.text(
           "1 of these transactions was also seen by another source. It stays.",
@@ -226,7 +228,7 @@ void main() {
       );
       expect(
         notice,
-        "Its shadow account Meridian Card is removed too. "
+        "Its shadow account is removed too. "
         "This removes from Cashcaval: the shadow account and its source; "
         "2 bank transactions and their links. "
         "The statement files stay. "
@@ -244,9 +246,9 @@ void main() {
   ) async {
     phoneScreen(tester);
     FinanceDatabase db = await openTestDatabase(tester);
-    late ExternalAccount onCash;
+    late ExternalAccount onCard, onCash;
     await dbRun(tester, () async {
-      await seedCardAccount(db);
+      onCard = (await seedCardAccount(db)).$1;
       onCash = await db.externalAccountsDao.createAccount(
         walletPk: "cash",
         currency: "RON",
@@ -264,8 +266,12 @@ void main() {
       );
     });
     expect(find.text("Keep Which Shadow Account?"), findsOneWidget);
-    expect(find.text("Meridian Card"), findsOneWidget);
-    await tester.tap(find.text("Pocket"));
+    // Each has the name of its Cashcaval account, and its bank.
+    Finder rowOf(ExternalAccount a) => find.byKey(ValueKey("external-keep-" + a.externalAccountPk));
+    expect(find.descendant(of: rowOf(onCard), matching: findAccountText("● Card")), findsOneWidget);
+    expect(find.descendant(of: rowOf(onCard), matching: find.text("Meridian")), findsOneWidget);
+    expect(find.descendant(of: rowOf(onCash), matching: findAccountText("● Cash")), findsOneWidget);
+    await tester.tap(rowOf(onCash));
     await settle(tester);
     expect(keepMoved, isTrue);
 

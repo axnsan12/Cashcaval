@@ -141,7 +141,7 @@ Future<void> offerRenameForExternalTitle(
   );
 }
 
-// The banner above the add page's form: "From Northbank card · Dec 1 · −12.50", the text the source
+// The banner above the add page's form: "From Shadow Account · Dec 1 · −12.50", the text the source
 // printed, and the account the transaction goes to, which can't change.
 class ExternalAddBanner extends StatelessWidget {
   const ExternalAddBanner({required this.source, super.key});
@@ -204,9 +204,7 @@ class ExternalAddBanner extends StatelessWidget {
                         ),
                         children: [
                           TextSpan(
-                            text: "external-add-from".tr(
-                              args: [source.account.name],
-                            ),
+                            text: "external-add-from".tr(),
                             style: TextStyle(fontWeight: FontWeight.bold),
                           ),
                           TextSpan(text: " · " + line),

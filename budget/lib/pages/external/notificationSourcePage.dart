@@ -20,6 +20,7 @@ import 'package:budget/struct/external/notificationLinks.dart';
 import 'package:budget/struct/external/notificationRuntime.dart';
 import 'package:budget/struct/external/notificationSource.dart';
 import 'package:budget/struct/external/notificationTemplate.dart';
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/diagnosticsSheet.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
@@ -413,8 +414,8 @@ class _NotificationSourceDetailsState extends State<_NotificationSourceDetails> 
           children: [
             Padding(
               padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
-              child: TextFont(
-                text: account.name,
+              child: AccountText(
+                text: shadowAccountText(context, account),
                 fontSize: 14,
                 maxLines: 3,
                 textColor: externalSecondaryText(context),

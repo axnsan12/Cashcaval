@@ -25,6 +25,7 @@ import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/struct/settings.dart' show appStateSettings;
 import 'package:budget/struct/transactionCurrency.dart' show accountRateOn, isBankSource;
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/externalMatchCard.dart';
@@ -605,7 +606,7 @@ class ReviewUnmatchedRow extends StatelessWidget {
       else if (row.fromPerson && note.isNotEmpty)
         "“" + note + "”"
       else
-        account.name,
+        shadowAccountText(context, account),
     ].join(" · ");
     bool tinted = selected && !checkbox;
     Widget content = Padding(
@@ -656,7 +657,7 @@ class ReviewUnmatchedRow extends StatelessWidget {
                             kind: kind,
                             statementExtension: statementExtension,
                           ),
-                        TextFont(
+                        AccountText(
                           text: meta,
                           fontSize: 12,
                           maxLines: 2,

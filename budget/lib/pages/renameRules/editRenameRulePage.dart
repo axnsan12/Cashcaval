@@ -692,7 +692,7 @@ class _EditRenameRulePageState extends State<EditRenameRulePage> {
       ],
       getLabel: (pk) => pk == null
           ? "rename-rules-all-accounts".tr()
-          : current.accounts[pk]?.name ?? pk,
+          : current.accountNames[pk] ?? pk,
       getSelected: (pk) => pk == accountPk,
       onSelected: (pk) => setState(() => accountPk = pk),
       allowMultipleSelected: false,

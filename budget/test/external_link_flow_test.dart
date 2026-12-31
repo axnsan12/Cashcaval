@@ -182,6 +182,6 @@ void main() {
     });
     Navigator.of(tester.element(find.byType(ExternalAccountPage))).pop();
     await settle(tester);
-    expect(linked?.name, "Card");
+    expect(linked?.storedName, "Card");
   });
 }

@@ -14235,9 +14235,11 @@ class $ExternalAccountsTable extends ExternalAccounts
         requiredDuringInsert: false,
         clientDefault: () => uuid.v4(),
       );
-  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  static const VerificationMeta _storedNameMeta = const VerificationMeta(
+    'storedName',
+  );
   @override
-  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+  late final GeneratedColumn<String> storedName = GeneratedColumn<String>(
     'name',
     aliasedName,
     false,
@@ -14460,7 +14462,7 @@ class $ExternalAccountsTable extends ExternalAccounts
   @override
   List<GeneratedColumn> get $columns => [
     externalAccountPk,
-    name,
+    storedName,
     kind,
     institution,
     currency,
@@ -14503,11 +14505,11 @@ class $ExternalAccountsTable extends ExternalAccounts
     }
     if (data.containsKey('name')) {
       context.handle(
-        _nameMeta,
-        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+        _storedNameMeta,
+        storedName.isAcceptableOrUnknown(data['name']!, _storedNameMeta),
       );
     } else if (isInserting) {
-      context.missing(_nameMeta);
+      context.missing(_storedNameMeta);
     }
     if (data.containsKey('institution')) {
       context.handle(
@@ -14647,7 +14649,7 @@ class $ExternalAccountsTable extends ExternalAccounts
         DriftSqlType.string,
         data['${effectivePrefix}external_account_pk'],
       )!,
-      name: attachedDatabase.typeMapping.read(
+      storedName: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}name'],
       )!,
@@ -14753,7 +14755,7 @@ class $ExternalAccountsTable extends ExternalAccounts
 
 class ExternalAccount extends DataClass implements Insertable<ExternalAccount> {
   final String externalAccountPk;
-  final String name;
+  final String storedName;
   final ExternalAccountKind kind;
   final String? institution;
   final String currency;
@@ -14774,7 +14776,7 @@ class ExternalAccount extends DataClass implements Insertable<ExternalAccount> {
   final DateTime? dateTimeModified;
   const ExternalAccount({
     required this.externalAccountPk,
-    required this.name,
+    required this.storedName,
     required this.kind,
     this.institution,
     required this.currency,
@@ -14798,7 +14800,7 @@ class ExternalAccount extends DataClass implements Insertable<ExternalAccount> {
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     map['external_account_pk'] = Variable<String>(externalAccountPk);
-    map['name'] = Variable<String>(name);
+    map['name'] = Variable<String>(storedName);
     {
       map['kind'] = Variable<int>(
         $ExternalAccountsTable.$converterkind.toSql(kind),
@@ -14851,7 +14853,7 @@ class ExternalAccount extends DataClass implements Insertable<ExternalAccount> {
   ExternalAccountsCompanion toCompanion(bool nullToAbsent) {
     return ExternalAccountsCompanion(
       externalAccountPk: Value(externalAccountPk),
-      name: Value(name),
+      storedName: Value(storedName),
       kind: Value(kind),
       institution: institution == null && nullToAbsent
           ? const Value.absent()
@@ -14892,7 +14894,7 @@ class ExternalAccount extends DataClass implements Insertable<ExternalAccount> {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return ExternalAccount(
       externalAccountPk: serializer.fromJson<String>(json['externalAccountPk']),
-      name: serializer.fromJson<String>(json['name']),
+      storedName: serializer.fromJson<String>(json['storedName']),
       kind: $ExternalAccountsTable.$converterkind.fromJson(
         serializer.fromJson<int>(json['kind']),
       ),
@@ -14929,7 +14931,7 @@ class ExternalAccount extends DataClass implements Insertable<ExternalAccount> {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
       'externalAccountPk': serializer.toJson<String>(externalAccountPk),
-      'name': serializer.toJson<String>(name),
+      'storedName': serializer.toJson<String>(storedName),
       'kind': serializer.toJson<int>(
         $ExternalAccountsTable.$converterkind.toJson(kind),
       ),
@@ -14961,7 +14963,7 @@ class ExternalAccount extends DataClass implements Insertable<ExternalAccount> {
 
   ExternalAccount copyWith({
     String? externalAccountPk,
-    String? name,
+    String? storedName,
     ExternalAccountKind? kind,
     Value<String?> institution = const Value.absent(),
     String? currency,
@@ -14982,7 +14984,7 @@ class ExternalAccount extends DataClass implements Insertable<ExternalAccount> {
     Value<DateTime?> dateTimeModified = const Value.absent(),
   }) => ExternalAccount(
     externalAccountPk: externalAccountPk ?? this.externalAccountPk,
-    name: name ?? this.name,
+    storedName: storedName ?? this.storedName,
     kind: kind ?? this.kind,
     institution: institution.present ? institution.value : this.institution,
     currency: currency ?? this.currency,
@@ -15015,7 +15017,9 @@ class ExternalAccount extends DataClass implements Insertable<ExternalAccount> {
       externalAccountPk: data.externalAccountPk.present
           ? data.externalAccountPk.value
           : this.externalAccountPk,
-      name: data.name.present ? data.name.value : this.name,
+      storedName: data.storedName.present
+          ? data.storedName.value
+          : this.storedName,
       kind: data.kind.present ? data.kind.value : this.kind,
       institution: data.institution.present
           ? data.institution.value
@@ -15063,7 +15067,7 @@ class ExternalAccount extends DataClass implements Insertable<ExternalAccount> {
   String toString() {
     return (StringBuffer('ExternalAccount(')
           ..write('externalAccountPk: $externalAccountPk, ')
-          ..write('name: $name, ')
+          ..write('storedName: $storedName, ')
           ..write('kind: $kind, ')
           ..write('institution: $institution, ')
           ..write('currency: $currency, ')
@@ -15089,7 +15093,7 @@ class ExternalAccount extends DataClass implements Insertable<ExternalAccount> {
   @override
   int get hashCode => Object.hash(
     externalAccountPk,
-    name,
+    storedName,
     kind,
     institution,
     currency,
@@ -15114,7 +15118,7 @@ class ExternalAccount extends DataClass implements Insertable<ExternalAccount> {
       identical(this, other) ||
       (other is ExternalAccount &&
           other.externalAccountPk == this.externalAccountPk &&
-          other.name == this.name &&
+          other.storedName == this.storedName &&
           other.kind == this.kind &&
           other.institution == this.institution &&
           other.currency == this.currency &&
@@ -15137,7 +15141,7 @@ class ExternalAccount extends DataClass implements Insertable<ExternalAccount> {
 
 class ExternalAccountsCompanion extends UpdateCompanion<ExternalAccount> {
   final Value<String> externalAccountPk;
-  final Value<String> name;
+  final Value<String> storedName;
   final Value<ExternalAccountKind> kind;
   final Value<String?> institution;
   final Value<String> currency;
@@ -15159,7 +15163,7 @@ class ExternalAccountsCompanion extends UpdateCompanion<ExternalAccount> {
   final Value<int> rowid;
   const ExternalAccountsCompanion({
     this.externalAccountPk = const Value.absent(),
-    this.name = const Value.absent(),
+    this.storedName = const Value.absent(),
     this.kind = const Value.absent(),
     this.institution = const Value.absent(),
     this.currency = const Value.absent(),
@@ -15182,7 +15186,7 @@ class ExternalAccountsCompanion extends UpdateCompanion<ExternalAccount> {
   });
   ExternalAccountsCompanion.insert({
     this.externalAccountPk = const Value.absent(),
-    required String name,
+    required String storedName,
     required ExternalAccountKind kind,
     this.institution = const Value.absent(),
     required String currency,
@@ -15202,7 +15206,7 @@ class ExternalAccountsCompanion extends UpdateCompanion<ExternalAccount> {
     this.dateCreated = const Value.absent(),
     this.dateTimeModified = const Value.absent(),
     this.rowid = const Value.absent(),
-  }) : name = Value(name),
+  }) : storedName = Value(storedName),
        kind = Value(kind),
        currency = Value(currency),
        walletFk = Value(walletFk),
@@ -15210,7 +15214,7 @@ class ExternalAccountsCompanion extends UpdateCompanion<ExternalAccount> {
        order = Value(order);
   static Insertable<ExternalAccount> custom({
     Expression<String>? externalAccountPk,
-    Expression<String>? name,
+    Expression<String>? storedName,
     Expression<int>? kind,
     Expression<String>? institution,
     Expression<String>? currency,
@@ -15233,7 +15237,7 @@ class ExternalAccountsCompanion extends UpdateCompanion<ExternalAccount> {
   }) {
     return RawValuesInsertable({
       if (externalAccountPk != null) 'external_account_pk': externalAccountPk,
-      if (name != null) 'name': name,
+      if (storedName != null) 'name': storedName,
       if (kind != null) 'kind': kind,
       if (institution != null) 'institution': institution,
       if (currency != null) 'currency': currency,
@@ -15259,7 +15263,7 @@ class ExternalAccountsCompanion extends UpdateCompanion<ExternalAccount> {
 
   ExternalAccountsCompanion copyWith({
     Value<String>? externalAccountPk,
-    Value<String>? name,
+    Value<String>? storedName,
     Value<ExternalAccountKind>? kind,
     Value<String?>? institution,
     Value<String>? currency,
@@ -15282,7 +15286,7 @@ class ExternalAccountsCompanion extends UpdateCompanion<ExternalAccount> {
   }) {
     return ExternalAccountsCompanion(
       externalAccountPk: externalAccountPk ?? this.externalAccountPk,
-      name: name ?? this.name,
+      storedName: storedName ?? this.storedName,
       kind: kind ?? this.kind,
       institution: institution ?? this.institution,
       currency: currency ?? this.currency,
@@ -15311,8 +15315,8 @@ class ExternalAccountsCompanion extends UpdateCompanion<ExternalAccount> {
     if (externalAccountPk.present) {
       map['external_account_pk'] = Variable<String>(externalAccountPk.value);
     }
-    if (name.present) {
-      map['name'] = Variable<String>(name.value);
+    if (storedName.present) {
+      map['name'] = Variable<String>(storedName.value);
     }
     if (kind.present) {
       map['kind'] = Variable<int>(
@@ -15388,7 +15392,7 @@ class ExternalAccountsCompanion extends UpdateCompanion<ExternalAccount> {
   String toString() {
     return (StringBuffer('ExternalAccountsCompanion(')
           ..write('externalAccountPk: $externalAccountPk, ')
-          ..write('name: $name, ')
+          ..write('storedName: $storedName, ')
           ..write('kind: $kind, ')
           ..write('institution: $institution, ')
           ..write('currency: $currency, ')
@@ -37146,7 +37150,7 @@ typedef $$ExchangeRatesTableProcessedTableManager =
 typedef $$ExternalAccountsTableCreateCompanionBuilder =
     ExternalAccountsCompanion Function({
       Value<String> externalAccountPk,
-      required String name,
+      required String storedName,
       required ExternalAccountKind kind,
       Value<String?> institution,
       required String currency,
@@ -37170,7 +37174,7 @@ typedef $$ExternalAccountsTableCreateCompanionBuilder =
 typedef $$ExternalAccountsTableUpdateCompanionBuilder =
     ExternalAccountsCompanion Function({
       Value<String> externalAccountPk,
-      Value<String> name,
+      Value<String> storedName,
       Value<ExternalAccountKind> kind,
       Value<String?> institution,
       Value<String> currency,
@@ -37445,8 +37449,8 @@ class $$ExternalAccountsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<String> get name => $composableBuilder(
-    column: $table.name,
+  ColumnFilters<String> get storedName => $composableBuilder(
+    column: $table.storedName,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -37786,8 +37790,8 @@ class $$ExternalAccountsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<String> get name => $composableBuilder(
-    column: $table.name,
+  ColumnOrderings<String> get storedName => $composableBuilder(
+    column: $table.storedName,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -37914,8 +37918,10 @@ class $$ExternalAccountsTableAnnotationComposer
     builder: (column) => column,
   );
 
-  GeneratedColumn<String> get name =>
-      $composableBuilder(column: $table.name, builder: (column) => column);
+  GeneratedColumn<String> get storedName => $composableBuilder(
+    column: $table.storedName,
+    builder: (column) => column,
+  );
 
   GeneratedColumnWithTypeConverter<ExternalAccountKind, int> get kind =>
       $composableBuilder(column: $table.kind, builder: (column) => column);
@@ -38261,7 +38267,7 @@ class $$ExternalAccountsTableTableManager
           updateCompanionCallback:
               ({
                 Value<String> externalAccountPk = const Value.absent(),
-                Value<String> name = const Value.absent(),
+                Value<String> storedName = const Value.absent(),
                 Value<ExternalAccountKind> kind = const Value.absent(),
                 Value<String?> institution = const Value.absent(),
                 Value<String> currency = const Value.absent(),
@@ -38284,7 +38290,7 @@ class $$ExternalAccountsTableTableManager
                 Value<int> rowid = const Value.absent(),
               }) => ExternalAccountsCompanion(
                 externalAccountPk: externalAccountPk,
-                name: name,
+                storedName: storedName,
                 kind: kind,
                 institution: institution,
                 currency: currency,
@@ -38308,7 +38314,7 @@ class $$ExternalAccountsTableTableManager
           createCompanionCallback:
               ({
                 Value<String> externalAccountPk = const Value.absent(),
-                required String name,
+                required String storedName,
                 required ExternalAccountKind kind,
                 Value<String?> institution = const Value.absent(),
                 required String currency,
@@ -38331,7 +38337,7 @@ class $$ExternalAccountsTableTableManager
                 Value<int> rowid = const Value.absent(),
               }) => ExternalAccountsCompanion.insert(
                 externalAccountPk: externalAccountPk,
-                name: name,
+                storedName: storedName,
                 kind: kind,
                 institution: institution,
                 currency: currency,

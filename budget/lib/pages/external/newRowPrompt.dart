@@ -19,6 +19,7 @@ import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/pages/sharedFiles/sharedFilesFlow.dart' show sharedFilesInbox;
 import 'package:budget/struct/initializeBiometrics.dart' show appIsLocked;
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/navigationFramework.dart' show navigatorKey;
@@ -40,8 +41,8 @@ import 'package:flutter/material.dart';
 
 enum NewRowAnswer { added, editing, linked, skipped, unanswered }
 
-String _askSubtitle(NewRowAsk ask, int position, int count) => [
-  "external-ask-title".tr(args: [ask.account.name]),
+String _askSubtitle(BuildContext context, NewRowAsk ask, int position, int count) => [
+  "external-ask-title".tr(args: [shadowAccountName(context, ask.account, listen: false)]),
   if (count > 1) "external-ask-position".tr(args: [position.toString(), count.toString()]),
 ].join(" · ");
 
@@ -81,7 +82,7 @@ Future<NewRowChoice> openNewRowSheet(
     setSelectedSubCategory: (_) {},
     selectedIncomeInitial: ask.draft.amount > 0,
     allowReorder: false,
-    subtitle: _askSubtitle(ask, position, count),
+    subtitle: _askSubtitle(context, ask, position, count),
     extraWidgetBefore: _NewRowDetails(
       ask: ask,
       onAnswer: (sheetContext, answer) {
@@ -126,7 +127,7 @@ Future<NewRowAnswer> askAboutNewRow(
       _CandidateSheet(
         ask: ask,
         candidate: candidate,
-        subtitle: _askSubtitle(ask, position, count),
+        subtitle: _askSubtitle(context, ask, position, count),
       ),
     );
     if (!await newRowAsks.isOpen(database, ask.pk)) return NewRowAnswer.linked;

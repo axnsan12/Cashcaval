@@ -16,6 +16,7 @@ import 'package:budget/struct/ai/aiClient.dart';
 import 'package:budget/struct/ai/aiProviders.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/ai/aiSettings.dart' show AiFeature, aiModelNeedsTraining, decisionModelBeside;
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/aiFeatureGate.dart';
 import 'package:budget/widgets/askAiSheet.dart';
 import 'package:budget/widgets/diagnosticsSheet.dart' show openSendToDevelopers;
@@ -186,7 +187,10 @@ Future<_AskScope?> _pickScope(
               key: const ValueKey("gemini-ask-account"),
               icon: externalIcon(Icons.account_balance_outlined, Icons.account_balance_rounded),
               title: "gemini-ask-this-account".tr(),
-              description: [account.name, if (own > 0) externalCount("review-count", own)].join(" · "),
+              description: [
+                shadowAccountText(context, account, listen: false),
+                if (own > 0) externalCount("review-count", own),
+              ].join(" · "),
               onTap: () => popRoute(context, _AskScope.account),
             ),
             ReviewOption(
@@ -306,7 +310,7 @@ Future<bool> askAiAboutAccounts(
   AiAnswer<Map<String, ReconcileOutcome>>? answer = await askAi(
     context,
     subtitle: accounts.length == 1
-        ? accounts.single.name
+        ? shadowAccountName(context, accounts.single, listen: false)
         : "gemini-reconcile-accounts".tr(args: [accounts.length.toString()]),
     askingTitle: "gemini-reconcile-asking".tr(),
     askingDescription: "gemini-reconcile-conversing".tr(),

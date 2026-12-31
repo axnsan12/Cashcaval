@@ -10,8 +10,6 @@ import 'package:budget/pages/external/linkExternalAccountSheet.dart';
 import 'package:budget/pages/external/statementSourcePage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/statementFiles.dart';
-import 'package:budget/widgets/balanceNumbersCard.dart'
-    show AccountColorDot, LinkedAccountName;
 import 'package:budget/struct/external/reviewStore.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:easy_localization/easy_localization.dart';
@@ -76,7 +74,7 @@ void main() {
     FinanceDatabase db = await openTestDatabase(tester);
     Object? popped = await runLinkSheet(tester, () async {
       expect(find.text("Add Shadow Account"), findsOneWidget);
-      expect(findAccountText("RON · the currency of ● Card"), findsOneWidget);
+      expect(findAccountText("● Card · RON"), findsOneWidget);
       expect(find.text("Bank connection"), findsOneWidget);
       expect(find.text("By hand"), findsOneWidget);
       // The bank connection comes after the ways that need no access to the bank.
@@ -110,7 +108,7 @@ void main() {
     await dbRun(tester, () async {
       ExternalAccount account =
           (await db.externalAccountsDao.getAccounts()).single;
-      expect(account.name, "Card");
+      expect(account.storedName, "Card");
       expect(account.kind, ExternalAccountKind.card);
       expect(account.institution, "Meridian");
       expect(account.currency, "ron");
@@ -152,10 +150,7 @@ void main() {
       );
 
       Finder header = find.byKey(const ValueKey("external-account-header"));
-      for (String text in ["Card · Meridian · compared with", "Card"]) {
-        expect(find.descendant(of: header, matching: find.text(text)), findsOneWidget);
-      }
-      expect(find.descendant(of: header, matching: find.byType(AccountColorDot)), findsOneWidget);
+      expect(find.descendant(of: header, matching: find.text("Shadow Account · Card · Meridian")), findsOneWidget);
       expect(find.text("2 transactions"), findsOneWidget);
       expect(find.text("Statements"), findsOneWidget);
       expect(find.text("Oct 6 – Nov 5, 2026 · totals ✓"), findsOneWidget);
@@ -273,7 +268,7 @@ void main() {
   });
 
   testWidgets(
-    'the account list shows each account with its Cashcaval account and status',
+    'the account list shows each account with its institution and status',
     (tester) async {
       phoneScreen(tester);
       FinanceDatabase db = await openTestDatabase(tester);
@@ -282,17 +277,9 @@ void main() {
         await seedImport(db, source, "nov");
       });
       await pumpExternalApp(tester, const ExternalAccountsPage());
-      expect(find.text("Meridian Card"), findsOneWidget);
-      // The Cashcaval account shows with its circle.
-      Finder name = find.byType(LinkedAccountName);
-      expect(
-        find.descendant(of: name, matching: find.byType(AccountColorDot)),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: name, matching: find.text("Card")),
-        findsOneWidget,
-      );
+      expect(findAccountText("● Card"), findsOneWidget);
+      expectCircles(findAccountText("● Card"));
+      expect(find.text("Meridian"), findsOneWidget);
       expect(find.text("CSV"), findsOneWidget);
       expect(find.text("Last statement Oct 6 – Nov 5, 2026"), findsOneWidget);
       expect(find.text("Add Shadow Account"), findsOneWidget);
@@ -405,7 +392,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.text("Saved to Statements › Meridian Card"),
+        find.text("Saved to Statements › Card"),
         findsOneWidget,
       );
 
@@ -478,7 +465,7 @@ void main() {
 
       await tester.tap(find.text("Add"));
       await settleIo(tester, until: appears(find.byType(LinkExternalAccountSheet)));
-      expect(findAccountText("RON · the currency of ● Card"), findsOneWidget);
+      expect(findAccountText("● Card · RON"), findsOneWidget);
     });
   }
 
@@ -561,7 +548,7 @@ void main() {
         ),
       );
       expect(
-        find.descendant(of: row, matching: find.text("Meridian Card")),
+        find.descendant(of: row, matching: find.text("Shadow Account · Meridian")),
         findsOneWidget,
       );
       expect(

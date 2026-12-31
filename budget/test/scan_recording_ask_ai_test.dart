@@ -89,9 +89,10 @@ void main() {
     }
   });
 
-  Future<(ExternalAccount, ExternalSource)> addSource(WidgetTester tester, String name) => dbRun(tester, () async {
+  Future<(ExternalAccount, ExternalSource)> addSource(WidgetTester tester, String name, {String wallet = "card"}) =>
+      dbRun(tester, () async {
         ExternalAccount account = await db.externalAccountsDao.createAccount(
-          walletPk: "card",
+          walletPk: wallet,
           currency: "ron",
           name: name,
           kind: ExternalAccountKind.card,
@@ -399,10 +400,10 @@ void main() {
     phoneScreen(tester, width: 360, height: 6000);
     db = await openTestDatabase(tester);
     var (_, first) = await addSource(tester, "Meridian Card");
-    var (_, source) = await addSource(tester, "Meridian Savings");
+    var (_, source) = await addSource(tester, "Meridian Savings", wallet: "cash");
     await openRecording(tester, source, _someUnread);
-    expect(find.descendant(of: askRow, matching: find.text("Meridian Savings")), findsOneWidget);
-    expect(find.descendant(of: templateRow, matching: find.text("Meridian Savings")), findsOneWidget);
+    expect(find.descendant(of: askRow, matching: find.text("Cash")), findsOneWidget);
+    expect(find.descendant(of: templateRow, matching: find.text("Cash")), findsOneWidget);
 
     await ask(tester);
     await tester.tap(sheet);

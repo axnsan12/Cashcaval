@@ -152,10 +152,10 @@ void main() {
     List<Transaction> added =
         await dbWork(tester, () => f.db.select(f.db.transactions).get());
     expect(added.single.categoryFk, "transport");
-    expect(find.text("New transaction from Northbank card · 1 of 2"), findsOneWidget);
+    expect(find.text("New transaction from Card · 1 of 2"), findsOneWidget);
     expect(find.byKey(ValueKey("external-ask-" + rows[1].externalTransactionPk)), findsOneWidget);
     await pickFees(tester);
-    expect(find.text("New transaction from Northbank card · 2 of 2"), findsOneWidget);
+    expect(find.text("New transaction from Card · 2 of 2"), findsOneWidget);
     await tapKey(tester, "external-ask-later");
 
     added = await dbWork(tester, () => f.db.select(f.db.transactions).get());
@@ -307,7 +307,7 @@ void main() {
     await settleLong(tester, rounds: 4);
     await tester.tap(find.byTooltip("Add"));
     await settleLong(tester, rounds: 20);
-    expect(find.text("New transaction from Northbank card · 1 of 2"), findsOneWidget);
+    expect(find.text("New transaction from Card · 1 of 2"), findsOneWidget);
     // Another device or the notification adds the first one meanwhile. The open page reads the same
     // database, so the write runs along with the frames.
     String? elsewhere;
@@ -316,7 +316,7 @@ void main() {
     await settleLong(tester);
     expect(elsewhere, isNotNull);
     await pickFees(tester);
-    expect(find.text("New transaction from Northbank card · 2 of 2"), findsOneWidget);
+    expect(find.text("New transaction from Card · 2 of 2"), findsOneWidget);
     await tapKey(tester, "external-ask-later");
     await settleLong(tester);
     List<Transaction> added = await dbWork(tester, () => f.db.select(f.db.transactions).get());

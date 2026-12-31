@@ -67,8 +67,8 @@ void main() {
   Future<void> read(MatchingFixture f, String accountPk, double amount, int days) =>
       f.db.externalAccountsDao.saveReading(accountPk: accountPk, amount: amount, referenceDate: at(days));
 
-  // "Northbank card" shows available credit with a limit of 5,000.00 and is due in 11 days. "Meridian" has been due for 31
-  // days, and matches. "Wallet" has been due for 13 days, and is 11.50 off. "Pocket" has no balance.
+  // Card shows available credit with a limit of 5,000.00 and is due in 11 days. Savings has been due for 31 days, and
+  // matches. Cash has been due for 13 days, and is 11.50 off. Pending reimbursements has no balance.
   Future<void> fill(MatchingFixture f) async {
     ExternalAccountsDao dao = f.db.externalAccountsDao;
     for (ExternalSource source in [f.notifications, f.statements]) {
@@ -82,6 +82,7 @@ void main() {
     await read(f, f.accountPk, 4000, 3);
 
     ExternalAccount meridian = await link(f, "savings", "Meridian");
+    await dao.updateAccount(meridian.copyWith(institution: const Value("Meridian Bank")));
     await f.cashcaval("fund", "Fund", 8240.15, at(60), wallet: "savings");
     await read(f, meridian.externalAccountPk, 8240.15, 45);
 
@@ -98,13 +99,16 @@ void main() {
   }
 
   Future<Map<String, String>> keys(MatchingFixture f) async =>
-      {for (ExternalAccount a in await f.db.externalAccountsDao.getAccounts()) a.name: a.externalAccountPk};
+      {
+        for (ExternalAccount a in await f.db.externalAccountsDao.getAccounts())
+          reviewWallets.indexedByPk[a.walletFk]!.name: a.externalAccountPk,
+      };
 
   Future<Map<String, String>> open(WidgetTester tester, MatchingFixture f, {double textScale = 1}) async {
     await dbWork(tester, () => fill(f));
     Map<String, String> pks = await dbWork(tester, () => keys(f));
     await pumpAndPush(tester, const BalanceChecksPage(), textScale: textScale, size: const Size(360, 1800));
-    await settleIo(tester, until: appears(byKey("balance-check-due-" + pks["Pocket"]!)));
+    await settleIo(tester, until: appears(byKey("balance-check-due-" + pks["Pending reimbursements"]!)));
     return pks;
   }
 
@@ -121,10 +125,10 @@ void main() {
       expect(find.text("3 due"), findsOneWidget);
       List<double> places = [
         for (String key in [
-          "balance-check-due-" + pks["Meridian"]!,
-          "balance-check-due-" + pks["Wallet"]!,
-          "balance-check-due-" + pks["Pocket"]!,
-          "balance-check-later-" + pks["Northbank card"]!,
+          "balance-check-due-" + pks["Savings"]!,
+          "balance-check-due-" + pks["Cash"]!,
+          "balance-check-due-" + pks["Pending reimbursements"]!,
+          "balance-check-later-" + pks["Card"]!,
         ])
           tester.getTopLeft(byKey(key)).dy,
       ];
@@ -135,25 +139,25 @@ void main() {
         }
       }
 
-      shows("Meridian", true, ["Savings", "Balance of ${balanceDayText(daysAgo(45))}", "8,240.15"]);
-      shows("Wallet", true, [
+      shows("Savings", true, ["Meridian Bank", "Balance of ${balanceDayText(daysAgo(45))}", "8,240.15"]);
+      shows("Cash", true, [
         "Balance of ${balanceDayText(daysAgo(27))} + 1 transaction",
         "253.00",
         "Differs by",
       ]);
-      expect(inKey("balance-check-due-" + pks["Wallet"]!, "11.50"), findsOneWidget);
-      shows("Pocket", true, ["No balance yet", "75.00"]);
-      shows("Northbank card", false, ["in bank app", "3,770.20"]);
+      expect(inKey("balance-check-due-" + pks["Cash"]!, "11.50"), findsOneWidget);
+      shows("Pending reimbursements", true, ["No balance yet", "75.00"]);
+      shows("Card", false, ["in bank app", "3,770.20"]);
       // The amounts and the clocks end where the texts of a card end, and the two buttons are equally wide.
-      Rect card = tester.getRect(byKey("balance-check-due-" + pks["Meridian"]!));
-      expect(tester.getRect(byKey("balance-check-amount-" + pks["Meridian"]!)).right,
+      Rect card = tester.getRect(byKey("balance-check-due-" + pks["Savings"]!));
+      expect(tester.getRect(byKey("balance-check-amount-" + pks["Savings"]!)).right,
           moreOrLessEquals(card.right - 13 - 16, epsilon: 0.6));
-      Rect clock = tester.getRect(byKey("balance-check-clock-" + pks["Meridian"]!));
+      Rect clock = tester.getRect(byKey("balance-check-clock-" + pks["Savings"]!));
       expect(clock.right, moreOrLessEquals(card.right - 13 - 16, epsilon: 0.6));
       expect(find.byTooltip("Last checked ${balanceDueDayText(daysAgo(45))}"), findsOneWidget);
-      expect(clock.center.dy, moreOrLessEquals(tester.getRect(find.text("Meridian")).center.dy, epsilon: 3 * scale));
-      Rect confirm = tester.getRect(byKey("balance-check-confirm-" + pks["Meridian"]!));
-      Rect other = tester.getRect(byKey("balance-check-other-" + pks["Meridian"]!));
+      expect(clock.center.dy, moreOrLessEquals(tester.getRect(find.text("Meridian Bank")).center.dy, epsilon: 3 * scale));
+      Rect confirm = tester.getRect(byKey("balance-check-confirm-" + pks["Savings"]!));
+      Rect other = tester.getRect(byKey("balance-check-other-" + pks["Savings"]!));
       expect(confirm.width, moreOrLessEquals(other.width, epsilon: 0.5));
       expect(confirm.height, moreOrLessEquals(other.height, epsilon: 0.5));
     });
@@ -162,7 +166,7 @@ void main() {
       MatchingFixture f = await openReviewFixture(tester);
       appStateSettings[slateIntroSeenSetting] = true;
       Map<String, String> pks = await open(tester, f, textScale: scale);
-      String meridian = pks["Meridian"]!, wallet = pks["Wallet"]!;
+      String meridian = pks["Savings"]!, wallet = pks["Cash"]!;
       double top = tester.getTopLeft(byKey("balance-check-due-$meridian")).dy;
 
       await tapKey(tester, "balance-check-confirm-$meridian");
@@ -195,7 +199,7 @@ void main() {
   testWidgets("the amount of a card is stored as the bank's app shows it", (tester) async {
     MatchingFixture f = await openReviewFixture(tester);
     Map<String, String> pks = await open(tester, f);
-    String card = pks["Northbank card"]!;
+    String card = pks["Card"]!;
     await tapKey(tester, "balance-check-confirm-$card");
     await settleIo(tester, until: appears(byKey("balance-check-answered-$card")));
     // It stays under Later.
@@ -213,7 +217,7 @@ void main() {
     MatchingFixture f = await openReviewFixture(tester);
     appStateSettings[slateIntroSeenSetting] = true;
     Map<String, String> pks = await open(tester, f);
-    String meridian = pks["Meridian"]!;
+    String meridian = pks["Savings"]!;
     await tapKey(tester, "balance-check-other-$meridian");
     expect(find.byType(RecordBalanceSheet), findsOneWidget);
     await tester.enterText(
@@ -247,7 +251,7 @@ void main() {
     MatchingFixture f = await openReviewFixture(tester);
     appStateSettings[slateIntroSeenSetting] = true;
     Map<String, String> pks = await open(tester, f);
-    String wallet = pks["Wallet"]!;
+    String wallet = pks["Cash"]!;
     await tapKey(tester, "balance-check-other-$wallet");
     await tester.enterText(
         find.descendant(of: byKey("balance-reading-value"), matching: find.byType(EditableText)), "253");
@@ -266,7 +270,7 @@ void main() {
   testWidgets("Add Transaction has what is missing", (tester) async {
     MatchingFixture f = await openReviewFixture(tester);
     Map<String, String> pks = await open(tester, f);
-    String wallet = pks["Wallet"]!;
+    String wallet = pks["Cash"]!;
     await tapKey(tester, "balance-check-confirm-$wallet");
     await settleIo(tester, until: appears(byKey("balance-check-add-$wallet")));
     await tester.tap(byKey("balance-check-add-$wallet"));
@@ -281,7 +285,7 @@ void main() {
   testWidgets("an older balance leaves the account due", (tester) async {
     MatchingFixture f = await openReviewFixture(tester);
     Map<String, String> pks = await open(tester, f);
-    String wallet = pks["Wallet"]!;
+    String wallet = pks["Cash"]!;
     await tapKey(tester, "balance-check-other-$wallet");
     RecordBalanceSheet sheet = tester.widget(find.byType(RecordBalanceSheet));
     expect(sheet.reading, isNull);
@@ -302,26 +306,26 @@ void main() {
     Map<String, String> pks = await dbWork(tester, () async {
       await fill(f);
       Map<String, String> pks = await keys(f);
-      await f.db.externalAccountsDao.setCheckDays(pks["Meridian"]!, 0);
+      await f.db.externalAccountsDao.setCheckDays(pks["Savings"]!, 0);
       await (f.db.update(f.db.wallets)..where((w) => w.walletPk.equals("pending")))
           .write(const WalletsCompanion(archived: Value(true)));
       return pks;
     });
     await pumpAndPush(tester, const BalanceChecksPage(), size: const Size(360, 1800));
-    await settleIo(tester, until: appears(byKey("balance-check-due-" + pks["Wallet"]!)));
-    expect(find.text("Pocket"), findsNothing);
+    await settleIo(tester, until: appears(byKey("balance-check-due-" + pks["Cash"]!)));
+    expect(byKey("balance-check-due-" + pks["Pending reimbursements"]!), findsNothing);
     expect(find.text("1 due"), findsOneWidget);
-    expect(tester.getTopLeft(byKey("balance-check-later-" + pks["Meridian"]!)).dy,
-        greaterThan(tester.getTopLeft(byKey("balance-check-later-" + pks["Northbank card"]!)).dy));
-    expect(inKey("balance-check-later-" + pks["Meridian"]!, "Balance of"), findsOneWidget);
+    expect(tester.getTopLeft(byKey("balance-check-later-" + pks["Savings"]!)).dy,
+        greaterThan(tester.getTopLeft(byKey("balance-check-later-" + pks["Card"]!)).dy));
+    expect(inKey("balance-check-later-" + pks["Savings"]!, "Balance of"), findsOneWidget);
     expect((await dbWorkBehind(tester, () => loadBalanceDues(f.db))).where((d) => d.isDue(DateTime.now())), hasLength(1));
   });
 
   testWidgets("a balance from elsewhere moves the account to Later", (tester) async {
     MatchingFixture f = await openReviewFixture(tester);
     Map<String, String> pks = await open(tester, f);
-    await dbWorkBehind(tester, () => read(f, pks["Meridian"]!, 8240.15, 0));
-    await settleIo(tester, until: appears(byKey("balance-check-later-" + pks["Meridian"]!)));
-    await settleIo(tester, until: disappears(byKey("balance-check-due-" + pks["Meridian"]!)));
+    await dbWorkBehind(tester, () => read(f, pks["Savings"]!, 8240.15, 0));
+    await settleIo(tester, until: appears(byKey("balance-check-later-" + pks["Savings"]!)));
+    await settleIo(tester, until: disappears(byKey("balance-check-due-" + pks["Savings"]!)));
   });
 }

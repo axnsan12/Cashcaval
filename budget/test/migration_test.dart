@@ -749,7 +749,7 @@ void main() {
         "match_from, \"order\", date_created, date_time_modified) VALUES ('x', 'Northbank', 1, 'ron', 'w', 1000, 3, 900, 100)");
     FinanceDatabase db = FinanceDatabase(schema.newConnection(), isMainDatabase: false);
     ExternalAccount account = await db.select(db.externalAccounts).getSingle();
-    expect((account.name, account.order, account.checkEveryDays), ("Northbank", 3, null));
+    expect((account.storedName, account.order, account.checkEveryDays), ("Northbank", 3, null));
     expect(account.dateTimeModified, DateTime.fromMillisecondsSinceEpoch(100000));
     await db.close();
   });

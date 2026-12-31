@@ -11,7 +11,6 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/balanceCheckCard.dart';
-import 'package:budget/widgets/balanceNumbersCard.dart' show LinkedAccountName;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/tappable.dart';
@@ -19,7 +18,6 @@ import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/util/tabStreamBuilder.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart' hide ReorderableDragStartListener;
-import 'package:provider/provider.dart';
 
 // The external account's cards and rows outside its own pages: the list of EA-04, the status card
 // of the account page (EA-01) and the row of the account editor (EA-02). Each shows the balance
@@ -70,6 +68,52 @@ String? externalStatementExtension(
     );
   }
   return null;
+}
+
+// Returns the bank or service of an account, or null when the user gave none.
+String? institutionOf(ExternalAccount? account) {
+  String name = (account?.institution ?? "").trim();
+  return name == "" ? null : name;
+}
+
+// The bank or service of an account, as the second line of a row. Null when the user gave none.
+Widget? institutionLine(BuildContext context, ExternalAccount account) => switch (institutionOf(account)) {
+      null => null,
+      String name => TextFont(text: name, fontSize: 13, maxLines: 2, textColor: externalSecondaryText(context)),
+    };
+
+// "● Card  Northbank": the name of a shadow account on a card, with its bank beside it. `after` stands behind them.
+class ShadowAccountTitle extends StatelessWidget {
+  const ShadowAccountTitle({required this.account, this.after = const [], super.key});
+
+  final ExternalAccount account;
+  final List<Widget> after;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          AccountText(
+            text: shadowAccountText(context, account),
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+          ),
+          if (institutionOf(account) case String institution)
+            BesideLabel(
+              labelSize: 16,
+              textSize: 14,
+              child: TextFont(
+                text: institution,
+                fontSize: 14,
+                maxLines: 2,
+                textColor: externalSecondaryText(context),
+              ),
+            ),
+          ...after,
+        ],
+      );
 }
 
 Stream<ExternalAccount?> watchLinkedAccount(String walletPk) =>
@@ -247,8 +291,8 @@ class ExternalButtonRow extends StatelessWidget {
   }
 }
 
-// A card of the external account list (EA-04): the name, the Cashcaval account it mirrors, the source
-// badges and the status line. A tap opens the account's page.
+// A card of the external account list (EA-04): the name, the bank, the source badges and the status line. A tap opens the
+// account's page.
 class ExternalAccountCard extends StatelessWidget {
   const ExternalAccountCard({required this.account, this.reorderIndex, super.key});
 
@@ -258,8 +302,6 @@ class ExternalAccountCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    TransactionWallet? wallet =
-        Provider.of<AllWallets>(context).indexedByPk[account.walletFk];
     return ExternalAccountWatch(
       accountPk: account.externalAccountPk,
       builder: (context, sources, imports) => Padding(
@@ -282,25 +324,9 @@ class ExternalAccountCard extends StatelessWidget {
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Wrap(
-                  spacing: LinkedAccountName.arrowGap,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    TextFont(
-                      text: account.name,
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      maxLines: 3,
-                    ),
-                    if (wallet != null)
-                      BesideLabel(
-                        labelSize: 16,
-                        textSize: LinkedAccountName.fontSize,
-                        child: LinkedAccountName(wallet: wallet),
-                      ),
-                    ExternalAccountBadges(sources: sources, imports: imports),
-                  ],
+                ShadowAccountTitle(
+                  account: account,
+                  after: [ExternalAccountBadges(sources: sources, imports: imports)],
                 ),
                 SizedBox(height: 5),
                 BalanceCheckLine(
@@ -420,6 +446,10 @@ class _ExternalAccountStatusCardState extends State<ExternalAccountStatusCard> {
   }
 }
 
+// "Shadow Account · Northbank", where the page belongs to the Cashcaval account and shows the name already.
+String _titleOnOwnPage(ExternalAccount account) =>
+    ["external-account".tr(), ?institutionOf(account)].join(" · ");
+
 class _StatusCardBody extends StatelessWidget {
   const _StatusCardBody({required this.account});
 
@@ -460,7 +490,7 @@ class _StatusCardBody extends StatelessWidget {
                     color: Theme.of(context).colorScheme.secondary,
                   ),
                   TextFont(
-                    text: account.name,
+                    text: _titleOnOwnPage(account),
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
                     maxLines: 3,
@@ -536,7 +566,7 @@ class ExternalOutlinedRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  TextFont(text: title, fontSize: 16, maxLines: 3),
+                  AccountText(text: title, fontSize: 16, maxLines: 3),
                   if (description != null)
                     Padding(
                       padding: const EdgeInsetsDirectional.only(top: 3),
@@ -590,7 +620,7 @@ class ExternalLinkOffer extends StatelessWidget {
 }
 
 // The External Account row of the account editor (EA-02). Not linked, it explains the feature and
-// offers Link. Linked, it shows the external account's name and sources and opens its page.
+// offers Link. Linked, it shows the external account's bank and sources and opens its page.
 // `saveWallet` saves the editor's changes and returns the account as saved, before the link sheet
 // reads its name and currency.
 class ExternalAccountWalletRow extends StatefulWidget {
@@ -655,7 +685,7 @@ class _LinkedWalletRow extends StatelessWidget {
       accountPk: account.externalAccountPk,
       builder: (context, sources, imports) => ExternalOutlinedRow(
         icon: externalLinkIcon(),
-        title: account.name,
+        title: _titleOnOwnPage(account),
         description: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

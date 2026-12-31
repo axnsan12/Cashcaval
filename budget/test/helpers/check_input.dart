@@ -43,7 +43,7 @@ BalanceCheckInput checkInput({
 BalanceCheckData checkDataOf(BalanceCheckInput input, {required DateTime now}) {
   ExternalAccount account = ExternalAccount(
     externalAccountPk: "bank",
-    name: "Northbank",
+    storedName: "Northbank",
     kind: ExternalAccountKind.bankAccount,
     currency: "ron",
     walletFk: "card",

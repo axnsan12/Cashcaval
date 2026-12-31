@@ -21,7 +21,7 @@ void main() {
         CategoriesCompanion.insert(categoryPk: const Value("food"), name: "Groceries", order: 0));
     await db.into(db.externalAccounts).insert(ExternalAccountsCompanion.insert(
         externalAccountPk: const Value("bank"),
-        name: "Northbank card",
+        storedName: "Northbank card",
         kind: ExternalAccountKind.values.first,
         currency: "usd",
         walletFk: "card",

@@ -19,7 +19,6 @@ import 'package:budget/widgets/util/showDatePicker.dart';
 import 'package:budget/widgets/util/showTimePicker.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
 // The form that Record Balance and Clean Slate share (docs/features/balance-checks.md, BC-04 to BC-06). Both have the same
 // parts in the same order: the amount, the day and the time, how the bank's app shows the amount, and a box that says what
@@ -281,7 +280,7 @@ class BalanceFormAccount extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AccountText(
-        text: accountName(Provider.of<AllWallets>(context).indexedByPk[account.walletFk]),
+        text: shadowAccountText(context, account),
         fontSize: 16,
       );
 }

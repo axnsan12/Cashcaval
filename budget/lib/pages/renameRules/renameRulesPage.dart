@@ -233,7 +233,7 @@ class _RenameRulesPageState extends State<RenameRulesPage> {
       for (RenameRule r in shown)
         if (!r.isActive) r,
     ];
-    String? accountName = current.accounts[widget.externalAccountPk]?.name;
+    String? accountName = current.accountNames[widget.externalAccountPk];
     return [
       if (accountName != null)
         RenameRuleNote(

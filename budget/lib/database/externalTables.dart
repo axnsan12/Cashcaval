@@ -32,13 +32,16 @@ String storedEntryRef(CashcavalEntryRef ref) =>
 @DataClassName('ExternalAccount')
 class ExternalAccounts extends Table {
   TextColumn get externalAccountPk => text().clientDefault(() => uuid.v4())();
-  TextColumn get name => text().withLength(max: NAME_LIMIT)();
+  // The name of the Cashcaval account when this account was made, or a name that the user gave it in a version up to
+  // 7.6.1. Screens show the name that the Cashcaval account has now (shadowAccountName). This one goes to those older
+  // versions, and stands in when a sync leaves the account without its Cashcaval account.
+  TextColumn get storedName => text().named("name").withLength(max: NAME_LIMIT)();
   IntColumn get kind => intEnum<ExternalAccountKind>()();
   TextColumn get institution => text().withLength(max: NAME_LIMIT).nullable()();
   // The linked wallet's currency code, lower case as in wallets.currency.
   TextColumn get currency => text()();
-  // The Cashcaval account this external account mirrors. The app allows one external account per
-  // wallet; consolidation resolves duplicates that a sync brings.
+  // The Cashcaval account this external account mirrors. The app allows one external account per wallet. When two devices
+  // each add one before they sync, both stay, and accountOfWallet returns the one created first.
   TextColumn get walletFk => text().references(Wallets, #walletPk)();
   // Bank connections only: Enable Banking's identification_hash, stable across sessions.
   TextColumn get identificationHash => text().nullable()();

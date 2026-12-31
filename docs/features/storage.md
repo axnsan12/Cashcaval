@@ -440,7 +440,7 @@ changes it. Every path is relative to that folder and is the same on every provi
 | `Sync/` | The files of §5.3 |
 | `Backups/` | Cloud backups |
 | `2026-12-26-093000receipt-1.avif` | An attachment, by the time at which it was added and its name |
-| `Statements/ING/2026-12-31 ING statement.pdf` | A statement file, by its external account and the end of its period |
+| `Statements/ING/2026-12-31 ING statement.pdf` | A statement file, by the name of its account at the import and the end of its period |
 
 ```dart
 // The folder of a storage provider. Paths are relative to it, such as "Backups/a.sqlite". A file is written once and

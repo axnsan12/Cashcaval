@@ -4,7 +4,7 @@ import 'package:budget/functions.dart' show pushRoute;
 import 'package:budget/pages/external/balanceHistoryPage.dart';
 import 'package:budget/pages/external/balanceLineRow.dart';
 import 'package:budget/pages/external/deleteExternalSheet.dart';
-import 'package:budget/pages/external/externalAccountCards.dart' show ExternalAccountCard;
+import 'package:budget/pages/external/externalAccountCards.dart' show ExternalAccountCard, ShadowAccountTitle;
 import 'package:budget/pages/external/externalAccountPage.dart';
 import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/pages/external/recordBalanceSheet.dart';
@@ -16,11 +16,12 @@ import 'package:budget/struct/external/reviewQueue.dart' show ReviewQueue;
 import 'package:budget/struct/external/slateKeys.dart' show firstSlateKey;
 import 'package:budget/widgets/balanceCheckCard.dart';
 import 'package:budget/widgets/balanceNumbersCard.dart';
-import 'package:budget/widgets/textWidgets.dart' show TextFont, textFontCapOffset;
+import 'package:budget/widgets/textWidgets.dart' show textFontCapOffset;
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'helpers/account_text.dart';
 import 'helpers/filter_chips.dart';
 import 'helpers/check_input.dart';
 import 'helpers/slate_fixture.dart';
@@ -375,33 +376,26 @@ void main() {
   });
 
   for (double scale in [1.0, 1.5]) {
-    testWidgets("the arrow stands midway and level with the account's name at text scale $scale",
-        (tester) async {
+    testWidgets("the bank stands beside the name, on its baseline, at text scale $scale", (tester) async {
       phoneScreen(tester, width: 360);
       (db, account) = await openStatementDatabase(tester);
       await pumpAndOpen(
         tester,
         (context) => pushRoute(
           context,
-          Scaffold(body: Center(child: ExternalAccountCard(account: account))),
+          Scaffold(body: Center(child: ExternalAccountCard(account: account.copyWith(institution: const Value("Meridian"))))),
         ),
         textScale: scale,
       );
       expect(tester.takeException(), isNull);
-      Finder name = find.byType(LinkedAccountName);
-      Rect rectOf(Finder part) => tester.getRect(find.descendant(of: name, matching: part));
-      Rect arrow = rectOf(find.byType(Icon));
-      Rect dot = rectOf(find.byType(AccountColorDot));
-      Rect wallet = rectOf(find.widgetWithText(TextFont, "Card"));
-      // The drawing of the arrow leaves a sixth of its box empty on each side.
-      double margin = arrow.width / 6;
-      double before = arrow.left + margin - tester.getRect(find.text(account.name)).right;
-      double after = dot.left - (arrow.right - margin);
-      expect(before, closeTo(after, 0.1));
-      double capitals = wallet.center.dy + textFontCapOffset(tester.element(name), 14);
-      expect(arrow.center.dy, closeTo(capitals, 0.3));
-      expect(dot.center.dy, closeTo(capitals, 0.3));
-      expectSameBaseline(tester, find.text(account.name), find.descendant(of: name, matching: find.text("Card")));
+      Finder title = find.byType(ShadowAccountTitle);
+      Finder name = find.descendant(of: title, matching: findAccountText("● Card"));
+      expect(name, findsOneWidget);
+      expect(find.descendant(of: name, matching: find.byType(AccountColorDot)), findsOneWidget);
+      Rect bank = tester.getRect(find.descendant(of: title, matching: find.text("Meridian")));
+      expect(bank.left - tester.getRect(name).right, moreOrLessEquals(8, epsilon: 0.5));
+      expect(bank.top, lessThan(tester.getRect(name).bottom));
+      expect(bank.bottom, moreOrLessEquals(tester.getRect(name).bottom, epsilon: 3 * scale));
     });
   }
 
@@ -630,7 +624,8 @@ void main() {
           ExternalAccountPage(externalAccountPk: account.externalAccountPk),
         ),
       );
-      expect(find.byType(AccountColorDot), findsNWidgets(2));
+      // On the balance card only. The title has the name without a circle.
+      expect(find.byType(AccountColorDot), findsOneWidget);
       expect(textOf("balance-card-transactions", "≠ "), findsOneWidget);
       expect(find.text("1 balance doesn't match"), findsOneWidget);
       await tester.tap(byKey("balance-lines-off"));

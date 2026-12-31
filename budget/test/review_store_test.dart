@@ -176,7 +176,7 @@ void main() {
         walletPk: "euro", currency: "eur", name: "Southbank euro", kind: ExternalAccountKind.bankAccount);
     await settled();
     expect(all.last.queues, hasLength(3));
-    expect(euro.last.queues.single.account.name, "Southbank euro");
+    expect(euro.last.queues.single.account.storedName, "Southbank euro");
     await (f.db.delete(f.db.externalAccounts)
           ..where((a) => a.externalAccountPk.equals(account.externalAccountPk)))
         .go();

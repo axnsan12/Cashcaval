@@ -11,6 +11,7 @@ import 'package:budget/struct/external/enableBanking/ebFetch.dart';
 import 'package:budget/struct/external/enableBanking/ebReminders.dart';
 import 'package:budget/struct/external/enableBanking/ebRuntime.dart';
 import 'package:budget/struct/external/enableBanking/ebSources.dart';
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/balanceCheckCard.dart' show balanceTypeName;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
@@ -182,9 +183,9 @@ class _BankSourceDetailsState extends State<_BankSourceDetails> {
       children: [
         Padding(
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
-          child: TextFont(
+          child: AccountText(
             text: [
-              account.name,
+              shadowAccountText(context, account),
               if (config?.accountName != null) config!.accountName!,
               if (config?.maskedIban != null) config!.maskedIban!,
             ].join(" · "),

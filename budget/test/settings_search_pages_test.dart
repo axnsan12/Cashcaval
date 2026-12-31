@@ -1,4 +1,4 @@
-import 'package:budget/database/tables.dart' show AllWallets, ExternalAccount, ExternalSourceKind;
+import 'package:budget/database/tables.dart' show AllWallets, ExternalAccount, ExternalSourceKind, TransactionWallet;
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/addSourceSheet.dart';
 import 'package:budget/pages/external/externalAccountCards.dart' show ExternalOutlinedRow;
@@ -11,11 +11,11 @@ import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart' show appStateSettings;
 import 'package:budget/widgets/accountAndBackup.dart';
-import 'package:budget/widgets/balanceNumbersCard.dart';
 import 'package:budget/widgets/noResults.dart';
 import 'package:budget/widgets/notificationsSettings.dart';
 import 'package:budget/widgets/settingHighlight.dart';
 import 'package:budget/widgets/settingsContainers.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show SemanticsNode;
@@ -195,7 +195,7 @@ void main() {
       await dbRun(tester, () => seedCardAccount(global.database));
       await search(tester, "posting delay");
       expect(results(tester), [
-        ("Posting Delay", "Shadow Accounts › Meridian Card"),
+        ("Posting Delay", "Shadow Accounts › Card"),
       ]);
     });
   });
@@ -230,7 +230,7 @@ void main() {
         await dbRun(tester, () => seedCardAccount(global.database));
         String root = language == "en" ? "Shadow Accounts" : "Conturi oglindă";
         (String, String) source =
-            (language == "en" ? "Add Source" : "Adaugă o sursă", "$root › Meridian Card");
+            (language == "en" ? "Add Source" : "Adaugă o sursă", "$root › Card");
         (String, String) account =
             (language == "en" ? "Add Shadow Account" : "Adaugă un cont oglindă", root);
         for (String query in queries[language]!) {
@@ -276,7 +276,7 @@ void main() {
       await openSettings(tester);
       await dbRun(tester, () => seedCardAccount(global.database));
       await search(tester, "notification transactions");
-      expect(results(tester).first, ("Add Source", "Shadow Accounts › Meridian Card"));
+      expect(results(tester).first, ("Add Source", "Shadow Accounts › Card"));
       await tester.tap(find.byType(SettingsSearchResultRow).first);
       await settleIo(tester, until: appears(find.byType(AddSourceSheet)));
       expect(find.byType(AddSourceSheet), findsOneWidget);
@@ -296,26 +296,30 @@ void main() {
   });
 
   group('the settings of one shadow account', () {
-    /// Adds three shadow accounts: Meridian Card, Northbank and Savings.
-    // Meridian Card and Northbank have a source, Savings is kept by hand.
+    final List<TransactionWallet> wallets = [...testWallets, testWallet("savings", "Savings", 2)];
+    final AllWallets allWallets =
+        AllWallets(list: wallets, indexedByPk: {for (TransactionWallet w in wallets) w.walletPk: w});
+
+    /// Adds the shadow accounts of Card, at Meridian, Cash, at Northbank, and Savings.
+    // Those of Card and Cash have a source, that of Savings is kept by hand.
     Future<void> seedAccounts(WidgetTester tester) => dbRun(tester, () async {
       ExternalAccount card = (await seedCardAccount(global.database)).$1;
-      for (String name in ["Northbank", "Savings"]) {
-        await global.database
-            .into(global.database.externalAccounts)
-            .insert(card.copyWith(externalAccountPk: name, name: name));
+      await global.database.into(global.database.wallets).insert(wallets.last);
+      for ((String, String?) x in [("cash", "Northbank"), ("savings", null)]) {
+        await global.database.into(global.database.externalAccounts).insert(card.copyWith(
+            externalAccountPk: "of-" + x.$1, walletFk: x.$1, storedName: "Stored", institution: Value(x.$2)));
       }
       await global.database.externalAccountsDao
-          .sourceOfKind("Northbank", ExternalSourceKind.statement, label: "Statements");
+          .sourceOfKind("of-cash", ExternalSourceKind.statement, label: "Statements");
     });
 
     bool ofOneAccount((String, String) result) =>
         result.$2.startsWith("Shadow Accounts › ");
 
     testWidgets('come after all settings of the app', (tester) async {
-      await openSettings(tester, height: 6000);
+      await openSettings(tester, height: 6000, allWallets: allWallets);
       await seedAccounts(tester);
-      for (String query in ["name", "balance", "history", "institution", "days", "rename", "delay"]) {
+      for (String query in ["balance", "history", "institution", "days", "rename", "delay"]) {
         await search(tester, query);
         List<(String, String)> found = results(tester);
         expect(found.where(ofOneAccount), isNotEmpty, reason: query);
@@ -330,27 +334,42 @@ void main() {
       expect(results(tester).first, ("Transaction Activity Log", ""));
       expect(
         results(tester).last,
-        ("Balance History", "Shadow Accounts › Northbank"),
+        ("Balance History", "Shadow Accounts › Cash"),
       );
     });
 
-    testWidgets('are found by the name of the account', (tester) async {
-      await openSettings(tester, height: 6000);
+    testWidgets('are found by the name of the account and by its bank', (tester) async {
+      await openSettings(tester, height: 6000, allWallets: allWallets);
       await seedAccounts(tester);
       await search(tester, "northbank delay");
-      expect(results(tester), [("Posting Delay", "Shadow Accounts › Northbank")]);
+      expect(results(tester), [("Posting Delay", "Shadow Accounts › Cash")]);
+      await search(tester, "cash delay");
+      expect(results(tester), [("Posting Delay", "Shadow Accounts › Cash")]);
       await search(tester, "northbank");
-      expect(results(tester), [("Northbank", "Shadow Accounts")]);
+      expect(results(tester), [("Cash", "Shadow Accounts")]);
+      await search(tester, "stored");
+      expect(results(tester), isEmpty);
       // Without another match, they are what there is. An account without a source has no posting delay.
       await search(tester, "posting delay");
       expect(results(tester), [
-        for (String name in ["Meridian Card", "Northbank"])
+        for (String name in ["Card", "Cash"])
           ("Posting Delay", "Shadow Accounts › " + name),
       ]);
     });
 
-    testWidgets('leave Add Source at the top, once', (tester) async {
+    testWidgets('are listed for each of two shadow accounts of one account', (tester) async {
       await openSettings(tester, height: 6000);
+      await dbRun(tester, () async {
+        ExternalAccount card = (await seedCardAccount(global.database)).$1;
+        await global.database.into(global.database.externalAccounts).insert(card.copyWith(externalAccountPk: "second"));
+      });
+      await search(tester, "remove shadow account");
+      expect(results(tester), List.filled(2, ("Remove Shadow Account", "Shadow Accounts › Card")));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('leave Add Source at the top, once', (tester) async {
+      await openSettings(tester, height: 6000, allWallets: allWallets);
       await seedAccounts(tester);
       await search(tester, "add source");
       expect(results(tester).first, ("Add Source", "Shadow Accounts"));
@@ -364,21 +383,20 @@ void main() {
       await tester.tap(find.byType(SettingsSearchResultRow).first);
       await settle(tester);
       expect(find.text("Select Account"), findsOneWidget);
-      // The circle marks the Cashcaval account, under the name of the shadow account.
       expect(
         find.widgetWithIcon(ExternalOutlinedRow, Icons.account_balance_rounded),
         findsNWidgets(3),
       );
-      expect(find.byType(LinkedAccountName), findsNWidgets(3));
+      // The bank stands under the name.
       expect(
-        tester.getRect(find.byType(AccountColorDot).first).top,
-        greaterThan(tester.getRect(find.text("Meridian Card")).bottom - 1),
+        tester.getRect(find.text("Meridian")).top,
+        greaterThan(tester.getRect(find.text("Card")).bottom - 1),
       );
       await tester.tap(find.text("Northbank"));
       await settleIo(tester, until: appears(find.byType(AddSourceSheet)));
       expect(
         tester.widget<ExternalAccountPage>(find.byType(ExternalAccountPage)).externalAccountPk,
-        "Northbank",
+        "of-cash",
       );
     });
   });
@@ -550,7 +568,8 @@ void main() {
       await search(tester, "posting delay");
       await tester.tap(find.byType(SettingsSearchResultRow).first);
       for (int i = 0; i < 4; i++) await settle(tester);
-      expect(find.text(account.name), findsWidgets);
+      expect(tester.widget<ExternalAccountPage>(find.byType(ExternalAccountPage)).externalAccountPk,
+          account.externalAccountPk);
       expect(highlight, findsOneWidget);
       Rect row = tester.getRect(highlight);
       expect(row.top, greaterThan(56));

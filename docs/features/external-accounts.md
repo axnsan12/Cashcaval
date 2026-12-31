@@ -171,10 +171,15 @@ transaction. On a screen, "external account" and "link" read like a login to the
 "Cont oglindă", because "cont umbră" is no common phrase. The invitations say what the feature does ("Compare with Your
 Bank") and that it needs no bank access.
 
-A shadow account often has the name of its Cashcaval account. So on every screen about shadow accounts, a Cashcaval
-account that is named has the circle in its color before the name, also inside a sentence: "In Cashcaval under ● Cash,
-not ● Card. Wrong account?" (`accountName` and `AccountText`). Titles, snackbars and
-system dialogs, which hold only text, go without the circle.
+A shadow account has no name of its own. It shows the name that its Cashcaval account has now (`shadowAccountName`), with
+its institution beside it on cards and in lists, so renaming the account renames both. On every screen about shadow
+accounts, a name has the circle in the color of the Cashcaval account before it, also inside a sentence: "In Cashcaval
+under ● Cash, not ● Card. Wrong account?" (`accountName`, `shadowAccountText` and `AccountText`). A name beside a bank icon
+goes without the circle, as do titles, snackbars and system dialogs, which hold only text.
+
+The table still has a name (`storedName`, §6.2). It is the Cashcaval account's when the shadow account is made, and nothing
+changes it later. Versions up to 7.6.1, where a user could give the shadow account a name of its own, show it. Cashcaval
+shows it only when a sync leaves the shadow account without its Cashcaval account.
 
 | Term | Meaning |
 |---|---|
@@ -216,9 +221,8 @@ system dialogs, which hold only text, go without the circle.
 - **Home page, Shadow Accounts** (EA-58): a row with a card per external account, drawn like the row of
   accounts. It is on by default, directly under the accounts and above the Review Queue; in the double column
   layout the Review Queue is at the top of the right column. A card shows:
-  - the external account's name. External accounts have no colour of their own, so a bank icon stands where an
-    account's card has its coloured dot. It tells the two cards apart when they have the same name, and
-    they are then of the same size;
+  - the Cashcaval account's name. A bank icon stands where that account's own card has its coloured dot. It tells the
+    two cards apart, and they are of the same size;
   - the bank's balance as the balance check has it (§5.7), so the same value as on the external account's
     page: the balance and not the available credit, with the rows seen after a reading counted in. "No
     balance yet" when no source reported one and the user recorded none. A warning sign stands beside it while
@@ -252,14 +256,14 @@ system dialogs, which hold only text, go without the circle.
   customized before the tile existed keeps its order and what it shows, with the tile off; a layout that still
   equals the old defaults gets the new ones.
 - **Account page** (`pages/walletDetailsPage.dart`): when the account is linked, a status card sits
-  under the totals (EA-01). It shows the external account, its sources as badges, the balance check
+  under the totals (EA-01). It shows "Shadow Account · Northbank", its sources as badges, the balance check
   and "N to review". A tap opens the external account page. When the account isn't linked, the outlined row of
   the account editor (EA-02) stands in its place and offers to add one.
 - **Edit account** (`pages/addWalletPage.dart`): a "Shadow Account" row next to Correct
   Balance and Transfer Balance (EA-02). Not linked, it reads "From statements, notifications or by hand. No bank
-  access needed." with "Add". Linked: its name and sources, and a tap opens it.
-- **Settings → Tools and extras → Shadow Accounts** (EA-04): every external account with its Cashcaval
-  account and that account's color circle and its state in one line. Two cards on top open Balance Checks and the combined
+  access needed." with "Add". Linked: "Shadow Account · Northbank" and its sources, and a tap opens it.
+- **Settings → Tools and extras → Shadow Accounts** (EA-04): every external account with its name, its
+  institution and its state in one line. Two cards on top open Balance Checks and the combined
   queue, and say what waits there: "4 due" and "Nothing · To review". This page replaces the debug-only
   "Notification Transactions" entry in `pages/settingsPage.dart`. The cards have a drag handle, and their order is the
   custom one of the home page. Without an account, the page says what a shadow
@@ -269,8 +273,8 @@ system dialogs, which hold only text, go without the circle.
   calls them, find the button to add one. That is Add Source, which opens the external account's page with EA-06 on
   top. With several external accounts it is one result, which asks for the account first. Add Shadow Account comes after
   it, while a Cashcaval account has none yet, and starts §5.2 on the Shadow Accounts page. The settings of one external
-  account come after all other results, unless the search names the account, as in "northbank delay".
-- **Transaction page**: a box "Linked to Northbank card · Bank · Notif" (EA-30).
+  account come after all other results, unless the search names the account or its institution, as in "northbank delay".
+- **Transaction page**: a box "Linked to Bank · Bank · Notif" (EA-30).
 - **Android notifications**: new transactions with Add and Edit actions, for the payments that Cashcaval
   asks about (EA-17), renewal reminders, sources that stopped working.
 - **When the app opens**: a sheet for each payment that Cashcaval still asks about (EA-47).
@@ -279,10 +283,10 @@ system dialogs, which hold only text, go without the circle.
 
 Add Shadow Account asks for the Cashcaval account first, unless it starts from one, and opens a sheet (EA-03):
 
-- **Name**, defaulting to the Cashcaval account's name. **Kind**: bank account, card, or other (Splitwise,
+- **Account**: the Cashcaval account and its currency, which are fixed. The external account has the name and the currency of
+  that account. **Kind**: bank account, card, or other (Splitwise,
   a broker's cash account, a wallet). A card starts with "Balance in the bank app" set to available
-  credit (§5.7). **Institution**: free text ("Northbank"). The currency is the Cashcaval account's and
-  cannot change.
+  credit (§5.7). **Institution**: free text ("Northbank").
 - **Ways to Fill It**: Statement upload (CSV, XLSX or PDF; works everywhere), Notifications (Android), App scan
   (Android), By hand, Bank connection (Enable Banking, Android), Other API (EA-43, where each service reads "Coming
   later" until its adapter ships). The bank connection comes after the others, because it alone needs access to the
@@ -298,11 +302,13 @@ Rules:
 - One external account per Cashcaval account, and the same currency on both.
 - Deleting a Cashcaval account first asks to unlink its external account, with the counts of EA-36.
 - "Merge account" (`addWalletPage.dart`) moves the link to the target account. When both are linked,
-  it asks which external account to keep and unlinks the other.
+  it asks which external account to keep and unlinks the other. The sheet names each by its Cashcaval account and
+  institution.
 
 ### 5.3 External account page (EA-05)
 
-1. **Header**: name, institution, masked number, the linked Cashcaval account with the circle in its color.
+1. **Header**: the Cashcaval account's name as the title, and under it "Shadow Account · Card · Northbank · •• 4821": the kind,
+   the institution and the masked number. The first words tell the page from the Cashcaval account's own.
 2. **Balance** (EA-59): the balance card, and what is wrong in words (§5.11). Actions: "Record balance"
    (EA-39) and "Balance check".
 3. **Review**: counts per section and a "Review" button (§5.6).
@@ -311,7 +317,7 @@ Rules:
    totals OK · password saved". A tap opens the source's detail. Below: "Add source" (EA-06).
 5. **Coverage**: a strip for the last six months, one line per source. Days that a complete source
    covers are filled in. It explains where the balance check can start.
-6. **Settings**: Balance in the bank app (the offset, EA-38); Clean slate (§5.11); Check Reminder
+6. **Settings**: Institution; Balance in the bank app (the offset, EA-38); Clean slate (§5.11); Check Reminder
    ([balance-checks.md](balance-checks.md), BC-11); Link automatically (on by
    default); "New transactions from notifications": Add directly (default), Ask me, or Review later;
    Balance history (EA-40); Upload statement; Remove Shadow Account (EA-36).
@@ -418,7 +424,8 @@ first upload (in EA-07 for a protected PDF, on the preview otherwise) and change
 | Decrypted copy | Uploads a copy without the password. Never the default; EA-41 warns next to it: "No password: anyone who can open your storage can read it." CSV and XLSX files have no password, so the two values give the same file |
 
 - The files go to the storage of the user, as transaction attachments do ([storage.md](storage.md) §8). The folder is
-  `Statements › <external account name>` in the folder of Cashcaval; attachments lie directly in that one.
+  `Statements › <account name>` in the folder of Cashcaval; attachments lie directly in that one. A file stays where it is
+  when the account is renamed, and later ones go to the folder of the new name.
 - The file name is `<period end> <account> statement` with the file's own extension (`.pdf`,
   `.csv` or `.xlsx`), for example `2026-11-05 Meridian Card statement.pdf`. Another file of the
   same period gets " (2)".
@@ -497,11 +504,12 @@ again." and makes a new authorization link (links are single-use).
 IBAN, currency and type, and the Cashcaval account it goes to, picked in the account picker
 ([tags-and-people.md](tags-and-people.md) §4.8), or "Don't link". The IBAN is in full there and in the picker, in groups
 of four on a line of its own, because the user compares it with the bank's app. The source detail (EA-21) and the source's
-stored config mask it. A Cashcaval account without an external account gets one when it is linked. Accounts already known by `identification_hash` are preselected, which makes renewals and
-reconnects one tap. A login at a bank whose accounts aren't linked in the Control Panel succeeds, but returns
-no accounts. The page then says so, and Log In Again opens the sheet of EA-13 with both of its steps.
-"Fetch history" runs at once with `strategy=longest`, inside the hour after the
-consent in which banks allow a full history read, with progress per account.
+stored config mask it. A Cashcaval account without an external account gets one when it is linked, with the Cashcaval
+account's name. Accounts already known by `identification_hash` are preselected, which makes renewals and reconnects one
+tap. A login at a bank whose accounts aren't linked in the Control Panel succeeds, but returns no accounts. The page
+then says so, and Log In Again opens the sheet of EA-13 with both of its steps. "Fetch history" runs at once with
+`strategy=longest`, inside the hour after the consent in which banks allow a full history read, with progress per
+account.
 
 **Source detail** (EA-21): status; access valid until (date and days left); last update; next
 background update (approximate); fetching device; an update history (time, new rows, result);
@@ -564,7 +572,7 @@ templates. Its screen NT-01 is the one that this document calls EA-16.
 **Asking** (`newRowAsks.dart`). Cashcaval asks in two places at once, and an answer in either one settles
 both:
 
-- **A system notification** (EA-17): "Northbank card · −23.40 ZipRide" with "Add" and "Edit". Its text
+- **A system notification** (EA-17): "Card · −23.40 ZipRide" with "Add" and "Edit". Its text
   gives the category, or says that the payment may already be in Cashcaval. "Add" creates the transaction
   with the renamed merchant and its category, and opens the prefilled add page (EA-26) when no category is
   known. "Edit" and a tap on the notification open the add page. A notification can be older than what the
@@ -1016,7 +1024,8 @@ A list per external account, grouped by day like the transactions list:
 lists and the account cards use for the same thing, and the word "linked". Fees and refunds use neither
 ([linked-transactions.md](linked-transactions.md)).
 
-- **Linked**: "Linked to Northbank card" with the badges of the sources, or "2 bank transactions". A tap opens Link Bank
+- **Linked**: "Linked to Bank" with the badges of the sources, or "2 bank transactions". Bank transactions of several
+  accounts add the accounts' names. A tap opens Link Bank
   Transactions, where the linked ones are checked. A long press opens the bank transaction. With several, the sheet "Open
   Bank Transaction" asks which one.
 - **Empty**: an outline, "No bank transaction linked · Tap to choose". A tap opens Link Bank Transactions.
@@ -1419,7 +1428,7 @@ of this document.
   request asked about.
 
 **Add** (EA-26): `AddTransactionPage` opens with the values and a banner above the form:
-"From Northbank card · Nov 3 · −23.40". The account is the linked one and cannot change. The date is
+"From Shadow Account · Nov 3 · −23.40". The account is the linked one and cannot change. The date is
 the event date, with the notification's time when known and 12:00 otherwise. The title is the
 renamed merchant, the category comes from the rename rule or associated titles, and the note is
 empty. Saving records the decision `created`. The rename prompt (rename plan §4.2) appears when the
@@ -1511,7 +1520,8 @@ that used it.
 
 ### 5.8 Unlinking (EA-36, EA-37)
 
-- **Remove Shadow Account**, on the external account's page, unlinks and removes it. The sheet states the counts:
+- **Remove Shadow Account**, on the external account's page, unlinks and removes it. The sheet has the title "Remove Shadow
+  Account?" with the account's name under it, so it doesn't read like the end of the Cashcaval account. It states the counts:
   "Removes the external account, its 3 sources, 412 external transactions and their links, 4 balance
   readings and the credit limit, and the saved statement password on this phone. Your Cashcaval
   transactions stay, including the 58 created from it. The statement files stay. Its 3
@@ -1640,8 +1650,6 @@ Transactions ± is off it says "⚠ 1 balance doesn't match". The count of rows 
 warning sign stands beside the balance exactly while the balance card's outline is amber. While the result is only
 waiting it shows the day of the last balance, as it does for timing today, without the sign. The count of rows to
 review leaves out what is before the clean slate.
-
-In the subtitle of the account page, "compared with Card" shows the account's color circle before the name.
 
 The card's amber is a color of its own (`#E0B44C` on dark, `#8A6200` on light), because `warningOrange`
 is close to the red of expenses. Color never stands alone: "≠", the clock, ✓ and the words say the same.
@@ -2127,13 +2135,15 @@ enum ExternalTemplateOrigin { user, gemini, builtIn, cashewImport }
 @DataClassName('ExternalAccount')
 class ExternalAccounts extends Table {
   TextColumn get externalAccountPk => text().clientDefault(() => uuid.v4())();
-  TextColumn get name => text().withLength(max: NAME_LIMIT)();
+  // The name of the Cashcaval account when this account was made, or a name that the user gave it in a version up to
+  // 7.6.1. Screens show the name that the Cashcaval account has now (§4).
+  TextColumn get storedName => text().named("name").withLength(max: NAME_LIMIT)();
   IntColumn get kind => intEnum<ExternalAccountKind>()();
   TextColumn get institution => text().withLength(max: NAME_LIMIT).nullable()();
   // The linked wallet's currency code, lower case as in wallets.currency.
   TextColumn get currency => text()();
-  // The Cashcaval account this external account mirrors. The app allows one external account per
-  // wallet; consolidation resolves duplicates that a sync brings.
+  // The Cashcaval account this external account mirrors. The app allows one external account per wallet. When two devices
+  // each add one before they sync, both stay, and accountOfWallet returns the one created first.
   TextColumn get walletFk => text().references(Wallets, #walletPk)();
   // PSD2 only: Enable Banking's identification_hash, stable across sessions.
   TextColumn get identificationHash => text().nullable()();
@@ -4447,6 +4457,8 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 - **EA-58 has no mockup.** It copies the row of accounts on the home page, and both are built from the same
   widgets.
 - **EA-68 to EA-72 have no mockup.** They are built from the app's sheets, chips and rows.
+- **The mockups show shadow accounts with names of their own**, and EA-03 has a Name field. The screens show the name of the
+  Cashcaval account (§4), so a line that names both, such as "compared with Card" in EA-05, is left out.
 - **EA-08 departs from its mockup.** It has the counts and the rows of the scan's preview (EA-19), built from the
   same widgets (`importPreview.dart`), instead of a match with Cashcaval on each row.
 - **EA-46 departs from its mockup.** It has cards for payments entered in parts and for refunds, which the mockup doesn't

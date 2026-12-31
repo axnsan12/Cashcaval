@@ -8,6 +8,7 @@ import 'package:budget/pages/external/reviewActions.dart';
 import 'package:budget/struct/compositeSelection.dart' show PartialDelete;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/deletion.dart';
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/balanceCheckCard.dart' show balanceDayText;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
@@ -91,7 +92,7 @@ class _DeleteExternalSheetState extends State<DeleteExternalSheet> {
                   : externalIcon(Icons.cancel_outlined, Icons.cancel_rounded),
               color: e.matches ? green : red,
               text: [
-                if (plan.effects.length > 1) e.account.name,
+                if (plan.effects.length > 1) shadowAccountText(context, e.account),
                 "external-delete-balance".tr(args: [balanceDayText(e.row.time)]),
                 e.matches
                     ? "external-delete-matches".tr()

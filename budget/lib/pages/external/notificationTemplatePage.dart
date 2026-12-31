@@ -16,6 +16,7 @@ import 'package:budget/struct/external/notificationRuntime.dart';
 import 'package:budget/struct/external/notificationSource.dart';
 import 'package:budget/struct/external/notificationTemplate.dart';
 import 'package:budget/struct/external/notificationText.dart';
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/openPopup.dart';
@@ -357,7 +358,10 @@ class _NotificationTemplatePageState extends State<NotificationTemplatePage> {
   }
 
   Future<void> delete() async {
-    List<String> names = {for (NotificationLink link in links) ?accountOf(link)?.name}.toList();
+    List<String> names = {
+      for (NotificationLink link in links)
+        if (accountOf(link) case ExternalAccount account) shadowAccountName(context, account, listen: false),
+    }.toList();
     dynamic confirmed = await openPopup(
       context,
       icon: externalIcon(Icons.delete_outlined, Icons.delete_rounded),
@@ -466,7 +470,7 @@ class _NotificationTemplatePageState extends State<NotificationTemplatePage> {
             ExternalAccount? account = accountOf(links[i]);
             return NotificationLinkRow(
               key: ValueKey("notification-template-account-$i"),
-              title: account?.name ?? "",
+              title: account == null ? "" : shadowAccountName(context, account),
               detail: account == null ? null : notificationLinkText(links[i], account, readsCards: readsCards),
               icon: shadowAccountIcon(),
               handle: handle,
@@ -556,7 +560,10 @@ class _NotificationTemplatePageState extends State<NotificationTemplatePage> {
     if (route != null) {
       return identical(route.template.linked.template, template)
           ? (
-              ["→ ${route.link.account.name}", if (!route.link.listens) "notification-source-paused".tr()].join(" · "),
+              [
+                "→ ${shadowAccountText(context, route.link.account)}",
+                if (!route.link.listens) "notification-source-paused".tr(),
+              ].join(" · "),
               route.link.listens,
             )
           : ("notification-result-read-by".tr(args: [route.template.linked.name]), true);
@@ -835,7 +842,7 @@ class _SampleResult extends StatelessWidget {
                       textColor: externalSecondaryText(context),
                     ),
                   if (destination case (String text, bool known))
-                    TextFont(
+                    AccountText(
                       text: text,
                       fontSize: 13,
                       maxLines: 2,

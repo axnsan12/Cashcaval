@@ -15,6 +15,7 @@ import 'package:budget/pages/homePage/homePageWalletSwitcher.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/accountCard.dart';
 import 'package:budget/widgets/balanceCheckCard.dart' show BalanceWarningIcon;
+import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/walletEntry.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
@@ -30,7 +31,7 @@ import 'helpers/statement_harness.dart' show setUpStatementTests;
 import 'helpers/widget_harness.dart';
 
 // The external accounts as a home section (EA-58, docs/features/external-accounts.md §5.1), on the
-// fixture's "Northbank card" and accounts linked next to it. Data is invented.
+// fixture's shadow account of Card and accounts linked next to it. Data is invented.
 
 const Key linkKey = ValueKey("home-external-account-link");
 
@@ -91,14 +92,22 @@ void main() {
   }
 
   // Links a second external account, to the Savings account.
-  Future<ExternalAccount> linkSavings(MatchingFixture f, {String name = "Meridian Savings"}) =>
+  Future<ExternalAccount> linkSavings(MatchingFixture f) =>
       f.db.externalAccountsDao.createAccount(
         walletPk: "savings",
         currency: "ron",
-        name: name,
+        name: "Meridian Savings",
         kind: ExternalAccountKind.bankAccount,
         matchFrom: daysAgo(60),
       );
+
+  // The fixture's accounts, where the account `pk` has another name.
+  AllWallets renamed(String pk, String name) {
+    List<TransactionWallet> list = [
+      for (TransactionWallet w in reviewWallets.list) w.walletPk == pk ? w.copyWith(name: name) : w,
+    ];
+    return AllWallets(list: list, indexedByPk: {for (TransactionWallet w in list) w.walletPk: w});
+  }
 
   Future<void> read(MatchingFixture f, String accountPk, double amount, {int minutesAgo = 5}) =>
       f.db.externalAccountsDao.saveReading(
@@ -117,7 +126,8 @@ void main() {
     });
     await pumpSection(tester);
     Finder card = cardOf(savings.externalAccountPk);
-    expect(textIn(card, "Meridian Savings"), findsOneWidget);
+    expect(textIn(card, "Savings"), findsOneWidget);
+    expect(textIn(card, "Meridian"), findsNothing);
     expect(textIn(card, "1,250.50"), findsOneWidget);
     expect(textIn(card, "Balance matches"), findsOneWidget);
     expect(warningsIn(card), findsNothing);
@@ -152,8 +162,6 @@ void main() {
       MatchingFixture f = await openReviewFixture(tester);
       await dbWork(tester, () async {
         // The amount is wider than the name, so the sign needs room of its own.
-        ExternalAccount card = (await f.db.externalAccountsDao.getAccount(f.accountPk))!;
-        await f.db.externalAccountsDao.updateAccount(card.copyWith(name: "Card"));
         await f.cashcaval("salary", "Salary", 12345.50, daysAgo(3));
         await f.notify([MatchingFixture.row(daysAgo(2), -77.77, "NO SUCH SHOP")]);
         await f.run();
@@ -323,7 +331,7 @@ void main() {
     await tester.tap(find.byType(AddButton));
     await settleIo(tester, until: appears(find.text("Savings")));
     // The account that has an external account already isn't offered.
-    expect(find.text("Card"), findsNothing);
+    expect(find.descendant(of: find.byType(PopupFramework), matching: find.text("Card")), findsNothing);
     await tester.tap(find.text("Savings"));
     await settleIo(tester, until: appears(find.byType(LinkExternalAccountSheet)));
     expect(find.byType(LinkExternalAccountSheet), findsOneWidget);
@@ -331,7 +339,15 @@ void main() {
 
   testWidgets('the row follows links, renames and unlinks', (tester) async {
     MatchingFixture f = await openReviewFixture(tester);
-    await pumpSection(tester);
+    AllWallets wallets = reviewWallets;
+    late StateSetter update;
+    await pumpSection(
+      tester,
+      section: StatefulBuilder(builder: (context, setState) {
+        update = setState;
+        return Provider<AllWallets>.value(value: wallets, child: const HomePageExternalAccounts());
+      }),
+    );
     expect(find.byType(HomeExternalAccountCard), findsOneWidget);
     ExternalAccount savings = await dbWorkBehind(tester, () => linkSavings(f));
     await settleIo(tester, until: appears(cardOf(savings.externalAccountPk)));
@@ -339,10 +355,12 @@ void main() {
     // The link card stays last.
     expect(tester.getRect(find.byKey(linkKey)).left,
         greaterThanOrEqualTo(tester.getRect(cardOf(savings.externalAccountPk)).right));
-    await dbWorkBehind(tester,
-        () => f.db.externalAccountsDao.updateAccount(savings.copyWith(name: "Meridian Joint")));
-    await settleIo(tester, until: appears(find.text("Meridian Joint")));
-    expect(find.text("Meridian Savings"), findsNothing);
+    expect(textIn(cardOf(savings.externalAccountPk), "Savings"), findsOneWidget);
+    // The card has the name that its Cashcaval account has now.
+    update(() => wallets = renamed("savings", "Joint"));
+    await tester.pump();
+    expect(textIn(cardOf(savings.externalAccountPk), "Joint"), findsOneWidget);
+    expect(find.text("Savings"), findsNothing);
     await dbWorkBehind(tester, () => f.db.externalAccountsDao.unlinkAccount(f.accountPk));
     await settleIo(tester, until: disappears(cardOf(f.accountPk)));
     expect(find.byType(HomeExternalAccountCard), findsOneWidget);
@@ -469,11 +487,10 @@ void main() {
   for (double textScale in [0.72, 1.0, 1.3, 1.5, 2.0]) {
     testWidgets('the cards match the account cards at text scale $textScale', (tester) async {
       MatchingFixture f = await openReviewFixture(tester);
-      // Northbank card comes first, as it was added first.
+      // The card of Card comes first, as it was added first.
       appStateSettings["externalAccountsOrder"] = "custom";
       ExternalAccount savings = await dbWork(tester, () async {
-        ExternalAccount a = await linkSavings(f,
-            name: "Meridian International Premium Savings Account for the Whole Family");
+        ExternalAccount a = await linkSavings(f);
         await f.db.update(f.db.wallets).write(const WalletsCompanion(
             homePageWidgetDisplay: Value([HomePageWidgetDisplay.WalletSwitcher])));
         await f.cashcaval("salary", "Salary", 1234567.89, daysAgo(3), wallet: "savings");
@@ -486,7 +503,10 @@ void main() {
         size: const Size(360, 1200),
         section: ListenableProvider<SelectedWalletPk>.value(
           value: SelectedWalletPk(selectedWalletPk: "cash"),
-          child: Column(children: [HomePageWalletSwitcher(), HomePageExternalAccounts()]),
+          child: Provider<AllWallets>.value(
+            value: renamed("savings", "Meridian International Premium Savings Account for the Whole Family"),
+            child: Column(children: [HomePageWalletSwitcher(), HomePageExternalAccounts()]),
+          ),
         ),
       );
       await settleIo(tester, until: appears(find.byType(WalletEntry)));
@@ -546,8 +566,6 @@ void main() {
         await f.db.update(f.db.wallets).write(const WalletsCompanion(
             name: Value("Everyday Spending"),
             homePageWidgetDisplay: Value([HomePageWidgetDisplay.WalletSwitcher])));
-        ExternalAccount card = (await f.db.externalAccountsDao.getAccount(f.accountPk))!;
-        await f.db.externalAccountsDao.updateAccount(card.copyWith(name: "Everyday Spending"));
         await f.cashcaval("salary", "Salary", 45, daysAgo(3));
         await read(f, f.accountPk, 45);
       });
@@ -557,7 +575,10 @@ void main() {
         size: const Size(360, 1200),
         section: ListenableProvider<SelectedWalletPk>.value(
           value: SelectedWalletPk(selectedWalletPk: "cash"),
-          child: Column(children: [HomePageWalletSwitcher(), HomePageExternalAccounts()]),
+          child: Provider<AllWallets>.value(
+            value: renamed("card", "Everyday Spending"),
+            child: Column(children: [HomePageWalletSwitcher(), HomePageExternalAccounts()]),
+          ),
         ),
       );
       await settleIo(tester, until: appears(find.byType(WalletEntry)));

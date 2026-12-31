@@ -138,7 +138,7 @@ void main() {
     expect((stored.namedFileFk, stored.driveFileId), (filePk, null));
     expect(stored.keptCopy, ExternalKeptCopy.original);
     NamedFile file = (await namedFileOf(db, filePk!))!;
-    expect(file.path, "Statements/Meridian Card/2026-11-05 Meridian Card statement.csv");
+    expect(file.path, "Statements/Card/2026-11-05 Card statement.csv");
     expect(file.mimeType, "text/csv");
     await fileUploads.run();
     expect(files.storage.files, {file.path: november().bytes});
@@ -148,7 +148,7 @@ void main() {
     String? second = await keep(result, csv("nov-2.csv", ["Date;Amount", "05.11.2026;1,00"]));
     await fileUploads.run();
     expect((await namedFileOf(db, second!))!.path,
-        "Statements/Meridian Card/2026-11-05 Meridian Card statement (2).csv");
+        "Statements/Card/2026-11-05 Card statement (2).csv");
     expect(files.storage.files, hasLength(2));
   });
 

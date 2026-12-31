@@ -23,6 +23,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'helpers/account_text.dart';
 import 'helpers/settle_io.dart' hide settle;
 import 'helpers/slate_fixture.dart';
 import 'helpers/statement_harness.dart';
@@ -539,7 +540,10 @@ void main() {
       phoneScreen(tester, height: 1200);
       await fill(tester, rows: 30, oldest: 31);
       await openPage(tester, ReviewQueuePage());
-      expect(inKey("slate-hint", "Meridian Card • 30 to review"), findsOneWidget);
+      expect(
+        find.descendant(of: byKey("slate-hint"), matching: findAccountText("● Card • 30 to review • since ${day(31)}")),
+        findsOneWidget,
+      );
     });
 
     testWidgets("that is short or recent suggests nothing", (tester) async {

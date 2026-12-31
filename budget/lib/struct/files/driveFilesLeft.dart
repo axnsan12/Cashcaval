@@ -7,7 +7,8 @@ import 'package:drift/drift.dart';
 // The files that are still in Google Drive alone (docs/features/storage.md §8).
 
 // Returns the Drive files that notes and imports name and that have no row, by their id: the attachments and the statement
-// files from before version 1017. The value is the name of the account for a statement file, and null for an attachment.
+// files from before version 1017. The value is null for an attachment. For a statement file it is the stored name of the
+// account, which named its folder in Drive.
 Future<Map<String, String?>> driveFilesWithoutRow(FinanceDatabase db) async {
   Map<String, String?> found = {};
   for (QueryRow row in await db.customSelect(

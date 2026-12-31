@@ -17,6 +17,7 @@ import 'package:budget/widgets/util/tabStreamBuilder.dart' show NavigationTab;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:flutter/services.dart' show rootBundle;
 
 /// A setting that matches a search, and the entries that lead to it: the pages
@@ -87,10 +88,10 @@ List<SettingsSearchResult> searchSettings(
                 entry.title,
                 if (entry.englishTitle(english) case String title) title,
               ],
-              words: texts(entry.words),
+              words: [...texts(entry.words), ?entry.otherName],
               descriptions: texts(entry.description),
               places: [
-                for (SettingsEntry e in places) e.title,
+                for (SettingsEntry e in places) ...[e.title, ?e.otherName],
                 if (entry.header case String header) header,
               ],
             ),
@@ -311,6 +312,7 @@ class _SettingsSearchResultsState extends State<SettingsSearchResults> {
             ...settingsTools(
               externalAccounts: snapshot.data!.$1,
               withSource: snapshot.data!.$2,
+              wallets: Provider.of<AllWallets>(context).indexedByPk,
             ),
             ...settingsOfOtherPages(),
           ],
@@ -333,9 +335,13 @@ class _SettingsSearchResultsState extends State<SettingsSearchResults> {
           // A single letter matches most of the settings.
           isLong: true,
           children: [
-            for (SettingsSearchResult result in results)
+            for (var (int i, SettingsSearchResult result) in results.indexed)
               SettingsSearchResultRow(
-                key: ValueKey(result.place + " › " + result.title),
+                // Two shadow accounts of one Cashcaval account have the same name.
+                key: ValueKey((
+                  result.place + " › " + result.title,
+                  results.take(i).where((r) => r.place == result.place && r.title == result.title).length,
+                )),
                 result: result,
               ),
           ],

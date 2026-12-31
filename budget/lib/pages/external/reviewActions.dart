@@ -58,7 +58,6 @@ import 'package:budget/struct/transactionLinks.dart'
     show LinkCandidate, isTransferSide, isWholeComposite, lastBackOfTransferCategory, refundItemsDraft, refundableItemsOf;
 import 'package:budget/struct/upcomingTransactionsFunctions.dart'
     show OccurrencePayment, markAsPaid, undoPayment;
-import 'package:budget/widgets/balanceNumbersCard.dart' show LinkedAccountName;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
@@ -955,8 +954,8 @@ class _EntryPickerSheetState extends State<_EntryPickerSheet> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           subtitle(reviewRowsTitle(context, [for (ExternalTransaction x in widget.rows) (x, account)])),
-          // The shadow account often has the same name.
-          if (wallet != null) LinkedAccountName(wallet: wallet, arrow: false),
+          if (wallet != null)
+            AccountText(text: accountName(wallet), fontSize: 14, textColor: externalSecondaryText(context)),
           if (choices.any((c) => c.pending)) subtitle("review-link-marks-paid".tr()),
         ],
       ),
@@ -1697,7 +1696,7 @@ class ReviewRowActionsSheet extends StatelessWidget {
       subtitle: "review-row-subtitle".tr(
         namedArgs: {
           "date": externalDateText(x.eventDate, timeKnown: x.eventTimeKnown),
-          "account": account.name,
+          "account": account.nameIn(wallets.indexedByPk),
         },
       ),
       child: Column(

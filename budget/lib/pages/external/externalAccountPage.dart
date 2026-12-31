@@ -25,8 +25,8 @@ import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/struct/logging.dart' show logService;
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/balanceCheckCard.dart';
-import 'package:budget/widgets/balanceNumbersCard.dart' show LinkedAccountName;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/fab.dart';
 import 'package:budget/widgets/fadeIn.dart';
@@ -43,7 +43,6 @@ import 'package:budget/widgets/util/whenPageOpened.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
 // The page of one external account (EA-05): what it mirrors, its external transactions, its sources
 // and its settings. It follows the database, so imports and edits on other screens show at once. While the account is kept
@@ -82,7 +81,7 @@ class _ExternalAccountPageState extends State<ExternalAccountPage> {
       builder: (context, snapshot) {
         ExternalAccount? current = snapshot.data;
         return PageFramework(
-          title: current?.name ?? "external-account".tr(),
+          title: current == null ? "external-account".tr() : shadowAccountName(context, current),
           dragDownToDismiss: true,
           horizontalPaddingConstrained: true,
           floatingActionButton: current == null
@@ -273,8 +272,8 @@ class LastBalances extends StatelessWidget {
       );
 }
 
-// "Card · Northbank · •• 4821 · compared with Card": the kind, the institution, the masked number and the
-// Cashcaval account, with the circle in its color before its name.
+// "Shadow Account · Card · Northbank · •• 4821": what the page shows, then the kind, the bank and the masked number. The
+// title is the name of the Cashcaval account, whose own page has the same one.
 class _HeaderLine extends StatelessWidget {
   const _HeaderLine({required this.account});
 
@@ -282,36 +281,21 @@ class _HeaderLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    TransactionWallet? wallet =
-        Provider.of<AllWallets>(context).indexedByPk[account.walletFk];
     String line = [
+      "external-account".tr(),
       externalAccountKindName(account.kind),
-      if ((account.institution ?? "").trim() != "") account.institution!.trim(),
+      ?institutionOf(account),
       if ((account.maskedNumber ?? "").trim() != "")
         account.maskedNumber!.trim(),
-      if (wallet != null) "external-account-mirrors".tr(),
     ].join(" · ");
     return Padding(
       key: const ValueKey("external-account-header"),
       padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
-      child: Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 5,
-        children: [
-          TextFont(
-            text: line,
-            fontSize: 14,
-            maxLines: 4,
-            textColor: externalSecondaryText(context),
-          ),
-          if (wallet != null)
-            LinkedAccountName(
-              arrow: false,
-              wallet: wallet,
-              fontWeight: FontWeight.bold,
-              maxLines: 4,
-            ),
-        ],
+      child: TextFont(
+        text: line,
+        fontSize: 14,
+        maxLines: 4,
+        textColor: externalSecondaryText(context),
       ),
     );
   }
@@ -506,7 +490,7 @@ class ExternalSourceRow extends StatelessWidget {
   }
 }
 
-// Name, institution, clean slate, posting delay, rename rules and Unlink. Without a source, Add Source takes the place of
+// Institution, clean slate, posting delay, rename rules and Unlink. Without a source, Add Source takes the place of
 // the settings that only bank transactions follow.
 class _AccountSettings extends StatelessWidget {
   const _AccountSettings({required this.account, required this.byHand});
@@ -515,17 +499,6 @@ class _AccountSettings extends StatelessWidget {
   final bool byHand;
 
   ExternalAccountsDao get dao => database.externalAccountsDao;
-
-  Future<void> editName(BuildContext context) async {
-    String? name = await openTextSettingSheet(
-      context,
-      title: "name-placeholder".tr(),
-      initialValue: account.name,
-      required: true,
-    );
-    if (name == null) return;
-    await dao.updateAccount(account.copyWith(name: name));
-  }
 
   Future<void> editInstitution(BuildContext context) async {
     String? institution = await openTextSettingSheet(
@@ -551,13 +524,6 @@ class _AccountSettings extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SettingsContainer(
-          key: const ValueKey("external-account-name"),
-          title: "name-placeholder".tr(),
-          description: account.name,
-          icon: externalIcon(Icons.edit_outlined, Icons.edit_rounded),
-          onTap: () => editName(context),
-        ),
         SettingsContainer(
           key: const ValueKey("external-account-institution"),
           title: "external-account-institution".tr(),
@@ -725,13 +691,11 @@ class PostingDelaySheet extends StatelessWidget {
   }
 }
 
-// Asks for one line of text and returns it trimmed, or null when the user closed the sheet. With
-// `required`, an empty value can't be saved.
+// Asks for one line of text and returns it trimmed, or null when the user closed the sheet.
 Future<String?> openTextSettingSheet(
   BuildContext context, {
   required String title,
   required String initialValue,
-  bool required = false,
 }) async {
   dynamic value = await openBottomSheet(
     context,
@@ -739,7 +703,6 @@ Future<String?> openTextSettingSheet(
     _TextSettingSheet(
       title: title,
       initialValue: initialValue,
-      required: required,
     ),
   );
   return value is String ? value : null;
@@ -749,12 +712,10 @@ class _TextSettingSheet extends StatefulWidget {
   const _TextSettingSheet({
     required this.title,
     required this.initialValue,
-    required this.required,
   });
 
   final String title;
   final String initialValue;
-  final bool required;
 
   @override
   State<_TextSettingSheet> createState() => _TextSettingSheetState();
@@ -771,10 +732,7 @@ class _TextSettingSheetState extends State<_TextSettingSheet> {
     super.dispose();
   }
 
-  bool get canSave => !widget.required || controller.text.trim() != "";
-
   void save() {
-    if (!canSave) return;
     String text = controller.text.trim();
     popRoute(context, text.substring(0, min(text.length, NAME_LIMIT)));
   }
@@ -793,10 +751,9 @@ class _TextSettingSheetState extends State<_TextSettingSheet> {
             autoFocus: true,
             padding: EdgeInsetsDirectional.zero,
             onSubmitted: (_) => save(),
-            onChanged: (_) => setState(() {}),
           ),
           SizedBox(height: 12),
-          Button(label: "save".tr(), disabled: !canSave, onTap: save),
+          Button(label: "save".tr(), onTap: save),
         ],
       ),
     );

@@ -867,8 +867,8 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
   @override
   Widget build(BuildContext context) {
     ReviewEntry? entry = card.entry;
-    String accountWallet = accountName(walletOf(account.walletFk));
-    String header = account.name;
+    String accountWallet = shadowAccountText(context, account);
+    String header = accountWallet;
     String? reasonText;
     List<Widget> pairs = [];
     List<(Key, String, VoidCallback)> buttons = [];

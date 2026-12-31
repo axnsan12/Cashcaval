@@ -149,7 +149,7 @@ void main() {
     expect(empty, findsNothing);
     await tapText(tester, "More Options");
     await pick(tester, f, empty, ["CORNER CAFE"]);
-    expect(find.descendant(of: linked, matching: find.text("Linked to Northbank card")), findsOneWidget);
+    expect(find.descendant(of: linked, matching: find.text("Linked to Bank")), findsOneWidget);
     expect(empty, findsNothing);
     expect(await linkedTo(tester, f, "CORNER CAFE"), isNull, reason: "nothing is linked before the save");
     // What the user had typed stays.

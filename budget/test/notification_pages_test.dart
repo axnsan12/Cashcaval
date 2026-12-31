@@ -25,6 +25,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/memory_notification_failures.dart';
+import 'helpers/account_text.dart';
 import 'helpers/external_pages_harness.dart';
 import 'helpers/fake_notification_bridge.dart';
 import 'helpers/fake_scan_bridge.dart';
@@ -90,7 +91,7 @@ void main() {
   }
 
   Future<void> pickMode(WidgetTester tester, String label) async {
-    await tester.tap(find.text(label).last);
+    await tester.tap(find.widgetWithText(ChoiceChip, label).last);
     await settle(tester);
   }
 
@@ -159,7 +160,7 @@ void main() {
       expect(find.text("−12.30 RON · CAFE LUNA · Northbank Direct"), findsOneWidget);
       expect(find.text("−24.00 EUR · HOSTEL LISBOA · Meridian Visa"), findsOneWidget);
       expect(find.text("Not a transaction · ignored"), findsOneWidget);
-      expect(find.text("→ Current"), findsNWidgets(2));
+      expect(findAccountText("→ ● Card"), findsNWidgets(2));
       expect(find.text("Any card · Any currency"), findsOneWidget);
 
       // Current takes one card only. The other card then waits for an account.
@@ -170,7 +171,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey("notification-link-save")));
       await settle(tester);
       expect(find.text("Northbank Direct · Any currency"), findsOneWidget);
-      expect(find.text("→ Current"), findsOneWidget);
+      expect(findAccountText("→ ● Card"), findsOneWidget);
       expect(find.text("Card Meridian Visa has no account"), findsOneWidget);
       expect(find.text("Card in 1 notification · Choose an account"), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey("notification-template-card-Meridian Visa")));
@@ -178,7 +179,7 @@ void main() {
       await tester.tap(find.text("Cash").last);
       await settle(tester);
       expect(find.text("Meridian Visa · Any currency"), findsOneWidget);
-      expect(find.text("→ Travel card"), findsOneWidget);
+      expect(findAccountText("→ ● Cash"), findsOneWidget);
       // Each account has its card, so neither the currency nor the order decides.
       expect(find.textContaining("Drag to reorder"), findsNothing);
       expect(find.text("Pocket Wallet · Payments"), findsOneWidget);
@@ -240,7 +241,7 @@ void main() {
     await tapWord(tester, sample.message, "snacks");
     expect(bold(tester, sample.message), ["Picnic", "snacks", "(", "RON36.20", "You", "owe", "RON18.10"]);
     expect(find.text("−24.00 EUR · Hostel"), findsOneWidget);
-    expect(find.text("→ Shared costs EUR"), findsOneWidget);
+    expect(findAccountText("→ ● Cash"), findsOneWidget);
     expect(find.text("Splitter · You owe"), findsOneWidget);
 
     await pickMode(tester, "Required");
@@ -352,7 +353,7 @@ void main() {
     await settle(tester);
     expect(find.text("Northbank Business"), findsNWidgets(2));
     expect(find.text("−5.00 RON · BOOKNOOK"), findsOneWidget);
-    expect(find.text("→ Current"), findsOneWidget);
+    expect(findAccountText("→ ● Card"), findsOneWidget);
 
     // Savings goes to the top, and gets the payments from then on. A finger beside the handle's icon drags too.
     Offset handle = tester.getCenter(find.byIcon(Icons.drag_handle_rounded).last) + const Offset(22, 16);
@@ -364,7 +365,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     await drag.up();
     await tester.pumpAndSettle();
-    expect(find.text("→ Savings"), findsOneWidget);
+    expect(findAccountText("→ ● Cash"), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey("notification-template-save")));
     await settle(tester);
@@ -604,7 +605,7 @@ void main() {
       await settle(tester);
       await tester.tap(find.text("Cash").last);
       await settle(tester);
-      expect(find.text("Savings"), findsOneWidget);
+      expect(find.text("Cash"), findsOneWidget);
     });
     await asks("the name", () async {
       await tester.tap(find.byKey(const ValueKey("notification-template-name")));
@@ -744,7 +745,7 @@ void main() {
     await tapWord(tester, sample.message, "80.00 RON");
     await settle(tester);
     expect(find.text("Read by Card payments"), findsOneWidget);
-    expect(find.text("→ Current"), findsOneWidget);
+    expect(findAccountText("→ ● Card"), findsOneWidget);
   });
 
   testWidgets('the list has every template by app, and dragging changes which one is asked first', (tester) async {
@@ -776,8 +777,8 @@ void main() {
     ]);
     await pumpExternalApp(tester, const NotificationTemplatesPage(), textScale: 1.3);
     await settle(tester);
-    expect(find.text("Current ••4821, Savings Meridian Visa"), findsOneWidget);
-    expect(find.text("Current, Savings"), findsOneWidget);
+    expect(find.text("Card ••4821, Cash Meridian Visa"), findsOneWidget);
+    expect(find.text("Card, Cash"), findsOneWidget);
     expect(find.text("No accounts"), findsOneWidget);
     expect(find.text("First template wins. Drag to reorder."), findsOneWidget);
     // Apps come by name, and a template's own name leaves the app's out.

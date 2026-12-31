@@ -20,6 +20,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/memory_secret_store.dart';
+import 'helpers/account_text.dart';
 import 'helpers/external_pages_harness.dart';
 import 'helpers/widget_harness.dart';
 
@@ -324,7 +325,7 @@ void main() {
 
     await pumpExternalApp(tester, BankSourcePage(externalSourcePk: source.externalSourcePk));
     await settle(tester);
-    expect(find.textContaining("RO••4821"), findsOneWidget);
+    expect(findAccountText("● Card · Northbank Current · RO••4821"), findsOneWidget);
     expect(find.textContaining("TEST"), findsNothing);
     expect(tester.takeException(), isNull);
   });

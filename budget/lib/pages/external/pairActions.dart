@@ -10,6 +10,7 @@ import 'package:budget/struct/external/cancelledPairs.dart';
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/merge.dart' show dayGap;
 import 'package:budget/struct/external/statementFiles.dart' show lastStatementExtension;
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
@@ -119,7 +120,7 @@ class _PairPickerSheet extends StatelessWidget {
         reviewRowTitle(context, x, account),
         "review-pair-subtitle".tr(
           namedArgs: {
-            "account": account.name,
+            "account": shadowAccountName(context, account),
             "amount": externalAmountText(context, -x.amount!, account: account),
             "days": pairPickerDays.toString(),
           },

@@ -24,6 +24,7 @@ import 'package:budget/struct/external/merge.dart' show dayGap;
 import 'package:budget/struct/external/reconcilePairs.dart';
 import 'package:budget/struct/external/reviewQueue.dart' show ReviewEntry;
 import 'package:budget/struct/transactionLinks.dart' show isWholeComposite, mainTransactions;
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/externalMatchCard.dart' show ReviewCardButtons;
 import 'package:budget/widgets/framework/pageFramework.dart';
@@ -572,7 +573,7 @@ class _AiSuggestionsPageState extends State<AiSuggestionsPage> {
         if (several)
           for (String text in advice) _AdviceCard(advice: text),
         for (_AccountSuggestions group in groups) ...[
-          if (several) ExternalSectionHeader(title: group.account.name),
+          if (several) ExternalSectionHeader(title: shadowAccountName(context, group.account)),
           _Header(account: group.account, run: group.run, cards: group.cards),
           if (group.run?.difference != null) _BreakdownCard(run: group.run!, account: group.account),
           if (!several)
@@ -645,7 +646,7 @@ class _Header extends StatelessWidget {
     String text;
     if (r == null) {
       text = (cards.isEmpty ? "gemini-suggestions-not-asked" : "gemini-suggestions-saved")
-          .tr(args: [account.name]);
+          .tr(args: [shadowAccountText(context, account)]);
     } else {
       text = [
         externalCount("gemini-suggestions-bank-rows", r.bankRows),
@@ -662,7 +663,7 @@ class _Header extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TextFont(
+          AccountText(
             key: const ValueKey("gemini-suggestions-intro"),
             text: text,
             fontSize: 14,
@@ -918,7 +919,10 @@ class SuggestionCard extends StatelessWidget {
         SizedBox(height: 6),
         for (ExternalTransaction x in data.banks)
           _PairLine(
-            tag: data.accounts[x.externalAccountFk]?.name ?? "gemini-tag-bank".tr(),
+            tag: switch (data.accounts[x.externalAccountFk]) {
+              ExternalAccount a => shadowAccountName(context, a),
+              null => "gemini-tag-bank".tr(),
+            },
             name: externalTransactionName(x),
             date: externalDateText(x.eventDate),
             amount: x.amount ?? x.originalAmount ?? 0,

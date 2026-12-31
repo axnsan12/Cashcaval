@@ -485,7 +485,7 @@ Future<ExternalImportResult> importStatement(
     templatePk = await dao.saveTableTemplate(
       source.externalSourcePk,
       templatePk: setup.savedTemplatePk,
-      name: account.name,
+      name: await dao.nameOf(account),
       definition: setup.template.toJson(),
     );
   }
@@ -553,7 +553,7 @@ Future<String?> keepStatementFile(
     bytes: bytes,
     path: statementPath(
       periodEnd: periodEnd,
-      accountName: account.name,
+      accountName: await dao.nameOf(account),
       extension: file.isPdf ? ".pdf" : file.extension,
     ),
   );

@@ -32,6 +32,7 @@ import 'package:budget/struct/compositeTransactions.dart'
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/transactionCurrency.dart' show withoutTransactionCurrency;
 import 'package:budget/struct/transactionLinks.dart' show mainTransaction, wholeCompositeKey;
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/transactionEntry/compositeRows.dart' show PayerLine;
 import 'package:budget/struct/external/cancelledPairs.dart';
 import 'package:budget/struct/external/decisions.dart';
@@ -314,7 +315,7 @@ class ExternalMergedCard extends StatelessWidget {
         "external-transaction-booked".tr(
           namedArgs: {"date": externalDateText(t.bookingDate!)},
         ),
-      account.name,
+      shadowAccountText(context, account),
     ].join(" · ");
     return ExternalCard(
       key: ValueKey("external-merged"),
@@ -361,7 +362,7 @@ class ExternalMergedCard extends StatelessWidget {
             ),
           ),
           SizedBox(height: 4),
-          TextFont(
+          AccountText(
             key: ValueKey("external-merged-dates"),
             text: dates,
             fontSize: 14,

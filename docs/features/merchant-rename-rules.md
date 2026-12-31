@@ -71,7 +71,7 @@ from the "Manage rules" link of RR-02.
 - A search field (pattern, name or merchant).
 - **Suggested from your history**: a card with a count, which opens RR-08.
 - **Rules**: one row per rule. The pattern in monospace, an arrow, the name. Below, small chips: the
-  account it is limited to ("All accounts" or "Northbank card"), the category if any, the origin
+  account it is limited to ("All accounts" or "Card"), the category if any, the origin
   ("Learned", "Manual", "From history"), and "Matches 14". A rule that doesn't apply to shadow accounts shows where it
   applies instead of the count, such as "Receipts". A red chip "Conflict" when another rule
   names some of the same merchants differently (§4.4).

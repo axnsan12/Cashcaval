@@ -37,7 +37,7 @@ const Map<String, Set<String>> rowsThatAreNoSettings = {
   // The bank's transactions.
   "external-account": {"external-account-transactions"},
   // The accounts with their own check reminder.
-  "notifications": {"Meridian Card"},
+  "notifications": {"Card"},
   // Asks for access to Drive again.
   "backups": {"cloud-backups-need-access"},
 };

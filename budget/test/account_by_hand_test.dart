@@ -121,7 +121,6 @@ void main() {
           find.textContaining("Before ${balanceDayText(daysAgo(30))}"),
           byKey("balance-record"),
           byKey("external-account-balances"),
-          byKey("external-account-name"),
           byKey("external-account-institution"),
           byKey("external-account-clean-slate"),
           byKey("balance-shown-row"),
@@ -357,7 +356,7 @@ void main() {
     await insertTypedTransaction(f.db, account, TypedTransaction(amount: -8, date: at(2), name: "Parking"));
     var (List<ExternalAccount> all, Set<String> withSource) =
         await f.db.externalAccountsDao.watchAccountsWithSources().first;
-    expect([for (ExternalAccount a in all) a.name], ["Northbank card", "Meridian"]);
+    expect([for (ExternalAccount a in all) a.storedName], ["Northbank card", "Meridian"]);
     expect(withSource, {f.accountPk});
   });
 

@@ -683,7 +683,7 @@ void main() {
       ExternalAccount account = await mirror(a.db);
       await a.sync(remote, clock: clock);
       await b.sync(remote, clock: clock);
-      expect((await b.db.externalAccountsDao.getAccounts()).map((x) => x.name),
+      expect((await b.db.externalAccountsDao.getAccounts()).map((x) => x.storedName),
           ["Northbank card"]);
       expect((await b.db.select(b.db.externalSourceRows).get()).map((r) => r.amount), [-23.4]);
       expect((await b.db.externalAccountsDao.decisionOf("e-r1"))?.kind,

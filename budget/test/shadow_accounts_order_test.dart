@@ -53,7 +53,7 @@ void main() {
   // a balance that its transactions don't add up to, and "Off" differs.
   Future<Map<String, ExternalAccount>> fill(MatchingFixture f) async {
     Map<String, ExternalAccount> accounts = {
-      "Queue": f.account.copyWith(name: "Queue", order: 2),
+      "Queue": f.account.copyWith(storedName: "Queue", order: 2),
       "Calm": await link(f, "cash", "Calm"),
       "Empty": await link(f, "pending", "Empty"),
       "Lines": await link(f, "savings", "Lines"),
@@ -77,7 +77,7 @@ void main() {
   List<String> namesOnHome(WidgetTester tester) => [
         for (HomeExternalAccountCard card
             in tester.widgetList<HomeExternalAccountCard>(find.byType(HomeExternalAccountCard)))
-          card.account.name,
+          card.account.storedName,
       ];
 
   Future<void> pumpHome(WidgetTester tester) async {
@@ -216,7 +216,7 @@ void main() {
         await settleLong(tester);
         List<ExternalAccount> stored =
             await dbWork(tester, f.db.externalAccountsDao.getAccounts);
-        expect([for (ExternalAccount a in stored) a.name],
+        expect([for (ExternalAccount a in stored) a.storedName],
             ["Third", "Northbank card", "Wallet with a name that takes two lines"]);
         expect([for (ExternalAccount a in stored) a.order], [0, 1, 2]);
         // The page shows it too.
@@ -248,7 +248,7 @@ void main() {
       await f.db.externalAccountsDao
           .reorderAccounts([f.accountPk, c.externalAccountPk, b.externalAccountPk]);
       List<ExternalAccount> stored = await f.db.externalAccountsDao.getAccounts();
-      expect([for (ExternalAccount a in stored) a.name], ["Northbank card", "C", "B"]);
+      expect([for (ExternalAccount a in stored) a.storedName], ["Northbank card", "C", "B"]);
       expect(stored[0].dateTimeModified, before[0].dateTimeModified);
       expect(stored[1].dateTimeModified, isNot(before[2].dateTimeModified));
       expect(stored[2].dateTimeModified, isNot(before[1].dateTimeModified));
@@ -269,7 +269,7 @@ void main() {
       await f.db.externalAccountsDao.unlinkAccount(b.externalAccountPk);
       await link(f, "pending", "D");
       List<ExternalAccount> stored = await f.db.externalAccountsDao.getAccounts();
-      expect([for (ExternalAccount a in stored) a.name], ["Northbank card", "C", "D"]);
+      expect([for (ExternalAccount a in stored) a.storedName], ["Northbank card", "C", "D"]);
       expect({for (ExternalAccount a in stored) a.order}, hasLength(3));
     });
   });

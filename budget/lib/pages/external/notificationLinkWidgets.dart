@@ -1,11 +1,12 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
-import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
+import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText, institutionOf;
 import 'package:budget/pages/external/externalAccountPage.dart' show openTextSettingSheet;
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/struct/external/notificationLinks.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/accountPicker.dart';
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -167,7 +168,7 @@ String notificationLinkText(NotificationLink link, ExternalAccount account, {req
   ].join(" · ");
 }
 
-// The icon before the name of a shadow account. A colored dot marks the Cashcaval account, which often has the same name.
+// The icon before the name of a shadow account. A colored dot marks its Cashcaval account, which has the same name.
 IconData shadowAccountIcon() => externalIcon(Icons.account_balance_outlined, Icons.account_balance_rounded);
 
 // Lets the user pick one of `accounts`. Returns null when the sheet was closed.
@@ -187,9 +188,7 @@ Future<ExternalAccount?> pickShadowAccount(
         for (TransactionWallet w in all)
           if (byWallet.containsKey(w.walletPk)) w,
       ],
-      // Names the shadow account when it has a name of its own.
-      getDescription: (wallet) =>
-          byWallet[wallet.walletPk]?.name == wallet.name ? null : byWallet[wallet.walletPk]?.name,
+      getDescription: (wallet) => institutionOf(byWallet[wallet.walletPk]),
       getSelected: (wallet) => wallet != null && wallet.walletPk == selected?.walletFk,
       onSelect: (wallet) => picked = byWallet[wallet?.walletPk],
     ),
@@ -326,7 +325,12 @@ class _NotificationLinkSheetState extends State<NotificationLinkSheet> {
                   Icon(shadowAccountIcon(), size: 22, color: Theme.of(context).colorScheme.secondary),
                   SizedBox(width: 12),
                   Expanded(
-                    child: TextFont(text: account.name, fontSize: 17, fontWeight: FontWeight.bold, maxLines: 2),
+                    child: TextFont(
+                      text: shadowAccountName(context, account),
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                      maxLines: 2,
+                    ),
                   ),
                   SizedBox(width: 8),
                   TextFont(

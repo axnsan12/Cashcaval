@@ -344,7 +344,7 @@ void main() {
       await tester.tap(find.text("See Transactions"));
       await settle(tester);
       expect(find.text("Statement Preview"), findsNothing);
-      expect(find.text("Meridian Card"), findsOneWidget);
+      expect(find.text("Card"), findsOneWidget);
       expect(find.text("PETRO+ 112"), findsOneWidget);
     },
   );
@@ -368,7 +368,7 @@ void main() {
         );
         await db.externalAccountsDao.saveTableTemplate(
           source.externalSourcePk,
-          name: account.name,
+          name: account.storedName,
           definition: setup.template.toJson(),
         );
       });

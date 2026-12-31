@@ -29,7 +29,7 @@ Future<PastRename?> openRenamePastTransactions(
   required RenameRuleData data,
   Future<bool> Function()? saveFirst,
 }) async {
-  Map<String, String> accountNames = await loadExternalAccountNames(database);
+  Map<String, String> accountNames = await database.externalAccountsDao.accountNames();
   if (!context.mounted) return null;
   dynamic result = await pushRoute(
     context,

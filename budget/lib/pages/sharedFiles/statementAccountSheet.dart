@@ -126,7 +126,7 @@ class StatementAccountSheet extends StatelessWidget {
                 option.wallet?.colour,
                 defaultColor: Theme.of(context).colorScheme.primary,
               ),
-              title: option.account.name,
+              title: option.wallet?.name ?? option.account.storedName,
               description: description(option),
               selected: option.account.externalAccountPk == currentPk,
               onTap: () => popRoute(context, option.account),

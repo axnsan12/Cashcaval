@@ -72,7 +72,7 @@ List<PlannedNotification> balanceReminderPlan(
 }) {
   Map<DateTime, List<String>> names = {};
   for (BalanceDue due in inDueOrder(dues, (due) => due.due)) {
-    if (told[due.accountPk] case ToldCheck check) (names[check.at] ??= []).add(due.account.name);
+    if (told[due.accountPk] case ToldCheck check) (names[check.at] ??= []).add(due.name);
   }
   return [
     for (MapEntry<DateTime, List<String>> entry in names.entries)

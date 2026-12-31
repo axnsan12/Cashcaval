@@ -169,7 +169,7 @@ class RenameTextLink extends StatelessWidget {
   }
 }
 
-// Returns the account a rule applies to: "All accounts", or the external account's name.
+// Returns the account a rule applies to: "All accounts", or the name of one of them.
 String renameRuleAccountName(
   RenameRule rule,
   Map<String, String> accountNames,
@@ -185,10 +185,3 @@ String renameRuleOriginName(RenameRuleOrigin origin) => switch (origin) {
   RenameRuleOrigin.declined => "rename-rules-origin-declined".tr(),
 };
 
-// Loads the names of the external accounts by key.
-Future<Map<String, String>> loadExternalAccountNames(
-  FinanceDatabase db,
-) async => {
-  for (ExternalAccount account in await db.externalAccountsDao.getAccounts())
-    account.externalAccountPk: account.name,
-};

@@ -30,6 +30,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'helpers/account_text.dart';
 import 'helpers/matching_fixture.dart';
 import 'helpers/reconcile_case.dart';
 import 'helpers/review_harness.dart';
@@ -478,7 +479,7 @@ void main() {
   testWidgets('with nothing stored, the page says so and offers to ask', (tester) async {
     MatchingFixture f = await seeded(tester);
     await pumpAndPush(tester, AiSuggestionsPage(externalAccountPk: f.accountPk));
-    expect(find.textContaining("AI hasn't been asked about"), findsOneWidget);
+    expect(findAccountText("AI hasn't been asked about ● Card yet."), findsOneWidget);
     expect(find.text("Ask AI"), findsOneWidget);
     expect(find.byKey(const ValueKey("ai-suggestions-clear")), findsNothing);
     expect(sent, isEmpty);
@@ -503,7 +504,7 @@ void main() {
     await tester.tap(find.text("Clear"));
     await settleLong(tester);
     expect(find.byType(SuggestionCard), findsNothing);
-    expect(find.textContaining("AI hasn't been asked about"), findsOneWidget);
+    expect(findAccountText("AI hasn't been asked about ● Card yet."), findsOneWidget);
     expect(await store.runOf(f.accountPk), isNull);
     expect(await store.rejected(), {stored.first.fingerprint});
     expect(await decisions(tester, f), isEmpty);
@@ -570,7 +571,7 @@ void main() {
       await pumpAndPush(tester, ReviewQueuePage(externalAccountPk: f.accountPk),
           textScale: scale, size: const Size(360, 2400));
       await tapKey(tester, "review-ask-ai");
-      expect(find.text("Northbank card · 6 to review"), findsOneWidget);
+      expect(findAccountText("● Card · 6 to review"), findsOneWidget);
       expect(find.text("2 accounts · 8 to review"), findsOneWidget);
       expect(find.byKey(const ValueKey("gemini-open-saved")), findsNothing);
       for (String key in ["gemini-ask-account", "gemini-ask-every-account"]) {
@@ -606,14 +607,14 @@ void main() {
     await settleLong(tester, rounds: 30);
     expect(sent.map((request) => request.body).join(), isNot(contains("-61.00")));
     expect(await store.runOf(other.externalAccountPk), isNull);
-    expect(find.text("Northbank savings"), findsNothing);
+    expect(find.text("Savings"), findsNothing);
 
     await tapKey(tester, "gemini-ask-again");
     await tapKey(tester, "gemini-ask-every-account");
     await tester.tap(find.text("Send"));
     await settleLong(tester, rounds: 30);
     expect(await store.runOf(other.externalAccountPk), isNotNull);
-    expect(find.text("Northbank savings"), findsOneWidget);
+    expect(find.text("Savings"), findsOneWidget);
     expect(find.byType(AiSuggestionsPage), findsOneWidget);
     expect(tester.takeException(), isNull);
     await dismissSnackbars(tester);

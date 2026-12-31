@@ -58,6 +58,7 @@ class RenameRuleScreenData {
     required this.rows,
     required this.data,
     required this.accountList,
+    required this.accountNames,
     required this.categories,
     this.associatedTitles = const [],
     this.associatedCategories = const {},
@@ -76,9 +77,7 @@ class RenameRuleScreenData {
   final Map<String, TitleCategory> associatedCategories;
 
   // The names of the external accounts by primary key.
-  late final Map<String, String> accountNames = {
-    for (ExternalAccount a in accountList) a.externalAccountPk: a.name,
-  };
+  final Map<String, String> accountNames;
 
   // Every conflict among the stored rules, computed on the first read.
   late final List<RenameRuleConflict> conflicts = data.allConflicts();
@@ -125,6 +124,7 @@ Future<RenameRuleScreenData> _renameRuleScreenData(ReadSession session) async {
     },
     data: data,
     accountList: await db.externalAccountsDao.getAccounts(),
+    accountNames: await db.externalAccountsDao.accountNames(),
     categories: {
       for (TransactionCategory c in await db.select(db.categories).get())
         c.categoryPk: c,

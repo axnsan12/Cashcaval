@@ -24,6 +24,7 @@ import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/struct/external/slateStretch.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/textSearch.dart';
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/dateDivider.dart';
 import 'package:budget/widgets/fab.dart';
 import 'package:budget/widgets/fadeIn.dart';
@@ -251,7 +252,7 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
         if (!popped) setState(() => selected = {});
       },
       child: PageFramework(
-        title: stretch == null ? account.name : stretchTitle(stretch!),
+        title: stretch == null ? shadowAccountName(context, account) : stretchTitle(stretch!),
         capitalizeTitle: false,
         scrollController: scroll,
         dragDownToDismiss: true,

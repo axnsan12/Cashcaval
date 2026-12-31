@@ -13,6 +13,7 @@ import 'package:budget/struct/external/scan/scanRows.dart';
 import 'package:budget/struct/external/scan/scanSource.dart';
 import 'package:budget/struct/external/scan/scanTemplateSession.dart' show scanTemplateAttempts, scanTemplateOfAttempt;
 import 'package:budget/struct/external/scan/templateInterpreter.dart';
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/aiFeatureGate.dart';
 import 'package:budget/widgets/diagnosticsSheet.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
@@ -268,7 +269,7 @@ class _ScanSessionPageState extends State<ScanSessionPage> {
                 : SettingsContainer(
                     key: const ValueKey("scan-session-ask-ai"),
                     title: "scan-template-ask".tr(),
-                    description: account.name,
+                    description: shadowAccountName(context, account),
                     icon: externalIcon(Icons.auto_awesome_outlined, Icons.auto_awesome_rounded),
                     onTap: asking ? null : () => askAi(source, account),
                   ),
@@ -276,7 +277,7 @@ class _ScanSessionPageState extends State<ScanSessionPage> {
           SettingsContainer(
             key: const ValueKey("scan-session-template"),
             title: "scan-diagnostics-template".tr(),
-            description: account.name,
+            description: shadowAccountName(context, account),
             icon: externalIcon(Icons.rule_outlined, Icons.rule_rounded),
             onTap: () => editTemplate(source, account),
           ),

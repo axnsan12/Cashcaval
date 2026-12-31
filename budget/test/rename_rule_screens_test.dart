@@ -385,7 +385,7 @@ void main() {
         "All accounts · Learned",
       ]);
       Finder loser = find.byKey(const ValueKey("rename-conflict-loser"));
-      expect(textsUnder(tester, loser), ["*EXPRESS* → Express Fuel", "Northbank card · Manual"]);
+      expect(textsUnder(tester, loser), ["*EXPRESS* → Express Fuel", "Card · Manual"]);
       expect(
         find.text(
           "FreshMart wins because its pattern is longer. "

@@ -266,7 +266,7 @@ Future<List<ExternalSource>> linkBankAccounts(
       account = await db.externalAccountsDao.createAccount(
         walletPk: wallet.walletPk,
         currency: a.currency ?? wallet.currency ?? "eur",
-        name: a.displayName ?? session.aspspName,
+        name: wallet.name,
         kind: (a.cashAccountType ?? "").toUpperCase() == "CARD"
             ? ExternalAccountKind.card
             : ExternalAccountKind.bankAccount,

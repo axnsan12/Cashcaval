@@ -634,7 +634,7 @@ Future<ReconcileCase> loadReconcileCase(
       null => null,
     };
     accounts.add(ReconcileAccount(
-      name: wallets[account.walletFk] ?? account.name,
+      name: wallets[account.walletFk] ?? account.storedName,
       input: input,
       since: slateDay != null && (input.bankFrom?.isAfter(slateDay) ?? false) ? input.bankFrom : slateDay,
       agreedOn: check.anchor,

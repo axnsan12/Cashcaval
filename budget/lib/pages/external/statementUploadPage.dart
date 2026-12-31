@@ -22,6 +22,7 @@ import 'package:budget/struct/dateFormats.dart';
 import 'package:budget/struct/dateWords.dart';
 import 'package:budget/struct/recognizedLanguages.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:file_picker/file_picker.dart';
@@ -205,7 +206,7 @@ Future<UnlockedStatementPdf?> _unlockPdf(
         if (!context.mounted) return null;
         return openStatementPasswordSheet(
           context,
-          accountName: account.name,
+          accountName: shadowAccountName(context, account, listen: false),
           fileName: file.name,
           prompt: prompt,
           askKeep: askKeep,

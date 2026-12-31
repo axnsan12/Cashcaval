@@ -93,7 +93,7 @@ class _HomePageExternalAccountsState extends State<HomePageExternalAccounts>
 /// The card of one external account: its name, the bank's balance as the
 /// balance check has it, and one line of status. External accounts have no
 /// color of their own. A bank icon stands in the place of the dot, which tells the
-/// card from that of a Cashcaval account with the same name. A tap opens the
+/// card from that of its Cashcaval account, which has the same name. A tap opens the
 /// account's page.
 class HomeExternalAccountCard extends StatelessWidget {
   const HomeExternalAccountCard({
@@ -165,7 +165,7 @@ class HomeExternalAccountCard extends StatelessWidget {
             ],
           );
     return AccountCard(
-      name: account.name,
+      name: wallet?.name ?? account.storedName,
       topIcon: externalSourceKindIcon(ExternalSourceKind.psd2),
       maxLineWidth: MediaQuery.sizeOf(context).width -
           _nextCardWidth -
@@ -213,7 +213,7 @@ class HomeExternalAccountCard extends StatelessWidget {
   // currency.
   TransactionWallet get _amountWallet => TransactionWallet(
         walletPk: account.walletFk,
-        name: account.name,
+        name: wallet?.name ?? account.storedName,
         dateCreated: account.dateCreated,
         order: account.order,
         currency: account.currency,

@@ -14,6 +14,7 @@ import 'package:budget/struct/files/fileUploads.dart';
 import 'package:budget/struct/files/knownFiles.dart';
 import 'package:budget/struct/files/namedFile.dart';
 import 'package:budget/struct/storage/storageConnection.dart';
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
@@ -121,9 +122,9 @@ class StatementSourceDetails extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
-          child: TextFont(
+          child: AccountText(
             key: const ValueKey("statement-source-account"),
-            text: account.name,
+            text: shadowAccountText(context, account),
             fontSize: 14,
             maxLines: 3,
             textColor: externalSecondaryText(context),
@@ -435,7 +436,7 @@ class _StatementPasswordSettingState extends State<StatementPasswordSetting> {
       context,
       title: "statement-password-remove-question".tr(),
       description: "statement-password-remove-description".tr(
-        args: [widget.account.name.trim()],
+        args: [shadowAccountName(context, widget.account, listen: false).trim()],
       ),
       icon: externalIcon(Icons.key_off_outlined, Icons.key_off_rounded),
       onCancel: () => popRoute(context, false),
@@ -472,7 +473,7 @@ class _StatementPasswordSettingState extends State<StatementPasswordSetting> {
 
   @override
   Widget build(BuildContext context) {
-    String name = widget.account.name.trim();
+    String name = shadowAccountName(context, widget.account).trim();
     if (!statementPasswords.canSave) {
       return Padding(
         padding: const EdgeInsetsDirectional.symmetric(
@@ -584,7 +585,7 @@ class KeepStatementFilesSetting extends StatelessWidget {
             child: TextFont(
               key: const ValueKey("statement-source-keep-folder"),
               text: "statement-files-go-to".tr(args: [
-                storageFolderPlace([statementsFolderName, account.name.trim()]),
+                storageFolderPlace([statementsFolderName, shadowAccountName(context, account).trim()]),
               ]),
               fontSize: 13,
               maxLines: 4,

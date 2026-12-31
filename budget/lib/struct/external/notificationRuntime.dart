@@ -213,14 +213,15 @@ class LocalNewRowNotifier implements NewRowNotifier {
     ExternalDraft? draft = await draftFromExternal(database, row.externalTransactionPk);
     String? category = await _categoryName(database, draft?.categoryPk);
     List<TransactionWallet> wallets = await database.getAllWallets();
+    Map<String, TransactionWallet> walletsByPk = {for (TransactionWallet w in wallets) w.walletPk: w};
     String amount = bankRowAmountText(
-      AllWallets(list: wallets, indexedByPk: {for (TransactionWallet w in wallets) w.walletPk: w}).unhidden,
+      AllWallets(list: wallets, indexedByPk: walletsByPk).unhidden,
       row,
       account,
     );
     await flutterLocalNotificationsPlugin.show(
       id: _notificationId(row.externalTransactionPk),
-      title: "${account.name} · $amount ${_rowName(row)}",
+      title: "${account.nameIn(walletsByPk)} · $amount ${_rowName(row)}",
       body: newRowNotificationText(category, candidate: candidate),
       notificationDetails: _details([
         AndroidNotificationAction("add", "add".tr(), showsUserInterface: true),

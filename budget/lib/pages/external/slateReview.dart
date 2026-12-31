@@ -20,6 +20,7 @@ import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/struct/external/slateHints.dart';
 import 'package:budget/struct/external/slateStretch.dart';
 import 'package:budget/struct/external/typedRows.dart' show TypedTransaction, insertedInto, missingFrom;
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/balanceCheckCard.dart';
 import 'package:budget/widgets/balanceNumbersCard.dart';
 import 'package:budget/widgets/button.dart';
@@ -477,9 +478,9 @@ class _SlateHintCardState extends State<SlateHintCard> {
                 ),
                 SizedBox(width: 10),
                 Expanded(
-                  child: TextFont(
+                  child: AccountText(
                     text: [
-                      if (widget.named) account.name,
+                      if (widget.named) shadowAccountText(context, account),
                       externalCount("review-count", longest.$1.queue.badgeCount),
                       "balance-line-since".tr(args: [balanceDayText(longest.$2)]),
                     ].join(" • "),

@@ -62,11 +62,11 @@ void main() {
     return {
       "Fresh": await account(f, "savings", "Fresh", days: 1),
       "Old": await account(f, "cash", "Old", days: 20),
-      "Empty": await account(f, "pending", "Empty"),
+      "Empty": await account(f, "euro", "Empty"),
     };
   }
 
-  Future<ExternalAccount> addOff(MatchingFixture f) => account(f, "euro", "Off", days: 20, off: 3);
+  Future<ExternalAccount> addOff(MatchingFixture f) => account(f, "pending", "Off", days: 20, off: 3);
 
   Future<int?> daysOf(WidgetTester tester, MatchingFixture f, ExternalAccount a) async =>
       (await dbWorkBehind(tester, () => f.db.externalAccountsDao.getAccount(a.externalAccountPk)))!.checkEveryDays;
@@ -170,7 +170,7 @@ void main() {
       expect(await daysOf(tester, f, old), 7);
 
       // A tap beside the switch asks how often.
-      await tester.tap(inKey(row(old), "Old"));
+      await tester.tap(inKey(row(old), "Cash"));
       await settleLong(tester);
       expect(find.byType(CheckReminderSheet), findsOneWidget);
     });
@@ -210,10 +210,10 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(find.text("3 balances to check"), findsOneWidget);
         // The difference takes the place of the clock.
-        expect(byKey("balance-mismatch-mark-euro"), findsOneWidget);
-        expect(byKey("balance-due-mark-euro"), findsNothing);
+        expect(byKey("balance-mismatch-mark-pending"), findsOneWidget);
+        expect(byKey("balance-due-mark-pending"), findsNothing);
         expect(find.descendant(of: byKey("mark-savings"), matching: find.byType(Icon)), findsNothing);
-        expect(byKey("balance-due-mark-pending"), findsOneWidget);
+        expect(byKey("balance-due-mark-euro"), findsOneWidget);
 
         String card(ExternalAccount a) => "home-external-account-" + a.externalAccountPk;
         expect(inKey(card(accounts["Old"]!), "Check due"), findsOneWidget);
@@ -249,7 +249,7 @@ void main() {
       await settleIo(tester, until: appears(find.text("2 balances to check")));
       await dbWorkBehind(
           tester,
-          () => (f.db.update(f.db.wallets)..where((w) => w.walletPk.equals("pending")))
+          () => (f.db.update(f.db.wallets)..where((w) => w.walletPk.equals("euro")))
               .write(const WalletsCompanion(archived: Value(true))));
       await settleIo(tester, until: appears(find.text("1 balance to check")));
       await dbWorkBehind(

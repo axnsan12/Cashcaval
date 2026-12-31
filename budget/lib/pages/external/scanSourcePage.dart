@@ -22,6 +22,7 @@ import 'package:budget/struct/external/scan/scanSource.dart';
 import 'package:budget/struct/external/scannedDays.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/textSearch.dart';
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
@@ -550,8 +551,8 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
       listWidgets: [
         Padding(
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
-          child: TextFont(
-            text: widget.account.name,
+          child: AccountText(
+            text: shadowAccountText(context, widget.account),
             fontSize: 14,
             maxLines: 3,
             textColor: externalSecondaryText(context),

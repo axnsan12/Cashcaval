@@ -3,9 +3,10 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/widgets/balanceNumbersCard.dart' show AccountColorDot;
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
-// Texts about shadow accounts that name a Cashcaval account. The two often have the same name, so the circle in the
-// color of the Cashcaval account stands before its name.
+// Texts about shadow accounts that name an account. A shadow account has the name of its Cashcaval account, and the circle
+// in the color of that account stands before it.
 
 // Characters of a private use area, which no name has. They enclose the color.
 const String _open = "\uE000";
@@ -18,6 +19,17 @@ final RegExp _word = RegExp(r"^\S+");
 // "review-transfer-into".tr(args: [accountName(wallet)]). Any other widget would show the color as text.
 String accountName(TransactionWallet? wallet) =>
     wallet == null ? "" : _open + (wallet.colour ?? "") + _close + wallet.name;
+
+// Returns the name of a shadow account, for a text without circles: a title, a button, a snackbar, or a row that has the
+// bank icon. Pass `listen: false` outside a build method.
+String shadowAccountName(BuildContext context, ExternalAccount account, {bool listen = true}) =>
+    account.nameIn(Provider.of<AllWallets>(context, listen: listen).indexedByPk);
+
+// Returns the name of a shadow account with the color of its Cashcaval account, for a text that an `AccountText` draws.
+String shadowAccountText(BuildContext context, ExternalAccount account, {bool listen = true}) {
+  TransactionWallet? wallet = Provider.of<AllWallets>(context, listen: listen).indexedByPk[account.walletFk];
+  return wallet == null ? account.storedName : accountName(wallet);
+}
 
 // Draws a text with a circle before each `accountName` in it.
 class AccountText extends StatelessWidget {

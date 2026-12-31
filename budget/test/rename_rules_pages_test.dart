@@ -607,7 +607,7 @@ void main() {
         expect(chipsOf("fresh", chip), findsOneWidget, reason: chip);
       }
       for (String chip in [
-        "Meridian Card",
+        "Card",
         "Manual",
         "Matches 1",
         "Conflict",
@@ -824,7 +824,7 @@ void main() {
     await tester.tap(row);
     await settle(tester);
     expect(
-      find.text("Rules for Meridian Card and for all accounts"),
+      find.text("Rules for Card and for all accounts"),
       findsOneWidget,
     );
     expect(find.text("*EXPRESS* → Express Fuel"), findsOneWidget);

@@ -267,8 +267,8 @@ void main() {
     expect(reader.tried.last, "nov-2026");
     expect((await db.select(db.externalImports).get()).single.keptCopy, ExternalKeptCopy.decrypted);
     expect([for (NamedFile f in await db.select(db.namedFiles).get()) f.path], [
-      "Statements/Meridian Card/2026-11-05 Meridian Card statement.pdf",
-      "Statements/Meridian Card/2026-11-05 Meridian Card statement (2).pdf",
+      "Statements/Card/2026-11-05 Card statement.pdf",
+      "Statements/Card/2026-11-05 Card statement (2).pdf",
     ]);
 
     // A PDF without a password has nothing to remove: the original is kept as the decrypted copy.

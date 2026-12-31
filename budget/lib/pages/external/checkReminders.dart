@@ -173,7 +173,7 @@ class _BalanceChecksNotificationsSettingsState extends State<BalanceChecksNotifi
     int days = checkDaysOf(due.account);
     return SettingsContainerSwitch(
       key: ValueKey("check-reminder-" + due.accountPk),
-      title: due.account.name,
+      title: due.name,
       description: checkReminderText(due),
       icon: externalIcon(Icons.account_balance_outlined, Icons.account_balance_rounded),
       initialValue: days > 0,

@@ -14,7 +14,7 @@ import 'helpers/matching_fixture.dart';
 import 'helpers/review_harness.dart';
 import 'helpers/statement_harness.dart' show setUpStatementTests;
 
-// The chip of a linked Cashcaval entry (EA-30): "Linked to Northbank card" with the badges of the sources,
+// The chip of a linked Cashcaval entry (EA-30): "Linked to Bank" with the badges of the sources,
 // "2 bank transactions" when two rows map to one entry, on the edit page of a transaction and in a
 // composite's editor but not on its items. Data is invented.
 void main() {
@@ -39,7 +39,7 @@ void main() {
     });
     await pumpAndPush(tester, chipPage(const CashcavalEntryRef(transactionPk: "zip")));
     expect(chip(), findsOneWidget);
-    expect(find.descendant(of: chip(), matching: find.text("Linked to Northbank card")),
+    expect(find.descendant(of: chip(), matching: find.text("Linked to Bank")),
         findsOneWidget);
     expect(find.descendant(of: chip(), matching: find.text("Notif")), findsOneWidget);
     await tester.tap(chip());
@@ -156,7 +156,7 @@ void main() {
     CompositeDraft loaded = (await dbWork(tester, () => loadCompositeDraft(f.db, compositePk)))!;
     await pumpAndRun(tester, (context) => openDraft(context, loaded), size: const Size(400, 2400));
     expect(chip(), findsOneWidget);
-    expect(find.descendant(of: chip(), matching: find.text("Linked to Northbank card")),
+    expect(find.descendant(of: chip(), matching: find.text("Linked to Bank")),
         findsOneWidget);
     expect(tester.takeException(), isNull);
   });

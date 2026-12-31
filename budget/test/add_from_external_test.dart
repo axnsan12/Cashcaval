@@ -61,7 +61,7 @@ void main() {
       (context) => openAddFromExternal(context, fee.externalTransactionPk),
     );
     expect(find.byType(AddTransactionPage), findsOneWidget);
-    expect(bannerText("From Northbank card"), findsWidgets);
+    expect(bannerText("From Shadow Account"), findsWidgets);
     expect(bannerText("12.50"), findsWidgets);
     expect(
       find.descendant(

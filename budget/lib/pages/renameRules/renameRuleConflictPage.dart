@@ -27,7 +27,7 @@ Future<RenameConflictChoice?> openRenameRuleConflict(
   required RenameRuleData data,
   bool beforeSave = false,
 }) async {
-  Map<String, String> accountNames = await loadExternalAccountNames(database);
+  Map<String, String> accountNames = await database.externalAccountsDao.accountNames();
   if (!context.mounted) return null;
   dynamic choice = await pushRoute(
     context,

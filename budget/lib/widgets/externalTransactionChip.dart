@@ -16,13 +16,14 @@ import 'package:budget/struct/external/duePayments.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/statementFiles.dart' show lastStatementExtension;
 import 'package:budget/struct/transactionLinks.dart' show storedTransaction, wholeCompositeKey;
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/bankRowPicker.dart';
 import 'package:budget/widgets/linkChip.dart';
 import 'package:drift/drift.dart' show TableUpdateQuery;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
-// The bank box of a transaction (EA-30): "Linked to Northbank card" with the badges of the sources that saw it, or
+// The bank box of a transaction (EA-30): "Linked to Bank" with the badges of the sources that saw it, or
 // "2 bank transactions" when several belong to it. A tap opens "Link Bank Transactions" (bankRowPicker.dart), where the
 // linked ones are checked, and a long press opens the bank transaction. A composite has the box on its page, never on its
 // items. Without a bank transaction the box is an outline, in an account with an external account. Linking a pending
@@ -307,12 +308,17 @@ class LinkedBankBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Set<String> accountNames = {for (ExternalRowOfEntry row in rows) row.account.name};
+    // Rows of several accounts name them. The page shows the only one already.
+    Set<String> accountNames = {for (ExternalRowOfEntry row in rows) shadowAccountName(context, row.account)};
     return LinkChip(
       key: const ValueKey("external-transaction-chip"),
       icon: externalLinkIcon(),
-      title: "external-chip-linked-to".tr(args: [accountNames.join(", ")]),
-      description: description ?? "external-chip-bank-rows".tr(args: [rows.length.toString()]),
+      title: "external-chip-linked".tr(),
+      description: description ??
+          [
+            "external-chip-bank-rows".tr(args: [rows.length.toString()]),
+            if (accountNames.length > 1) accountNames.join(", "),
+          ].join(" · "),
       badges: description != null || rows.length > 1
           ? null
           : ExternalSourceBadges(

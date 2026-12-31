@@ -98,7 +98,7 @@ void main() {
     await waitFor(tester, until);
   }
 
-  // Links "Meridian Gold" to an account of its own.
+  // Adds the account "Gold" with a shadow account.
   Future<ExternalAccount> linkGold(WidgetTester tester) => run(tester, () async {
     await db.into(db.wallets).insert(
       WalletsCompanion.insert(
@@ -111,7 +111,7 @@ void main() {
     return db.externalAccountsDao.createAccount(
       walletPk: "gold",
       currency: "ron",
-      name: "Meridian Gold",
+      name: "Gold",
       kind: ExternalAccountKind.card,
       matchFrom: DateTime(2026, 10),
     );
@@ -131,7 +131,7 @@ void main() {
     );
     await db.externalAccountsDao.saveTableTemplate(
       source.externalSourcePk,
-      name: account.name,
+      name: account.storedName,
       definition: setup.template.toJson(),
     );
   });
@@ -296,10 +296,10 @@ void main() {
     expect(tester.takeException(), isNull);
 
     await tester.tap(key("shared-import-statement"));
-    await waitFor(tester, find.text("Meridian Card"));
+    await waitFor(tester, find.text("Card"));
     // Nothing names an account, so the sheet lists them (SH-03).
     expect(find.text("Import Statement"), findsOneWidget);
-    expect(find.text("Meridian Card"), findsOneWidget);
+    expect(find.text("Card"), findsOneWidget);
     expect(find.text("No statements yet"), findsOneWidget);
     expect(find.text("Add Shadow Account"), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -321,7 +321,7 @@ void main() {
     expect(find.text("Same format · No statements yet"), findsOneWidget);
     await tester.tapAt(const Offset(200, 5));
     await settle(tester);
-    expect(previewAccount("Meridian Card"), findsOneWidget);
+    expect(previewAccount("Card"), findsOneWidget);
     expect(await imports(tester), isEmpty);
 
     await tester.tap(find.text("Import 3 Rows"));
@@ -340,8 +340,8 @@ void main() {
     await saveFormat(tester, gold);
     // A PDF in a known format whose account nothing names.
     statementPdfReader = FakePdfReader(fragmentsOf(uniNovember()));
-    await share(tester, [document("nov.pdf")], until: find.text("Meridian Card"));
-    await tester.tap(find.text("Meridian Card"));
+    await share(tester, [document("nov.pdf")], until: find.text("Card"));
+    await tester.tap(find.text("Card"));
     await waitForPreview(tester);
     expect(find.text("Statement Preview"), findsOneWidget);
     expect((await sources(tester)).map((s) => s.externalAccountFk), contains(card.externalAccountPk));
@@ -356,10 +356,10 @@ void main() {
     await tester.tap(key("statement-preview-account"));
     await settle(tester);
     await tester.tap(key("shared-account-" + gold.externalAccountPk));
-    await waitFor(tester, previewAccount("Meridian Gold"));
+    await waitFor(tester, previewAccount("Gold"));
     await waitForPreview(tester);
     expect(find.text("Statement Preview"), findsOneWidget);
-    expect(previewAccount("Meridian Gold"), findsOneWidget);
+    expect(previewAccount("Gold"), findsOneWidget);
     expect((await sources(tester)).map((s) => s.externalAccountFk), [gold.externalAccountPk]);
   });
 
@@ -370,9 +370,9 @@ void main() {
     (db, card) = await openStatementDatabase(tester);
     ExternalAccount gold = await linkGold(tester);
     statementPdfReader = FakePdfReader(fragmentsOf(uniNovember()), password: "4821");
-    await share(tester, [document("nov.pdf")], until: find.text("Meridian Card"));
+    await share(tester, [document("nov.pdf")], until: find.text("Card"));
     // A PDF with a password is a statement, so the first question is the account.
-    await tester.tap(find.text("Meridian Card"));
+    await tester.tap(find.text("Card"));
     await waitFor(tester, find.byType(EditableText));
     expect(find.text("Statement Preview"), findsNothing);
     await tester.enterText(find.byType(EditableText).first, "4821");
@@ -384,7 +384,7 @@ void main() {
     await tester.tap(key("statement-preview-account"));
     await settle(tester);
     await tester.tap(key("shared-account-" + gold.externalAccountPk));
-    await waitFor(tester, previewAccount("Meridian Gold"));
+    await waitFor(tester, previewAccount("Gold"));
     expect(find.text("Statement Preview"), findsOneWidget);
   });
 
@@ -431,7 +431,7 @@ void main() {
     (db, card) = await openStatementDatabase(tester);
     await run(tester, () => db.externalAccountsDao.unlinkAccount(card.externalAccountPk));
     await share(tester, [shared(novemberStatement())], until: key("shared-account-link"));
-    expect(find.text("Meridian Card"), findsNothing);
+    expect(find.text("Card"), findsNothing);
     await tester.tap(key("shared-account-link"));
     await settle(tester);
     await tester.tap(find.text("Card").last);
@@ -443,7 +443,7 @@ void main() {
     await tester.tap(key("external-link-for-statement"));
     await waitFor(tester, find.text("Statement Columns"));
     expect(find.text("Statement Columns"), findsOneWidget);
-    expect((await run(tester, () => db.externalAccountsDao.getAccounts())).single.name, "Card");
+    expect((await run(tester, () => db.externalAccountsDao.getAccounts())).single.storedName, "Card");
   });
 
   testWidgets('files that cannot be used say why', (tester) async {

@@ -1,6 +1,7 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/pages/external/balanceForm.dart';
 import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/notificationLinkWidgets.dart';
@@ -10,6 +11,7 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/notificationLinks.dart';
 import 'package:budget/struct/external/notificationSource.dart';
 import 'package:budget/struct/external/notificationTemplate.dart';
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/androidAppOnly.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
@@ -45,12 +47,12 @@ String notificationTemplateShortName(LinkedTemplate t) {
 }
 
 // The accounts of a template with the cards that they take: "Current ••4821, Savings".
-String notificationTemplateAccounts(LinkedTemplate t, List<ExternalAccount> accounts) {
+String notificationTemplateAccounts(BuildContext context, LinkedTemplate t, List<ExternalAccount> accounts) {
   List<String> names = [
     for (NotificationLink link in t.links)
       for (ExternalAccount a in accounts)
         if (a.externalAccountPk == link.accountPk)
-          [a.name, if (link.card != null) notificationCardText(link.card!)].join(" "),
+          [shadowAccountName(context, a), if (link.card != null) notificationCardText(link.card!)].join(" "),
   ];
   return names.isEmpty ? "notification-templates-no-accounts".tr() : names.join(", ");
 }
@@ -120,7 +122,7 @@ class _NotificationTemplatesPageState extends State<NotificationTemplatesPage> {
                   rowBuilder: (i, handle) => NotificationLinkRow(
                     key: ValueKey("notification-templates-${group[i].pk}"),
                     title: notificationTemplateShortName(group[i]),
-                    detail: notificationTemplateAccounts(group[i], accounts),
+                    detail: notificationTemplateAccounts(context, group[i], accounts),
                     icon: Icons.notifications_outlined,
                     handle: package == null ? null : handle,
                     onTap: () => openNotificationTemplatePage(context, template: group[i]),
@@ -184,7 +186,7 @@ Future<TemplateChoice?> pickNotificationTemplate(
     context,
     PopupFramework(
       title: "notification-template-add".tr(),
-      subtitle: account.name,
+      customSubtitleWidget: BalanceFormAccount(account: account),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -192,7 +194,7 @@ Future<TemplateChoice?> pickNotificationTemplate(
             SettingsContainer(
               key: ValueKey("notification-template-pick-${t.pk}"),
               title: t.name,
-              description: notificationTemplateAccounts(t, accounts),
+              description: notificationTemplateAccounts(context, t, accounts),
               icon: Icons.notifications_outlined,
               horizontalPadding: 0,
               onTap: () => popRoute(context, TemplateChoice(t)),

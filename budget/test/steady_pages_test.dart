@@ -98,7 +98,7 @@ void main() {
         "review": key("external-account-review"),
         "transactions": key("external-account-transactions"),
         "sources": key("external-account-add-source"),
-        "settings": key("external-account-name"),
+        "settings": key("external-account-institution"),
       },
       header: key("external-account-header"),
     );

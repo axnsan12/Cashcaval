@@ -68,11 +68,8 @@ class LinkedExternalAccount {
   final ExternalSourceKind firstSource;
 }
 
-String _clampName(String text) =>
-    text.substring(0, min(text.length, NAME_LIMIT));
-
-// The link sheet (EA-03): name, kind, institution, the currency of the Cashcaval account and
-// the ways to fill the new account. Picking one creates the account and pops a LinkedExternalAccount.
+// The link sheet (EA-03): the Cashcaval account that gives the new one its name and currency, the kind, the institution and
+// the ways to fill it. Picking one creates the account and pops a LinkedExternalAccount.
 // Statement upload also creates the statement source. The setup of the other sources adds theirs.
 class LinkExternalAccountSheet extends StatefulWidget {
   const LinkExternalAccountSheet({
@@ -91,16 +88,12 @@ class LinkExternalAccountSheet extends StatefulWidget {
 }
 
 class _LinkExternalAccountSheetState extends State<LinkExternalAccountSheet> {
-  late final TextEditingController name = TextEditingController(
-    text: widget.wallet.name,
-  );
   final TextEditingController institution = TextEditingController();
   ExternalAccountKind kind = ExternalAccountKind.bankAccount;
   bool saving = false;
 
   @override
   void dispose() {
-    name.dispose();
     institution.dispose();
     super.dispose();
   }
@@ -108,15 +101,16 @@ class _LinkExternalAccountSheetState extends State<LinkExternalAccountSheet> {
   Future<void> link(ExternalSourceKind firstSource) async {
     if (saving) return;
     setState(() => saving = true);
-    String typedName = name.text.trim();
     String typedInstitution = institution.text.trim();
     ExternalAccountsDao dao = database.externalAccountsDao;
     ExternalAccount account = await dao.createAccount(
       walletPk: widget.wallet.walletPk,
       currency: widget.wallet.currency ?? "",
-      name: _clampName(typedName == "" ? widget.wallet.name : typedName),
+      name: widget.wallet.name,
       kind: kind,
-      institution: typedInstitution == "" ? null : _clampName(typedInstitution),
+      institution: typedInstitution == ""
+          ? null
+          : typedInstitution.substring(0, min(typedInstitution.length, NAME_LIMIT)),
     );
     if (firstSource == ExternalSourceKind.statement) {
       await dao.sourceOfKind(
@@ -136,14 +130,14 @@ class _LinkExternalAccountSheetState extends State<LinkExternalAccountSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _FieldLabel(text: "name-placeholder".tr()),
-          TextInput(
-            key: const ValueKey("external-link-name"),
-            labelText: "name-placeholder".tr(),
-            controller: name,
-            padding: EdgeInsetsDirectional.zero,
+          _SheetField(
+            title: "account".tr(),
+            value: [
+              accountName(widget.wallet),
+              (widget.wallet.currency ?? "").toUpperCase(),
+            ].join(" · "),
           ),
-          SizedBox(height: 12),
+          SizedBox(height: 7),
           _KindChips(
             selected: kind,
             onSelected: (k) => setState(() => kind = k),
@@ -156,16 +150,6 @@ class _LinkExternalAccountSheetState extends State<LinkExternalAccountSheet> {
             labelText: "external-link-institution".tr(),
             controller: institution,
             padding: EdgeInsetsDirectional.zero,
-          ),
-          SizedBox(height: 8),
-          _SheetField(
-            title: "currency".tr(),
-            value: "external-link-currency".tr(
-              args: [
-                (widget.wallet.currency ?? "").toUpperCase(),
-                accountName(widget.wallet),
-              ],
-            ),
           ),
           SizedBox(height: 14),
           if (widget.forStatement)

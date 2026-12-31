@@ -352,7 +352,7 @@ class LargeData {
         for (int i = 0; i < 5; i++)
           ExternalAccountsCompanion.insert(
             externalAccountPk: Value("x$i"),
-            name: "Bank ${nameOf(i * 9)}",
+            storedName: "Bank ${nameOf(i * 9)}",
             kind: ExternalAccountKind.card,
             currency: currencyOf(i),
             walletFk: i.toString(),

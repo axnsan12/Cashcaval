@@ -1196,7 +1196,7 @@ void main() {
     await dbRun(tester, () => db.externalAccountsDao.setSourceConfig(source.externalSourcePk, "package", "ro.example.meridian"));
     await openRecording(tester, "s1");
     await settleIo(tester, until: appears(template));
-    expect(find.descendant(of: template, matching: find.text("Meridian Card")), findsOneWidget);
+    expect(find.descendant(of: template, matching: find.text("Card")), findsOneWidget);
     await tester.ensureVisible(template);
     await tester.tap(template);
     await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-editor-save"))));

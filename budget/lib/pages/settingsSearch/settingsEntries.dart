@@ -16,6 +16,7 @@ import 'package:budget/pages/editPeoplePage.dart';
 import 'package:budget/pages/editTagsPage.dart';
 import 'package:budget/pages/editWalletsPage.dart';
 import 'package:budget/pages/external/balanceChecksPage.dart';
+import 'package:budget/pages/external/externalAccountCards.dart' show institutionOf;
 import 'package:budget/pages/external/externalAccountPage.dart';
 import 'package:budget/pages/external/externalAccountsPage.dart';
 import 'package:budget/pages/external/notificationTemplatesPage.dart';
@@ -65,6 +66,7 @@ class SettingsEntry {
   const SettingsEntry(
     this.titleKey, {
     this.name,
+    this.otherName,
     this.titleArgs,
     this.description,
     this.words,
@@ -85,6 +87,9 @@ class SettingsEntry {
 
   /// The user's own name of the entry, which has no translation key.
   final String? name;
+
+  /// Another name that the search finds it by, such as the bank of an account.
+  final String? otherName;
   final Map<String, String>? titleArgs;
 
   /// The translation key of the description.
@@ -135,6 +140,7 @@ class SettingsPageEntry extends SettingsEntry {
     required this.page,
     this.icon,
     super.name,
+    super.otherName,
     super.titleArgs,
     super.description,
     super.words,
@@ -269,10 +275,12 @@ List<SettingsPageEntry> settingsSections() => [
 /// page has the settings of each of [externalAccounts], and the buttons that add a
 /// source to one of them or another account. With several accounts, Add Source
 /// asks for the account. [withSource] has the keys of the accounts that have a
-/// source. The page of any other one leaves some settings out.
+/// source. The page of any other one leaves some settings out. The accounts have the
+/// names of [wallets].
 List<SettingsPageEntry> settingsTools({
   List<ExternalAccount> externalAccounts = const [],
   Set<String> withSource = const {},
+  Map<String, TransactionWallet> wallets = const {},
 }) =>
     [
       SettingsPageEntry(
@@ -300,7 +308,8 @@ List<SettingsPageEntry> settingsTools({
           for (ExternalAccount account in externalAccounts)
             SettingsPageEntry(
               "external-account",
-              name: account.name,
+              name: account.nameIn(wallets),
+              otherName: institutionOf(account),
               isOneAccount: true,
               page: () => ExternalAccountPage(
                 externalAccountPk: account.externalAccountPk,
@@ -1120,7 +1129,6 @@ List<SettingsEntry> _about() => [
     ];
 
 List<SettingsEntry> _externalAccount({required bool hasSource}) => [
-      const SettingsEntry("name-placeholder"),
       const SettingsEntry("external-account-institution"),
       const SettingsEntry("clean-slate"),
       const SettingsEntry("check-reminder", words: "search-words-check-reminder"),

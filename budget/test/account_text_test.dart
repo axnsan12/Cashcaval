@@ -173,7 +173,8 @@ void main() {
         ),
         textScale: scale,
       );
-      expect(dots, findsNWidgets(2));
+      // In the subtitle, and before the name of each.
+      expect(dots, findsNWidgets(3));
       expectCircles(find.byType(AccountText));
       expect(tester.takeException(), isNull);
     });

@@ -16,6 +16,7 @@ import 'package:budget/struct/external/entryNet.dart';
 import 'package:budget/struct/external/openAmount.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/external/reviewStore.dart';
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -343,11 +344,11 @@ class _PickBankRowsSheetState extends State<_PickBankRowsSheet> {
           if (rows.isEmpty)
             Padding(
               padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 8),
-              child: TextFont(
+              child: AccountText(
                 key: const ValueKey("external-pick-none"),
                 text: search.trim().isNotEmpty
                     ? "external-transactions-no-match".tr()
-                    : "external-pick-none".tr(args: [account.name]),
+                    : "external-pick-none".tr(args: [shadowAccountText(context, account)]),
                 fontSize: 15,
                 maxLines: 4,
                 textColor: externalSecondaryText(context),

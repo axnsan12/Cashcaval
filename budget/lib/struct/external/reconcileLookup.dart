@@ -214,7 +214,7 @@ Future<ReconcileRows> loadReconcileRows(
   List<_Unnumbered> own = [];
   for (BalanceCheckData data in accounts) {
     ExternalAccount account = data.account;
-    String name = names[account.walletFk] ?? account.name;
+    String name = names[account.walletFk] ?? account.storedName;
     for (ExternalTransaction x in data.linkState.transactions.values) {
       if (x.amount == null || x.status == ExternalRowStatus.voided || !known(x.eventDate)) continue;
       external.add((

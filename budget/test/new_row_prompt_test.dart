@@ -167,7 +167,7 @@ void main() {
     await openPrompts(tester);
     expect(sheet(pks.single), findsOneWidget);
     expect(find.text("Select Category"), findsOneWidget);
-    expect(find.text("New transaction from Northbank card"), findsOneWidget);
+    expect(find.text("New transaction from Card"), findsOneWidget);
     expect(find.byKey(const ValueKey("external-ask-add")), findsNothing);
     expect(await transactions(tester, f), isEmpty);
 
@@ -226,12 +226,12 @@ void main() {
     List<String> pks = await askAbout(tester, f, [("CAFE LUNA", -9.50), ("PETRO PLUS", -41.90)]);
     await openPrompts(tester);
     expect(sheet(pks[0]), findsOneWidget);
-    expect(find.text("New transaction from Northbank card · 1 of 2"), findsOneWidget);
+    expect(find.text("New transaction from Card · 1 of 2"), findsOneWidget);
     await tester.tap(find.text("Add to Food"));
     await settleLong(tester, rounds: 24);
     expect((await transactions(tester, f)).single.categoryFk, "food");
     expect(sheet(pks[1]), findsOneWidget);
-    expect(find.text("New transaction from Northbank card · 2 of 2"), findsOneWidget);
+    expect(find.text("New transaction from Card · 2 of 2"), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey("external-ask-later")));
     await settleLong(tester, rounds: 24);
     expect(await transactions(tester, f), hasLength(1));

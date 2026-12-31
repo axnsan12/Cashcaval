@@ -49,7 +49,12 @@ class ExternalImportRemovalCounts {
 }
 
 // An account with the time of its last balance of the bank's.
-typedef AccountLastBalance = ({ExternalAccount account, DateTime? lastBalance, bool archived});
+typedef AccountLastBalance = ({ExternalAccount account, String name, DateTime? lastBalance, bool archived});
+
+extension ExternalAccountName on ExternalAccount {
+  // Returns the name of the account, which is that of its Cashcaval account. `wallets` holds these by their key.
+  String nameIn(Map<String, TransactionWallet> wallets) => wallets[walletFk]?.name ?? storedName;
+}
 
 // Queries and writes of the external account tables and the rename rules. Deleting a parent writes
 // one delete log; its children go with it on every device through the sync's parent tombstones.
@@ -106,15 +111,27 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
         ..where((a) => a.externalAccountPk.equals(accountPk)))
       .getSingleOrNull();
 
-  // Emits every account in the custom order with the time of its last balance of the bank's, and whether its Cashcaval
-  // account is archived. A clean slate without a balance, or as it is in Cashcaval, is none of the bank's. A statement's
-  // closing balance has the statement's last day. A balance of the bank connection counts up to its last successful
-  // update, because the bank can date it by the last movement.
+  // Returns the name of an account, for a text outside the app's widgets. Those have shadowAccountName.
+  Future<String> nameOf(ExternalAccount account) async =>
+      (await db.getWalletInstanceOrNull(account.walletFk))?.name ?? account.storedName;
+
+  // Returns the names of the accounts by their key.
+  Future<Map<String, String>> accountNames() async {
+    Map<String, TransactionWallet> wallets = {
+      for (TransactionWallet w in await db.getAllWallets()) w.walletPk: w,
+    };
+    return {for (ExternalAccount a in await getAccounts()) a.externalAccountPk: a.nameIn(wallets)};
+  }
+
+  // Emits every account in the custom order with its name, the time of its last balance of the bank's, and whether its
+  // Cashcaval account is archived. A clean slate without a balance, or as it is in Cashcaval, is none of the bank's. A
+  // statement's closing balance has the statement's last day. A balance of the bank connection counts up to its last
+  // successful update, because the bank can date it by the last movement.
   Stream<List<AccountLastBalance>> watchLastBalances() => _lastBalances().watch();
   Future<List<AccountLastBalance>> getLastBalances() => _lastBalances().get();
 
   Selectable<AccountLastBalance> _lastBalances() => customSelect(
-        "SELECT a.*, w.archived AS wallet_archived, "
+        "SELECT a.*, w.name AS wallet_name, w.archived AS wallet_archived, "
         "(SELECT MAX(b.reference_date) FROM external_balances b "
         "WHERE b.external_account_fk = a.external_account_pk "
         "AND b.type NOT IN (${ExternalBalanceType.other.index}, ${ExternalBalanceType.cashcaval.index})) AS last_balance, "
@@ -140,6 +157,7 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
         },
       ).map((row) => (
             account: externalAccounts.map(row.data),
+            name: row.readNullable<String>("wallet_name") ?? row.read<String>("name"),
             lastBalance: [
               for (String time in const ["last_balance", "last_closing", "last_update"])
                 ?row.readNullable<DateTime>(time),
@@ -178,7 +196,7 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
         ])
         ..limit(1);
 
-  // Creates an external account for a wallet, in the wallet's currency, after the existing ones. It has no clean
+  // Creates an external account for a wallet, with the wallet's name and currency, after the existing ones. It has no clean
   // slate, so everything that its sources bring is checked. With `matchFrom`, the checks and the review start on that
   // day, from a clean slate without a balance.
   Future<ExternalAccount> createAccount({
@@ -191,7 +209,7 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
   }) async {
     int? lastOrder = (await getAccounts()).lastOrNull?.order;
     ExternalAccountsCompanion row = ExternalAccountsCompanion.insert(
-      name: name,
+      storedName: name,
       kind: kind,
       institution: Value(institution),
       currency: currency.toLowerCase(),

@@ -1,6 +1,7 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/pages/external/balanceForm.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/struct/databaseGlobal.dart';
@@ -82,7 +83,7 @@ Future<String?> externalUnlinkNoticeOfWallet(String walletPk) async {
     cashcavalTransactionsStay: false,
   );
   return [
-    "external-unlink-wallet-notice".tr(args: [account.name]),
+    "external-unlink-wallet-notice".tr(),
     "external-unlink-removes".tr() + " " + summary.removes.join("; ") + ".",
     ...summary.stays,
   ].join(" ");
@@ -130,11 +131,12 @@ class _UnlinkAccountSheetState extends State<UnlinkAccountSheet> {
       widget.account.externalAccountPk,
     );
     if (!mounted) return;
+    String name = shadowAccountName(context, widget.account, listen: false);
     popRoute(context, true);
     openSnackbar(
       SnackbarMessage(
         title: "external-unlink-done".tr(),
-        description: widget.account.name,
+        description: name,
         icon: externalIcon(Icons.link_off_outlined, Icons.link_off_rounded),
       ),
     );
@@ -144,7 +146,8 @@ class _UnlinkAccountSheetState extends State<UnlinkAccountSheet> {
   Widget build(BuildContext context) {
     ExternalUnlinkSummary summary = externalUnlinkSummary(widget.counts);
     return PopupFramework(
-      title: "external-unlink-title".tr(args: [widget.account.name]),
+      title: "external-unlink-title".tr(),
+      customSubtitleWidget: BalanceFormAccount(account: widget.account),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -240,10 +243,8 @@ class _RemoveSourceSheetState extends State<RemoveSourceSheet> {
     if (counts.rows == 0) return ["external-unlink-source-no-rows".tr()];
     int shared = counts.rows - counts.onlyThisSource;
     String rows = counts.rows == 1
-        ? "external-unlink-source-rows-one".tr(args: [widget.account.name])
-        : "external-unlink-source-rows".tr(
-            args: [counts.rows.toString(), widget.account.name],
-          );
+        ? "external-unlink-source-rows-one".tr()
+        : "external-unlink-source-rows".tr(args: [counts.rows.toString()]);
     return [
       rows,
       if (shared > 0) externalCount("external-unlink-source-shared", shared),
@@ -332,13 +333,8 @@ class KeepExternalAccountSheet extends StatelessWidget {
               child: ExternalOutlinedRow(
                 key: ValueKey("external-keep-" + account.externalAccountPk),
                 icon: externalLinkIcon(),
-                title: account.name,
-                description: AccountText(
-                  text: _linkedTo(context, account),
-                  fontSize: 13,
-                  maxLines: 3,
-                  textColor: externalSecondaryText(context),
-                ),
+                title: shadowAccountText(context, account),
+                description: institutionLine(context, account),
                 onTap: () => popRoute(context, account),
               ),
             ),
@@ -352,17 +348,6 @@ class KeepExternalAccountSheet extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  String _linkedTo(BuildContext context, ExternalAccount account) {
-    String? walletName = account.externalAccountPk == target.externalAccountPk
-        ? accountName(targetWallet)
-        : null;
-    return [
-      if (account.institution != null) account.institution!,
-      if (walletName != null)
-        "external-unlink-keep-linked-to".tr(args: [walletName]),
-    ].join(" · ");
   }
 }
 

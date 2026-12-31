@@ -36,7 +36,7 @@ void main() {
 
   ExternalAccount account(String name, {int? every, DateTime? added}) => ExternalAccount(
         externalAccountPk: name,
-        name: name,
+        storedName: "Stored " + name,
         kind: ExternalAccountKind.other,
         currency: "ron",
         walletFk: "w-$name",
@@ -51,7 +51,7 @@ void main() {
         dateCreated: added ?? DateTime(2026, 12, 1, 15),
       );
   BalanceDue due(String name, {int? every, DateTime? last, DateTime? added, bool archived = false}) => BalanceDue(
-      account: account(name, every: every, added: added), lastBalance: last, archived: archived);
+      account: account(name, every: every, added: added), name: name, lastBalance: last, archived: archived);
 
   group("the due day", () {
     test("counts from the day of the last balance", () {
@@ -253,7 +253,7 @@ void main() {
     test("gets the default with the upgrade", () async {
       FinanceDatabase db = await old("Card at 7.5.0", DateTime(2026, 12, 1));
       ExternalAccount x = (await db.externalAccountsDao.getAccounts()).single;
-      expect((x.name, x.checkEveryDays, checkDaysOf(x)), ("Card at 7.5.0", null, 14));
+      expect((x.storedName, x.checkEveryDays, checkDaysOf(x)), ("Card at 7.5.0", null, 14));
       expect(x.dateTimeModified, DateTime(2026, 12, 1));
       await db.close();
     });
@@ -267,7 +267,7 @@ void main() {
         FinanceDatabase second = await old("Renamed there", DateTime.now().add(const Duration(minutes: 5)));
         await mergeSharedDatabase(app, second);
         ExternalAccount x = (await app.externalAccountsDao.getAccounts()).single;
-        expect((x.name, x.checkEveryDays), ("Renamed there", chosen));
+        expect((x.storedName, x.checkEveryDays), ("Renamed there", chosen));
         for (FinanceDatabase db in [app, first, second]) {
           await db.close();
         }
@@ -349,7 +349,7 @@ void main() {
 
     test("follow the balances, and ask nothing of the phone without a change", () async {
       await run();
-      expect(waiting(), [("Northbank card", DateTime(2027, 3, 22))]);
+      expect(waiting(), [("Card", DateTime(2027, 3, 22))]);
       expect(phone.pending.values.single.payload, balanceReminderPayload);
       phone.clear();
       await run();
@@ -358,7 +358,7 @@ void main() {
       await f.db.externalAccountsDao
           .saveReading(accountPk: f.accountPk, amount: 80, referenceDate: DateTime(2027, 3, 10, 13));
       await run();
-      expect(waiting(), [("Northbank card", DateTime(2027, 3, 24))]);
+      expect(waiting(), [("Card", DateTime(2027, 3, 24))]);
       expect(phone.scheduled, hasLength(1));
       // Off, and nothing waits.
       await f.db.externalAccountsDao.setCheckDays(f.accountPk, 0);
@@ -378,7 +378,7 @@ void main() {
           .saveReading(accountPk: f.accountPk, amount: 80, referenceDate: DateTime(2027, 3, 23, 9));
       await run(DateTime(2027, 3, 23, 9, 1));
       expect(phone.cancelled, [id]);
-      expect(waiting(), [("Northbank card", DateTime(2027, 4, 6))]);
+      expect(waiting(), [("Card", DateTime(2027, 4, 6))]);
     });
 
     test("turning them off takes all of them away, and only those", () async {
@@ -387,7 +387,7 @@ void main() {
       await cancelBalanceReminders();
       expect(phone.pending.keys, [7]);
       await run();
-      expect(waiting(), contains(("Northbank card", DateTime(2027, 3, 22))));
+      expect(waiting(), contains(("Card", DateTime(2027, 3, 22))));
     });
   });
 }

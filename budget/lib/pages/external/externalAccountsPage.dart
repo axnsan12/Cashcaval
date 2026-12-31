@@ -13,7 +13,6 @@ import 'package:budget/pages/external/linkExternalAccountSheet.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/pages/homePage/homeExternalData.dart';
 import 'package:budget/struct/databaseGlobal.dart';
-import 'package:budget/widgets/balanceNumbersCard.dart' show LinkedAccountName;
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
@@ -193,12 +192,8 @@ Future<void> addSourceToPickedAccount(
                   Icons.account_balance_outlined,
                   Icons.account_balance_rounded,
                 ),
-                title: account.name,
-                description: switch (wallets.indexedByPk[account.walletFk]) {
-                  null => null,
-                  TransactionWallet wallet =>
-                    LinkedAccountName(wallet: wallet, arrow: false),
-                },
+                title: account.nameIn(wallets.indexedByPk),
+                description: institutionLine(context, account),
                 onTap: () => popRoute(context, account),
               ),
             ),

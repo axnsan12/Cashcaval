@@ -116,12 +116,12 @@ void main() {
   testWidgets('follow an edit, a choice and a sync', (tester) async {
     var (FinanceDatabase db, String accountPk) = await openApp(tester, 3);
     ExternalAccountsDao dao = db.externalAccountsDao;
-    expect(waiting(), [("Meridian", day(11))]);
+    expect(waiting(), [("Card", day(11))]);
 
     await change(tester, db, () => dao.saveReading(accountPk: accountPk, amount: 80, referenceDate: day(-1, 9)));
-    expect(waiting(), [("Meridian", day(13))]);
+    expect(waiting(), [("Card", day(13))]);
     await change(tester, db, () => dao.setCheckDays(accountPk, 30));
-    expect(waiting(), [("Meridian", day(29))]);
+    expect(waiting(), [("Card", day(29))]);
 
     // On another device. Its database keeps the version of each row, which a merge goes by.
     FinanceDatabase other = FinanceDatabase(NativeDatabase.memory(), isMainDatabase: true);
@@ -132,7 +132,7 @@ void main() {
       await other.close();
     });
     await settle(tester);
-    expect(waiting(), [("Meridian", day(6))]);
+    expect(waiting(), [("Card", day(6))]);
 
     // What doesn't move a due day asks nothing of the phone.
     notifications.clear();
@@ -140,6 +140,14 @@ void main() {
       await dao.updateAccount((await dao.getAccount(accountPk))!.copyWith(institution: const Value("Meridian Broker")));
     });
     expect([...notifications.scheduled, ...notifications.cancelled], isEmpty);
+
+    // The notification has the name that the Cashcaval account has now.
+    await change(
+        tester,
+        db,
+        () => (db.update(db.wallets)..where((w) => w.walletPk.equals("card")))
+            .write(const WalletsCompanion(name: Value("Broker"))));
+    expect(waiting(), [("Broker", day(6))]);
 
     await change(
         tester,
