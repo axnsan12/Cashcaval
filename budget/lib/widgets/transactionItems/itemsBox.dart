@@ -64,6 +64,8 @@ class TransactionItemsBox extends StatelessWidget {
     CategoryChoice? root = draft.rootCategory;
     String? mainCategoryPk = root?.categoryPk;
     double notItemized = draft.notItemized;
+    // What other accounts paid stands with the accounts of the page.
+    List<CompositeItemDraft> shown = items.shownItems;
     // What the whole transaction has shows on the page alone.
     List<String> shared = [...items.tagPks, ...items.personPks];
     String? budgetPk = items.budget.pk;
@@ -91,7 +93,7 @@ class TransactionItemsBox extends StatelessWidget {
                           fontSize: 17,
                           fontWeight: FontWeight.bold),
                       TextFont(
-                        text: _counts(draft).join(" · "),
+                        text: _counts(shown).join(" · "),
                         fontSize: 13,
                         maxLines: 2,
                         textColor: getColor(context, "textLight"),
@@ -115,28 +117,28 @@ class TransactionItemsBox extends StatelessWidget {
             buildDefaultDragHandles: false,
             onReorderItem: items.move,
             children: [
-              for (int i = 0; i < draft.items.length; i++)
+              for (int i = 0; i < shown.length; i++)
                 TransactionItemRow(
-                  key: ValueKey("item-$i-${draft.items[i].transactionPk}"),
+                  key: ValueKey("item-$i-${shown[i].transactionPk}"),
                   index: i,
-                  item: draft.items[i],
+                  item: shown[i],
                   labels: ownLabels(context,
-                      [...draft.items[i].tagPks, ...draft.items[i].personPks],
+                      [...shown[i].tagPks, ...shown[i].personPks],
                       shared: shared, unsaved: unsavedLabels),
-                  budget: draft.items[i].manualBudgetFk == budgetPk
+                  budget: shown[i].manualBudgetFk == budgetPk
                       ? null
-                      : budgets[draft.items[i].manualBudgetFk],
-                  goal: draft.items[i].objectiveFk == goalPk
+                      : budgets[shown[i].manualBudgetFk],
+                  goal: shown[i].objectiveFk == goalPk
                       ? null
-                      : goals[draft.items[i].objectiveFk],
+                      : goals[shown[i].objectiveFk],
                   category: categories[
-                      draft.items[i].categoryPk ?? balanceCorrectionCategoryPk],
+                      shown[i].categoryPk ?? balanceCorrectionCategoryPk],
                   mainCategoryPk: mainCategoryPk,
                   account: account,
                   currency: currency,
                   decimals: decimals,
-                  linkTarget: linkTargets[draft.items[i].mainKey],
-                  back: (backByItem ?? allLinksOf(context).backByTarget)[draft.items[i].key],
+                  linkTarget: linkTargets[shown[i].mainKey],
+                  back: (backByItem ?? allLinksOf(context).backByTarget)[shown[i].key],
                   onTap: () => onEdit(i),
                 ),
             ],
@@ -217,20 +219,21 @@ class TransactionItemsBox extends StatelessWidget {
   }
 
   // How many items, categories and transfers there are.
-  List<String> _counts(CompositeDraft draft) {
-    int categoryCount = draft.categoryPks.length;
+  List<String> _counts(List<CompositeItemDraft> items) {
+    int categoryCount = {for (CompositeItemDraft item in items) ?item.category?.categoryPk}.length;
+    int transferCount = items.where((item) => item.isTransfer).length;
     return [
-      draft.items.length == 1
+      items.length == 1
           ? "one-item".tr()
-          : "n-items".tr(args: [draft.items.length.toString()]),
+          : "n-items".tr(args: [items.length.toString()]),
       if (categoryCount > 0)
         categoryCount == 1
             ? "one-category".tr()
             : "n-categories".tr(args: [categoryCount.toString()]),
-      if (draft.transferCount > 0)
-        draft.transferCount == 1
+      if (transferCount > 0)
+        transferCount == 1
             ? "one-transfer".tr()
-            : "n-transfers".tr(args: [draft.transferCount.toString()]),
+            : "n-transfers".tr(args: [transferCount.toString()]),
     ];
   }
 }

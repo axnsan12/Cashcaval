@@ -140,7 +140,7 @@ void main() {
     await tapAndSettle(tester, find.text("Tudor's dessert"));
     expect(find.descendant(of: find.byType(CompositeItemSheet), matching: find.text("8 EUR")), findsOneWidget);
     expect(find.textContaining("≈ +39.76 RON", findRichText: true), findsOneWidget);
-    expect(find.byKey(const ValueKey("edit-leg-amount")), findsNothing);
+    expect(find.byKey(const ValueKey("item-rate-line")), findsNothing);
   });
 
   testWidgets("the pad picks the currency, and the numbers stay", (tester) async {

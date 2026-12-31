@@ -107,6 +107,13 @@ void main() {
         matching: find.text(text),
       );
 
+  // The boxes that browse tags and people. The row of accounts has one too.
+  final Finder labelBoxes = find.descendant(
+    of: find.byWidgetPredicate((w) =>
+        w.key == const ValueKey("labels-row-tag") || w.key == const ValueKey("labels-row-person")),
+    matching: find.byKey(const ValueKey("browse-box")),
+  );
+
   Future<String> nameOf(FinanceDatabase db, WidgetTester tester, String tagPk) async =>
       (await dbRun(tester, () => (db.select(db.tags)..where((t) => t.tagPk.equals(tagPk))).getSingle())).name;
 
@@ -125,7 +132,7 @@ void main() {
     await openLunch(tester, db);
     expect(find.byKey(const ValueKey("labels-row-tag")), findsOneWidget);
     expect(find.byKey(const ValueKey("labels-row-person")), findsOneWidget);
-    expect(find.byKey(const ValueKey("browse-box")), findsNWidgets(2));
+    expect(labelBoxes, findsNWidgets(2));
     expect(inRow(LabelKind.tag, "#pebble_burger"), findsWidgets);
     expect(inRow(LabelKind.person, "@dan"), findsWidgets);
     expect(tester.takeException(), isNull);
@@ -147,7 +154,7 @@ void main() {
     await openLunch(tester, db);
     expect(find.text("Add a tag"), findsWidgets);
     expect(find.text("Add a person"), findsWidgets);
-    expect(find.byKey(const ValueKey("browse-box")), findsNWidgets(2));
+    expect(labelBoxes, findsNWidgets(2));
     await tester.tap(find.text("Add a tag").last);
     await settle(tester);
     expect(find.byType(EditLabelPopup), findsOneWidget);
@@ -230,8 +237,7 @@ void main() {
     await openLunch(tester, db);
     Rect notes = tester.getRect(find.byType(TransactionNotesTextInput));
     List<Rect> boxes = [
-      for (Element e in find.byKey(const ValueKey("browse-box")).evaluate())
-        tester.getRect(find.byWidget(e.widget)),
+      for (int i = 0; i < labelBoxes.evaluate().length; i++) tester.getRect(labelBoxes.at(i)),
     ];
     boxes.sort((a, b) => a.top.compareTo(b.top));
     expect(boxes.length, greaterThanOrEqualTo(2));
@@ -241,7 +247,7 @@ void main() {
     // A new tag stands in the row, so nothing moves.
     await tester.enterText(noteField(), "Snack #kfc ");
     await settle(tester);
-    Rect tagsBox = tester.getRect(find.byKey(const ValueKey("browse-box")).first);
+    Rect tagsBox = tester.getRect(labelBoxes.first);
     expect(tagsBox, boxes[0]);
     expect(tester.takeException(), isNull);
   });
@@ -923,7 +929,7 @@ void main() {
       await openLunch(tester, db, textScale: scale, width: 360);
       Rect row = tester.getRect(find.byKey(const ValueKey("labels-row-tag")));
       expect(row.width, lessThanOrEqualTo(360));
-      Rect box = tester.getRect(find.byKey(const ValueKey("browse-box")).first);
+      Rect box = tester.getRect(labelBoxes.first);
       expect(box.left, greaterThanOrEqualTo(0));
       expect(box.right, lessThan(360));
       expect(tester.takeException(), isNull);

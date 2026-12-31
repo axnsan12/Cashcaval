@@ -1,7 +1,7 @@
 # Composite transactions
 
 Status: built. Mockups: [mockups/composite-transactions.html](mockups/composite-transactions.html), screens
-1–17.
+1–17, and [mockups/paid-from-accounts.html](mockups/paid-from-accounts.html), screens 18–21.
 
 Paths are relative to `budget/lib/` unless they start with `docs/` or `test/`. Names and amounts in this
 file are invented.
@@ -111,8 +111,8 @@ transfer item's paired leg must follow its item (see [Invariants](#invariants)).
   Cashcaval account; its *paired leg* is the row in that account.
 - *Quantity* and *unit price*: "2 × 3.20" on a receipt line, stored as numbers on the item.
 - *Rest*: the item that takes up the difference when the total is kept fixed. It is the first expense
-  or income item without a name and without a quantity. The page shows it as the "Not itemized" line
-  and not as an item ([transaction-editor.md](transaction-editor.md) §5.6).
+  or income item in the composite's category without a name and without a quantity. The page shows it as the
+  "Not itemized" line and not as an item ([transaction-editor.md](transaction-editor.md) §5.6), and lists leave it out.
   - With Keep Total on, the app makes and changes it on its own, and nobody deletes it. It is there
     whenever the other items don't make up the total, and goes when they do (`notItemizedIndex`).
   - With Keep Total off there is none: an item without a name is an ordinary item then.
@@ -161,14 +161,15 @@ A category is chosen, and then stays whatever happens to the items, when:
   differs from it.
 - The editor's header takes its icon and colour.
 - A new item starts in it, subcategory included, and so does an item that stops being a transfer.
-- The Not itemized line follows it, until the user picks a category for that line. After a scan of an
-  entry with a chosen category, the money that the scan leaves out stays in that category.
+- What is not itemized always has it, and can have no other one. After a scan of an entry with a chosen
+  category, the money that the scan leaves out follows the category that the receipt gives.
 - Merge Items starts from it.
 
 Choosing another category changes none of the items. An item always has a category of its own, which it
 got when it was made. A bulk change of category that covers every expense and income item of a composite
 moves the composite's chosen category with them. So does moving refunds after their purchases, for a
-refund receipt whose items all move.
+refund receipt whose items all move. The rest alone moves it as well, chosen or not, because the rest
+always has the composite's category.
 
 **Search and filters** look at the items' categories only. A category filter decides which amounts a list
 and its total hold, and a receipt filed under Travel whose items are all food has nothing to add to
@@ -211,8 +212,10 @@ mockups pixel by pixel. For composites in particular:
 - **Header row.** The icon of the receipt's category, or a receipt icon when it has none, as with only
   transfer items. The composite's name. Under it, the account chip and an "N items" chip, then the category line: up to
   three category dots, then the item categories, largest first, then "+N"
-  ("Groceries, Household, +1"). Transfer items add their count to that line ("Restaurants, 1 transfer"),
-  with the Balance Correction category's dot. The total at the right,
+  ("Groceries, Household, +1"). What is not itemized is in neither the count nor the rows, but its category is in that
+  line. Transfer items add their count to it ("Restaurants, 1 transfer"),
+  with the Balance Correction category's dot. The line is missing when it would only repeat the icon: without transfer
+  items, and with every item in the receipt's category. The total at the right,
   coloured by its sign, with the time above it as on other rows. A chevron at the far right expands or
   collapses the items.
 - **Collapsed** (default, screen 1): only the header.
@@ -224,14 +227,17 @@ mockups pixel by pixel. For composites in particular:
   up arrow.
 - **Transfer item rows** (screen 14) show the Balance Correction icon, the item name (or "To <account>"
   when unnamed), a chip "→ Pending reimbursements" ("← Savings" for money coming in), and the amount.
-- **The paired leg** is a plain row in its own account: the Balance Correction icon, a title, a chip and the amount.
-  A leg of an item without a name has the composite's name as its title, and its chip names the account at the other
-  end: "→ Card" for money that went there, "← Card" for money that came from it. A leg of an item with a name has that
-  name, and the chip "🧾 Bistro · Card". The title is worked out from the composite (`purchaseNamesOfLegs`), so the row
+- **The paired leg** is a plain row in its own account: the Balance Correction icon, a title, chips and the amount.
+  The first chip is its own account, and the second one the account at the other end: "→ Card" for money that went there,
+  "← Card" for money that came from it. A side of an ordinary transfer that stands alone in a list has the same two. A leg
+  of an item without a name has the composite's name as its title. A leg of an item with a name has that name, and the
+  chip "🧾 Bistro" behind the two. The title is worked out from the composite (`purchaseNamesOfLegs`), so the row
   keeps no copy of it. Bank rows, the balance check and messages use the same one. In a list that
   shows both accounts it sits directly under its composite's group; it is not a nested row, because it
   moves another account's balance and is not part of the composite's total. A tap on it opens the
   composite with the transfer item's sheet open, so the item and its leg are edited in one place.
+  [A purchase that several accounts paid](#a-purchase-that-several-accounts-paid-screens-1821) shows its legs in the
+  header instead.
 - A list layout setting chooses the default: "Receipt items: Collapsed / Expanded"
   (`compositeItemsExpanded`, default false), in the List Layout sheet. A chevron tap overrides it
   for that composite until the list is rebuilt.
@@ -250,16 +256,94 @@ mockups pixel by pixel. For composites in particular:
 - **Filtered lists** (category page, a budget's category, search): items of one composite still group
   under a header when at least two of them are in the list. Such a header reads "2 of 7 items" and
   shows the sum of the listed items, with the full total in the meta line ("receipt −84.20"). A single
-  listed item shows as a plain row with a receipt chip "🧾 Supermarket" in its meta line. An account
+  listed item shows as a plain row with a receipt chip "🧾 Supermarket" in its meta line. When that item is the rest, it
+  has the composite's name as its title, and the chip has the full total. An account
   filter never splits a composite, because its items share the account; it shows a paired leg only in
   the leg's own account.
 - **Sorts**. In a flat list sorted by amount or title, the composite stays together at the
   position of the item that sorts first, as transfers do.
 
 **Search.** The title search also matches the composite's name, so "supermarket" finds every item
-of those receipts, with the other sides of their transfer items, and the list groups them. An amount search ("84.2") also matches composites whose
-total falls in the range, not only single items. Searching "soap" finds the item and shows it with
+of those receipts, with the other sides of their transfer items, and the list groups them. An amount search ("84.2")
+also matches composites whose total falls in the range, not only single items. Searching "soap" finds the item and shows it with
 its receipt chip.
+
+### A purchase that several accounts paid (screens 18–21)
+
+A user pays 340 at Garden Depot: 300 with the card and 40 in cash. The number that they type is the price, 340. The card
+is the *main account*, which has the composite. Cash *pays a part*.
+
+**What is stored** is a composite with a transfer item from each other account. The database has no form of its own for it.
+
+| Row | Account | Category | Amount |
+|---|---|---|---|
+| Rest | Card | Home | −340 |
+| Transfer item from Cash | Card | Balance Correction | +40 |
+| Its paired leg | Cash | Balance Correction | −40 |
+
+- The composite's `total` is −300, what the card paid. **The price is the total without the money that came from other
+  accounts** (`purchasePrice`): −300 − 40 = −340. It is worked out, and no column holds it.
+- The items hold what was bought, and come to the price. They are all in the main account, so its spending counts the
+  whole price, and the other accounts have a transfer. The totals of all accounts together are right.
+- Any number of accounts can pay, each with one transfer item.
+- A composite is such a purchase when it has a transfer item that brings money in, and still takes money from its own
+  account, or none. An income has no price that others paid: a transfer into it is an item. So is one that brings in more
+  than was bought. A transfer *to* an account, such as a friend's share, is an item too: it is a part of what was paid,
+  not of who paid.
+
+**Bank rows.** The bank of the card has 300, and never the price. A bank row of the main account matches the composite's
+total, and one of another account matches its paired leg, by the name of the purchase. The balance check of each account
+counts what that account paid. When the main account's part is the charge of a bank row, it stays: another account that
+pays a part makes the price higher.
+
+**Rates.** There are two kinds, and they never mix:
+
+- **The purchase's rate** is there when the price is in another currency than the main account, such as 100 euro paid by a
+  card in lei. It has the choices of [transaction-currency.md](transaction-currency.md#32-the-add-and-edit-page-tc-03-to-tc-05):
+  Rate of the day, My rate and Amount charged. The amount charged is what the *main account* paid for its part, and the
+  sheet names both, "Card · €60". When another account takes over a part before the bank has booked anything, the rate stays,
+  and what the main account pays becomes an estimate again.
+- **A transfer's own rate** is there between the currency of the purchase and that of a paying account or of a transfer
+  item's account. Both amounts are stored as they are, so the rate only follows from them. The rate of the day gives the
+  second amount until the user types it, or a rate.
+
+An account in the currency of the main one has no rate of its own in a purchase abroad. Its part follows the purchase's rate.
+An account in the currency of the purchase pays exactly its part. A bank row that differs from what left a paying account is
+suggested for it. Use Bank Amount then changes that amount, and the transfer's rate with it, but not the part of the price.
+
+**Entries from 7.5.0.** A user who typed 340 there and added 40 from Cash has a total of −340 and a rest of −380. That
+entry shows a price of 380, with 340 from the card and 40 from Cash. Typing 340 as the amount puts it right: the
+card then pays 300. Nothing changes it without the user, because the app can't tell it from a purchase of 380.
+
+[transaction-editor.md §3.10](transaction-editor.md#310-a-purchase-that-several-accounts-paid-te-13-to-te-22) has the page.
+
+#### In lists
+
+**A list with all of the accounts** (screen 18) shows the purchase like a grouped transfer: the icon of its category, its
+name, the time and the price. Below them is a line for each account that paid something, with its chip and the amount in its
+currency, the main account first.
+
+- **With items** (screen 21), "2 items" stands under the name, and the line of categories when they differ. The arrow shows the items below
+  the accounts, and their connector goes on to the icon. The accounts have their lines, so no account chip stands under
+  the name.
+- **The count and the rows have only what was bought.** Neither who paid nor what is not itemized is among them, so a
+  purchase without items has no count and no arrow. Without a title, it is called after its category, like a plain
+  transaction.
+
+**A list with some of the accounts** shows what these paid:
+
+| The list has | It shows |
+|---|---|
+| The main account alone (screen 19) | The purchase with what the card paid, and the chips "Card" and "← Cash" |
+| Another account alone (screen 20) | The paired leg: a Balance Correction with the name of the purchase, and the chips "Cash" and "→ Card" |
+| The main account and some of the others | The lines of these, their sum, and a chip "← Savings" for each account that the list leaves out |
+| One category | The items in it. Without items, a plain row with the price |
+
+- **Bank links**: each account's chip has the link icon for its own bank row.
+- **A tap** opens the page, on the paired leg too. **A long press** selects the whole purchase with the rows of the other
+  accounts.
+- The amounts of the accounts have the paler tone of transfers, so that the price stands out. Private mode hides them like
+  every amount.
 
 ### Composite editor (screen 3)
 
@@ -288,7 +372,7 @@ What is particular to a composite:
      set, and chips for the tags and people of its own note; the amount at the right. A transfer item's meta line shows
      "→ Pending reimbursements".
    - When Keep Total is on and the items do not add up, a
-     "Not itemized" line shows the difference with its category; a tap picks another one. Amber when negative ("Items are
+     "Not itemized" line shows the difference with the composite's category. Amber when negative ("Items are
      0.50 more than the total").
    - Under the rows: "Add" and "Scan".
 5. The note is the composite's, and so are the links to attachments in it.
@@ -329,13 +413,21 @@ body of the sheet instead. A transfer item's heading reads "Transfer" and has no
   - A segmented control "To / From" and the amount. "To" (the default) means money leaves the
     composite's account: the item is negative and the leg positive.
   - Account chips: every account except the composite's own and archived ones.
-  - The other side, as a line under the chips: "Pending reimbursements receives +135.00". When the
-    accounts use different currencies, the line shows the converted amount and the rate, ending in a
-    blue "Edit" link that opens Enter Amount for the leg's amount, as the transfer page does
-    (`buildBalanceTransferLegs`, `transferRateOn`). Editing it fixes the transfer's own rate, which holds until the
-    item gets another account or the composite's account another currency. An
-    amount that a rate gave is a suggestion, so the first digit replaces it, as in a new item.
-  - Without a known rate between the two currencies the line has "–" in place of the amount, and "Enter Amount" is in
+  - In an expense, an item "From" an account is what that account paid. Done shows it with
+    [the accounts](#a-purchase-that-several-accounts-paid-screens-1821) and not in the box.
+  - The other side, as a line under the chips: "Pending reimbursements receives +135.00".
+  - **An account in another currency** has its side in the heading instead, where the page of a payment in another currency
+    has them: "€20" in small text under "lei100", and the rate line at the bottom, "1 EUR = 5.0000 RON on Dec 29". The day
+    stands there when the rate is the one of that day. Another rate stands alone, in amber when it is more than 10 % off.
+  - A tap on the rate line or on the amount opens the two sides of the transfer with their amounts and
+    the rate, as on the transfer page (`openTransferAmounts`). Nothing else can be changed there. The side
+    that receives follows the amount of the other one at the rate, and typing it sets the rate instead. The amount that a
+    new item starts with is a suggestion, so the first amount that a user types, on either side, replaces both. The
+    transfer's own rate holds until the item gets another account or the composite's account another currency.
+  - In a receipt in another currency, a tap on the rate line opens Enter Amount for the leg alone, because the item's
+    amount isn't what the account pays. An amount that a rate gave is a suggestion there, so the first digit replaces it, as
+    in a new item.
+  - Without a known rate between the two currencies the line says "No rate for EUR", and "Enter Amount" is in
     place of "Done". No save takes a rate that nobody knows.
   - Item note and item tags. A transfer item has no category, quantity, goal, budget exclusions or
     link: it is a Balance Correction row, which Summary and budgets leave out.
@@ -362,7 +454,7 @@ body of the sheet instead. A transfer item's heading reads "Transfer" and has no
   - the transaction's goal, manual budget and budget exclusions for every new item, the rest included, so a split
     changes none of their totals. Each item can have others. Its note becomes the composite's, so its tags and people
     count for every item;
-  - no items, and a "Not itemized" line for the full amount, which follows the transaction's category (screen 6).
+  - no items, and a "Not itemized" line for the full amount, in the transaction's category (screen 6).
 - With one item and nothing "Not itemized", saving gives a plain transaction in the item's category. It keeps the
   title of the page, and the item's name goes to its note.
 - Adding "Dish soap −6.90 Household" leaves "Not itemized −77.30 Groceries".
@@ -1171,6 +1263,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | C2 Drafts, saving, merging, deleting, `repairComposites`, the interface for external accounts | `struct/compositeTransactions.dart`; `struct/exchangeRateHistory.dart` writes a rate to every item | `test/composite_transactions_test.dart` |
 | C3 Sync | `struct/syncRegistry.dart`, `struct/sharedSync.dart` | `test/shared_sync_test.dart` |
 | C4, C9 Lists: the header, item and leg rows, the swipe | `struct/listGrouping.dart`, `widgets/transactionEntries.dart`, `widgets/transactionEntry/compositeRows.dart`, `widgets/transactionEntry/swipeToSplit.dart` | `test/list_grouping_test.dart`, `test/composite_list_test.dart` |
+| C11 A purchase that several accounts paid | `struct/compositeTransactions.dart`, `struct/transactionItems.dart`, `widgets/transactionItems/pagePayers.dart`, `widgets/transactionItems/paidFromCard.dart`, `widgets/transferAmounts.dart`, `widgets/transactionEntry/compositeRows.dart` | `test/paid_from_accounts_test.dart`, `test/paid_from_accounts_bank_test.dart`, `test/paid_from_accounts_list_test.dart`, `test/paid_from_accounts_page_test.dart` |
 | C5 Editor and item sheet | `pages/addTransactionPage.dart`, `pages/openTransaction.dart`, `struct/transactionItems.dart`, `widgets/transactionItems/`, `widgets/compositeItemSheet.dart`, `widgets/categoryHeading.dart` | `test/composite_editor_test.dart`, `test/itemized_page_test.dart`, `test/transaction_items_test.dart`, `test/transaction_items_box_test.dart`, `test/category_heading_test.dart` |
 | C6 Selection, bulk edit, duplicate, delete | `struct/compositeSelection.dart`, `struct/bulkEdit.dart`, `widgets/selectedTransactionsAppBar.dart` | `test/composite_selection_test.dart`, `test/kept_total_test.dart`, `test/bulk_edit_test.dart` |
 | C7 CSV and Export to Cashew | `struct/compositeExport.dart`, `widgets/exportCSV.dart`, `widgets/importCSV.dart` | `test/composite_export_test.dart` |
@@ -1237,12 +1330,21 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 11. **A category on the header.** **Decided:** the header has a category for display and defaults, and the
     items stay the only rows that count. Existing composites follow their items until a category is
     chosen, and nothing is filled in by the migration.
+12. **A purchase that several accounts paid.** **Decided:** it is stored with transfer items, and lists show it like a
+    transfer, so that a user sees what the accounts exchanged. A row in the category of the purchase for each account would
+    give each account its own spending, but it takes a new column, a credit beside the items, and rules for both in every
+    total, export and sync. A purchase that belongs to no account, with a table of who paid, would need new queries for every
+    balance and total.
+13. **What is not itemized has no category of its own.** **Decided:** it takes the composite's. A category of its own made it
+    an item that lists had to show.
 
 ## Out of scope
 
 - A scan button in the bill splitter.
 - Natural-language entry (dropped for Cashcaval).
 - Transfers, loans and credit/debt as composites; loans as items.
+- An income that arrives in several accounts. It could mirror a purchase that several accounts paid: one amount, and what
+  each account received. Until then, a transfer item to the other account does it.
 - Splitting one item across categories by percentage.
 - Storing receipt photos in the database.
 - Deposit tracking beyond the Deposits category: no pools, no allocation of refunds to deposits, no

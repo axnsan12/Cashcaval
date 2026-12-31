@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:budget/widgets/fogText.dart';
 import 'package:budget/widgets/amountUnlock.dart';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
@@ -16,6 +15,7 @@ import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/depositWords.dart';
 import 'package:budget/struct/depositsCategory.dart';
+import 'package:budget/struct/balanceTransfer.dart' show TransferAmounts, roundToDecimals, transferRateOn;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
@@ -24,12 +24,14 @@ import 'package:budget/widgets/categoryHeading.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart' show discardChangesPopup;
+import 'package:budget/widgets/paymentRateSheet.dart' show HeaderRateLine;
 import 'package:budget/widgets/selectAmount.dart';
 import 'package:budget/widgets/accountPicker.dart';
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/transferAmounts.dart';
 import 'package:budget/widgets/transactionEntry/compositeRows.dart';
 import 'package:budget/struct/transactionLinks.dart'
     show canBeLinkSide, canHaveLinked, isWholeComposite, linkFits, mainTransaction, wholeCompositeKey, withLink;
@@ -65,6 +67,7 @@ Future<CompositeItemSheetResult?> openCompositeItemSheet(
   required CompositeItemDraft item,
   required CompositeDraft draft,
   required bool isNew,
+  bool? income,
   ItemLinks? links,
 }) async {
   // Loaded before the sheet opens, so its heading starts in the category's colour.
@@ -82,6 +85,7 @@ Future<CompositeItemSheetResult?> openCompositeItemSheet(
       item: item.copy(),
       draft: draft,
       isNew: isNew,
+      income: income ?? draft.income,
       links: links,
       category: category,
       subCategory: subCategory,
@@ -102,6 +106,7 @@ class CompositeItemSheet extends StatefulWidget {
     required this.item,
     required this.draft,
     required this.isNew,
+    required this.income,
     this.links,
     this.category,
     this.subCategory,
@@ -110,6 +115,9 @@ class CompositeItemSheet extends StatefulWidget {
   final CompositeItemDraft item;
   final CompositeDraft draft;
   final bool isNew;
+  // Whether the transaction is an income. Money from another account is an item only there. For an expense it is what that
+  // account paid, which the page asks for beside its accounts.
+  final bool income;
   // The fees and refunds of the page. Null where there are none, such as in the review of a scan.
   final ItemLinks? links;
   // The item's category and subcategory as the sheet opens.
@@ -652,6 +660,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
                 padding: const EdgeInsetsDirectional.only(bottom: 6),
               ),
             amountLine(),
+            ...otherCurrencyLines(wallets),
           ],
         ),
       ),
@@ -871,7 +880,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
   TransactionWallet? accountWithoutAmount(AllWallets wallets) {
     TransactionWallet? from = account;
     TransactionWallet? to = item.isTransfer ? wallets.indexedByPk[item.transferWalletPk] : null;
-    return from != null && to != null && legAmountNow(from, to) == null ? to : null;
+    return from != null && to != null && legAmountOf(item, widget.draft, from, to) == null ? to : null;
   }
 
   // Whether the name is empty. An item that is saved without one holds the Not itemized amount, so the user's own items
@@ -939,7 +948,9 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
     Widget sign(String text) => TextFont(text: text, fontSize: 20, textColor: color.withValues(alpha: 0.6));
     double unitPrice = item.unitPrice ?? item.amount.abs();
     return Padding(
-      padding: const EdgeInsetsDirectional.only(start: 12, end: 12, bottom: 8),
+      // The amount of the other account follows closely.
+      padding: EdgeInsetsDirectional.only(
+          start: 12, end: 12, bottom: otherWithRate(Provider.of<AllWallets>(context)) == null ? 8 : 0),
       child: Wrap(
         alignment: WrapAlignment.end,
         crossAxisAlignment: WrapCrossAlignment.center,
@@ -985,6 +996,60 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
     );
   }
 
+  // Whether the other account of a transfer has a currency of its own, beside the one of the item and the account's. The
+  // two amounts then have a rate between them.
+  TransactionWallet? otherWithRate(AllWallets wallets) {
+    TransactionWallet? other = item.isTransfer ? wallets.indexedByPk[item.transferWalletPk] : null;
+    return other == null || other.currency == account?.currency || other.currency == currency ? null : other;
+  }
+
+  // Under the amount of such a transfer: what the other account gets or sends, and the rate, where the page of a payment in
+  // another currency has them. A tap on the rate opens the two sides of the transfer.
+  List<Widget> otherCurrencyLines(AllWallets wallets) {
+    TransactionWallet? other = otherWithRate(wallets);
+    if (other == null || account == null || item.amount == 0) return const [];
+    double amount = item.amount.abs();
+    double leg = legAmountOf(item, widget.draft, account!, other)?.abs() ?? 0;
+    // The rate reads from the currency that is worth more: "1 EUR = 5.3446 RON".
+    bool fromOther = leg <= amount;
+    double? dayRate = fromOther
+        ? transferRateOn(widget.draft.date, other.currency, currency)
+        : transferRateOn(widget.draft.date, currency, other.currency);
+    double rate = leg == 0 ? 0 : (fromOther ? amount / leg : leg / amount);
+    // The rate of the day gives one of the amounts from the other one.
+    bool ofTheDay = dayRate != null &&
+        (roundToDecimals(fromOther ? leg * dayRate : leg / dayRate, decimals) == amount ||
+            roundToDecimals(fromOther ? amount / dayRate : amount * dayRate, other.decimals) == leg);
+    return [
+      if (leg != 0)
+        Padding(
+          padding: const EdgeInsetsDirectional.only(start: 18, end: 18, bottom: 8),
+          child: Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextFont(
+              key: const ValueKey("item-other-amount"),
+              text: convertToMoney(walletsForField(context, leg), leg, currencyKey: other.currency, decimals: other.decimals),
+              fontSize: 18,
+              maxLines: 1,
+            ),
+          ),
+        ),
+      HeaderRateLine(
+        key: const ValueKey("item-rate-line"),
+        currency: TransactionCurrency(
+          originalAmount: fromOther ? leg == 0 ? 1 : leg : amount,
+          originalCurrency: (fromOther ? other.currency : currency) ?? "",
+          accountAmount: fromOther ? amount : leg,
+          source: ofTheDay ? AccountAmountSource.dayRate : AccountAmountSource.userAmount,
+          rate: rate,
+        ),
+        accountCurrency: (fromOther ? currency : other.currency) ?? "",
+        date: widget.draft.date,
+        onTap: () => enterLegAmount(other),
+      ),
+    ];
+  }
+
   Future<void> enterUnitPrice() => enterAmount(
         title: "unit-price".tr(),
         initial: item.unitPrice ?? item.amount,
@@ -1000,21 +1065,32 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
         },
       );
 
-  Future<void> enterItemAmount() => enterAmount(
-        title: "amount".tr(),
-        initial: item.amount,
-        suggested: amountIsSuggested,
-        walletPk: widget.draft.walletPk,
-        originalCurrency: widget.draft.currency?.originalCurrency,
-        onAmount: (amount) {
-          amountIsSuggested = false;
-          if (item.isTransfer) {
-            item.amount = item.income ? amount.abs() : -amount.abs();
-          } else {
-            applyQuantity(item, amount: amount, decimals: decimals);
-          }
-        },
-      );
+  // The other account of a transfer when it has another currency, so that the user can set both amounts. An item of a
+  // receipt in another currency has none: its own amount isn't what the receipt's account pays.
+  TransactionWallet? get accountWithOwnAmount {
+    TransactionWallet? other =
+        item.isTransfer ? Provider.of<AllWallets>(context, listen: false).indexedByPk[item.transferWalletPk] : null;
+    return widget.draft.currency != null || other?.currency == account?.currency ? null : other;
+  }
+
+  Future<void> enterItemAmount() {
+    if (accountWithOwnAmount case TransactionWallet other) return enterTransferAmounts(other);
+    return enterAmount(
+      title: "amount".tr(),
+      initial: item.amount,
+      suggested: amountIsSuggested,
+      walletPk: widget.draft.walletPk,
+      originalCurrency: widget.draft.currency?.originalCurrency,
+      onAmount: (amount) {
+        amountIsSuggested = false;
+        if (item.isTransfer) {
+          item.amount = item.income ? amount.abs() : -amount.abs();
+        } else {
+          applyQuantity(item, amount: amount, decimals: decimals);
+        }
+      },
+    );
+  }
 
   // Describes an item whose sign is the opposite of its category's, such as a discount in an
   // expense category: it counts against the receipt in totals, as less spending or less income.
@@ -1031,6 +1107,9 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
         .tr(args: [amount, name]);
   }
 
+  // Whether the transfer can bring money in. One that does so already can be turned around.
+  late final bool offersFrom = widget.income || widget.item.isTransfer && widget.item.income;
+
   List<Widget> transferFields(AllWallets wallets) {
     bool outgoing = !item.income;
     TransactionWallet? from = account;
@@ -1042,28 +1121,30 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
           w,
     ];
     return [
-      Padding(
-        padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
-        child: SizedBox(
-          width: double.infinity,
-          child: SegmentedButton<bool>(
-            showSelectedIcon: false,
-            segments: [
-              ButtonSegment(value: true, label: Text("transfer-to".tr())),
-              ButtonSegment(value: false, label: Text("transfer-from".tr())),
-            ],
-            selected: {outgoing},
-            onSelectionChanged: (values) => setState(() {
-              item.transfersIn = !values.first;
-              item.amount = values.first
-                  ? -item.amount.abs()
-                  : item.amount.abs();
-            }),
+      if (offersFrom) ...[
+        Padding(
+          padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
+          child: SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<bool>(
+              showSelectedIcon: false,
+              segments: [
+                ButtonSegment(value: true, label: Text("transfer-to".tr())),
+                ButtonSegment(value: false, label: Text("transfer-from".tr())),
+              ],
+              selected: {outgoing},
+              onSelectionChanged: (values) => setState(() {
+                item.transfersIn = !values.first;
+                item.amount = values.first
+                    ? -item.amount.abs()
+                    : item.amount.abs();
+              }),
+            ),
           ),
         ),
-      ),
-      SizedBox(height: 12),
-      _SectionHeader("account".tr()),
+        SizedBox(height: 12),
+      ],
+      _SectionHeader((offersFrom ? "account" : "transfer-to").tr()),
       AccountChips(
         accounts: choices,
         getSelected: (TransactionWallet? w) =>
@@ -1074,112 +1155,75 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
             if (to?.currency != w.currency) item.legAmount = null;
             item.transferWalletPk = w.walletPk;
           });
-          // The line about the other account shows up under the accounts.
-          if (to == null) fitSheet();
+          // The other account's amount shows up in the heading or under the accounts.
+          if (to?.currency != w.currency) fitSheet();
         },
       ),
-      if (from != null && to != null) otherSide(wallets, from, to),
+      // The heading has the amount of an account with a rate of its own.
+      if (from != null && to != null && otherWithRate(wallets) == null) otherSide(wallets, from, to),
     ];
   }
 
-  // What the other account gets, or null when no rate between the two currencies is known.
-  double? legAmountNow(TransactionWallet from, TransactionWallet to) {
-    TransactionCurrency? payment = widget.draft.payment;
-    return transferLegAmount(
-      itemAmount: item.amount,
-      currency: payment?.originalCurrency,
-      accountAmount: payment == null ? null : roundAmount(item.amount * payment.rate, from.decimals),
-      from: from,
-      to: to,
-      date: widget.draft.date,
-      draftLegAmount: item.legAmount,
-      saved: item.savedTransfer,
+  Future<void> enterLegAmount(TransactionWallet other) {
+    if (accountWithOwnAmount != null) return enterTransferAmounts(other);
+    double? leg = legAmountOf(item, widget.draft, account!, other);
+    // Neither typed nor saved, the amount comes from a rate.
+    bool suggested = item.legAmount == null &&
+        (item.savedTransfer?.legWalletPk != other.walletPk ||
+            leg?.abs() != roundAmount(item.savedTransfer!.legAmount, other.decimals).abs());
+    return enterAmount(
+      title: "amount".tr(),
+      initial: leg,
+      suggested: suggested,
+      walletPk: other.walletPk,
+      onAmount: (amount) => item.legAmount = amount.abs(),
     );
   }
 
-  Future<void> enterLegAmount(TransactionWallet to, {double? initial, bool suggested = false}) => enterAmount(
-        title: "amount".tr(),
-        initial: initial,
-        suggested: suggested,
-        walletPk: to.walletPk,
-        onAmount: (amount) => item.legAmount = amount.abs(),
-      );
-
-  // The line that says what the other account gets: "Savings receives +135.00". Across currencies
-  // it adds the rate and an Edit link that sets the leg's own amount.
-  Widget otherSide(
-    AllWallets wallets,
-    TransactionWallet from,
-    TransactionWallet to,
-  ) {
-    TransactionCurrency? payment = widget.draft.payment;
-    // The leg in the account's currency follows what the item takes from the account.
-    bool estimated = payment?.isEstimate == true && from.currency == to.currency;
-    double? known = legAmountNow(from, to);
-    double leg = known ?? 0;
-    // Neither typed nor saved, the leg's amount comes from a rate.
-    bool legIsSuggested = item.legAmount == null &&
-        (item.savedLegWalletPk != to.walletPk ||
-            item.savedLegAmount == null ||
-            leg.abs() != roundAmount(item.savedLegAmount!, to.decimals).abs());
-    // A leg in one of the receipt's two currencies has no rate of its own.
-    bool crossCurrency = from.currency != to.currency && currency != to.currency;
-    String amount = known == null
-        ? "–"
-        : (estimated ? "≈ " : "") +
-            (item.income ? "−" : "+") +
-            convertToMoney(
-              walletsForField(context, item.legAmount == null ? item.amount : leg),
-              leg.abs(),
-              currencyKey: to.currency,
-              decimals: to.decimals,
-            );
-    String text = (item.income ? "account-sends" : "account-receives").tr(
-      args: [to.name, amount],
+  // Changes what the two accounts of a transfer between currencies send and receive, and the rate with them.
+  Future<void> enterTransferAmounts(TransactionWallet other) async {
+    TransactionWallet own = account!;
+    double? leg = legAmountOf(item, widget.draft, own, other);
+    bool incoming = item.income;
+    double? inOwn = item.amount == 0 ? null : item.amount.abs();
+    double? inOther = inOwn == null ? null : leg?.abs();
+    (double, double)? typed = await openTransferAmounts(
+      context,
+      from: incoming ? other : own,
+      to: incoming ? own : other,
+      amounts: TransferAmounts(source: incoming ? inOther : inOwn, destination: incoming ? inOwn : inOther),
+      date: widget.draft.date,
+      suggested: amountIsSuggested,
     );
-    if (crossCurrency && item.amount != 0 && leg != 0) {
-      // The rate reads from the currency worth more, as "1 EUR = 5.3446 RON".
-      double rate = leg.abs() / item.amount.abs();
-      String fromCode = (currency ?? "").toUpperCase();
-      String toCode = (to.currency ?? "").toUpperCase();
-      text += rate >= 1
-          ? " · 1 $fromCode = ${formatRate(wallets, rate)} $toCode"
-          : " · 1 $toCode = ${formatRate(wallets, 1 / rate)} $fromCode";
-    }
+    if (typed == null || !mounted) return;
+    setState(() {
+      amountIsSuggested = false;
+      item
+        ..amount = incoming ? typed.$2 : -typed.$1
+        ..legAmount = incoming ? typed.$1 : typed.$2;
+    });
+  }
+
+  // The line that says what the other account gets: "Savings receives +135.00".
+  Widget otherSide(AllWallets wallets, TransactionWallet from, TransactionWallet to) {
+    // The leg in the account's currency follows what the item takes from the account.
+    bool estimated = widget.draft.payment?.isEstimate == true && from.currency == to.currency;
+    double leg = legAmountOf(item, widget.draft, from, to) ?? 0;
+    String amount = (estimated ? "≈ " : "") +
+        (item.income ? "−" : "+") +
+        convertToMoney(
+          walletsForField(context, item.amount),
+          leg.abs(),
+          currencyKey: to.currency,
+          decimals: to.decimals,
+        );
     return Padding(
       padding: const EdgeInsetsDirectional.only(start: 22, end: 22, top: 6),
-      child: FogRichText(
-        TextSpan(
-          style: TextStyle(
-            fontSize: 14,
-            color: getColor(context, "textLight"),
-            fontFamily: textFontFamily(),
-          ),
-          children: [
-            TextSpan(text: text),
-            if (crossCurrency) ...[
-              TextSpan(text: " "),
-              WidgetSpan(
-                alignment: PlaceholderAlignment.baseline,
-                baseline: TextBaseline.alphabetic,
-                child: Tappable(
-                  key: const ValueKey("edit-leg-amount"),
-                  color: Colors.transparent,
-                  borderRadius: 5,
-                  onTap: () => enterLegAmount(to, initial: leg, suggested: legIsSuggested),
-                  child: Text(
-                    "edit".tr(),
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: Theme.of(context).colorScheme.primary,
-                      fontFamily: textFontFamily(),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
+      child: TextFont(
+        text: (item.income ? "account-sends" : "account-receives").tr(args: [to.name, amount]),
+        fontSize: 14,
+        maxLines: 3,
+        textColor: getColor(context, "textLight"),
       ),
     );
   }

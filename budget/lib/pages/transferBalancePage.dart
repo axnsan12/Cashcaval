@@ -31,6 +31,7 @@ import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/viewAllTransactionsButton.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
+import 'package:budget/widgets/transferAmounts.dart';
 import 'package:budget/widgets/util/savesOnce.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -205,59 +206,13 @@ class _TransferBalancePageState extends State<TransferBalancePage>
 
   Future<void> selectDestinationAmount() async {
     if (destination == null) return;
-    dynamic result = await openBottomSheet(
-      context,
-      fullSnap: true,
-      PopupFramework(
-        title: "enter-amount".tr(),
-        subtitle: destination!.name,
-        hasPadding: false,
-        underTitleSpace: false,
-        child: SelectAmount(
-          padding: EdgeInsetsDirectional.symmetric(horizontal: 18),
-          walletPkForCurrency: destination!.walletPk,
-          selectedWalletPk: destination!.walletPk,
-          setSelectedAmount: (_, __) {},
-          popWithAmount: true,
-          nextLabel: "set-amount".tr(),
-        ),
-      ),
-    );
-    if (result is! num || result == 0) return;
-    setState(() {
-      typed = typed.withDestination(result.abs().toDouble());
-    });
+    double? amount = await enterTransferAmount(context, destination!);
+    if (amount != null && mounted) setState(() => typed = typed.withDestination(amount));
   }
 
   Future<void> selectRate() async {
-    double? currentRate = rate;
-    bool known = currentRate != null;
-    dynamic result = await openBottomSheet(
-      context,
-      fullSnap: true,
-      PopupFramework(
-        title: "transfer-exchange-rate".tr(),
-        subtitle: known
-            ? "transfer-rate-this-transfer-only".tr()
-            : "transfer-rate-missing".tr(),
-        hasPadding: false,
-        underTitleSpace: false,
-        child: SelectAmount(
-          padding: EdgeInsetsDirectional.symmetric(horizontal: 18),
-          amountPassed: known ? formatTransferRate(currentRate) : "",
-          enableCalculator: false,
-          convertToMoney: false,
-          decimals: 6,
-          setSelectedAmount: (_, __) {},
-          popWithAmount: true,
-          nextLabel: "set-amount".tr(),
-        ),
-      ),
-    );
-    if (result is! num || result <= 0) return;
-    setState(() {
-      typed = typed.withRate(result.toDouble());
-    });
+    double? entered = await enterTransferRate(context, rate);
+    if (entered != null && mounted) setState(() => typed = typed.withRate(entered));
   }
 
   List<TransferFee> feesOf(bool ofSource) => ofSource ? sourceFees : destinationFees;
@@ -584,25 +539,7 @@ class _TransferBalancePageState extends State<TransferBalancePage>
               AnimatedSizeSwitcher(
                 child: destination == null
                     ? SizedBox.shrink()
-                    : Tappable(
-                        key: ValueKey(1),
-                        color: getColor(context, "lightDarkAccent"),
-                        borderRadius: 8,
-                        onTap: selectRate,
-                        child: Padding(
-                          padding: const EdgeInsetsDirectional.symmetric(
-                              horizontal: 10, vertical: 5),
-                          child: TextFont(
-                            text: "× " +
-                                (currentRate == null
-                                    ? "?"
-                                    : formatTransferRate(currentRate)
-                                        .replaceAll(".", getDecimalSeparator())),
-                            fontSize: 15,
-                            textColor: _secondaryText(context),
-                          ),
-                        ),
-                      ),
+                    : TransferRateButton(key: ValueKey(1), rate: currentRate, onTap: selectRate),
               ),
             ],
           ),
@@ -731,25 +668,16 @@ class _TransferBalancePageState extends State<TransferBalancePage>
 // The colour of the numbers and the small buttons beside the amounts.
 Color _secondaryText(BuildContext context) => getColor(context, "textLight");
 
-/// Formats an exchange rate with up to four decimals and no trailing zeros.
-String formatTransferRate(double rate) {
-  String text = rate.toStringAsFixed(4);
-  if (text.contains(".")) {
-    text = text.replaceFirst(RegExp(r"0+$"), "");
-    text = text.replaceFirst(RegExp(r"\.$"), "");
-  }
-  return text;
-}
-
 /// Shows one account of a transfer: its name and currency, its total before
 /// and after the transfer, and the amount it sends or receives.
 class TransferAccountCard extends StatelessWidget {
   const TransferAccountCard({
     required this.wallet,
     required this.signedAmount,
-    required this.onTap,
     required this.onAmountTap,
+    this.onTap,
     this.estimated = false,
+    this.showBalance = true,
     this.onClear,
     this.fees = const [],
     this.onFeeAmount,
@@ -762,7 +690,10 @@ class TransferAccountCard extends StatelessWidget {
   final double signedAmount;
   // Whether the amount follows the other side at a rate, so the bank's amount can replace it.
   final bool estimated;
-  final VoidCallback onTap;
+  // Whether the balance of the account shows, with what the transfer changes. A saved one is in the balance already.
+  final bool showBalance;
+  // Changes the account. Null where only the amount can change.
+  final VoidCallback? onTap;
   final VoidCallback onAmountTap;
   final VoidCallback? onClear;
   // The fees of this side and the money that came back for it.
@@ -823,7 +754,7 @@ class TransferAccountCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Expanded(
-                  child: StreamBuilder<double?>(
+                  child: !showBalance ? SizedBox.shrink() : StreamBuilder<double?>(
                     stream:
                         database.watchTotalOfWalletNoConversion(wallet.walletPk),
                     builder: (context, snapshot) {

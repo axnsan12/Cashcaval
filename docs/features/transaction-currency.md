@@ -403,6 +403,8 @@ often, and the soft rules less. It comes before the text parsers.
   the other side is the one that is rounded, to 100.60 EUR.
 - **Editing one side** works an estimate on the other side out again. A final one scales with it. When only the side
   with the original amount changes in the account's currency, the other side stays.
+- **Several accounts** ([composite-transactions.md](composite-transactions.md#a-purchase-that-several-accounts-paid-screens-1821)).
+  The original amount is the price. The rate and Amount charged are those of the main account's part.
 - **Refunds.** A refund starts with the currency of its purchase. What came back, and whether anything is left, is
   counted in the original currency when both have the same one, else in the account's. A bank row that is suggested as a
   refund compares with its purchase in the same way. The difference in RON stays in the

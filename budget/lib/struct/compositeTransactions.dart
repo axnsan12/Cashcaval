@@ -520,10 +520,16 @@ class CompositeDraft {
   // total, and when the total is no longer kept.
   int? get notItemizedIndex => keepTotal && notItemized == 0 ? restIndex : null;
 
+  // The items that bring money in from other accounts. In a purchase each is what that account paid of the price.
+  Iterable<CompositeItemDraft> get moneyFromAccounts => items.where((item) => item.isTransfer && item.income);
+
+  // Whether the kept total goes down as a whole. What other accounts paid of a purchase doesn't count, because they can
+  // pay all of it.
+  bool get _isSpending => total! - sumOf(moneyFromAccounts.map((item) => item.amount)) < 0;
+
   // Whether the items add up to more than the total, which blocks saving ("Items are 0.50 more than
   // the total").
-  bool get itemsExceedTotal =>
-      keepTotal && notItemized != 0 && notItemized.isNegative != total!.isNegative;
+  bool get itemsExceedTotal => keepTotal && notItemized != 0 && notItemized < 0 != _isSpending;
 
   // The category the composite shows and gives to new items: the chosen one, or else the one that
   // holds most of the items' value. The Not itemized amount always has it too. A saved one counts with the category it
@@ -643,7 +649,7 @@ void takeOpenItemOut(CompositeDraft draft) {
         category: item.category,
         link: item.isLinked ? (item.mainKey!, item.linkType) : null,
       ),
-  ], root: draft.rootCategory, income: draft.total! >= 0);
+  ], root: draft.rootCategory, income: !draft._isSpending);
   if (at == null) return;
   CompositeItemDraft open = draft.items.removeAt(at);
   draft
@@ -785,7 +791,7 @@ double _amountLeft(double amount, double taken) {
 bool _moveToRest(CompositeDraft draft) {
   int? rest = draft.restIndex;
   double amount = rest == null ? draft.notItemized : restAmount(draft)!;
-  if (amount != 0 && amount.isNegative != draft.total!.isNegative) return false;
+  if (amount != 0 && amount < 0 != draft._isSpending) return false;
   if (rest == null) return amount == 0 || draft.rootCategory != null;
   draft.items[rest].amount = amount;
   if (amount != 0) {
@@ -1905,6 +1911,23 @@ Transaction _withItemCurrency(Transaction row, TransactionCurrency? whole, {doub
     exchangeRate: Value(whole.fixedRate),
     exchangeRateCurrency: Value(whole.fixedRate == null ? null : whole.originalCurrency),
     exchangeRateOrigin: const Value(FixedRateOrigin.user),
+  );
+}
+
+// Returns what the other account of a transfer item of `draft` gets, signed, or null when no rate between the two
+// currencies is known. `account` is the draft's own one and `other` the item's.
+double? legAmountOf(
+    CompositeItemDraft item, CompositeDraft draft, TransactionWallet account, TransactionWallet other) {
+  TransactionCurrency? payment = draft.payment;
+  return transferLegAmount(
+    itemAmount: item.amount,
+    currency: payment?.originalCurrency,
+    accountAmount: payment == null ? null : roundAmount(item.amount * payment.rate, account.decimals),
+    from: account,
+    to: other,
+    date: draft.date,
+    draftLegAmount: item.legAmount,
+    saved: item.savedTransfer,
   );
 }
 

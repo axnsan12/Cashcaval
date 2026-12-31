@@ -28,6 +28,7 @@ Future<bool> editTransactionItem(
     item: item,
     draft: draft,
     isNew: index == null,
+    income: items.income,
     links: links,
   );
   if (!context.mounted) return false;

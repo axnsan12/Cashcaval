@@ -4304,5 +4304,14 @@
   "balance-line-not-booked": "{} {} • încă neînregistrat",
   "changelog-late-payments": "Plăți înregistrate mai târziu de bancă",
   "changelog-late-payments-description": "Rambursarea unui card poate dura câteva zile. Soldurile dintre timp ale unui cont oglindă se potrivesc acum și spun cât nu e încă înregistrat. Când extrasul listează plata, ea se unește cu cea scrisă de tine.",
-  "transfer-item-rate-missing": "Introdu suma din celălalt cont al transferului"
+  "transfer-item-rate-missing": "Introdu suma din celălalt cont al transferului",
+  "select-multiple": "Selectează mai multe",
+  "pays-the-rest": "Plătește restul",
+  "payers-exceed-total": "Conturile plătesc mai mult decât totalul",
+  "changelog-several-accounts": "Plata din mai multe conturi",
+  "changelog-several-accounts-description": "Apasă pe „Selectează mai multe” la alegerea contului și introdu cât a plătit fiecare cont dintr-o cumpărătură. Listele arată câte un rând pentru fiecare cont.",
+  "changelog-transfer-other-account": "Celălalt cont al unui transfer",
+  "changelog-transfer-other-account-description": "Un transfer din lista unui singur cont arată și contul de la celălalt capăt, de exemplu „→ Economii”.",
+  "changelog-not-itemized": "Sume nedetaliate",
+  "changelog-not-itemized-description": "Ce nu este detaliat are mereu categoria tranzacției, iar listele nu îl mai arată ca articol."
 }

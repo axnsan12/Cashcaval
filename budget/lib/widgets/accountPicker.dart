@@ -3,6 +3,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addWalletPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/browsableChips.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/itemPickerSheet.dart';
@@ -39,6 +40,7 @@ class AccountPicker {
     this.onSelectAll,
     this.onClear,
     this.bankRow,
+    this.onSeveral,
   });
 
   final bool Function(TransactionWallet? wallet) getSelected;
@@ -63,6 +65,32 @@ class AccountPicker {
   final VoidCallback? onClear;
   // A choice above the accounts, for a list that filters transactions.
   final BankRowChoice? bankRow;
+  // Turns the open list into one that ticks several accounts. Null leaves the action out.
+  final VoidCallback? onSeveral;
+}
+
+// Lets a row of account chips, and the picker that its chevron opens, go from one account to several, such as for a purchase
+// that several accounts paid. The owner of the row holds the selection.
+class SeveralAccounts {
+  const SeveralAccounts({
+    required this.isActive,
+    required this.onStart,
+    required this.onEnd,
+    required this.mainPk,
+    required this.getSelected,
+    required this.onToggle,
+    this.getDescription,
+  });
+  // Whether several accounts can be ticked now. Until then the row picks one.
+  final bool Function() isActive;
+  // Runs when the picker goes on with several accounts, and once it has closed after that.
+  final VoidCallback onStart;
+  final VoidCallback onEnd;
+  // The key of the account that is picked when only one is.
+  final String Function() mainPk;
+  final bool Function(TransactionWallet wallet) getSelected;
+  final void Function(TransactionWallet wallet) onToggle;
+  final String? Function(TransactionWallet wallet)? getDescription;
 }
 
 // Whether a filter leaves only transactions with a linked bank row, only those without one, or all.
@@ -153,11 +181,60 @@ Future<void> openAccountPicker(
   applyPick?.call();
 }
 
-class _AccountPickerSheet extends StatelessWidget {
+// The row above the accounts of a single-select list that goes on with several.
+class _SelectMultipleRow extends StatelessWidget {
+  const _SelectMultipleRow({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    Color color = Theme.of(context).colorScheme.primary;
+    return Tappable(
+      key: const ValueKey("account-picker-several"),
+      color: Colors.transparent,
+      borderRadius: 10,
+      onTap: onTap,
+      child: Padding(
+        // The icon and the label stand above those of the accounts.
+        padding: const EdgeInsetsDirectional.only(start: 9, end: 12, top: 10, bottom: 10),
+        child: Row(
+          children: [
+            Icon(
+              appStateSettings["outlinedIcons"] ? Icons.checklist_outlined : Icons.checklist_rounded,
+              color: color,
+            ),
+            SizedBox(width: 9),
+            Expanded(child: TextFont(text: "select-multiple".tr(), fontSize: 16, maxLines: 2, textColor: color)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AccountPickerSheet extends StatefulWidget {
   const _AccountPickerSheet({required this.picker, required this.onPick});
   final AccountPicker Function() picker;
   // Receives the pick of a single-select list just before the sheet closes.
   final void Function(TransactionWallet? wallet) onPick;
+
+  @override
+  State<_AccountPickerSheet> createState() => _AccountPickerSheetState();
+}
+
+class _AccountPickerSheetState extends State<_AccountPickerSheet> {
+  AccountPicker Function() get picker => widget.picker;
+  final Stream<List<WalletWithDetails>> accounts = database.watchAllWalletsWithDetails();
+
+  // Ticks several accounts from now on. The owner has updated its state once the frame is built.
+  void selectSeveral(VoidCallback start) {
+    start();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setState(() {});
+      updateBottomSheet(context, keepScroll: true);
+    });
+  }
 
   // Describes one row per account: a radio button or a checkbox in its colour, its name and its balance.
   ItemPickerConfig<TransactionWallet?> _config(
@@ -174,9 +251,13 @@ class _AccountPickerSheet extends StatelessWidget {
       items: [if (hasNoAccountRow) null, ...accounts],
       multiSelect: p.multiSelect,
       emptyMessage: "no-accounts-found".tr(),
-      control: p.bankRow == null ? null : _BankRowBox(choice: p.bankRow!),
+      control: switch ((p.bankRow, p.onSeveral)) {
+        (BankRowChoice choice, _) => _BankRowBox(choice: choice),
+        (_, VoidCallback start) => _SelectMultipleRow(onTap: () => selectSeveral(start)),
+        _ => null,
+      },
       getSelected: p.getSelected,
-      onSelect: p.multiSelect ? p.onSelect : onPick,
+      onSelect: p.multiSelect ? p.onSelect : widget.onPick,
       onSelectAll: p.onSelectAll,
       onClear: p.onClear,
       standsForNone: (wallet) => wallet == null,
@@ -219,7 +300,7 @@ class _AccountPickerSheet extends StatelessWidget {
       title: _title(p),
       subtitle: p.subtitle,
       child: StreamBuilder<List<WalletWithDetails>>(
-        stream: database.watchAllWalletsWithDetails(),
+        stream: accounts,
         builder: (context, snapshot) {
           // The accounts show at once, and their balances as soon as they are summed. The sheet then opens
           // at its final height.
@@ -297,6 +378,7 @@ class AccountChips extends StatefulWidget {
     this.onClear,
     this.onPickerClosed,
     this.bankRow,
+    this.several,
     super.key,
   });
 
@@ -321,6 +403,8 @@ class AccountChips extends StatefulWidget {
   final VoidCallback? onPickerClosed;
   // Offers the choice in the picker, whose chevron box then always shows.
   final BankRowChoice? bankRow;
+  // Offers several accounts in the picker, whose chevron box then always shows.
+  final SeveralAccounts? several;
 
   @override
   State<AccountChips> createState() => _AccountChipsState();
@@ -331,16 +415,26 @@ class _AccountChipsState extends State<AccountChips> {
   AccountPicker picker() => AccountPicker(
         accounts: (_) => widget.pickerAccounts ?? widget.accounts,
         noAccountLabel: widget.noAccountLabel,
-        multiSelect: widget.multiSelect,
-        getSelected: widget.getSelected,
+        multiSelect: widget.multiSelect || picksSeveral,
+        getSelected: isSelected,
         onSelect: (wallet) {
-          if (mounted) widget.onSelected(wallet);
+          if (mounted) select(wallet);
         },
+        getDescription: picksSeveral ? widget.several!.getDescription : null,
+        onSeveral: picksSeveral ? null : widget.several?.onStart,
         onSelectAll: widget.onSelectAll,
         onClear: widget.onClear,
         onLongPress: widget.canEdit ? edit : null,
         bankRow: widget.bankRow,
       );
+
+  bool get picksSeveral => widget.several?.isActive() == true;
+
+  bool isSelected(TransactionWallet? wallet) =>
+      picksSeveral && wallet != null ? widget.several!.getSelected(wallet) : widget.getSelected(wallet);
+
+  void select(TransactionWallet? wallet) =>
+      picksSeveral && wallet != null ? widget.several!.onToggle(wallet) : widget.onSelected(wallet);
 
   void edit(TransactionWallet? wallet) {
     if (wallet == null || !mounted) return;
@@ -354,8 +448,12 @@ class _AccountChipsState extends State<AccountChips> {
   }
 
   Future<void> browse() async {
+    // The list goes on with several accounts when the last but one is taken off.
+    if (picksSeveral) widget.several!.onStart();
     await openAccountPicker(context, picker);
-    if (mounted) widget.onPickerClosed?.call();
+    if (!mounted) return;
+    widget.several?.onEnd();
+    widget.onPickerClosed?.call();
   }
 
   @override
@@ -363,12 +461,12 @@ class _AccountChipsState extends State<AccountChips> {
     return BrowsableChips<TransactionWallet?>(
       items: [if (widget.noAccountLabel != null) null, ...widget.accounts],
       browseFrom: widget.browseFrom,
-      alwaysBrowse: widget.bankRow != null,
+      alwaysBrowse: widget.bankRow != null || widget.several != null,
       onBrowse: browse,
-      allowMultipleSelected: widget.multiSelect,
+      allowMultipleSelected: widget.multiSelect || picksSeveral,
       wrapped: widget.wrapped,
-      getSelected: widget.getSelected,
-      onSelected: widget.onSelected,
+      getSelected: isSelected,
+      onSelected: select,
       onLongPress: widget.canEdit ? edit : null,
       getLabel: (wallet) => wallet == null
           ? widget.noAccountLabel ?? ""

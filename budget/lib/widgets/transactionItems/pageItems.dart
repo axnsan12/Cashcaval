@@ -211,7 +211,8 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
     _openedItems = draftSignature(items!.draft);
     if (openItemPk == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      int index = items?.draft.items.indexWhere((item) => item.transactionPk == openItemPk) ?? -1;
+      // What another account paid shows on the page itself.
+      int index = items?.shownItems.indexWhere((item) => item.transactionPk == openItemPk) ?? -1;
       if (index >= 0) editItem(index);
     });
   }
@@ -227,6 +228,11 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
 
   // Opens the box and scrolls to it, with the items that were merged on this page when there are any. Nothing is saved.
   void splitIntoItems() {
+    if (items case TransactionItems paid when !paid.showsBox) {
+      // Who paid may have changed since the merge, so its items don't come back.
+      _merged = null;
+      _open(paid);
+    }
     if (items != null) return;
     _Merged? merged = _merged;
     if (merged == null) {
@@ -239,6 +245,17 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
     }
     _open(merged.items);
     _itemsChanged();
+  }
+
+  // Whether the page lists items. A purchase that is only paid from several accounts has some, without a box for them.
+  bool get showsItems => hasItems && items!.showsBox;
+
+  // Holds what several accounts paid, without the box.
+  void openForPayers() => setState(() => items = _split()..addListener(_itemsChanged));
+
+  // Goes back to a transaction without items, once one account pays everything and the user hasn't opened the box.
+  void closeForPayers() {
+    if (!hasItems && !items!.boxOpened) undoSplit();
   }
 
   // Puts items that the user chose elsewhere in the box, such as the refunds of several items.
@@ -260,9 +277,15 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
     if (choice == null || !mounted) return;
     MergedItems merged = merging.merged;
     merging.removeListener(_itemsChanged);
-    setState(() => items = null);
+    // Several accounts still paid it.
+    TransactionItems? paid = merging.payments.isEmpty ? null : (merging.folded()..addListener(_itemsChanged));
+    setState(() => items = paid);
     setCategory(choice.category, choice.subCategory);
-    showMerged(merged);
+    if (paid == null) {
+      showMerged(merged);
+    } else {
+      showItems(paid);
+    }
     // The words that count in the notes of the items count on, and the ones in the names of the items make no tags.
     noteLabels.replaceNote(
       choice.note,
@@ -274,7 +297,11 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
       tagPks: merged.tagPks,
       personPks: merged.personPks,
     );
-    _merged = (items: merging, noteBefore: note, noteAfter: noteController.text);
+    if (paid == null) {
+      _merged = (items: merging, noteBefore: note, noteAfter: noteController.text);
+    } else {
+      merging.dispose();
+    }
   }
 
   // The items of a saved transaction that has none on the page anymore. The next save turns their rows into a plain one.
@@ -285,7 +312,8 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
   }
 
   void _open(TransactionItems opened) {
-    setState(() => items = opened..addListener(_itemsChanged));
+    if (opened != items) opened.addListener(_itemsChanged);
+    setState(() => items = opened..boxOpened = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       BuildContext? box = _boxKey.currentContext;
       if (box == null || !box.mounted) return;
@@ -299,6 +327,10 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
   // Closes a box without items. The page has the amount from before.
   void undoSplit() {
     TransactionItems? closed = items;
+    if (closed != null && !closed.payments.isEmpty && closed.payments.length == closed.draft.items.length) {
+      setState(() => closed.boxOpened = false);
+      return;
+    }
     if (closed == null || hasItems) return;
     if (closed.total == 0 && closed.amountWithoutItems != 0) closed.setTotal(closed.amountWithoutItems);
     setState(() => items = null);
@@ -405,7 +437,9 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
   // replaced when the user agrees. The scan reads `photos` or the file that the link `attachment` names, or asks for photos.
   Future<void> scanIntoItems({ReceiptPhotoSet? photos, String? attachment}) async {
     if (!await checkReceiptScan()) return;
-    if (hasItems && !await confirmReplaceItems(context, items!.draft.items.length)) return;
+    if (items?.shownItems.length case int count when count > 0) {
+      if (!await confirmReplaceItems(context, count)) return;
+    }
     if (!mounted) return;
     if (attachment != null) {
       photos = await loadAttachedReceipts(context, [attachment]);
@@ -490,9 +524,11 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
   // The button under More Options of the add page.
   Widget splitButton() {
     bool outlined = appStateSettings["outlinedIcons"] == true;
-    String action = items == null
+    bool closed = items?.showsBox != true;
+    bool listsItems = items?.shownItems.isNotEmpty == true;
+    String action = closed
         ? "split-into-items"
-        : hasItems
+        : listsItems
             ? "merge-items"
             : "undo-split";
     return Padding(
@@ -500,13 +536,13 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
       child: Button(
         key: ValueKey(action),
         flexibleLayout: true,
-        icon: items == null
+        icon: closed
             ? (outlined ? Icons.call_split_outlined : Icons.call_split_rounded)
             : (outlined ? Icons.merge_outlined : Icons.merge_rounded),
         label: action.tr(),
-        onTap: items == null
+        onTap: closed
             ? splitIntoItems
-            : hasItems
+            : listsItems
                 ? mergeItems
                 : undoSplit,
         color: Theme.of(context).colorScheme.secondaryContainer,

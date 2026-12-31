@@ -8,12 +8,14 @@ import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/upcomingTransactionsFunctions.dart' show openPayDebtCreditPopup;
 import 'package:budget/widgets/accountPicker.dart' show AccountChips;
 import 'package:budget/widgets/compositeItemSheet.dart';
 import 'package:budget/widgets/openBottomSheet.dart' show bottomSheetControllerGlobal;
 import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
 import 'package:budget/widgets/selectAmount.dart';
+import 'package:budget/widgets/textWidgets.dart' show TextFont;
 import 'package:budget/widgets/transactionLinksSection.dart' show openAddRefund;
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
@@ -199,6 +201,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  // A receipt in dollars, whose account is in lei. The other account's amount has a pad of its own there.
   for (var (String what, double? saved, List<(String, String)> steps) in [
     ("the converted amount of the other account", null, [("12", "€12"), ("5", "€125")]),
     // Saved at a rate of its own, so it stays.
@@ -213,18 +216,26 @@ void main() {
                 kind: CompositeItemKind.transfer,
                 transferWalletPk: "euro",
                 savedAmount: saved == null ? null : -50,
-                savedCurrency: "ron",
+                savedCurrency: "usd",
                 savedLegAmount: saved,
                 savedLegWalletPk: "euro",
               ),
-              draft: CompositeDraft(walletPk: "card", date: daysAgo(1), items: []),
+              draft: CompositeDraft(
+                walletPk: "card",
+                date: daysAgo(1),
+                items: [],
+                currency:
+                    TransactionCurrency.atRate(originalAmount: -50, originalCurrency: "usd", rate: 4.5),
+              ),
               isNew: false));
-      expect(find.textContaining(saved == null ? "+€10" : "+€11", findRichText: true), findsOneWidget);
+      Finder other(String amount) =>
+          find.byWidgetPredicate((w) => w.key == const ValueKey("item-other-amount") && (w as TextFont).text == amount);
+      expect(other(saved == null ? "€45" : "€11"), findsOneWidget);
       for ((String, String) step in steps) {
-        await tester.tap(find.byKey(const ValueKey("edit-leg-amount")));
+        await tester.tap(find.byKey(const ValueKey("item-rate-line")));
         await settle(tester);
         await typeAndSet(tester, step.$1);
-        expect(find.textContaining("+" + step.$2 + " ", findRichText: true), findsOneWidget);
+        expect(other(step.$2), findsOneWidget);
       }
       expect(tester.takeException(), isNull);
     });

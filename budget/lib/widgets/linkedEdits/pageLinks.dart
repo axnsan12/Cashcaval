@@ -10,6 +10,7 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/bankChoice.dart';
 import 'package:budget/struct/linkedEdits.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/widgets/bankChoice.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
@@ -99,7 +100,15 @@ mixin PageLinks<T extends StatefulWidget> on State<T>, PageItems<T> {
 
   EditedMain _mainWith(CompositeItemDraft? edited) {
     CategoryChoice? category = hasItems ? items!.draft.rootCategory : null;
-    Transaction whole = createTransaction().copyWith(
+    Transaction entered = createTransaction();
+    // A purchase that several accounts paid is stored with what its own account paid.
+    if (hasItems && items!.payments.isNotEmpty) {
+      TransactionCurrency? paid = items!.draft.payment;
+      entered = paid == null
+          ? entered.copyWith(amount: items!.paidByMain)
+          : withTransactionCurrency(entered, paid);
+    }
+    Transaction whole = entered.copyWith(
       compositeFk: Value(openedTransaction?.compositeFk),
       categoryFk: category?.categoryPk,
       subCategoryFk: category == null ? const Value.absent() : Value(category.subCategoryPk),

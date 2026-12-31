@@ -75,7 +75,8 @@ String paymentRateText(
   };
 }
 
-// The rate line of a payment in another currency. A tap opens the Exchange Rate sheet.
+// The rate line of a payment in another currency. A tap opens the Exchange Rate sheet, for what `payer` paid when several
+// accounts did.
 class PaymentRateLine extends StatelessWidget {
   const PaymentRateLine({
     required this.currency,
@@ -83,6 +84,7 @@ class PaymentRateLine extends StatelessWidget {
     required this.date,
     required this.income,
     required this.onChanged,
+    this.payer,
     super.key,
   });
 
@@ -91,6 +93,43 @@ class PaymentRateLine extends StatelessWidget {
   final DateTime date;
   final bool income;
   final void Function(TransactionCurrency currency) onChanged;
+  final TransactionWallet? payer;
+
+  @override
+  Widget build(BuildContext context) => HeaderRateLine(
+        key: const ValueKey("payment-rate-line"),
+        currency: currency,
+        accountCurrency: accountCurrency,
+        date: date,
+        onTap: () async {
+          TransactionCurrency? changed = await openPaymentRateSheet(
+            context,
+            currency: currency,
+            accountCurrency: accountCurrency,
+            date: date,
+            income: income,
+            payer: payer,
+          );
+          if (changed != null) onChanged(changed);
+        },
+      );
+}
+
+// The line at the bottom of a coloured header with the rate between two amounts. It is amber when the rate is missing or
+// far from that of its day.
+class HeaderRateLine extends StatelessWidget {
+  const HeaderRateLine({
+    required this.currency,
+    required this.accountCurrency,
+    required this.date,
+    required this.onTap,
+    super.key,
+  });
+
+  final TransactionCurrency currency;
+  final String accountCurrency;
+  final DateTime date;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -103,19 +142,9 @@ class PaymentRateLine extends StatelessWidget {
         ? getColor(context, "warningOrange")
         : getColor(context, "black").withValues(alpha: 0.8);
     return Tappable(
-      key: const ValueKey("payment-rate-line"),
       color: Colors.transparent,
       borderRadius: 10,
-      onTap: () async {
-        TransactionCurrency? changed = await openPaymentRateSheet(
-          context,
-          currency: currency,
-          accountCurrency: accountCurrency,
-          date: date,
-          income: income,
-        );
-        if (changed != null) onChanged(changed);
-      },
+      onTap: onTap,
       child: Padding(
         padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 8),
         child: Row(
@@ -149,6 +178,7 @@ Future<TransactionCurrency?> openPaymentRateSheet(
   required String accountCurrency,
   required DateTime date,
   required bool income,
+  TransactionWallet? payer,
 }) async {
   if (!await unlockAmount(context, currency.originalAmount, currency: currency.originalCurrency)) return null;
   if (!context.mounted) return null;
@@ -160,6 +190,7 @@ Future<TransactionCurrency?> openPaymentRateSheet(
       accountCurrency: accountCurrency,
       date: date,
       income: income,
+      payer: payer,
     ),
   );
   return changed is TransactionCurrency ? changed : null;
@@ -173,6 +204,7 @@ class PaymentRateSheet extends StatefulWidget {
     required this.accountCurrency,
     required this.date,
     required this.income,
+    this.payer,
     super.key,
   });
 
@@ -180,6 +212,8 @@ class PaymentRateSheet extends StatefulWidget {
   final String accountCurrency;
   final DateTime date;
   final bool income;
+  // The account that paid `currency` as its part, when it isn't the only one.
+  final TransactionWallet? payer;
 
   @override
   State<PaymentRateSheet> createState() => _PaymentRateSheetState();
@@ -277,7 +311,12 @@ class _PaymentRateSheetState extends State<PaymentRateSheet> {
 
     return PopupFramework(
       title: "exchange-rate".tr(),
-      subtitle: "for-this-transaction".tr(),
+      subtitle: widget.payer == null
+          ? "for-this-transaction".tr()
+          : widget.payer!.name +
+              " · " +
+              convertToMoney(allWallets, widget.currency.originalAmount.abs(),
+                  currencyKey: widget.currency.originalCurrency, decimals: 2),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

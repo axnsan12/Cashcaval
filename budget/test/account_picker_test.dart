@@ -634,7 +634,8 @@ void main() {
     expect(row("Old card"), findsNothing);
     await tester.tap(row("Bank B"));
     await settle(tester);
-    expect(find.textContaining("Bank B receives", findRichText: true), findsOneWidget);
+    // Bank B is in euro, so the heading asks for a rate.
+    expect(find.text("No rate for EUR"), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

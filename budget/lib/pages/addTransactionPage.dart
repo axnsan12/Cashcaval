@@ -36,6 +36,7 @@ import 'package:budget/struct/compositeTransactions.dart'
 import 'package:budget/struct/transactionItems.dart';
 import 'package:budget/widgets/transactionItems/deleteItemized.dart';
 import 'package:budget/widgets/transactionItems/pageItems.dart';
+import 'package:budget/widgets/transactionItems/pagePayers.dart';
 import 'package:budget/widgets/transactionItems/transactionMenu.dart';
 import 'package:budget/struct/linkedEdits.dart' show EditedMain, LinkedEditError, linkedKeyOf;
 import 'package:budget/struct/linkedFollow.dart' show watchOtherSide;
@@ -265,7 +266,7 @@ typedef _BankFields = ({
 });
 
 class _AddTransactionPageState extends State<AddTransactionPage>
-    with SingleTickerProviderStateMixin, SavesOnce, PageItems, SuggestsCategory, PageLinks, PageBankLinks {
+    with SingleTickerProviderStateMixin, SavesOnce, PageItems, SuggestsCategory, PageLinks, PageBankLinks, PagePayers {
   TransactionCategory? selectedCategory;
   TransactionCategory? selectedSubCategory;
   double? selectedAmount;
@@ -776,19 +777,26 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         (unusual == UnusualDate.future && !scheduled);
   }
 
+  // What the account of the page pays in another currency: its part of the price when others pay too.
+  TransactionCurrency? get paidInCurrency =>
+      hasPayers ? selectedCurrency?.scaledTo(items!.paidByMain.abs()) : selectedCurrency;
+  void setPaidInCurrency(TransactionCurrency paid) =>
+      selectedCurrency = hasPayers ? paid.scaledTo(selectedAmount ?? 0) : paid;
+
   // Cashcaval: asks for the rate, or for what the account was charged, when no rate is known. Returns whether the
   // payment has both amounts.
   Future<bool> askForMissingRate() async {
     if (selectedCurrency?.needsRate != true) return true;
     TransactionCurrency? answered = await openPaymentRateSheet(
       context,
-      currency: selectedCurrency!,
+      currency: paidInCurrency!,
       accountCurrency: getSelectedWallet(listen: false)?.currency ?? "",
       date: selectedDate,
       income: selectedIncome,
+      payer: hasPayers ? getSelectedWallet(listen: false) : null,
     );
     if (answered == null || !mounted) return false;
-    setState(() => selectedCurrency = answered);
+    setState(() => setPaidInCurrency(answered));
     return !answered.needsRate;
   }
 
@@ -1212,13 +1220,18 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         selectedSubCategory = null;
       });
 
+  bool _hadPayers = false;
+
   @override
   void showItems(TransactionItems items) => setState(() {
-        bool noAmount = items.draft.items.isEmpty && !items.draft.keepTotal;
+        bool noAmount = items.shownItems.isEmpty && !items.draft.keepTotal && items.total == 0;
         selectedAmount = noAmount ? null : items.total.abs();
         selectedAmountCalculation = null;
-        selectedCurrency =
-            selectedCurrency?.withOriginalAmount(selectedAmount ?? 0);
+        // Several accounts, and the change back to one, can leave the main account another part at the same rate.
+        selectedCurrency = hasPayers || _hadPayers
+            ? items.priceInCurrency?.unsigned
+            : selectedCurrency?.withOriginalAmount(selectedAmount ?? 0);
+        _hadPayers = hasPayers;
         selectedIncome = items.income;
         selectedBudgetPk = items.budget.pk;
         selectedObjectivePk = items.goal.pk;
@@ -2305,7 +2318,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     }
     if (!mounted || steps.isEmpty) return;
     // A category that is only suggested waits for the user to save.
-    if (saveAtEnd && pickedCategory != null && selectedAmount != null) {
+    if (saveAtEnd && pickedCategory != null && selectedAmount != null && !hasPayers) {
       bool result = await addTransaction();
       if (result && mounted) popPage(context);
     }
@@ -2532,7 +2545,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     // The items take the amount once the pad has closed. Each key would pass through a total of its own, which moves
     // the amount that is not itemized.
     (double, String)? typed;
-    await openBottomSheet(
+    await withPayersOnPad(() => openBottomSheet(
       context,
       fullSnap: true,
       PopupFramework(
@@ -2540,6 +2553,9 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         hasPadding: false,
         underTitleSpace: false,
         child: SelectAmount(
+          severalAccounts: severalAccounts,
+          // The page asks for what each account paid before it saves.
+          nextLabelNow: () => next != null && hasPayers ? "set-amount".tr() : null,
           // Cashcaval: a transaction added from a bank row keeps the linked account.
           enableWalletPicker: widget.fromExternalTransaction == null,
           selectedWalletPk: selectedWalletPk,
@@ -2580,7 +2596,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
           onSecond: onSplit,
         ),
       ),
-    );
+    ));
     if (typed case (double amount, String calculation) when mounted) {
       setSelectedAmount(amount, calculation);
     }
@@ -2679,28 +2695,36 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         ]
       ];
 
+  // An income has no price that others can pay, and a new fee or refund has the account of its main transaction.
+  @override
+  bool get canHavePayers =>
+      !selectedIncome && canHaveItems && !mustStayLinked && !isHeld && widget.fromExternalTransaction == null;
+
   // The add page has the button under More Options, and the edit page has a menu.
   bool get showSplitButton =>
       widget.transaction == null &&
-      (items == null ? canHaveItems : !hasItems || items!.canMerge);
+      (items?.showsBox != true ? canHaveItems : items!.shownItems.isEmpty || items!.canMerge);
 
   // The actions of a saved transaction. One whose items aren't saved yet can only be merged again.
   Widget transactionMenu() {
-    if (hasItems && !isItemized) {
+    bool listsItems = items?.shownItems.isNotEmpty == true;
+    bool canSplit = items?.showsBox != true && canHaveItems;
+    bool canUndo = items?.showsBox == true && !listsItems;
+    if (listsItems && !isItemized) {
       return TransactionMenu(onMerge: items!.canMerge ? mergeItems : null);
     }
     // One that waits for the save of its main transaction can be split. Everything else saves at once.
     if (isHeld) {
       return TransactionMenu(
-        onSplit: items == null && canHaveItems ? splitIntoItems : null,
-        onUndoSplit: items == null || hasItems ? null : undoSplit,
+        onSplit: canSplit ? splitIntoItems : null,
+        onUndoSplit: canUndo ? undoSplit : null,
       );
     }
     bool canAdd = !hasLinked && canAddLinked;
     return TransactionMenu(
-      onSplit: items == null && canHaveItems ? splitIntoItems : null,
-      onUndoSplit: items == null || hasItems ? null : undoSplit,
-      onMerge: hasItems && items!.canMerge ? mergeItems : null,
+      onSplit: canSplit ? splitIntoItems : null,
+      onUndoSplit: canUndo ? undoSplit : null,
+      onMerge: listsItems && items!.canMerge ? mergeItems : null,
       onRefundItems: isItemized && hasItems && items!.canRefundItems
           ? refundItems
           : null,
@@ -2739,6 +2763,10 @@ class _AddTransactionPageState extends State<AddTransactionPage>
 
   Widget buildPage(BuildContext context) {
     followDateWithCurrency();
+    // What a bank row says that the account paid stays, whatever the others paid.
+    items?.chargeIsFixed = widget.fromExternalTransaction != null ||
+        bankChoice != null ||
+        widget.transaction != null && isLinkedEntry(context, entryRefOf(widget.transaction!));
     pageToItems();
     Color categoryColor = categoryHeaderColor(context, shownCategory);
 
@@ -2761,7 +2789,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
           setSelectedSubCategory: setSelectedSubCategory,
           onUnfocused: titleFinished,
         ),
-        if (items != null) itemsBox(),
+        if (items?.showsBox == true) itemsBox(),
         Container(height: 14),
         Padding(
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 22),
@@ -2971,6 +2999,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                           pickerAccounts: Provider.of<AllWallets>(context).list,
                           canEdit: true,
                           addButton: true,
+                          several: severalAccounts,
                           getSelected: (TransactionWallet? wallet) {
                             return getSelectedWallet(listen: false)?.walletPk ==
                                 wallet?.walletPk;
@@ -2982,6 +3011,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                         ),
                       ),
                     ),
+              ?payersCard(),
               SelectAddedBudget(
                 selectedBudgetPk: selectedBudgetPk,
                 severalSelected: items?.budget.mixed == true,
@@ -3459,7 +3489,10 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                                     textAlign: TextAlign.end,
                                     text: accountAmountLine(
                                           walletsForField(context, selectedAmount),
-                                          selectedCurrency!,
+                                          // Nobody charged the whole price to one account.
+                                          hasPayers
+                                              ? selectedCurrency!.withTypedRate(selectedCurrency!.rate)
+                                              : selectedCurrency!,
                                           getSelectedWallet(listen: true)
                                               ?.currency,
                                         ) ??
@@ -3540,12 +3573,13 @@ class _AddTransactionPageState extends State<AddTransactionPage>
             ),
           if (selectedCurrency != null)
             PaymentRateLine(
-              currency: selectedCurrency!,
+              currency: paidInCurrency!,
+              payer: hasPayers ? getSelectedWallet(listen: true) : null,
               accountCurrency: getSelectedWallet(listen: true)?.currency ?? "",
               date: selectedDate,
               income: selectedIncome,
               onChanged: (currency) => setState(() {
-                selectedCurrency = currency;
+                setPaidInCurrency(currency);
                 selectedCurrencyDay = dayOf(selectedDate);
               }),
             )
@@ -3643,7 +3677,15 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         staticOverlay: Align(
           alignment: AlignmentDirectional.bottomCenter,
           child: BottomButtonBar(
-            main: hasItems && (selectedCategory != null || !items!.needsCategory)
+            main: items?.openPayment != null && selectedAmount != null && shownCategory != null
+                ? BottomButton(
+                    key: const ValueKey("enter-payment"),
+                    color: Theme.of(context).colorScheme.tertiaryContainer,
+                    textColor: Theme.of(context).colorScheme.onTertiaryContainer,
+                    label: "enter-amount".tr(),
+                    onTap: () => editPayment(items!.openPayment!),
+                  )
+                : showsItems && items!.openPayment == null && (selectedCategory != null || !items!.needsCategory)
                 ? BottomButton(
                     key: const ValueKey("save-transaction"),
                     disabled: items!.blocker != null,
@@ -3668,7 +3710,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                     label: "choose-main-transaction".tr(),
                     onTap: pickLinkTarget,
                   )
-                : selectedCategory == null
+                : selectedCategory == null && (!hasItems || items!.needsCategory)
                 ? BottomButton(
                     color: Theme.of(context).colorScheme.tertiaryContainer,
                     textColor:
@@ -3700,7 +3742,10 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                       )
                     : BottomButton(
                         key: const ValueKey("save-transaction"),
-                        label: isHeld
+                        disabled: items?.payersExceedTotal == true,
+                        label: items?.payersExceedTotal == true
+                            ? "payers-exceed-total".tr()
+                            : isHeld
                             ? "done".tr()
                             : widget.transaction != null
                                 ? "save-changes".tr()

@@ -18,7 +18,13 @@ typedef SharedChoice = ({String? pk, bool mixed});
 // `takePage` doesn't, because it runs while the page builds.
 class TransactionItems extends ChangeNotifier {
   TransactionItems(this.draft) {
-    if (total != 0) _direction = total > 0;
+    // A purchase whose own account gained money is none, so a transfer into it is an item.
+    if (paidByMain > 0) {
+      _direction = true;
+    } else if (total != 0) {
+      _direction = total > 0;
+    }
+    _payersLast();
   }
 
   // Starts to split `entered`, the transaction as the page has it, saved or not. There are no items yet, and its whole
@@ -73,7 +79,8 @@ class TransactionItems extends ChangeNotifier {
       ..skipPaid = entered.skipPaid
       // The page always has a period, which only a type that is due uses.
       ..schedule = isScheduledType(entered.type) ? CompositeSchedule.of(entered) : const CompositeSchedule()
-      ..currency = currency
+      // The page has the price at the rate, and the main account is charged for its part.
+      ..currency = payments.isEmpty ? currency : currency?.scaledTo(paidByMain.abs())
       ..exchangeRate = currency == null ? entered.exchangeRate : null
       ..exchangeRateCurrency = currency == null ? entered.exchangeRateCurrency : null
       ..exchangeRateOrigin = currency == null ? entered.exchangeRateOrigin : null
@@ -99,8 +106,88 @@ class TransactionItems extends ChangeNotifier {
   // The total whose Not itemized amount went when Keep Total was turned off. Turning it on again brings both back.
   double? _totalBeforeOff;
 
-  // What the transaction comes to: the kept total, or else the sum of the items.
-  double get total => draft.total ?? draft.itemsSum;
+  // What the other accounts paid of a purchase, besides the main one: transfer items that bring their money in. The main
+  // account pays the rest of the price. An income has none, and such a transfer is an item there.
+  List<CompositeItemDraft> get payments => _direction == true ? const [] : [...draft.moneyFromAccounts];
+
+  // The items that say what was bought, or what an income is made of.
+  List<CompositeItemDraft> get shownItems {
+    List<CompositeItemDraft> paid = payments;
+    return [for (CompositeItemDraft item in draft.items) if (!paid.contains(item)) item];
+  }
+
+  double get _paidByOthers => sumOf(payments.map((item) => item.amount));
+
+  // What the main account pays, signed. It is what is stored as the total, and what a bank row of the account has.
+  double get paidByMain => draft.total ?? draft.itemsSum;
+
+  // The price in another currency than the main account's, at the rate of what that account pays. Null in its own.
+  TransactionCurrency? get priceInCurrency =>
+      payments.isEmpty ? draft.payment : draft.payment?.scaledTo(total);
+
+  // Whether the others pay more than the price.
+  bool get payersExceedTotal => payments.isNotEmpty && paidByMain > 0;
+
+  // Whether the main account's part is the charge of a bank row. A change of what the others paid then changes the price.
+  bool chargeIsFixed = false;
+
+  // Whether the user opened the box of the items. A purchase that several accounts paid needs none for that.
+  bool boxOpened = false;
+  bool get showsBox => boxOpened || payments.isEmpty || payments.length < draft.items.length;
+
+  // Lets the accounts `walletPks` pay a part, besides the main one. The new ones pay nothing yet.
+  void setPayers(Iterable<String> walletPks) => _changePayments(() {
+        List<CompositeItemDraft> paid = payments;
+        draft.items.removeWhere((item) => paid.contains(item) && !walletPks.contains(item.transferWalletPk));
+        for (String pk in walletPks) {
+          if (paid.any((item) => item.transferWalletPk == pk)) continue;
+          draft.items.add(CompositeItemDraft(
+            amount: 0,
+            kind: CompositeItemKind.transfer,
+            transferWalletPk: pk,
+            transfersIn: true,
+          ));
+        }
+      });
+
+  // Sets what one of the other accounts paid: `amount` of the price, and `legAmount` in its own currency when that is
+  // another one.
+  void setPayment(CompositeItemDraft item, double amount, {double? legAmount}) => _changePayments(() => item
+    ..amount = amount.abs()
+    ..transfersIn = true
+    ..legAmount = legAmount?.abs());
+
+  // Changes what the other accounts paid. The price stays, so the main account pays the difference, unless its part is
+  // fixed.
+  void _changePayments(VoidCallback change) {
+    double price = total;
+    double before = _paidByOthers;
+    bool own = draft.hasOwnTotal;
+    TransactionCurrency? payment = draft.payment;
+    change();
+    double more = sumOf([_paidByOthers, -before]);
+    if (!chargeIsFixed) {
+      if (draft.keepTotal) draft.total = sumOf([price, _paidByOthers]);
+      if (_totalBeforeOff case double off) _totalBeforeOff = sumOf([off, more]);
+      // The main account wasn't charged for its new part yet, so what it was charged says only the rate.
+      if (payment != null && !payment.isEstimate) {
+        draft.currency = payment.withTypedRate(payment.rate).withOriginalAmount(paidByMain);
+      }
+    }
+    if (own) draft.ownTotal = draft.total;
+    _payersLast();
+    notifyListeners();
+  }
+
+  // Keeps the payments behind the items, so that the places of the items are those of the list that the user sees.
+  void _payersLast() {
+    List<CompositeItemDraft> paid = payments;
+    if (paid.isNotEmpty) draft.items = [...shownItems, ...paid];
+  }
+
+  // What the transaction comes to: the kept total, or else the sum of the items. For a purchase it is the price, whoever
+  // paid it.
+  double get total => sumOf([paidByMain, -_paidByOthers]);
 
   // Whether the transaction is income as a whole. A total of 0, such as while an amount is cleared, changes nothing.
   bool get income => total != 0 ? total > 0 : _direction ?? draft.income;
@@ -109,11 +196,12 @@ class TransactionItems extends ChangeNotifier {
   double get amountWithoutItems =>
       total == 0 ? _totalBeforeOff ?? 0 : total;
 
-  // Keeps `amount` as the total from now on, in the direction that the transaction has.
+  // Keeps `amount` as the total from now on, in the direction that the transaction has. The main account pays what the
+  // others leave of it.
   void setTotal(double amount) {
     _shareWithOpenAmount();
     _direction = income;
-    draft.total = _direction! ? amount.abs() : -amount.abs();
+    draft.total = sumOf([_direction! ? amount.abs() : -amount.abs(), _paidByOthers]);
     draft.ownTotal = draft.total;
     notifyListeners();
   }
@@ -159,6 +247,9 @@ class TransactionItems extends ChangeNotifier {
       ..payment = item.payment?.negated;
   }
 
+  // The first of the other accounts that has no amount yet, or null.
+  CompositeItemDraft? get openPayment => payments.where((item) => item.amount == 0).firstOrNull;
+
   // Whether something is not itemized and the whole transaction has no category for it.
   bool get needsCategory => draft.notItemized != 0 && draft.rootCategory == null;
 
@@ -168,6 +259,8 @@ class TransactionItems extends ChangeNotifier {
     String? reason = saveBlocker(draft);
     if (reason != null) return reason;
     if (needsCategory) return "item-needs-category";
+    if (openPayment != null) return "enter-amount";
+    if (payersExceedTotal) return "payers-exceed-total";
     bool unnamed = _flows.any((item) => item.transactionPk == null && item.name.trim() == "");
     return unnamed ? "item-needs-name" : null;
   }
@@ -201,21 +294,17 @@ class TransactionItems extends ChangeNotifier {
 
   // A change of the list changes no other item. The Not itemized amount takes up the difference to a kept total.
 
-  void add(CompositeItemDraft item) {
-    _shareWithOpenAmount();
-    draft.items.add(item);
-    notifyListeners();
-  }
+  void add(CompositeItemDraft item) => _changeItems(() => draft.items.add(item));
 
-  void replace(int index, CompositeItemDraft item) {
-    _shareWithOpenAmount();
-    draft.items[index] = item;
-    notifyListeners();
-  }
+  void replace(int index, CompositeItemDraft item) =>
+      _changeItems(() => draft.items[index] = item);
 
-  void removeAt(int index) {
+  void removeAt(int index) => _changeItems(() => draft.items.removeAt(index));
+
+  void _changeItems(VoidCallback change) {
     _shareWithOpenAmount();
-    draft.items.removeAt(index);
+    change();
+    _payersLast();
     notifyListeners();
   }
 
@@ -393,10 +482,10 @@ class TransactionItems extends ChangeNotifier {
 
   // What the transaction is without its items, when they are merged into it (docs/features/transaction-editor.md §5.4).
   // Nothing changes here. A saved transfer stays a transfer, so its amount comes off the total, and the money of one that
-  // was never saved is still in the transaction.
+  // was never saved is still in the transaction. What other accounts paid is no part of this (`folded`).
   MergedItems get merged {
     List<CompositeItemDraft> transfers = [
-      for (CompositeItemDraft item in draft.items)
+      for (CompositeItemDraft item in shownItems)
         if (item.isTransfer && item.legPk != null) item
     ];
     bool open = hasOpenAmount(draft);
@@ -419,6 +508,29 @@ class TransactionItems extends ChangeNotifier {
       linksDiffer: _links.length > 1,
       main: sharedLink,
     );
+  }
+
+  // Returns the purchase with its expense and income items merged, for one that several accounts paid. Who paid stays, and
+  // so do its transfers to other accounts. The row of an item that is saved holds what is not itemized from then on, as
+  // in `mergeComposite`.
+  TransactionItems folded() {
+    CompositeDraft folded = draft.copy();
+    List<CompositeItemDraft> flows = [for (CompositeItemDraft item in folded.items) if (!item.isTransfer) item];
+    folded
+      ..total = paidByMain
+      ..items = [for (CompositeItemDraft item in folded.items) if (item.isTransfer) item]
+      ..newItemGoalAndBudgets = _shown
+      ..newItemTagPks = []
+      ..newItemPersonPks = [];
+    if (folded.openItem == null && flows.isNotEmpty) {
+      folded.openItem = (
+        flows.first
+          ..name = ""
+          ..note = "",
+        0,
+      );
+    }
+    return TransactionItems(folded).._direction = income;
   }
 
   // Saves the transaction as a plain one, after its items were merged on the page. `created` is that transaction, and the

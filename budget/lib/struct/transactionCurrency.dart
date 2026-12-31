@@ -145,6 +145,16 @@ class TransactionCurrency {
           decimals: decimals,
         );
 
+  // Another part of the same payment, at its rate. `accountAmount` is worked out also when it is final.
+  TransactionCurrency scaledTo(double amount) => TransactionCurrency(
+        originalAmount: amount,
+        originalCurrency: originalCurrency,
+        accountAmount: roundAmount(amount * rate, decimals),
+        source: source,
+        rate: rate,
+        decimals: decimals,
+      );
+
   // The user picked another currency for the same number. A final amount stays, and an estimate starts again at
   // `dayRate`, the new currency's rate of the day.
   TransactionCurrency withCurrency(String currency, double dayRate) => isEstimate

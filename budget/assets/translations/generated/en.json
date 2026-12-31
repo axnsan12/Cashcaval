@@ -4304,5 +4304,14 @@
   "balance-line-not-booked": "{} {} • not booked yet",
   "changelog-late-payments": "Payments the Bank Books Later",
   "changelog-late-payments-description": "A card repayment can take days to arrive. A shadow account's balances in between match now, and say how much isn't booked yet. When the statement lists the payment, it joins the one you typed.",
-  "transfer-item-rate-missing": "Enter the amount of the transfer's other account"
+  "transfer-item-rate-missing": "Enter the amount of the transfer's other account",
+  "select-multiple": "Select Multiple",
+  "pays-the-rest": "Pays the rest",
+  "payers-exceed-total": "The accounts pay more than the total",
+  "changelog-several-accounts": "Pay from Several Accounts",
+  "changelog-several-accounts-description": "Tap “Select Multiple” in Select Account and enter what each account paid of a purchase. Lists show a line for each account.",
+  "changelog-transfer-other-account": "The Other Account of a Transfer",
+  "changelog-transfer-other-account-description": "A transfer in the list of one account also names the account at the other end, such as “→ Savings”.",
+  "changelog-not-itemized": "Not Itemized Amounts",
+  "changelog-not-itemized-description": "What is not itemized always has the category of its transaction, and lists no longer show it as an item."
 }

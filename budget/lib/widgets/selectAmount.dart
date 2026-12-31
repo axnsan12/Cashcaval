@@ -112,6 +112,8 @@ class SelectAmount extends StatefulWidget {
     this.onCurrencySelected,
     this.accountAmountText,
     this.canBeHidden = true,
+    this.severalAccounts,
+    this.nextLabelNow,
   }) : super(key: key);
   final Function(double, String) setSelectedAmount;
   final String amountPassed;
@@ -158,6 +160,10 @@ class SelectAmount extends StatefulWidget {
   final void Function(String? currency)? onCurrencySelected;
   // Returns the line below the amount: what the account pays for an amount in another currency.
   final String? Function()? accountAmountText;
+  // Offers several accounts in the picker of the accounts.
+  final SeveralAccounts? severalAccounts;
+  // Replaces nextLabel while it returns a text, such as after another choice of accounts.
+  final String? Function()? nextLabelNow;
   // Whether amountPassed is an amount that private mode can hide. The pad then asks for the screen lock first.
   final bool canBeHidden;
 
@@ -662,9 +668,35 @@ class _SelectAmountState extends State<SelectAmount> {
     return RegExp(r'^00').hasMatch(input);
   }
 
+  // The choice of several accounts with a pad that follows it. Another main account can have another currency.
+  SeveralAccounts? get severalAccounts => switch (widget.severalAccounts) {
+        SeveralAccounts several => SeveralAccounts(
+            isActive: several.isActive,
+            onStart: several.onStart,
+            onEnd: several.onEnd,
+            mainPk: several.mainPk,
+            getSelected: several.getSelected,
+            getDescription: several.getDescription,
+            onToggle: (account) {
+              several.onToggle(account);
+              TransactionWallet? main = Provider.of<AllWallets>(context, listen: false).indexedByPk[several.mainPk()];
+              if (main != null && main.walletPk != selectedWalletPk) {
+                showWallet(main);
+              } else {
+                setState(() {});
+              }
+            },
+          ),
+        null => null,
+      };
+
   setSelectedWallet(TransactionWallet wallet) {
     if (widget.setSelectedWalletPk != null)
       widget.setSelectedWalletPk!(wallet.walletPk);
+    showWallet(wallet);
+  }
+
+  void showWallet(TransactionWallet wallet) {
     setState(() {
       selectedWalletPk = wallet.walletPk;
       // An account in the currency of the payment pays that amount.
@@ -1054,6 +1086,7 @@ class _SelectAmountState extends State<SelectAmount> {
                             .activeWith(selectedWalletPk),
                         canEdit: true,
                         addButton: true,
+                        several: severalAccounts,
                         getSelected: (TransactionWallet? wallet) {
                           return getSelectedWallet(listen: false)?.walletPk ==
                               wallet?.walletPk;
@@ -1137,7 +1170,7 @@ class _SelectAmountState extends State<SelectAmount> {
                     child: widget.allowZero || (amount != "" && amount != "0")
                         ? Button(
                             key: Key("addSuccess"),
-                            label: widget.nextLabel ?? "",
+                            label: widget.nextLabelNow?.call() ?? widget.nextLabel ?? "",
                             width: MediaQuery.sizeOf(context).width,
                             onTap: () {
                               if (widget.allowZero && amount == "") {
@@ -1159,7 +1192,7 @@ class _SelectAmountState extends State<SelectAmount> {
                           )
                         : Button(
                             key: Key("addNoSuccess"),
-                            label: widget.nextLabel ?? "",
+                            label: widget.nextLabelNow?.call() ?? widget.nextLabel ?? "",
                             width: MediaQuery.sizeOf(context).width,
                             onTap: () {},
                             color: Colors.grey,

@@ -4,6 +4,7 @@ Status: built.
 
 Mockups: [mockups/transaction-editor.html](mockups/transaction-editor.html), screens TE-01 to TE-12. They follow
 screenshots of the pages on `main` at schema 1017. A page changes only where a caption or this document says so.
+Screens TE-13 to TE-20 in [mockups/paid-from-accounts.html](mockups/paid-from-accounts.html) are from the app.
 The feature builds on [composite-transactions.md](composite-transactions.md) (items, Keep Total) and changes
 none of its rules about what an item is, what counts, or how rows are stored.
 
@@ -196,6 +197,56 @@ with the one can go on with the other.
 
 The left column has the header, the title, the box and the note. The right column stays as it is.
 
+### 3.10 A purchase that several accounts paid (TE-13 to TE-20)
+
+[composite-transactions.md](composite-transactions.md#a-purchase-that-several-accounts-paid-screens-1821) has
+what it means, what is stored and how lists show it.
+
+**Choosing the accounts.** The Select Account sheet has "Select Multiple" above the search field (TE-13). A tap turns the
+same sheet into Select Accounts, with a box for each account (TE-14). The account that was selected stays ticked and says
+"Pays the rest". It is the main account.
+
+- The sheet opens from the arrow before the account chips, which then always shows: on the number pad of the amount and in
+  the row of accounts on the page.
+- All ticked accounts are coloured in both rows of chips (TE-15). While several are ticked, a tap on a chip ticks or unticks
+  it. With one left, the chips switch the account again.
+- Unticking the main account makes the next ticked one the main account.
+- It is offered for an expense that can have items: not for an income, a transfer, Lent and Borrowed, a loan, or a fee or
+  a refund that waits for its main transaction's save. The page that adds a bank row has one account. Another one can be
+  ticked once the transaction is saved.
+- The pads of budgets, goals, category limits and transfers have the sheet without it.
+
+**The amounts.** The user types the price, as for every purchase. After the pad, the page has a card under the chips: a row
+for each account, with the part of the price that it paid at the end (TE-16). The main account has what the others leave.
+Every other account starts with "Enter Amount".
+
+- **The price stays** while the parts change, and the main account pays the difference (TE-17). Typing another price changes
+  what the main account pays too.
+- **An amount from the bank stays as well.** When the main account's part is the charge of a bank row, a part of another
+  account makes the price higher instead.
+- **An account without an amount** can't be saved: "Enter Amount" is in place of the save button, and goes to that account.
+  Unticking the account takes the row away.
+- **More than the price**: the main account's amount turns amber, and the button says "The accounts pay more than the total".
+- **An account in the same currency** has one amount, and a tap opens the number pad for it.
+- **An account in another currency** (TE-19) opens the two sides of the transfer, with only the amounts and the rate to
+  change (`openTransferAmounts`): the 20 euro that left it, the 100 lei that they paid, and "× 5". The side that wasn't
+  typed gets the rate of the day. In the card, the 100 lei stand at the end like the amounts of the others, and the 20 euro
+  in small text under the account's name (TE-20).
+- **A price in another currency** than the main account's: the rate line of the page is about the main account's part, and
+  its sheet says so, "Card · €60" ([Rates](composite-transactions.md#a-purchase-that-several-accounts-paid-screens-1821)).
+- With "Save After the Last Step", the last step leads to the page while several accounts are ticked.
+
+**Items** (TE-18). The box of the items doesn't show for this alone, because nothing is itemized. "Split into Items" opens it
+as for every transaction. It holds what was bought, so "Not itemized" starts at the price, 340, and the count and Keep Total
+leave out who paid. A transfer item goes only *to* an account here, such as a friend's share. Money *from* an account is what
+that account paid, so it has one place for its amounts and its rate, the card. In an income, a transfer item goes both ways.
+
+**One account again.** Unticking all but one leaves a plain transaction with the price. Merging the items leaves the card as
+it is. A tap on Income turns everything around (§5.2): the parts become transfers to those accounts, and show in the box.
+
+**Fees and refunds** start as for every itemized transaction. A refund of the whole starts with what the main account paid,
+because the money comes back to it.
+
 ## 4. Entry points
 
 | Where | What opens |
@@ -205,7 +256,7 @@ The left column has the header, the title, the box and the note. The right colum
 | Scan icon at the note, or on an attachment | The scan, over the page. It saves nothing, and the review fills the box |
 | Swipe on a row, "Split into Items" in the selection menu | The edit page, with the box open |
 | A tap on an itemized transaction or an item: lists, Scheduled, activity log, reminders, links, bank rows | The edit page, with the item's sheet when an item was tapped |
-| The other side of a transfer item | The edit page, with the item's sheet |
+| The other side of a transfer item | The edit page, with the item's sheet. For a purchase that several accounts paid (§3.10), the page alone |
 | "Split…" and the shared bill on a bank row | The add page with the banner (§3.8) |
 | "Refund Several Items", "Refund Items" | The add page, with one linked item each |
 | Paying a due bill, with another amount too | The popup and the sheet of RT-05, without the page |
@@ -303,19 +354,20 @@ The merged transaction is the page with one amount:
 
 ### 5.6 What is not itemized
 
-- Every amount is a row, so a save stores what is not itemized as an item without a name, in the category of the line. In
-  lists it is an ordinary item called after its category.
+- Every amount is a row, so a save stores what is not itemized as an item without a name. Lists leave it out.
+- **It always has the category of the whole transaction**, and the line only names it. Another category for a part of the
+  amount makes that part an item.
 - With a kept total, opening the transaction finds that item by what it lacks: the first expense or income item without a
-  name and a quantity becomes the "Not itemized" line. Its category, budget, goal, tags, people, key and link stay with
-  the line. As every new item has a name, no other item is taken for it. A linked one stays an item when others are
-  linked to something else, or in another way.
+  name and a quantity, in the category of the whole, becomes the "Not itemized" line. Its budget, goal, tags, people, key
+  and link stay with the line. As every new item has a name, no other item is taken for it. A linked one stays an item
+  when others are linked to something else, or in another way.
 - **The line has a link of its own.** What is left of a refund that is split stays a refund, also beside an ordinary item
   or a fee. The transaction is a refund as a whole only while all items and the line are one, for the same transaction.
 - The line holds what is missing to the total, so only an amount that goes the way of the total becomes the line. A
   discount without a name in a purchase stays an item, because the other items come to more than the total without it. An
   item of 0 stays one too, so that its note shows.
-- Older transactions can have more items without a name. Those stay items called after their category, with their
-  amounts, and they can be saved as they are. Editing one asks for its name.
+- Older transactions can have more items without a name, or one in another category than the whole. Those stay items
+  called after their category, with their amounts, and they can be saved as they are. Editing one asks for its name.
 - The shared bill of a bank row starts with the transfer of the other half. The user's own half is what is not itemized.
 
 ## 6. Data model
@@ -338,7 +390,8 @@ it has as few edits as possible.
 - `widgets/transactionItems/`: `itemsBox.dart` with the box, `itemRows.dart` with an item's row and the "Not itemized"
   line, and `itemActions.dart`, which opens the sheets and takes over their results. `pageItems.dart` has the mixin
   `PageItems` with what the page does with its items, `itemsSection.dart` reads what the box names, and
-  `transactionMenu.dart` is the ⋮ menu. `mergeItemsSheet.dart` is the sheet of §3.7, and `deleteItemized.dart` asks
+  `transactionMenu.dart` is the ⋮ menu. `pagePayers.dart` has the mixin `PagePayers` for several accounts, and
+  `paidFromCard.dart` the card with what each of them paid. `mergeItemsSheet.dart` is the sheet of §3.7, and `deleteItemized.dart` asks
   before the bin deletes a transaction with its items.
 - `widgets/compositeItemSheet.dart` is the sheet of an item.
 - `pages/openTransaction.dart` has the functions that open a stored transaction or split it.
@@ -371,9 +424,13 @@ What `addTransactionPage.dart` has for the items:
 | TE1 | The box, its rows and the item rules in files of their own | `struct/transactionItems.dart`, `itemsBox.dart`, `itemRows.dart` and `itemActions.dart` in `widgets/transactionItems/` |
 | TE2 | The box on the add and edit page: More Options, the ⋮ menu, the amount step, scanning, budgets, goals, tags and people for all items, saving, and "Undo Split" (§3.1 to §3.4, §3.6 and §3.9) | `pages/addTransactionPage.dart`, `pageItems.dart`, `itemsSection.dart` and `transactionMenu.dart` in `widgets/transactionItems/` |
 | TE3 | Every itemized transaction on that page: §3.5, "Merge Items" (§3.7), bank rows (§3.8), "Refund Items", reminders, "Duplicate and Edit" for items, and the "Not itemized" line of a saved transaction (§5.6) | `pages/openTransaction.dart`, `pages/external/reviewActions.dart`, `mergeItemsSheet.dart` and `deleteItemized.dart` in `widgets/transactionItems/` |
+| TE4 | Several accounts that pay (§3.10) | `pagePayers.dart` and `paidFromCard.dart` in `widgets/transactionItems/`, `widgets/transferAmounts.dart`, `widgets/accountPicker.dart`, `widgets/selectAmount.dart` |
 
 ## 9. Tests
 
+- `test/paid_from_accounts_test.dart`, `test/paid_from_accounts_page_test.dart`, `test/paid_from_accounts_list_test.dart`
+  and `test/paid_from_accounts_bank_test.dart`: several accounts that pay, their amounts on the page, their lines in lists,
+  and their bank rows.
 - `test/transaction_items_test.dart`: the total, what is not itemized, new items, the tables of §5, merging, and the note
   that is full.
 - `test/transaction_items_box_test.dart`: the box alone, on 360 dp at text scale 1.0 and 1.5, and dragging an item.
@@ -416,6 +473,8 @@ What `addTransactionPage.dart` has for the items:
    for it.
 10. **The box shows all items,** as an expanded transaction does in the list. TE-08 shows five of a long list and a
     button for the others.
+11. **Who paid stands with the accounts, not among the items** (§3.10). It answers another question than the items, and a
+    purchase paid from two accounts needs no items at all.
 
 ## 12. Out of scope
 

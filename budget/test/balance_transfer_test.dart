@@ -1,5 +1,5 @@
-import 'package:budget/pages/transferBalancePage.dart';
 import 'package:budget/struct/balanceTransfer.dart';
+import 'package:budget/widgets/transferAmounts.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
