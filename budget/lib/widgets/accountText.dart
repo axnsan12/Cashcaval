@@ -43,6 +43,11 @@ class AccountText extends StatelessWidget {
 
   // The size of the circle beside text of 14.
   static const double _dotShare = 9 / 14;
+  // The gap between the circle and the name, beside text of 1.
+  static const double _gapShare = 0.28;
+  // How much wider the space before the circle is than between words, beside text of 1. The circle then stands nearer to
+  // its name than to the word before it.
+  static const double _spaceShare = 0.2;
 
   @override
   Widget build(BuildContext context) {
@@ -53,10 +58,16 @@ class AccountText extends StatelessWidget {
       fontSize: fontSize,
       fontWeight: fontWeight,
     );
+    // The text size of the device scales the letters, but not their spacing.
+    double extraSpace = MediaQuery.textScalerOf(context).scale(fontSize) * _spaceShare;
     List<InlineSpan> spans = [];
     int end = 0;
     for (RegExpMatch mark in _mark.allMatches(text)) {
-      spans.add(TextSpan(text: text.substring(end, mark.start)));
+      String before = text.substring(end, mark.start);
+      bool space = before.endsWith(" ");
+      spans.add(TextSpan(text: space ? before.substring(0, before.length - 1) : before));
+      // A line that breaks here drops the space, so the circle starts the next line at its edge.
+      if (space) spans.add(TextSpan(text: " ", style: TextStyle(letterSpacing: extraSpace)));
       // The circle and the first word of the name are one widget, so a line never breaks between them.
       String word = _word.stringMatch(text.substring(mark.end)) ?? "";
       spans.add(WidgetSpan(
@@ -105,7 +116,7 @@ class _CircledWord extends StatelessWidget {
               offset: Offset(0, textFontCapOffset(context, fontSize, fontWeight: style.fontWeight!)),
               child: AccountColorDot.of(colour: colour, size: fontSize * AccountText._dotShare),
             ),
-            SizedBox(width: fontSize * 0.28),
+            SizedBox(width: fontSize * AccountText._gapShare),
             Flexible(child: Text(word, style: style, maxLines: 1, overflow: TextOverflow.ellipsis)),
           ],
         ),
