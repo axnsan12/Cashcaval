@@ -3,7 +3,7 @@ import 'package:budget/pages/external/externalAccountCards.dart' show externalSe
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/enableBanking/client.dart';
 import 'package:budget/struct/external/enableBanking/ebConsent.dart';
-import 'package:budget/struct/external/enableBanking/ebSources.dart';
+import 'package:budget/struct/external/iban.dart' show groupIban;
 import 'package:budget/widgets/accountPicker.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -31,10 +31,13 @@ Future<EbAccountChoice?> openBankAccountPicker(
   await openAccountPicker(
     context,
     () => AccountPicker(
-      subtitle: [
-        bankAccount.displayName ?? bankName,
-        if (maskIban(bankAccount.iban) != null) maskIban(bankAccount.iban)!,
-      ].join(" · "),
+      subtitleWidget: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextFont(text: bankAccount.displayName ?? bankName, fontSize: 15, maxLines: 3),
+          if (bankAccount.iban != null) BankIban(iban: bankAccount.iban!, fontSize: 15),
+        ],
+      ),
       noAccountLabel: "eb-accounts-skip".tr(),
       // Accounts in the bank account's currency come first.
       accounts: (all) => [
@@ -51,6 +54,25 @@ Future<EbAccountChoice?> openBankAccountPicker(
     ),
   );
   return picked;
+}
+
+// The full IBAN of a bank account, on lines of its own that break only between its groups of four. The user compares it
+// with the bank's app to tell the accounts of a login apart. Every other page masks it (`maskIban`).
+class BankIban extends StatelessWidget {
+  const BankIban({required this.iban, required this.fontSize, this.textColor, super.key});
+
+  final String iban;
+  final double fontSize;
+  final Color? textColor;
+
+  @override
+  Widget build(BuildContext context) => TextFont(
+        text: groupIban(iban),
+        fontSize: fontSize,
+        // The longest IBAN at the largest text takes fewer.
+        maxLines: 8,
+        textColor: textColor,
+      );
 }
 
 // Returns the Cashcaval account that a choice points at.

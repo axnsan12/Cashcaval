@@ -494,8 +494,10 @@ lands on the static page, which offers "Back to Cashcaval" with the same `code` 
 again." and makes a new authorization link (links are single-use).
 
 **Accounts** (EA-14): `POST /sessions` returns the accounts. Each row shows the bank's account name,
-masked IBAN, currency and type, and the Cashcaval account it goes to, picked in the account picker
-([tags-and-people.md](tags-and-people.md) §4.8), or "Don't link". A Cashcaval account without an external account gets one when it is linked. Accounts already known by `identification_hash` are preselected, which makes renewals and
+IBAN, currency and type, and the Cashcaval account it goes to, picked in the account picker
+([tags-and-people.md](tags-and-people.md) §4.8), or "Don't link". The IBAN is in full there and in the picker, in groups
+of four on a line of its own, because the user compares it with the bank's app. The source detail (EA-21) and the source's
+stored config mask it. A Cashcaval account without an external account gets one when it is linked. Accounts already known by `identification_hash` are preselected, which makes renewals and
 reconnects one tap. A login at a bank whose accounts aren't linked in the Control Panel succeeds, but returns
 no accounts. The page then says so, and Log In Again opens the sheet of EA-13 with both of its steps.
 "Fetch history" runs at once with `strategy=longest`, inside the hour after the

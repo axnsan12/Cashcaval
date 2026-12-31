@@ -19,7 +19,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
 // The accounts a bank login returned (EA-14, docs/features/external-accounts.md §5.4). Each row
-// shows the bank's name for the account, its masked IBAN, currency and type, and the Cashcaval account
+// shows the bank's name for the account, its full IBAN, currency and type, and the Cashcaval account
 // it goes to, picked in Cashew's account picker, or Don't Link. Accounts that an external account
 // already reads are preselected by identification hash. "Link and Fetch History"
 // links them and fetches each one's history at once, inside the hour Enable Banking allows for it.
@@ -198,6 +198,11 @@ class _BankAccountsMappingPageState extends State<BankAccountsMappingPage> {
 
   Widget _accountCard(BuildContext context, EbAccount a) {
     String? fetchLine = _fetchLine(a);
+    List<String> facts = [
+      if (a.name != null && a.name != a.displayName) a.name!,
+      if (a.currency != null) a.currency!.toUpperCase(),
+      if (a.cashAccountType != null) a.cashAccountType!,
+    ];
     return ExternalCard(
       key: ValueKey("eb-account-${a.uid}"),
       child: Column(
@@ -209,17 +214,15 @@ class _BankAccountsMappingPageState extends State<BankAccountsMappingPage> {
             fontWeight: FontWeight.bold,
             maxLines: 2,
           ),
-          TextFont(
-            text: [
-              if (a.name != null && a.name != a.displayName) a.name!,
-              if (maskIban(a.iban) != null) maskIban(a.iban)!,
-              if (a.currency != null) a.currency!.toUpperCase(),
-              if (a.cashAccountType != null) a.cashAccountType!,
-            ].join(" · "),
-            fontSize: 13,
-            maxLines: 2,
-            textColor: externalSecondaryText(context),
-          ),
+          if (a.iban != null)
+            BankIban(iban: a.iban!, fontSize: 13, textColor: externalSecondaryText(context)),
+          if (facts.isNotEmpty)
+            TextFont(
+              text: facts.join(" · "),
+              fontSize: 13,
+              maxLines: 2,
+              textColor: externalSecondaryText(context),
+            ),
           SizedBox(height: 8),
           BankAccountChoiceRow(
             key: ValueKey("eb-account-choice-${a.uid}"),

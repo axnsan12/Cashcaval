@@ -34,6 +34,7 @@ class AccountPicker {
     this.multiSelect = false,
     this.title,
     this.subtitle,
+    this.subtitleWidget,
     this.currencyOnly = false,
     this.getDescription,
     this.onLongPress,
@@ -54,6 +55,8 @@ class AccountPicker {
   final bool multiSelect;
   final String? title;
   final String? subtitle;
+  // Takes the place of the subtitle.
+  final Widget? subtitleWidget;
   // Names each account by its currency, without the balance.
   final bool currencyOnly;
   // A second line under an account's name.
@@ -299,6 +302,7 @@ class _AccountPickerSheetState extends State<_AccountPickerSheet> {
     return PopupFramework(
       title: _title(p),
       subtitle: p.subtitle,
+      customSubtitleWidget: p.subtitleWidget,
       child: StreamBuilder<List<WalletWithDetails>>(
         stream: accounts,
         builder: (context, snapshot) {

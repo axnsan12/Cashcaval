@@ -14,6 +14,11 @@ const Map<String, int> ibanLengths = {
   "YE": 30,
 };
 
+// Returns an IBAN in groups of four characters, as banks print it.
+String groupIban(String iban) => iban
+    .replaceAll(RegExp(r'\s'), "")
+    .replaceAllMapped(RegExp(r'.{4}(?=.)'), (group) => group[0]! + " ");
+
 // Returns whether `characters`, capital letters and digits without spaces, start with an IBAN: one with the
 // length of its country and a checksum that fits. Tax numbers and references can start like one, such as
 // "RO12345678".

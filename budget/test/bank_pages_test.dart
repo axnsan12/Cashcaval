@@ -1,23 +1,49 @@
 import 'package:budget/database/tables.dart';
+import 'package:budget/pages/external/bankAccountPicker.dart' show BankIban;
 import 'package:budget/pages/external/bankAccountsMappingPage.dart';
 import 'package:budget/pages/external/bankConsentPage.dart';
+import 'package:budget/pages/external/bankSourcePage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/enableBanking/client.dart';
 import 'package:budget/struct/external/enableBanking/ebConsent.dart';
+import 'package:budget/struct/external/enableBanking/ebSources.dart';
+import 'package:budget/struct/external/iban.dart';
+import 'package:budget/struct/secureSecrets.dart';
+import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/radioItems.dart' show RadioMark;
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'fakes/memory_secret_store.dart';
 import 'helpers/external_pages_harness.dart';
 import 'helpers/widget_harness.dart';
 
 // The accounts page of a bank login (EA-14): each bank account shows the bank's product name and
-// masked IBAN, the Cashcaval account that already reads it is preselected, and the account picker lists
+// full IBAN, the Cashcaval account that already reads it is preselected, and the account picker lists
 // the Cashcaval accounts with Don't Link first. Every account is invented.
+
+// A login at Northbank that returned `accounts`.
+EbConsentResult loginWith(List<EbAccount> accounts) => EbConsentResult(
+      EbSession(
+        sessionId: "session-1",
+        aspspName: "Northbank",
+        aspspCountry: "RO",
+        validUntil: DateTime(2027, 6, 10),
+        accounts: accounts,
+      ),
+      EbPendingConsent(
+        state: "s",
+        aspsp: const EbAspsp(name: "Northbank", country: "RO"),
+        validUntil: DateTime(2027, 6, 10),
+        startedAt: DateTime(2026, 12, 12),
+      ),
+    );
+
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
 
@@ -27,10 +53,12 @@ void main() {
     global.sharedPreferences = await SharedPreferences.getInstance();
     await EasyLocalization.ensureInitialized();
     await initializeDateFormatting("en");
+    await loadAppFonts();
   });
 
   setUp(() async {
     await loadTestSettings({"selectedWalletPk": "card"});
+    secretStore = MemorySecretStore();
   });
 
   test('a country code gives its flag', () {
@@ -86,46 +114,33 @@ void main() {
           testWallet("cash", "Cash", 1).copyWith(currency: const Value("eur")));
       await db.into(db.wallets).insert(testWallet("savings", "Savings", 2));
     });
-    EbConsentResult result = EbConsentResult(
-      EbSession(
-        sessionId: "session-1",
-        aspspName: "Northbank",
-        aspspCountry: "RO",
-        validUntil: DateTime(2027, 6, 10),
-        accounts: const [
-          EbAccount(
-            uid: "uid-card",
-            identificationHash: "hash-card",
-            iban: "RO00TEST0000000000004821",
-            name: "Andrei Ionescu",
-            currency: "RON",
-            cashAccountType: "CARD",
-            product: "Northbank Card",
-          ),
-          EbAccount(
-            uid: "uid-current",
-            identificationHash: "hash-current",
-            iban: "RO00TEST0000000000007730",
-            name: "Andrei Ionescu",
-            currency: "RON",
-            cashAccountType: "CACC",
-            raw: {"details": "Northbank Current"},
-          ),
-        ],
+    EbConsentResult result = loginWith(const [
+      EbAccount(
+        uid: "uid-card",
+        identificationHash: "hash-card",
+        iban: "RO00TEST0000000000004821",
+        name: "Andrei Ionescu",
+        currency: "RON",
+        cashAccountType: "CARD",
+        product: "Northbank Card",
       ),
-      EbPendingConsent(
-        state: "s",
-        aspsp: const EbAspsp(name: "Northbank", country: "RO"),
-        validUntil: DateTime(2027, 6, 10),
-        startedAt: DateTime(2026, 12, 12),
+      EbAccount(
+        uid: "uid-current",
+        identificationHash: "hash-current",
+        iban: "RO00TEST0000000000007730",
+        name: "Andrei Ionescu",
+        currency: "RON",
+        cashAccountType: "CACC",
+        raw: {"details": "Northbank Current"},
       ),
-    );
+    ]);
     await pumpExternalApp(tester, BankAccountsMappingPage(result: result), textScale: 1.3);
     await settle(tester);
 
     expect(find.text("Northbank Card"), findsOneWidget);
     expect(find.text("Northbank Current"), findsOneWidget);
-    expect(find.text("Andrei Ionescu · RO••4821 · RON · CARD"), findsOneWidget);
+    expect(find.text("RO00 TEST 0000 0000 0000 4821"), findsOneWidget);
+    expect(find.text("Andrei Ionescu · RON · CARD"), findsOneWidget);
     expect(
       find.descendant(
         of: find.byKey(const ValueKey("eb-account-choice-uid-card")),
@@ -185,6 +200,132 @@ void main() {
       ),
       findsOneWidget,
     );
+    expect(tester.takeException(), isNull);
+  });
+
+  test('an IBAN is grouped by four', () {
+    expect(groupIban("RO00TEST0000000000004821"), "RO00 TEST 0000 0000 0000 4821");
+    expect(groupIban("MT00TEST000000000000000000ABC12"), "MT00 TEST 0000 0000 0000 0000 00AB C12");
+    expect(groupIban("RO00 TEST 0000 0000 0000 4821"), "RO00 TEST 0000 0000 0000 4821");
+    expect(groupIban("NO00TEST0000000"), "NO00 TEST 0000 000");
+  });
+
+  // An IBAN of Romania's length, and the 31 characters of Malta's.
+  const String romanian = "RO00TEST0000000000004821";
+  const String maltese = "MT00TEST000000000000000000ABC12";
+  const EbAccount current = EbAccount(
+    uid: "uid-current",
+    identificationHash: "hash-current",
+    iban: romanian,
+    name: "Andrei Ionescu",
+    currency: "RON",
+    cashAccountType: "CACC",
+    product: "Northbank Current",
+  );
+  const EbAccount long = EbAccount(
+    uid: "uid-long",
+    identificationHash: "hash-long",
+    iban: maltese,
+    currency: "EUR",
+    cashAccountType: "SVGS",
+    product: "Northbank International Premium Savings Account for the Whole Family",
+  );
+  const EbAccount card = EbAccount(
+    uid: "uid-card",
+    identificationHash: "hash-card",
+    name: "Andrei Ionescu",
+    currency: "RON",
+    cashAccountType: "CARD",
+    product: "Northbank Card",
+  );
+
+  // Expects the whole IBAN on lines of its own inside `area`, broken only between its groups.
+  void expectWholeIban(WidgetTester tester, String iban, Finder area) {
+    String text = groupIban(iban);
+    Finder shown = find.descendant(of: area, matching: find.text(text));
+    expect(shown, findsOneWidget);
+    RenderParagraph paragraph =
+        tester.renderObject(find.descendant(of: shown, matching: find.byType(RichText)));
+    expect(paragraph.didExceedMaxLines, isFalse, reason: iban);
+    for (RegExpMatch group in RegExp(r'\S+').allMatches(text)) {
+      expect(
+        paragraph.getBoxesForSelection(
+            TextSelection(baseOffset: group.start, extentOffset: group.end)),
+        hasLength(1),
+        reason: "${group[0]} of $iban",
+      );
+    }
+    Rect box = tester.getRect(shown);
+    Rect around = tester.getRect(area);
+    expect(box.left, greaterThanOrEqualTo(around.left));
+    expect(box.right, lessThanOrEqualTo(around.right));
+    expect(box.bottom, lessThanOrEqualTo(around.bottom));
+  }
+
+  for (double textScale in [1.0, 1.5]) {
+    testWidgets('the accounts page and its picker show the full IBAN at text scale $textScale',
+        (tester) async {
+      phoneScreen(tester, width: 360, height: 1800);
+      await openTestDatabase(tester);
+      await pumpExternalApp(
+        tester,
+        BankAccountsMappingPage(result: loginWith(const [current, long, card])),
+        textScale: textScale,
+      );
+      await settle(tester);
+      for (EbAccount a in [current, long]) {
+        expectWholeIban(tester, a.iban!, find.byKey(ValueKey("eb-account-${a.uid}")));
+      }
+      // The lines of an account without one are the name and the facts.
+      Finder withoutIban = find.byKey(const ValueKey("eb-account-uid-card"));
+      expect(find.descendant(of: withoutIban, matching: find.byType(BankIban)), findsNothing);
+      expect(find.descendant(of: withoutIban, matching: find.text("Andrei Ionescu · RON · CARD")),
+          findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      for (EbAccount a in [current, long, card]) {
+        await tester.tap(find.byKey(ValueKey("eb-account-choice-${a.uid}")));
+        await settle(tester);
+        Finder sheet = find.byType(PopupFramework);
+        expect(find.descendant(of: sheet, matching: find.text(a.product!)), findsOneWidget);
+        if (a.iban == null) {
+          expect(find.descendant(of: sheet, matching: find.byType(BankIban)), findsNothing);
+        } else {
+          expectWholeIban(tester, a.iban!, sheet);
+        }
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.byKey(const ValueKey("picker-row-Don't link")));
+        await settle(tester);
+      }
+    });
+  }
+
+  testWidgets('the source page and the stored config mask the IBAN', (tester) async {
+    phoneScreen(tester, width: 360, height: 1800);
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalSource source = await dbRun(
+      tester,
+      () async => (await linkBankAccounts(
+        db,
+        loginWith(const [current]),
+        {current.uid: const EbAccountChoice.newOn("card")},
+        deviceId: "device-1",
+      ))
+          .single,
+    );
+    ExternalSource stored = (await dbRun(
+      tester,
+      () => (db.select(db.externalSources)
+            ..where((s) => s.externalSourcePk.equals(source.externalSourcePk)))
+          .getSingle(),
+    ));
+    expect(EbSourceConfig.of(db.externalAccountsDao.configOf(stored))!.maskedIban, "RO••4821");
+    expect(stored.config, isNot(contains(romanian)));
+
+    await pumpExternalApp(tester, BankSourcePage(externalSourcePk: source.externalSourcePk));
+    await settle(tester);
+    expect(find.textContaining("RO••4821"), findsOneWidget);
+    expect(find.textContaining("TEST"), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }
