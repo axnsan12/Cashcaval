@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/decisions.dart';
+import 'package:budget/struct/external/deletedRows.dart' show isDeletedExternal;
 import 'package:budget/struct/external/deletion.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/linkState.dart';
@@ -234,19 +235,19 @@ void main() {
     });
   }
 
-  // Three orders in which the phone pairs the payment with a refund and the laptop deletes that refund for good.
-  for (String order in ["after it got the pair", "after the pair, which it doesn't know", "before the pair"]) {
+  // Two orders in which the phone pairs the payment with a refund and the laptop then deletes that refund.
+  for (String order in ["after it got the pair", "after the pair, which it doesn't know"]) {
     test("the payment of a pair is open again when another device deletes the refund $order", () async {
       Future<void> delete() => onDevice(laptop,
           (db) async => deleteExternals(db, await planExternalDelete(db, [pks["back"]!])));
-      if (order == "before the pair") await delete();
       await pairOn(phone, "back");
       if (order == "after it got the pair") await exchange();
-      if (order != "before the pair") await delete();
+      await delete();
       await exchange();
       await expectPairs({}, open: ["paid", "again"]);
       for (Device device in [phone, laptop]) {
-        expect(await device.db.externalAccountsDao.getTransaction(pks["back"]!), isNull, reason: device.name);
+        expect(isDeletedExternal(await device.db.externalAccountsDao.decisionOf(pks["back"]!)), isTrue,
+            reason: device.name);
       }
 
       // The payment can go with the other refund, on the device that deleted the first one too.
@@ -255,6 +256,13 @@ void main() {
       await expectPairs({"paid": "again"});
     });
   }
+
+  test("a pair that is made after another device deleted the refund wins over the deletion", () async {
+    await onDevice(laptop, (db) async => deleteExternals(db, await planExternalDelete(db, [pks["back"]!])));
+    await pairOn(phone, "back");
+    await exchange();
+    await expectPairs({"paid": "back"}, open: ["again"]);
+  });
 
   // Takes the laptop back to version 7.2.0, runs `write` on its file, and updates it. The update starts the sync files
   // of the device anew.

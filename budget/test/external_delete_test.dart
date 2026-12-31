@@ -5,6 +5,7 @@ import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/decisions.dart';
+import 'package:budget/struct/external/deletedRows.dart';
 import 'package:budget/struct/external/deletion.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/parsedRow.dart';
@@ -40,52 +41,33 @@ void main() {
 
     Future<ExternalTransaction> rowOf(double amount) async =>
         (await f.db.select(f.db.externalTransactions).get()).firstWhere((x) => x.amount == amount);
-    Future<List<Object>> leftOf(String pk) async => [
-          ...(await f.db.select(f.db.externalTransactions).get())
-              .where((x) => x.externalTransactionPk == pk),
-          ...(await f.db.select(f.db.externalSourceRows).get())
-              .where((r) => r.externalTransactionFk == pk),
-          ...(await f.db.select(f.db.externalMatches).get())
-              .where((m) => m.externalTransactionFk == pk),
-          ...(await f.db.select(f.db.externalMatchDecisions).get())
-              .where((d) => d.externalTransactionFk == pk),
-        ];
     Future<void> read(double amount, DateTime at) => f.db.externalAccountsDao
         .saveReading(accountPk: f.accountPk, amount: amount, referenceDate: at);
     Future<BalanceCheckData> check() async => loadBalanceCheck(
         f.db, (await f.db.externalAccountsDao.getAccount(f.accountPk))!,
         now: day(20));
 
-    test("removes the row, what sources said, its match and its decision, with delete logs", () async {
+    test("keeps the row marked as deleted, and frees the Cashcaval transaction", () async {
       await f.notify([MatchingFixture.row(day(5), -23.40, "ZIPRIDE")]);
       await f.cashcaval("ride", "ZipRide", -23.40, day(5));
       await f.run();
-      ExternalTransaction x = await rowOf(-23.40);
-      String pk = x.externalTransactionPk;
-      ExternalSourceRow row = (await f.db.select(f.db.externalSourceRows).get()).single;
+      String pk = (await rowOf(-23.40)).externalTransactionPk;
 
       ExternalDeletePlan plan = await planExternalDelete(f.db, [pk]);
       expect(plan.links.single.entry.name, "ZipRide");
       expect(plan.links.single.others, 0);
       expect(plan.links.single.addedFromRow, isFalse);
       await deleteExternals(f.db, plan);
-      expect(await leftOf(pk), isEmpty);
+      expect(isDeletedExternal(await f.db.externalAccountsDao.decisionOf(pk)), isTrue);
+      expect((await check()).linkState.links, isEmpty);
       expect(await f.db.tryGetTransactionFromPk("ride"), isNotNull);
-      List<(DeleteLogType, String)> logs = [
-        for (DeleteLog l in await f.db.select(f.db.deleteLogs).get()) (l.type, l.entryPk),
-      ];
-      expect(logs, containsAll([
-        (DeleteLogType.ExternalTransaction, pk),
-        (DeleteLogType.ExternalSourceRow, row.externalSourceRowPk),
-      ]));
-      expect(logs.where((l) => l.$1 == DeleteLogType.Transaction), isEmpty);
+      expect(await f.db.select(f.db.deleteLogs).get(), isEmpty);
 
-      // The same payment reported again is a new row, and takes the entry that is free now.
+      // The same payment reported again stays deleted.
       await f.notify([MatchingFixture.row(day(5), -23.40, "ZIPRIDE")]);
       await f.run();
-      ExternalTransaction back = await rowOf(-23.40);
-      expect(back.externalTransactionPk, isNot(pk));
-      expect((await check()).linkState.links[back.externalTransactionPk]?.key, "t:ride");
+      expect((await rowOf(-23.40)).externalTransactionPk, pk);
+      expect((await check()).linkState.links, isEmpty);
     });
 
     test("deletes the Cashcaval transaction too when asked", () async {
@@ -147,34 +129,6 @@ void main() {
       expect(await effects(-3), isEmpty);
     });
 
-    test("says which rows the bank connection reports again", () async {
-      ExternalSource bank = await f.db.externalAccountsDao
-          .sourceOfKind(f.accountPk, ExternalSourceKind.psd2, label: "Bank");
-      ParsedRow booked(int d, double amount) => ParsedRow(
-            eventDate: DateTime(2026, 12, d),
-            bookingDate: DateTime(2026, 12, d),
-            amount: amount,
-            counterparty: "SHOP $d",
-            sourceId: "b$d",
-          );
-      List<ParsedRow> rows = [booked(2, -2), booked(8, -8), booked(18, -18)];
-      Future<void> fetch(List<ParsedRow> rows) => ExternalImporter(f.db).apply(
-          ExternalImportRequest(accountPk: f.accountPk, sourcePk: bank.externalSourcePk, rows: rows));
-      await fetch(rows);
-      Future<int> returning(double amount) async =>
-          (await planExternalDelete(f.db, [(await rowOf(amount)).externalTransactionPk])).returning;
-      // The next update starts 10 days before the newest booked row.
-      expect(await returning(-2), 0);
-      expect(await returning(-8), 1);
-      expect(await returning(-18), 1);
-
-      String pk = (await rowOf(-8)).externalTransactionPk;
-      await deleteExternals(f.db, await planExternalDelete(f.db, [pk]));
-      await fetch(rows);
-      expect((await f.db.select(f.db.externalTransactions).get()).where((x) => x.amount == -8),
-          hasLength(1));
-    });
-
     test("rows that were marked void count in no balance", () async {
       await read(-100, day(1, 9));
       await f.notify([
@@ -186,9 +140,10 @@ void main() {
       String pk = (await rowOf(-9.50)).externalTransactionPk;
       await ignoreExternal(f.db, pk, note: "a reason");
       expect((await check()).reconciler.lines.last!.status, BalanceLineStatus.differs);
-      await ignoreExternal(f.db, pk, note: voidDecisionNote);
+      await ignoreExternal(f.db, pk, note: deletedDecisionNote);
       expect((await check()).reconciler.lines.last!.status, BalanceLineStatus.matches);
-      expect(await f.db.externalAccountsDao.getTransaction(pk), isNotNull);
+      // It has no time of its own, so it counts as deleted when it was marked.
+      expect(deletedAtOf(await f.db.externalAccountsDao.decisionOf(pk)), isNotNull);
     });
   });
 
@@ -249,8 +204,8 @@ void main() {
       await sync(device);
     }
     for (Device device in [a, b]) {
-      expect((await device.db.select(device.db.externalTransactions).get()).single.amount, -46.8);
-      expect(await device.db.select(device.db.externalSourceRows).get(), hasLength(1));
+      expect((await device.db.externalAccountsDao.listedTransactions(account.externalAccountPk)).single.amount, -46.8);
+      expect((await device.db.externalAccountsDao.deletionsOf(account.externalAccountPk).get()).single.externalTransactionFk, pk);
       await device.db.close();
     }
   });

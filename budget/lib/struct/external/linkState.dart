@@ -1,6 +1,7 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
 import 'package:budget/struct/external/cancelledPairs.dart';
+import 'package:budget/struct/external/deletedRows.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/postingDelay.dart';
 import 'package:drift/drift.dart';
@@ -249,7 +250,8 @@ class AccountLinkState {
   });
 
   final ExternalAccount account;
-  // Every external transaction of the account, by key.
+  // Every external transaction of the account, by key. One that the user deleted is voided here, so that everything that
+  // reads the state leaves it out.
   final Map<String, ExternalTransaction> transactions;
   final Map<String, ExternalMatch> matches;
   // The user's decisions. One whose pair no longer holds, or whose entry is gone, counts as `rejected`.
@@ -340,6 +342,8 @@ Future<AccountLinkState> loadLinkState(FinanceDatabase db, ExternalAccount accou
         .get())
       d.externalTransactionFk: d,
   };
+  transactions.updateAll((pk, x) =>
+      isDeletedExternal(decisions[pk]) ? x.copyWith(status: ExternalRowStatus.voided) : x);
   Set<String> named = {
     for (ExternalMatch m in matches.values)
       if (m.entryRef != null) entryKey(m.entryRef!),

@@ -7,10 +7,9 @@ import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
 import 'package:budget/struct/external/decisions.dart';
-import 'package:budget/struct/external/deletion.dart' show ExternalDeletePlan;
+import 'package:budget/struct/external/deletedRows.dart' show deletedDecisionNote;
 import 'package:budget/struct/settings.dart' show appStateSettings;
 import 'package:budget/widgets/balanceCheckCard.dart' show balanceDayText;
-import 'package:budget/widgets/openBottomSheet.dart' show openBottomSheet;
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -109,8 +108,10 @@ void main() {
     });
   }
 
+  // The rows that the list shows.
   Future<List<String>> rows() async => [
-        for (ExternalTransaction x in await db.select(db.externalTransactions).get())
+        for (ExternalTransaction x
+            in await db.externalAccountsDao.listedTransactions(account.externalAccountPk))
           x.externalTransactionPk,
       ]..sort();
   Future<List<String>> entries() async => [
@@ -157,7 +158,7 @@ void main() {
       expect(inSheet("Balance ${balanceDayText(daysAgo(2))} • matches afterwards"), findsOneWidget);
       // Nothing in Cashcaval is linked to the second row.
       expect(byKey("external-delete-entries"), findsNothing);
-      expect(byKey("external-delete-returning"), findsNothing);
+      expect(inSheet("Counts in no balance, even if the bank reports it again"), findsOneWidget);
       await confirm(tester);
       expect(await run(tester, rows), ["luna1", "market"]);
       expect(await run(tester, entries), ["t-luna", "t-market"]);
@@ -203,30 +204,6 @@ void main() {
     expect(await run(tester, rows), ["luna2"]);
     expect(await run(tester, entries), ["t-luna"]);
   });
-
-  for ((int, String) shown in [
-    (1, "The bank connection adds it again at the next update."),
-    (2, "The bank connection adds 1 of them again at the next update."),
-  ]) {
-    testWidgets("for ${shown.$1} selected, the sheet says that the bank connection adds one again",
-        (tester) async {
-      phoneScreen(tester, height: 1800);
-      await seed(tester);
-      List<ExternalTransaction> all =
-          await run(tester, () => db.select(db.externalTransactions).get());
-      await pumpAndOpen(
-        tester,
-        (context) => openBottomSheet(
-          context,
-          DeleteExternalSheet(
-            rows: [for (ExternalTransaction x in all.take(shown.$1)) (x, account)],
-            plan: const ExternalDeletePlan(pks: [], returning: 1),
-          ),
-        ),
-      );
-      expect(inSheet(shown.$2), findsOneWidget);
-    });
-  }
 
   testWidgets("the actions of the transaction's page leave room for a small header's title",
       (tester) async {
@@ -314,21 +291,88 @@ void main() {
     expect(await run(tester, rows), isEmpty);
   });
 
-  testWidgets("a row that was marked void stays, struck through", (tester) async {
+  for (double scale in [1.0, 1.5]) {
+    testWidgets("the Deleted chip shows the deleted rows, with Restore, at text scale $scale", (tester) async {
+      phoneScreen(tester, width: 360, height: 1800);
+      await seed(tester);
+      // One that Cashcaval up to 7.1.1 marked void is one of them.
+      await run(tester, () => ignoreExternal(db, "luna2", note: deletedDecisionNote));
+      await openList(tester, textScale: scale);
+      expect(byKey("external-row-luna2"), findsNothing);
+      expect((tester.widget(byKey("external-balance-r2")) as BalanceLineRow).line.gap, 0);
+      Finder chip = find.descendant(of: byKey("external-transactions-states"), matching: find.text("Deleted"));
+      await tester.tap(chip);
+      await settle(tester);
+      expect(byKey("external-row-luna1"), findsNothing);
+      expect(find.descendant(of: byKey("external-row-luna2"), matching: find.text("– Deleted")), findsOneWidget);
+      expect(
+        tester
+            .widgetList<ExternalStruckText>(find.descendant(
+                of: byKey("external-row-luna2"), matching: find.byType(ExternalStruckText)))
+            .every((t) => t.struck),
+        isTrue,
+      );
+      await tester.longPress(byKey("external-row-luna2"));
+      await settle(tester);
+      Finder bar = byKey("review-selection-bar");
+      expect(find.descendant(of: bar, matching: find.byIcon(Icons.delete_rounded)), findsNothing);
+      await tester.tap(find.descendant(of: bar, matching: find.byIcon(Icons.restore_page_rounded)));
+      await settle(tester, rounds: 12);
+      expect(tester.takeException(), isNull);
+      await dismissSnackbars(tester);
+      expect(await run(tester, rows), ["luna1", "luna2", "market"]);
+      // Without a deleted row, its chip goes and the list shows every row again.
+      expect(chip, findsNothing);
+      expect(byKey("external-row-luna1"), findsOneWidget);
+      expect((tester.widget(byKey("external-balance-r2")) as BalanceLineRow).line.gap, isNot(0));
+    });
+
+    testWidgets("a deleted row's page has no menu, and Restore, at text scale $scale", (tester) async {
+      phoneScreen(tester, width: 360, height: 1200);
+      await seed(tester);
+      ExternalTransaction luna = (await run(tester, () async {
+        await markDeleted(db, ["luna2"]);
+        return db.externalAccountsDao.getTransaction("luna2");
+      }))!;
+      // The list opens at the row, which it hides otherwise.
+      await pumpAndOpen(
+        tester,
+        (context) => pushRoute(context, ExternalTransactionsPage(account: account, scrollTo: luna)),
+        textScale: scale,
+      );
+      await settle(tester, rounds: 12);
+      await tester.tap(byKey("external-row-luna2"));
+      await settle(tester);
+      Finder page = find.byType(ExternalTransactionPage);
+      expect(find.descendant(of: page, matching: find.byIcon(Icons.more_vert_rounded)), findsNothing);
+      expect(find.textContaining("It counts in no balance."), findsOneWidget);
+      await tester.tap(byKey("external-in-cashcaval-restore"));
+      await settle(tester, rounds: 12);
+      expect(tester.takeException(), isNull);
+      await dismissSnackbars(tester);
+      expect(await run(tester, rows), ["luna1", "luna2", "market"]);
+      expect(find.descendant(of: page, matching: find.byIcon(Icons.more_vert_rounded)), findsOneWidget);
+    });
+  }
+
+  testWidgets("a tap on the snackbar undoes a deletion, also of the Cashcaval transaction", (tester) async {
     phoneScreen(tester, height: 1800);
     await seed(tester);
-    await run(tester, () => ignoreExternal(db, "luna2", note: voidDecisionNote));
     await openList(tester);
-    ExternalTransactionRow row = tester.widget(byKey("external-row-luna2"));
-    expect(row.markedVoid, isTrue);
-    expect(
-      tester
-          .widgetList<ExternalStruckText>(find.descendant(
-              of: byKey("external-row-luna2"), matching: find.byType(ExternalStruckText)))
-          .every((t) => t.struck),
-      isTrue,
-    );
-    BalanceLineRow line = tester.widget(byKey("external-balance-r2"));
-    expect(line.line.gap, 0);
+    await tester.longPress(byKey("external-row-luna1"));
+    await settle(tester);
+    await tester.tap(find.byIcon(Icons.delete_rounded).last);
+    await settle(tester);
+    await tester.tap(byKey("external-delete-entries"));
+    await settle(tester);
+    await tester.tap(byKey("external-delete-confirm"));
+    await settle(tester, rounds: 12);
+    expect(await run(tester, rows), ["luna2", "market"]);
+    expect(await run(tester, entries), ["t-market"]);
+    await tester.tap(find.textContaining("Tap to undo"));
+    await settle(tester, rounds: 12);
+    await dismissSnackbars(tester);
+    expect(await run(tester, rows), ["luna1", "luna2", "market"]);
+    expect(await run(tester, entries), ["t-luna", "t-market"]);
   });
 }

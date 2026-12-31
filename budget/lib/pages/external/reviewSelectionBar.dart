@@ -37,6 +37,14 @@ class ReviewSelectionBar extends StatelessWidget {
         action: onDelete,
       );
 
+  // Stands in for the other actions while deleted rows are selected.
+  static DropdownItemMenu restoreAction(VoidCallback onRestore) => DropdownItemMenu(
+        id: "restore",
+        label: "restore".tr(),
+        icon: externalIcon(Icons.restore_page_outlined, Icons.restore_page_rounded),
+        action: onRestore,
+      );
+
   static DropdownItemMenu linkAction(VoidCallback onLink) => DropdownItemMenu(
         id: "link",
         label: "review-link-to-existing".tr(),

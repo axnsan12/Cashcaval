@@ -10,7 +10,6 @@ import 'package:budget/struct/external/completeDays.dart';
 import 'package:budget/struct/external/entryNet.dart' show linkedParts;
 import 'package:budget/struct/external/datedAmounts.dart';
 import 'package:budget/struct/external/linkState.dart';
-import 'package:budget/struct/external/decisions.dart' show markedVoid;
 import 'package:budget/struct/external/editedValues.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart' show markPaidDays;
@@ -1874,9 +1873,7 @@ Future<BalanceCheckData> loadBalanceCheck(
         amount: x.amount,
         eventDate: arrived(x) ? x.bookingDate! : x.eventDate,
         bookingDate: x.bookingDate ?? postedFrom[x.externalTransactionPk],
-        status: markedVoid(state.decisions[x.externalTransactionPk])
-            ? ExternalRowStatus.voided
-            : x.status,
+        status: x.status,
         confirmed: confirmedByCompleteSource(x),
         statusUnknown: statusUnknown(x),
         byHand: typedOnly(x),

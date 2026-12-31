@@ -3,17 +3,20 @@ import 'package:budget/struct/compositeSelection.dart';
 import 'package:budget/struct/compositeTransactions.dart'
     show CashcavalEntryRef, ResolvedEntry, deleteComposite, resolveEntries;
 import 'package:budget/struct/external/balanceLines.dart';
-import 'package:budget/struct/external/enableBanking/ebFetch.dart'
-    show bankRereadDays, newestBookedRow;
+import 'package:budget/struct/external/decisions.dart' show RemovedTransaction, markDeleted, restoreDecision;
 import 'package:budget/struct/external/links.dart';
+import 'package:budget/struct/external/linkState.dart' show typedOnly;
 import 'package:budget/struct/external/matchRunner.dart' show runMatchingForAccount;
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/statementRates.dart';
 import 'package:budget/struct/purchaseParts.dart' show deleteRow;
+import 'package:budget/struct/transactionLinks.dart' show isLinked;
+import 'package:drift/drift.dart';
 
 // Deleting external transactions (docs/features/external-accounts.md §5.11 and §7.9.6): what a deletion
-// would do, for the sheet that asks first, and the deletion itself. A deleted external transaction leaves
-// nothing behind, so a source that reports it again adds it as a new one.
+// would do, for the sheet that asks first, the deletion itself, and its Undo. A deleted external transaction stays
+// stored (deletedRows.dart), so that it doesn't come back when a source reports it again. One that only the user
+// inserted goes for good.
 
 // A Cashcaval entry that the deleted rows are linked to.
 class DeletedLink {
@@ -48,15 +51,12 @@ class ExternalDeletePlan {
     required this.pks,
     this.links = const [],
     this.effects = const [],
-    this.returning = 0,
   });
 
   final List<String> pks;
   final List<DeletedLink> links;
   // The first balance line of each account that the deletion changes.
   final List<DeletedLineEffect> effects;
-  // How many of the rows the bank connection reports again at its next update.
-  final int returning;
 }
 
 // Works out what deleting external transactions would do.
@@ -70,7 +70,6 @@ Future<ExternalDeletePlan> planExternalDelete(FinanceDatabase db, List<String> p
   Map<String, (CashcavalEntryRef, int)> linked = {};
   Set<String> addedFromRow = {};
   List<DeletedLineEffect> effects = [];
-  int returning = 0;
   for (MapEntry<String, List<ExternalTransaction>> entry in byAccount.entries) {
     ExternalAccount? account = await db.externalAccountsDao.getAccount(entry.key);
     if (account == null) continue;
@@ -88,7 +87,6 @@ Future<ExternalDeletePlan> planExternalDelete(FinanceDatabase db, List<String> p
     }
     DeletedLineEffect? effect = _effectOn(data, going);
     if (effect != null) effects.add(effect);
-    returning += await _returningRows(db, account, entry.value);
   }
   Map<CashcavalEntryRef, ResolvedEntry> resolved =
       await resolveEntries(db, {for ((CashcavalEntryRef, int) l in linked.values) l.$1});
@@ -113,7 +111,6 @@ Future<ExternalDeletePlan> planExternalDelete(FinanceDatabase db, List<String> p
           ),
     ],
     effects: effects,
-    returning: returning,
   );
 }
 
@@ -130,7 +127,10 @@ DeletedLineEffect? _effectOn(BalanceCheckData data, Set<String> going) {
   bool compared(BalanceLine line) =>
       line.status == BalanceLineStatus.matches || line.status == BalanceLineStatus.differs;
   for (BalanceLine line in data.reconciler.lines.lines) {
-    BalanceLine? then = byKey[line.row.key];
+    // A balance that repeats the one before has no line of its own once nothing is left between the two. The next line
+    // then checks the same rows.
+    BalanceLine? then = byKey[line.row.key] ??
+        after.lines.where((l) => !l.row.time.isBefore(line.row.time)).firstOrNull;
     if (then == null || !compared(line) || !compared(then)) continue;
     double gap(BalanceLine l) => l.status == BalanceLineStatus.matches ? 0 : l.gap;
     if (data.reconciler.agrees(gap(line), gap(then))) continue;
@@ -139,45 +139,63 @@ DeletedLineEffect? _effectOn(BalanceCheckData data, Set<String> going) {
   return null;
 }
 
-// Counts the rows that the bank connection still lists: those that it reported, dated within the days that
-// the next update reads again.
-Future<int> _returningRows(
-  FinanceDatabase db,
-  ExternalAccount account,
-  List<ExternalTransaction> rows,
-) async {
-  Set<String> returning = {};
-  for (ExternalSource source
-      in await db.externalAccountsDao.getSources(account.externalAccountPk)) {
-    if (source.kind != ExternalSourceKind.psd2) continue;
-    DateTime? newest = await newestBookedRow(db, source.externalSourcePk);
-    if (newest == null) continue;
-    DateTime from = addDays(newest, -bankRereadDays);
-    for (ExternalTransaction x in rows) {
-      if (x.sourceKinds & (1 << ExternalSourceKind.psd2.index) == 0) continue;
-      if (!(x.bookingDate ?? x.eventDate).isBefore(from)) returning.add(x.externalTransactionPk);
-    }
-  }
-  return returning.length;
+// What a deletion changed, for its Undo.
+class DeletedExternals {
+  const DeletedExternals._(this._decisions, this._typed, this._typedRows, this._entries, {required this.canUndo});
+  // The decision that each external transaction had. Null for none.
+  final Map<String, ExternalMatchDecision?> _decisions;
+  // The external transactions that went for good, with their rows.
+  final List<ExternalTransaction> _typed;
+  final List<ExternalSourceRow> _typedRows;
+  // The Cashcaval transactions that went too.
+  final List<RemovedTransaction> _entries;
+  // Whether everything can come back. A receipt, a transfer, a loan and a transaction with a refund or a fee can't.
+  final bool canUndo;
 }
 
-// Deletes external transactions for good, and with `entries` the Cashcaval entries they are linked to. An
-// entry that stays loses its link and the bank's rate, and can match another row at once.
-Future<void> deleteExternals(
+// Deletes external transactions, and with `entries` the Cashcaval entries they are linked to. An entry that stays loses
+// its link and the bank's rate, and can match another row at once.
+Future<DeletedExternals> deleteExternals(
   FinanceDatabase db,
   ExternalDeletePlan plan, {
   bool entries = false,
 }) async {
+  Map<String, ExternalMatchDecision?> decisions = {};
+  List<ExternalTransaction> typed = [];
   Set<String> accounts = {};
   for (String pk in plan.pks) {
     ExternalTransaction? x = await db.externalAccountsDao.getTransaction(pk);
-    if (x != null) accounts.add(x.externalAccountFk);
+    if (x == null) continue;
+    accounts.add(x.externalAccountFk);
+    decisions[pk] = await db.externalAccountsDao.decisionOf(pk);
+    if (typedOnly(x)) typed.add(x);
   }
+  Set<String> typedPks = {for (ExternalTransaction x in typed) x.externalTransactionPk};
+  List<RemovedTransaction> removed = [];
+  bool canUndo = true;
+  if (entries) {
+    for (DeletedLink link in plan.links) {
+      Transaction? t = link.ref.transactionPk == null ? null : await db.tryGetTransactionFromPk(link.ref.transactionPk!);
+      if (t == null || !await _comesBack(db, t)) {
+        canUndo = false;
+      } else {
+        removed.add(await RemovedTransaction.of(db, t));
+      }
+    }
+  }
+  DeletedExternals deleted = DeletedExternals._(
+    decisions,
+    typed,
+    await (db.select(db.externalSourceRows)..where((r) => r.externalTransactionFk.isIn(typedPks))).get(),
+    removed,
+    canUndo: canUndo,
+  );
   await db.transaction(() async {
     for (DeletedLink link in plan.links) {
       if (link.others == 0) await clearStatementRateOf(db, link.ref);
     }
-    await db.externalAccountsDao.deleteTransactions(plan.pks);
+    await db.externalAccountsDao.deleteTransactions(typedPks);
+    await markDeleted(db, [for (String pk in decisions.keys) if (!typedPks.contains(pk)) pk]);
   });
   if (entries) {
     for (DeletedLink link in plan.links) {
@@ -190,5 +208,45 @@ Future<void> deleteExternals(
   }
   for (String account in accounts) {
     await runMatchingForAccount(db, account);
+  }
+  return deleted;
+}
+
+// Whether a Cashcaval transaction can be put back as it was: nothing else changes with its deletion.
+Future<bool> _comesBack(FinanceDatabase db, Transaction t) async =>
+    t.compositeFk == null &&
+    t.pairedTransactionFk == null &&
+    t.objectiveLoanFk == null &&
+    !isLinked(t) &&
+    await (db.select(db.transactions)
+              ..where((o) =>
+                  o.linkedTransactionFk.equals(t.transactionPk) | o.pairedTransactionFk.equals(t.transactionPk))
+              ..limit(1))
+            .getSingleOrNull() ==
+        null;
+
+// Puts back what a deletion took away.
+Future<void> undoDeleteExternals(FinanceDatabase db, DeletedExternals deleted) async {
+  for (RemovedTransaction t in deleted._entries) {
+    await t.restore(db);
+  }
+  DateTime now = DateTime.now();
+  await db.transaction(() async {
+    for (ExternalTransaction x in deleted._typed) {
+      await db.into(db.externalTransactions).insertOnConflictUpdate(x.copyWith(dateTimeModified: Value(now)));
+    }
+    for (ExternalSourceRow r in deleted._typedRows) {
+      await db.into(db.externalSourceRows).insertOnConflictUpdate(r.copyWith(dateTimeModified: Value(now)));
+    }
+    await (db.delete(db.deleteLogs)
+          ..where((l) =>
+              (l.type.equalsValue(DeleteLogType.ExternalTransaction) &
+                  l.entryPk.isIn([for (ExternalTransaction x in deleted._typed) x.externalTransactionPk])) |
+              (l.type.equalsValue(DeleteLogType.ExternalSourceRow) &
+                  l.entryPk.isIn([for (ExternalSourceRow r in deleted._typedRows) r.externalSourceRowPk]))))
+        .go();
+  });
+  for (MapEntry<String, ExternalMatchDecision?> d in deleted._decisions.entries) {
+    if (await db.externalAccountsDao.getTransaction(d.key) != null) await restoreDecision(db, d.key, d.value);
   }
 }

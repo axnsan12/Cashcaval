@@ -2,6 +2,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, ResolvedEntry, resolveEntries;
 import 'package:budget/struct/external/cancelledPairs.dart' show noCounterpart;
 import 'package:budget/struct/external/decisions.dart';
+import 'package:budget/struct/external/deletedRows.dart' show isDeletedExternal;
 import 'package:budget/struct/external/editedValues.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/links.dart';
@@ -298,8 +299,8 @@ ExternalMatchDecisionsCompanion _decisionOf(
   Iterable<ExternalMatchDecision> ignored = all.where((d) => d.kind == ExternalDecisionKind.ignored);
   ExternalMatchDecision? base = link != null
       ? plan.decisions[link.externalTransactionPk]
-      // A row that Cashcaval up to 7.1.1 marked void never happened, which says nothing about the other ones.
-      : ignored.where((d) => !markedVoid(d)).firstOrNull ??
+      // A deleted row counts nowhere, which says nothing about the other ones.
+      : ignored.where((d) => !isDeletedExternal(d)).firstOrNull ??
           (ignored.length == plan.transactions.length ? ignored.first : null);
   bool byUser = link?.entry != null && base?.entryRef == link!.entry!.ref;
   ExternalDecisionKind kind = link?.entry != null

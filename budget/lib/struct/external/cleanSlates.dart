@@ -1,6 +1,5 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/external/balanceLines.dart';
-import 'package:budget/struct/external/decisions.dart' show markedVoid;
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/slateKeys.dart';
@@ -368,7 +367,6 @@ bool _waits(AccountLinkState state, String pk) {
   ExternalMatchDecision? decision = state.decisions[pk];
   return state.transactions[pk]?.status != ExternalRowStatus.voided &&
       !state.links.containsKey(pk) &&
-      !markedVoid(decision) &&
       decision?.kind != ExternalDecisionKind.ignored;
 }
 

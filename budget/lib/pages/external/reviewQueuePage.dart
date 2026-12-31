@@ -19,6 +19,7 @@ import 'package:budget/pages/renameRules/historySuggestionsPage.dart' show Histo
 import 'package:budget/struct/compositeTransactions.dart' show ResolvedEntry;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/decisions.dart';
+import 'package:budget/struct/external/deletedRows.dart' show isDeletedExternal;
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart' show MatchReason;
 import 'package:budget/struct/external/reviewQueue.dart';
@@ -55,6 +56,8 @@ enum ExternalMatchState {
   ignored,
   // A payment and the refund that cancels it out.
   cancelledOut,
+  // One that the user deleted. The list hides these until the user asks for them.
+  deleted,
 }
 
 // The match state of the external transactions of a queue's account. Voided ones have none.
@@ -71,7 +74,7 @@ class ExternalMatchStates {
   );
 }
 
-// Returns the match states of a queue's account. A conflict wins over everything; then cancelled out and ignored;
+// Returns the match states of a queue's account. A deletion comes first, then a conflict; then cancelled out and ignored;
 // then awaiting the next statement; then linked, suggested and unmatched.
 ExternalMatchStates matchStatesOf(ReviewQueue queue) {
   Map<String, ExternalMatchState> states = {};
@@ -81,6 +84,10 @@ ExternalMatchStates matchStatesOf(ReviewQueue queue) {
     String pk = x.externalTransactionPk;
     EffectiveLink? link = queue.state.links[pk];
     if (link != null) linked.add(pk);
+    if (isDeletedExternal(queue.state.decisions[pk])) {
+      states[pk] = ExternalMatchState.deleted;
+      continue;
+    }
     if (!queue.covers(pk)) {
       // Nothing waits here, such as before the clean slate. What isn't linked is as good as ignored.
       if (queue.state.pairs.containsKey(pk)) {
@@ -132,6 +139,7 @@ String externalMatchStateLabel(ExternalMatchState state) => switch (state) {
   ExternalMatchState.conflict => "external-state-conflict".tr(),
   ExternalMatchState.ignored => "external-state-ignored".tr(),
   ExternalMatchState.cancelledOut => "external-state-cancelled-out".tr(),
+  ExternalMatchState.deleted => "external-state-deleted".tr(),
 };
 
 // The label without its symbol, for a chip that has a check mark of its own.
@@ -146,7 +154,8 @@ Color externalMatchStateColor(BuildContext context, ExternalMatchState state) =>
       ExternalMatchState.awaiting => getColor(context, "unPaidUpcoming"),
       ExternalMatchState.conflict => getColor(context, "expenseAmount"),
       ExternalMatchState.ignored ||
-      ExternalMatchState.cancelledOut => getColor(context, "textLight"),
+      ExternalMatchState.cancelledOut ||
+      ExternalMatchState.deleted => getColor(context, "textLight"),
     };
 
 // The page.

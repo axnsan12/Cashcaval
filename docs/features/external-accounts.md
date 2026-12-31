@@ -989,7 +989,7 @@ A list per external account, grouped by day like the transactions list:
   its app; void rows struck through. Neither a notification nor the user tells whether the bank booked the
   payment, so a payment that only they reported carries no status.
 - **Right side**: the amount, and the match state: ✓ Linked, ? Suggested, • Unmatched,
-  ◷ Awaiting statement, ⚠ Conflict, – Ignored, – Cancelled out ([cancelled-pairs.md](cancelled-pairs.md)). Rows
+  ◷ Awaiting statement, ⚠ Conflict, – Ignored, – Cancelled out ([cancelled-pairs.md](cancelled-pairs.md)), – Deleted. Rows
   before the clean slate are faint. Nothing waits for the user there, so a row that isn't linked says – Ignored, as if the
   user had ignored it. Cancelled-out rows are as faint. A row that Cashcaval added a
   transaction from says ✓ Linked too. The detail tells the two apart.
@@ -997,7 +997,8 @@ A list per external account, grouped by day like the transactions list:
 - **Filters**: two rows of chips that scroll sideways, each to choose several from. The first has Balances while
   there are any, and one chip per source, outlined in the colour of its badge. The second has the match states that the
   rows have, in their colours, and Pending while the bank lists any payment as pending. A row shows when one of its sources and its state are chosen; a
-  row of chips without a choice lets everything pass. A linked row that awaits its statement counts as both. Search by
+  row of chips without a choice lets everything pass, but for the deleted rows, which show only under their own chip
+  (§5.11). A linked row that awaits its statement counts as both. Search by
   merchant or amount.
 - **Loading**: the rows wait for their states and the balances, so that nothing moves them (§7.10).
 - **Opened at a row**: "Go to Transaction" of the review queue (§5.6) opens the list scrolled to one row,
@@ -1018,7 +1019,8 @@ A list per external account, grouped by day like the transactions list:
   price, and a line for each account with what it paid.
 - **Edit** (EA-72, §5.11) is a button at the top, unless the bank connection or an API reported the payment.
 - **Menu**: Ignore; Delete (§5.11); Split sources, when several sources saw it (moves a row that was merged by mistake
-  into an external transaction of its own, §7.2.5); Rename merchant (rename plan), unless the user typed the name.
+  into an external transaction of its own, §7.2.5); Rename merchant (rename plan), unless the user typed the name. A
+  deleted row has Restore instead of a menu (§5.11).
   Merging starts from the list (EA-71, §5.11).
 
 **The bank box of the transaction page** (EA-30) says what the bank saw of the transaction. It has the chain, which the
@@ -1976,7 +1978,8 @@ of the stretch can explain it, so it is grey, and the stretch counts as explaine
 #### Deleting external transactions (EA-53, EA-54)
 
 Sources add rows that never happened: a declined payment, a notification that arrives twice, a misread
-line.
+line. A bank can also list a payment that its balance already holds, such as each installment of a purchase that it took
+from the available credit on the purchase day.
 
 - **Where:** a long press on a row selects it, as in the review queue. A tap then selects more, and the bar
   over the page shows the count, the sum and Delete, and ⋮ with Link to Existing, Merge (EA-71) and Ignore (§5.6). Delete is also in the detail's menu (EA-23),
@@ -1988,23 +1991,28 @@ line.
   beforehand. Left unticked, the transaction stays without its link, and can match another row at once. When
   other external transactions link to it as well, the checkbox says how many. For what one account paid of a purchase it says
   what the price becomes, and for a friend's share that the amount becomes not itemized.
-- **For good.** Cashcaval removes the row, with what every source said about it, on every synced device, and
-  keeps nothing of it. There is no list of deleted rows. A Cashcaval transaction deleted with it can be
-  restored from the activity page, as after any deletion.
-- **A source that reports it again brings it back**, as a new row: the bank connection, which reads the last
-  10 days again at every update, a statement that is imported again, or a new app scan. For a row that the
-  bank connection still reads, the sheet says so and names Ignore. A notification usually isn't read again.
+- **It stays away.** The sheet says "Counts in no balance, even if the bank reports it again". The row leaves the list, the
+  balances, the review and the matching on every synced device. Another bank update, statement, app scan or notification
+  with the same payment doesn't bring it back (§7.9.6). Another payment of the same amount, such as the next installment,
+  shows as usual. A row that only the user inserted has no source that could report it again. It goes for good, and the
+  sheet leaves the sentence out.
+- **The way back.** The snackbar after the deletion has Undo, which also puts back the link and the Cashcaval transaction
+  that went along. It is missing when that transaction was itemized, a transfer, part of a loan or paired with another
+  one; the activity page restores it then. Later, the list of transactions has the chip **Deleted** once there is a deleted
+  row. It shows only those, struck through. A selection of them has the action Restore, and so has the page of a deleted
+  row (EA-23), which says "Deleted Dec 18. It counts in no balance." and has no menu. A restored row is open again, and
+  can match.
 
 How the three ways to dismiss a row differ:
 
-| | Meaning | In the list | In the balances |
-|---|---|---|---|
-| Ignore | It happened, but doesn't belong in Cashcaval | Stays, "– Ignored" | Counts |
-| Delete | It never happened, or is there twice | Gone | Doesn't count |
-| Clean slate | Everything before it is left for later, or for good | Stays, faint | Part of the starting balance |
+| | Meaning | In the list | In the balances | Reported again |
+|---|---|---|---|---|
+| Ignore | It happened, but doesn't belong in Cashcaval | Stays, "– Ignored" | Counts | Stays ignored |
+| Delete | It never happened, is there twice, or the balance already holds it | Only under the chip Deleted | Doesn't count | Stays deleted |
+| Clean slate | Everything before it is left for later, or for good | Stays, faint | Part of the starting balance | |
 
-Up to version 7.1.1, the queue offered **Mark void** instead. A row that was marked void then stays in the list,
-struck through, and counts in no balance. The user can delete it.
+Up to version 7.1.1, the queue offered **Mark void** instead. A row that was marked void is a deleted row, and shows under
+the same chip.
 
 #### Merging by hand (EA-71)
 
@@ -2742,7 +2750,8 @@ run writes the amount and the date of its correction (§6.1, principle 2). The r
 account to this clean slate: without it, a match run writes none (§7.9.5). The stored amount of a clean slate that is as in
 Cashcaval counts only together with a correction.
 
-**Deleting an external transaction** stores nothing (§7.9.6), so it needs no schema change.
+**A deleted external transaction** keeps its rows and gets a decision of the kind `ignored` with the note `void`
+(§7.9.6), as Mark void wrote it. So it needs no schema change, and an older version counts it in no balance either.
 
 **The source of typed rows** has the key `manual-<externalAccountPk>`, so two devices that each insert a
 first row share one source. Its rows have the reference `m:<uuid>`, no import and no raw payload.
@@ -2754,7 +2763,8 @@ first row share one source. Its rows have the reference `m:<uuid>`, no import an
 - The shared file of an older device is migrated when it is opened, before the merge, so it brings its
   slates along.
 - No new delete log types. A clean slate is an `ExternalBalance`, its correction a `Transaction`, and a
-  deleted external transaction leaves the logs of `ExternalTransaction` and `ExternalSourceRow`.
+  deleted external transaction a decision. One that only the user inserted leaves the logs of `ExternalTransaction` and
+  `ExternalSourceRow`.
 - A clean slate is deleted with two logs, one for its balance and one for its correction. When another device
   updated the correction in the meantime, that newer version survives the merge without its clean slate. The
   match run then deletes it: a correction goes when its balance has a delete log.
@@ -2908,6 +2918,9 @@ The rows of one import come from one source.
 
    Otherwise the row founds one of its own. When the app shows another name for one half, its row would else join the
    other half, and one of two payments would be gone.
+
+   A **deleted** transaction takes a new row only when the two are certainly the same payment, and only after those of the
+   same cost that aren't deleted (§7.9.6).
 5. Recompute the merged values of every external transaction the batch touched (§7.2.4).
 
 #### 7.2.3 Consolidation
@@ -3855,7 +3868,7 @@ voided and has an amount:
 | Ignored | Yes: it did happen | Its amount |
 | In another currency, no amount from the bank yet | Yes | The amount of the payment in another currency that it is linked to, else the original amount at the day's rate, marked "≈" |
 | The same, and no rate is known | No | The line that would hold it is grey: "1 transaction has no amount in RON" |
-| Voided by the bank, or marked void by the user before Delete replaced it | No | |
+| Voided by the bank, or deleted by the user (§7.9.6) | No | |
 
 A sum that holds "≈" amounts shows "≈" too, and matches when it is within 5 % of those amounts, the
 tolerance of a soft merge (§7.2.1). Any other sum matches when it agrees to the minor unit.
@@ -4061,21 +4074,42 @@ slates set in the same minute can look like an old transfer without a link, so t
 
 #### 7.9.6 Deleting rows
 
-- **What goes:** the external transaction, its source rows, its match and its decision, in one database
-  transaction, with a delete log for the external transaction and for each source row. The bank's rate leaves
-  the Cashcaval transaction it was linked to, the bank's amount of a payment in another currency becomes an estimate
-  again, and that entry is free for another row.
-- **Nothing remembers it.** Imports, merges and consolidation work on the rows that exist. A source that
-  reports a deleted payment again creates a new row, which can join another external transaction by the usual
-  rules (§7.2.1).
-- **When the popup warns** that the row will come back: when the bank connection reported it, and its date is
-  within the days that the next update reads again (10 days before the newest booked row).
+- **What a deletion writes.** The external transaction and its source rows stay. Its decision becomes `ignored` with the
+  note `void`, without an entry, and `rejected_entry_refs` holds `deleted:<seconds>`, the time of the deletion. A row that
+  Cashcaval up to 7.1.1 marked void has no such time, and the time of its decision stands in. The bank's rate leaves the
+  Cashcaval transaction it was linked to, the bank's amount of a payment in another currency becomes an estimate again,
+  and that entry is free for another row.
+- **It counts nowhere.** The link state (`linkState.dart`) gives a deleted transaction the status `voided`, so the balance
+  lines, the balance check, the matching days, the queue, the match run and the questions to the AI all skip it.
+- **Reported again by the same source.** The row has the same reference, so the import updates it and the deletion stays.
+- **Reported under another reference, or by another source.** The new row joins the deleted transaction by the usual
+  rules (§7.2.1), as long as it is certainly the same payment. A pair of equal cost with a transaction that the user kept
+  goes first. "Certainly" means both of these:
+  - The dates are the same day. When one side knows only the booking date, that lies up to the posting delay after the
+    payment.
+  - Both merchants are known and agree. This doesn't apply to a row that takes the place of one that the same source no
+    longer lists.
+- **What the source no longer lists.** An import usually deletes such rows (§7.2.2). It keeps those of a deleted
+  transaction, since the source may list them again. When a new row takes their place, such as the booked one of a
+  pending payment, they go. The same holds for a booked row of the bank connection that is missing from a fetch of its days:
+  the bank has given it another reference.
+- **Consolidation** (§7.2.3) merges a deleted transaction with one that isn't deleted only when Cashcaval first saw that one
+  after the deletion, the user didn't link it, and each of its rows is certainly the same payment. One that was in the
+  list at the time is what the user kept, such as the other one of a payment that was listed twice. A scan with another
+  name proves nothing here.
+- **Removing an import** (EA-41) keeps the rows of deleted transactions, without their import.
+- **Restore** takes the decision away, and the match run then treats the row as a new one.
+- **A transaction that only the user inserted** goes with its rows, its match and its decision, with a delete log for the
+  transaction and for each row. Nothing remembers it.
+- **Sync.** The deletion travels with the decision, and the newer decision wins. A device with 7.6.2 or older
+  counts the row in no balance and shows it struck through. When it deletes the row there, the row goes from all
+  devices, and a source can bring it back.
 - **One reference stored twice.** Two devices that import the same statement before they sync store each
   row twice, under one source and one `sourceRef`. The pair search skips them, because they share a
   source, and a later import updates only one of the two. Consolidation (§7.2.3) therefore first keeps one row
   per source and reference: the one seen first, then the one with the smaller key. The other row goes, with a
   delete log. When its external transaction is left empty, that one goes too, and its decision moves if the kept
-  one has none. Equal purchases of one day are safe, because their references differ in `#n`.
+  one has none. A deletion also moves when other rows are left, and wins over any decision but a link that the user made later. Equal purchases of one day are safe, because their references differ in `#n`.
 
 #### 7.9.7 Rows typed by hand
 
@@ -4169,11 +4203,9 @@ day on which both agreed.
 **Example 18: a declined payment.** N1 "ZipRide" −23.40 at 18:40 was declined, N2 −23.40 at 18:42 went
 through. The user deletes N1.
 
-- N1 is gone, with its row and its decision, on every synced device.
+- N1 counts in no balance, on every synced device, and shows under the chip Deleted.
 - The bank books P1 −23.40, which joins N2's external transaction.
-- Had the user deleted N2 as well, P1 would be a new external transaction.
-- The user deletes the bank's own row P1. The next update reads the last 10 days again and brings it back as
-  a new row, as the popup said. The user ignores it instead.
+- Had the user deleted N2 as well, P1 would join one of the two, and stay deleted.
 
 **Example 19: typed first, reported later.** On Dec 11 at 18:10 the user inserts "Phone credit" −25.00.
 On Dec 13 the bank lists "LUMEN PREPAID" −25.00 of Dec 11.
@@ -4234,6 +4266,14 @@ at 900.00, where the account is too. On Dec 28 the bank books a refund of 30.00.
 - Had they lowered the purchase to −70.00 instead and linked both rows to it, the clean slate would hold −100.00 of it.
 - A fee of −2.00 that they add on Dec 3, and that the bank has no row for, takes the account to 928.00. The line of the
   clean slate says "Differs by 2.00". They delete the fee, and the line says "No correction".
+
+**Example 24: installments.** A sofa of 600.00 is bought in 12 installments. The bank took 600.00 from the balance on the
+purchase day, and lists "SOFA STORE 2/12" −50.00 on Dec 12. The line after it is red with −50.00.
+
+- The user deletes the row. The line is green, and the days from the purchase on match again (§7.9.10).
+- The next update reads the last 10 days, with the row in them. It stays deleted, also when the bank gives it another
+  reference.
+- "SOFA STORE 3/12" −50.00 of Jan 12 is another payment, and shows.
 
 #### 7.9.9 The stretch before a clean slate
 
@@ -4522,7 +4562,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA9b App scan | `scan/`, `scannedDays.dart`, `struct/dateWords.dart`, `struct/recognizedLanguages.dart`; `recognizedLanguagesSetting.dart`, `scanSourcePage.dart`, `scanPreviewPage.dart`, `scanTemplateFlow.dart`, `scanTemplateEditorPage.dart`, `scanTemplateEditing.dart` (the editor on a source's saved scans), `scanDiagnosticsPage.dart`, `scanScreensPage.dart`; `CashcavalScanService.kt`, `ScanLink.kt`, `CashcavalScanBridge.kt` | `test/scan_classifier_test.dart`, `test/scan_aligner_test.dart`, `test/scan_run_test.dart`, `test/scan_import_test.dart`, `test/scan_pages_test.dart`, `test/scan_diagnostics_test.dart`, `test/scan_template_test.dart`, `test/scan_template_session_test.dart`, `test/scan_template_flow_test.dart`, `test/scan_template_editor_test.dart`, `test/scan_screen_tree_test.dart`, `test/scan_screens_page_test.dart`, `test/scan_statement_import_test.dart`, `test/scanned_days_test.dart`, `test/scan_bank_duplicates_test.dart` |
 | EA10 Gemini reconciliation | `reconcilePairs.dart`, `aiReconcile.dart`, `aiSuggestionStore.dart`, `aiSuggestionActions.dart`, `aiReconcileDiagnostics.dart`, `reconcileFits.dart`, `reconcileLookup.dart`, `reconcileQuestions.dart`, `reconcileConversation.dart`; `aiReconcileFlow.dart`, `aiSuggestionsPage.dart`, `aiSuggestionsEntry.dart` | `test/reconcile_fits_test.dart`, `test/reconcile_conversation_test.dart`, `test/reconcile_pairs_test.dart`, `test/ai_reconcile_test.dart`, `test/ai_suggestions_page_test.dart` |
 | EA12, EA13 The balance card and the balance lines | `balanceLines.dart`, `cashcavalLines.dart`, `completeDays.dart`, `reconcile.dart`; `widgets/balanceNumbersCard.dart`, `widgets/balanceCheckCard.dart`, `balanceLineRow.dart`, `externalTransactionsPage.dart`, `balanceHistoryPage.dart` | `test/balance_lines_test.dart`, `test/reconcile_test.dart`, `test/balance_card_test.dart`, `test/record_balance_test.dart` |
-| EA14 Deleting | `deletion.dart`, `externalImporter.dart` (rows stored twice), `decisions.dart` (`markedVoid`); `deleteExternalSheet.dart`, `reviewSelectionBar.dart`, `externalTransactionsPage.dart` | `test/external_delete_test.dart`, `test/external_delete_sheet_test.dart`, `test/external_consolidation_test.dart` |
+| EA14 Deleting | `deletion.dart`, `externalImporter.dart` (rows stored twice), `deletedRows.dart`, `decisions.dart` (`markDeleted`, `restoreDeleted`); `deleteExternalSheet.dart`, `reviewSelectionBar.dart`, `externalTransactionsPage.dart` | `test/external_delete_test.dart`, `test/external_delete_stays_test.dart`, `test/external_delete_sync_test.dart`, `test/external_delete_sheet_test.dart`, `test/external_consolidation_test.dart` |
 | Merging by hand (EA-71) | `manualMerge.dart`, `pickedTexts.dart`, `merge.dart` (`fitsAnyRow`, `PickedTexts`), `externalImporter.dart` (`mergeByHand`, `splitByHand`); `mergeExternalsSheet.dart`, `splitSourcesSheet.dart`, `reviewSelectionBar.dart` | `test/external_manual_merge_test.dart`, `test/external_manual_merge_sync_test.dart`, `test/external_merge_sheet_test.dart` |
 | EA15 Inserting by hand | `typedRows.dart`, `externalImporter.dart` (`insertTyped`, `updateTyped`), `merge.dart` (what a typed row joins); `typedTransactionSheet.dart`, `externalTransactionsPage.dart`, `balanceLineRow.dart`, `externalTransactionPage.dart` | `test/external_typed_test.dart`, `test/external_typed_sheet_test.dart`, `test/external_backup_test.dart`, `test/cashew_export_test.dart` |
 | Editing (EA-72) | `editExternal.dart`, `editedValues.dart`, `merge.dart` (`withEdits`, `readings`), `externalImporter.dart`; `typedTransactionSheet.dart`, `externalTransactionPage.dart`, `reviewActions.dart` | `test/external_edit_test.dart`, `test/external_edit_sync_test.dart`, `test/external_edit_sheet_test.dart` |
@@ -4684,8 +4724,9 @@ sync like other Cashcaval data. The user grants notification access in Android's
 | The offset is out of date (a limit change not recorded) | Every reading differs by the same amount | When readings since a date all differ by one round amount, the card asks "Did the limit change?" and opens EA-38 |
 | Gemini returns a wrong template | Scan rows parsed wrong | The self-check against Gemini's own parse, one repair round, the user's confirmation on the preview, and the re-ask when unparsed rows rise |
 | Moving unsure rows across a line hides a real mistake (§7.9.2) | A line is green by coincidence | At most 3 rows move, only ones whose time isn't known, and the line's sheet names them |
-| The user deletes a row that did happen | The next line turns red | The popup says so before. The sheet of the red line offers to insert it again, and importing the statement again brings it back |
-| A source reports a deleted row again (§7.9.6) | It comes back, for the bank connection at the next update | The popup says so and names Ignore, which keeps the row out of Cashcaval |
+| The user deletes a row that did happen | The next line turns red | The popup says so before. Undo, and Restore under the chip Deleted, bring it back |
+| A deletion takes another payment with it (§7.9.6) | A real payment is missing, and the next line turns red | A new row joins a deleted one only on the same day and with the same merchant, after the ones that the user kept. An equal second payment of that day that only another source reports can still be hidden, until its own source lists both |
+| A source reports a deleted row with another name or day | It shows again | The user deletes it once more |
 | The correction of a clean slate covers a real mistake from before it (§7.9.5) | The account looks right, and the mistake isn't found | It is what the user asked for. The clean slate's line shows the amount of its correction, and removing it brings everything back |
 | Masked digits change what Gemini infers | A template that misses a format | Masking keeps every separator, sign and length, and dates stay real dates; the self-check runs on the user's real rows on-device before the template is used |
 
@@ -4751,8 +4792,8 @@ sync like other Cashcaval data. The user grants notification access in Android's
 21. **Which balances get a line [EA13].** **Decided:** every one the user typed, and at most one a day
     from the sources, left out when nothing changed. Balance history lists the same ones. All lines have the
     same height, and their status is a short list of facts, not a sentence.
-22. **A deleted row that a source reports again [EA14].** **Decided:** deleting is for good, and Cashcaval keeps
-    no trace of the row. When a source reports it again, it is a new row.
+22. **A deleted row that a source reports again [EA14].** **Decided:** it stays deleted. Cashcaval keeps the row, counts
+    it nowhere, and lists it under the chip Deleted, where the user can restore it.
 23. **The Cashcaval transaction of a deleted row [EA14].** **Decided:** the popup has a checkbox to delete it
     too whenever the row is linked, never ticked beforehand.
 24. **What a clean slate does [EA16].** **Decided:** nothing from before the newest one shows in the review

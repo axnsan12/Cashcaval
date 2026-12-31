@@ -6,6 +6,7 @@ import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef
 import 'package:budget/struct/databaseErrors.dart';
 import 'package:budget/struct/databaseGlobal.dart' show uuid;
 import 'package:budget/struct/external/datedAmounts.dart';
+import 'package:budget/struct/external/deletedRows.dart';
 import 'package:budget/struct/external/editedValues.dart';
 import 'package:budget/struct/external/merge.dart';
 import 'package:budget/struct/external/parsedRow.dart';
@@ -484,9 +485,24 @@ class ExternalImporter {
       Map<String, ExternalSourceRow> confirmed = scan
           ? await _confirmedByBank([for (String pk in plan.deletes) storedByPk[pk]!], kinds)
           : const {};
+      // The rows of deleted transactions that the source no longer lists, by transaction. They stay, because the source
+      // may list them again, and go when a new row takes their place, such as the booked one of a pending payment.
+      Map<String, DateTime> deletedAt = await _deletionTimes(account.externalAccountPk);
+      Set<String> listed = {for ((String, String, ParsedRow) u in plan.updates) u.$1};
+      Map<String, List<ExternalSourceRow>> held = {};
+      for (ExternalSourceRow row in stored) {
+        String? pk = row.externalTransactionFk;
+        if (deletedAt[pk] == null || confirmed[pk]?.externalSourceRowPk == row.externalSourceRowPk) continue;
+        if (plan.deletes.contains(row.externalSourceRowPk) ||
+            (!listed.contains(row.externalSourceRowPk) && _isMissing(row, source, request.periodStart))) {
+          held.putIfAbsent(pk!, () => []).add(row);
+        }
+      }
       List<String> deletes = [
         for (String pk in plan.deletes)
-          if (confirmed[storedByPk[pk]!.externalTransactionFk]?.externalSourceRowPk != pk) pk,
+          if (confirmed[storedByPk[pk]!.externalTransactionFk]?.externalSourceRowPk != pk &&
+              !held.containsKey(storedByPk[pk]!.externalTransactionFk))
+            pk,
       ];
       if (plan.inserts.isEmpty && deletes.isEmpty && changedUpdates.isEmpty) {
         // The scan may still prove that two stored transactions are one.
@@ -598,15 +614,18 @@ class ExternalImporter {
         // a new row may come in its place under another name, and this half would swallow that payment. One whose other
         // half is gone, or unknown, stays closed for the same reason. So do all while any locked one lost a row, which
         // may be a part that the keys don't name.
-        bool losing(String pk) => lost.containsKey(pk) || confirmed.containsKey(pk);
+        bool losing(String pk) => lost.containsKey(pk) || held.containsKey(pk) || confirmed.containsKey(pk);
         bool open(String pk) =>
             !nearby.any((t) => t.mergeLocked && t.externalTransactionPk != pk && losing(t.externalTransactionPk)) &&
             (otherHalvesOf(pk, {...rowsByTx.keys, ...lost.keys})?.every((half) => !losing(half)) ?? false);
         for (ExternalTransaction t in nearby) {
           List<ExternalSourceRow> current = (rowsByTx[t.externalTransactionPk] ?? const <ExternalSourceRow>[])
-              .where((r) => confirmed[t.externalTransactionPk]?.externalSourceRowPk != r.externalSourceRowPk)
+              .where((r) =>
+                  confirmed[t.externalTransactionPk]?.externalSourceRowPk != r.externalSourceRowPk &&
+                  !(held[t.externalTransactionPk]?.contains(r) ?? false))
               .toList();
-          List<ExternalSourceRow>? gone = lost[t.externalTransactionPk];
+          List<ExternalSourceRow>? gone = lost[t.externalTransactionPk] ?? held[t.externalTransactionPk];
+          bool deleted = deletedAt.containsKey(t.externalTransactionPk);
           if (current.isEmpty && gone == null) continue;
           List<MergeRow> rowsOf(List<ExternalSourceRow> rows) => [
             for (ExternalSourceRow r in rows) mergeRowOf(r, kinds[r.externalSourceFk] ?? source.kind),
@@ -620,10 +639,12 @@ class ExternalImporter {
             gone: rowsOf(gone ?? const []),
             sourcePks: current.map((r) => r.externalSourceFk).toSet(),
             mergeLocked: t.mergeLocked && !open(t.externalTransactionPk),
+            deleted: deleted,
             firstSeen: firstSeenOf(t.dateCreated, valueRows),
             typedAt: typedAtOf(valueRows),
           );
-          (current.isEmpty ? preferred : candidates).add(candidate);
+          // A deleted one competes with the others, so that a new row rather goes to one that the user kept.
+          (current.isEmpty && !deleted ? preferred : candidates).add(candidate);
         }
         List<MergeAssignment> assignments = _renamed(
           assignBatch(newRows, candidates, context, preferred: preferred),
@@ -634,6 +655,10 @@ class ExternalImporter {
         for (MergeAssignment a in assignments) {
           // A new row of the scan takes the place of the one that the app no longer lists.
           if (confirmed[a.externalTransactionPk] case ExternalSourceRow old) {
+            await dao.deleteRow(old.externalSourceRowPk);
+            replaced++;
+          }
+          for (ExternalSourceRow old in held[a.externalTransactionPk] ?? const []) {
             await dao.deleteRow(old.externalSourceRowPk);
             replaced++;
           }
@@ -679,6 +704,20 @@ class ExternalImporter {
       );
     });
   }
+
+  // Returns when the user deleted each of the deleted transactions of an account.
+  Future<Map<String, DateTime>> _deletionTimes(String accountPk) async => {
+        for (ExternalMatchDecision d in await dao.deletionsOf(accountPk).get())
+          d.externalTransactionFk: deletedAtOf(d)!,
+      };
+
+  // Whether a bank fetch that starts on `periodStart` should have listed a booked row that it left out. The bank then
+  // lists the payment under another reference, or no longer.
+  bool _isMissing(ExternalSourceRow row, ExternalSource source, DateTime? periodStart) =>
+      source.kind == ExternalSourceKind.psd2 &&
+      periodStart != null &&
+      dayGap(periodStart, row.eventDate) >= 0 &&
+      dayGap(periodStart, row.bookingDate ?? row.eventDate) >= 0;
 
   // Returns those of a scan's `rows` that sit in a transaction which a statement or a booked row of the bank
   // connection confirms, by transaction.
@@ -877,13 +916,21 @@ class ExternalImporter {
 
   // Removes one import (EA-41): deletes the rows it last wrote and the import, each with a delete
   // log. External transactions left without rows go with their matches and decisions; the others
-  // are recomputed. Cashcaval transactions stay. Returns how many rows went.
+  // are recomputed. Cashcaval transactions stay, and so do the rows of deleted transactions, so that the same file
+  // doesn't bring them back. Returns how many rows went.
   Future<int> removeImport(String importPk) {
     return db.transaction(() async {
       ExternalImport? removed = await (db.select(db.externalImports)
             ..where((i) => i.externalImportPk.equals(importPk)))
           .getSingleOrNull();
       if (removed == null) return 0;
+      Set<String> deleted = {...(await _deletionTimes(removed.externalAccountFk)).keys};
+      await (db.update(db.externalSourceRows)
+            ..where((r) => r.externalImportFk.equals(importPk) & r.externalTransactionFk.isIn(deleted)))
+          .write(ExternalSourceRowsCompanion(
+        externalImportFk: const Value(null),
+        dateTimeModified: Value(DateTime.now()),
+      ));
       List<ExternalSourceRow> rows = await (db.select(db.externalSourceRows)
             ..where((r) => r.externalImportFk.equals(importPk)))
           .get();
@@ -1193,8 +1240,12 @@ class ExternalImporter {
         await dao.deleteRow(row.externalSourceRowPk);
         dropped++;
         String? emptied = row.externalTransactionFk;
-        if (emptied == null || emptied == kept || (await _rowsOf(emptied)).isNotEmpty) continue;
+        if (emptied == null || emptied == kept) continue;
+        bool left = (await _rowsOf(emptied)).isNotEmpty;
+        // The kept row is the same payment, so a deletion counts for it too.
+        if (left && !isDeletedExternal(await dao.decisionOf(emptied))) continue;
         if (kept != null) await _moveDecision(emptied, kept);
+        if (left) continue;
         await dao.deleteEmptyTransactions([emptied]);
       }
     }
@@ -1202,7 +1253,8 @@ class ExternalImporter {
   }
 
   // Gives `to` the decision of `from`, unless it has one that says as much. A link wins over a payment that was
-  // ignored or whose suggestions were turned down, so no link of the user's gets lost. A payment and the
+  // ignored or whose suggestions were turned down, so no link of the user's gets lost. A deletion wins over everything
+  // but a link that the user made later. A payment and the
   // refund that cancels it out are linked too, and the other half then names `to`. The texts that the user picked
   // for `from` move in any case, unless `to` has some, and so does each edit that `to` has none of.
   Future<void> _moveDecision(String from, String to) async {
@@ -1219,7 +1271,17 @@ class ExternalImporter {
     Value<List<String>?> said(ExternalMatchDecision d) => picked.isEmpty && edits.isEmpty
         ? Value(d.rejectedEntryRefs)
         : Value(withEditedValues(withPickedTexts(d.rejectedEntryRefs, picked), edits));
-    if (kept != null && (links(kept) || !links(moving))) {
+    bool stays(ExternalMatchDecision kept) {
+      DateTime? keptAt = deletedAtOf(kept);
+      DateTime? movingAt = deletedAtOf(moving);
+      if (keptAt == null && movingAt == null) return links(kept) || !links(moving);
+      if (keptAt != null && movingAt != null) return true;
+      ExternalMatchDecision other = keptAt == null ? kept : moving;
+      bool linkedLater = links(other) && (other.dateTimeModified?.isAfter(keptAt ?? movingAt!) ?? false);
+      return (keptAt != null) != linkedLater;
+    }
+
+    if (kept != null && stays(kept)) {
       bool nothingNew = (!own.isEmpty || picked.isEmpty) && edits == _editsOf(kept);
       if (nothingNew) return;
       await db.into(db.externalMatchDecisions).insertOnConflictUpdate(kept.copyWith(
@@ -1338,6 +1400,7 @@ class ExternalImporter {
           .length;
       Map<String, EffectiveLink> links = await _linksOf(accountPk);
       Map<String, ExternalMatchDecision> said = await _saidByUser(accountPk);
+      Map<String, DateTime> deletedAt = await _deletionTimes(accountPk);
       List<(ExternalTransaction, ConsolidationEntry)> entries = [];
       for (ExternalTransaction t in all) {
         List<MergeRow> rows = _mergeRows(rowsByTx[t.externalTransactionPk] ?? [], kinds);
@@ -1353,6 +1416,7 @@ class ExternalImporter {
             dateCreated: t.dateCreated,
             linkedTo: links[t.externalTransactionPk]?.key,
             linkedByUser: (links[t.externalTransactionPk]?.origin ?? LinkOrigin.automatic) != LinkOrigin.automatic,
+            deletedAt: deletedAt[t.externalTransactionPk],
           ),
         ));
       }

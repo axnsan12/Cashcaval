@@ -7,7 +7,9 @@ import 'package:budget/pages/external/externalTransactionPage.dart' show externa
 import 'package:budget/pages/external/reviewActions.dart';
 import 'package:budget/struct/compositeSelection.dart' show PartialDelete;
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/decisions.dart' show restoreDecision, restoreDeleted;
 import 'package:budget/struct/external/deletion.dart';
+import 'package:budget/struct/external/linkState.dart' show typedOnly;
 import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/balanceCheckCard.dart' show balanceDayText;
 import 'package:budget/widgets/button.dart';
@@ -36,11 +38,36 @@ Future<bool> openDeleteExternals(
     DeleteExternalSheet(rows: rows, plan: plan),
   );
   if (choice is! DeleteExternalChoice) return false;
-  await deleteExternals(database, plan, entries: choice.entries);
+  DeletedExternals deleted = await deleteExternals(database, plan, entries: choice.entries);
   reviewSnackbar(
     externalCount("external-deleted", rows.length),
     description: title,
     icon: externalIcon(Icons.delete_outlined, Icons.delete_rounded),
+    undo: deleted.canUndo ? () => runReviewAction(() => undoDeleteExternals(database, deleted)) : null,
+  );
+  return true;
+}
+
+// Brings deleted external transactions back. Returns true, as an action on selected rows does when it is done.
+Future<bool> restoreExternals(
+  BuildContext context,
+  List<(ExternalTransaction, ExternalAccount)> rows,
+) async {
+  String title = reviewRowsTitle(context, rows);
+  List<String> pks = [for ((ExternalTransaction, ExternalAccount) r in rows) r.$1.externalTransactionPk];
+  Map<String, ExternalMatchDecision?> before = {
+    for (String pk in pks) pk: await database.externalAccountsDao.decisionOf(pk),
+  };
+  await restoreDeleted(database, pks);
+  reviewSnackbar(
+    externalCount("external-restored", rows.length),
+    description: title,
+    icon: externalIcon(Icons.restore_page_outlined, Icons.restore_page_rounded),
+    undo: () => runReviewAction(() async {
+      for (MapEntry<String, ExternalMatchDecision?> d in before.entries) {
+        await restoreDecision(database, d.key, d.value);
+      }
+    }),
   );
   return true;
 }
@@ -51,8 +78,8 @@ class DeleteExternalChoice {
   final bool entries;
 }
 
-// Asks before external transactions are deleted: which ones, what that does to the balances, whether the
-// linked Cashcaval transactions go too, and whether the bank connection brings them back.
+// Asks before external transactions are deleted: which ones, what that does to the balances, and whether the
+// linked Cashcaval transactions go too.
 class DeleteExternalSheet extends StatefulWidget {
   const DeleteExternalSheet({required this.rows, required this.plan, super.key});
 
@@ -101,15 +128,13 @@ class _DeleteExternalSheetState extends State<DeleteExternalSheet> {
                       ]),
               ].join(" • "),
             ),
-          if (plan.returning > 0)
+          // No source reports what the user inserted.
+          if (!rows.every((r) => typedOnly(r.$1)))
             ExternalFact(
-              key: const ValueKey("external-delete-returning"),
-              icon: externalIcon(Icons.sync_outlined, Icons.sync_rounded),
+              key: const ValueKey("external-delete-stays"),
+              icon: externalIcon(Icons.sync_disabled_outlined, Icons.sync_disabled_rounded),
               color: externalSecondaryText(context),
-              // Of several rows, one that returns is "1 of them".
-              text: rows.length == 1
-                  ? "external-delete-returning-one".tr()
-                  : "external-delete-returning".tr(args: [plan.returning.toString()]),
+              text: externalCount("external-delete-stays", rows.length),
             ),
           if (plan.links.isNotEmpty) _entriesChoice(context),
           SizedBox(height: 14),

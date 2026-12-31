@@ -157,7 +157,7 @@ Future<TypedTransaction?> _askTransaction(
   String? editing,
 }) async {
   List<ExternalTransaction> listed =
-      await database.externalAccountsDao.watchTransactions(account.externalAccountPk).first;
+      await database.externalAccountsDao.listedTransactions(account.externalAccountPk);
   int decimals =
       (await database.getWalletInstanceOrNull(account.walletFk))?.decimals ?? 2;
   if (!context.mounted) return null;

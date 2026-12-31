@@ -458,6 +458,7 @@ class MergeCandidate {
     this.gone = const [],
     required this.sourcePks,
     this.mergeLocked = false,
+    this.deleted = false,
     required this.firstSeen,
     this.typedAt,
   });
@@ -474,6 +475,8 @@ class MergeCandidate {
   // Whether the user split it and nothing says which half a new row belongs to. It then takes only a row that comes in
   // the place of one in `gone`.
   final bool mergeLocked;
+  // Whether the user deleted it. It then takes only what is certainly the same payment (`_isDeletedOne`).
+  final bool deleted;
   final DateTime firstSeen;
   // When the user inserted one of its rows. Null when no row is the user's.
   final DateTime? typedAt;
@@ -729,6 +732,34 @@ bool _replacesGone(MergeRow r, MergeCandidate e, MergeContext context) => e.gone
       return fit != null && !fit.soft;
     });
 
+// Whether a row is a payment that the user deleted, for one that fits it (`fitsAnyRow`). A deletion must not take another
+// payment with it, such as the next one of the same amount at the same shop. So the row is of the same day, or the bank
+// booked it on that day or within the posting delay after it. The merchants have to be known and agree too, unless the
+// row takes the place of one that its source no longer lists.
+bool _isDeletedOne(MergeRow r, MergeCandidate e, MergeContext context) {
+  int delay = max(context.postingDelayDays, mergeMinimumPostingDelay);
+  bool sameDay(MergedValues v) {
+    int gap = dayGap(v.eventDate, r.eventDate);
+    if (r.eventDateFromBooking == v.eventDateFromBooking) return gap == 0;
+    int booked = r.eventDateFromBooking ? gap : -gap;
+    return booked >= 0 && booked <= delay;
+  }
+
+  bool sameMerchant(MergedValues v) {
+    if ((r.merchantKey ?? "") == "" || (v.merchantKey ?? "") == "") return false;
+    String name = (context.names(r).displayName ?? "").trim().toLowerCase();
+    return (name != "" && name == (v.displayName ?? "").trim().toLowerCase()) ||
+        textSimilarity(r.merchantKey!, v.merchantKey!) >= merchantSimilarityThreshold;
+  }
+
+  List<MergedValues> said = [
+    for ((MergedValues, int) reading in e.readings) reading.$1,
+    for (MergeRow row in e.rows)
+      if (!row.typed) mergeValues([row], names: context.names, decimals: context.decimals),
+  ];
+  return said.any(sameDay) && (said.any(sameMerchant) || _replacesGone(r, e, context));
+}
+
 // Whether each word of the shorter merchant is in the other one, give or take an ending of two letters: "carrefour
 // hypermarke" and "carrefour hypermarket", but not "book" and "booknook".
 bool _nearlyEqual(String a, String b) {
@@ -779,9 +810,9 @@ Set<String>? otherHalvesOf(String pk, Iterable<String> keys) {
 // Assigns the rows of one import, all from one source, to external transactions (§7.2.2). Rows try
 // `preferred` first (the transactions the import emptied, so their keys, links and decisions
 // stay), then `candidates`. Each pass takes the cheapest pairs first, each row and each transaction
-// once; ties go to the closest times when both are known, then by row date, row key and transaction
-// key. A locked transaction takes only what replaces a row that it lost. Rows left over found new
-// transactions.
+// once; ties go to a transaction that the user didn't delete, then to the closest times when both are known, then by row
+// date, row key and transaction key. A locked transaction takes only what replaces a row that it lost, and a deleted
+// one only what is certainly the same payment. Rows left over found new transactions.
 List<MergeAssignment> assignBatch(
   List<MergeRow> rows,
   List<MergeCandidate> candidates,
@@ -803,12 +834,14 @@ List<MergeAssignment> assignBatch(
         }
         if (candidate.mergeLocked && !_replacesGone(row, candidate, context)) continue;
         MergeFit? fit = fitsAnyRow(row, candidate, context);
-        if (fit != null) pairs.add((row, candidate, fit.cost));
+        if (fit == null || (candidate.deleted && !_isDeletedOne(row, candidate, context))) continue;
+        pairs.add((row, candidate, fit.cost));
       }
     }
     pairs.sort((a, b) {
       int c = a.$3.compareTo(b.$3);
       if (c != 0) return c;
+      if (a.$2.deleted != b.$2.deleted) return a.$2.deleted ? 1 : -1;
       int gap((MergeRow, MergeCandidate, double) p) => _timeGap(
           p.$1.eventDate, p.$1.eventTimeKnown, p.$2.values.eventDate, p.$2.values.eventTimeKnown);
       c = gap(a).compareTo(gap(b));
@@ -844,6 +877,7 @@ class ConsolidationEntry {
     required this.dateCreated,
     this.linkedTo,
     this.linkedByUser = false,
+    this.deletedAt,
   });
   final String pk;
   List<MergeRow> rows;
@@ -859,6 +893,8 @@ class ConsolidationEntry {
   final String? linkedTo;
   // Whether the user made that link, or the app by itself.
   final bool linkedByUser;
+  // When the user deleted it. Null when they didn't.
+  final DateTime? deletedAt;
 
   Set<String> get sourcePks => rows.map((r) => r.sourcePk).toSet();
   DateTime get firstSeen => firstSeenOf(dateCreated, rows);
@@ -882,6 +918,10 @@ class ConsolidationMerge {
 // say, as long as the scan proves it (`_certainPairs`): the bank's app often prints another name than the
 // statement. Two that are locked or linked to different Cashcaval entries are not merged. They still count as
 // what the other may be, unless the user made both links.
+//
+// One that the user deleted merges with one that Cashcaval saw only after that, when the two are certainly the same
+// payment (`_isDeletedOne`). One that was in the list then is what the user kept, such as the other one of a payment
+// that was listed twice.
 List<ConsolidationMerge> findConsolidations(
   List<ConsolidationEntry> entries,
   MergeContext context,
@@ -916,7 +956,13 @@ List<ConsolidationMerge> _consolidationPairs(
       bool linkedApart = a.linkedTo != null && b.linkedTo != null && a.linkedTo != b.linkedTo;
       if (anyName && linkedApart && a.linkedByUser && b.linkedByUser) continue;
       // With `anyName`, two that can't be merged may still be one payment, so the pair counts as an option.
-      bool mergeable = !a.mergeLocked && !b.mergeLocked && !(anyName && linkedApart);
+      bool oneDeleted = (a.deletedAt == null) != (b.deletedAt == null);
+      bool mergeable = !a.mergeLocked && !b.mergeLocked && !(anyName && (linkedApart || oneDeleted));
+      if (oneDeleted) {
+        ConsolidationEntry deleted = a.deletedAt != null ? a : b;
+        ConsolidationEntry listed = identical(deleted, a) ? b : a;
+        mergeable = mergeable && !listed.linkedByUser && listed.firstSeen.isAfter(deleted.deletedAt!);
+      }
       if (!mergeable && !anyName) continue;
       if (_seenBeforeTyped(a.typedAt, b.firstSeen) || _seenBeforeTyped(b.typedAt, a.firstSeen)) {
         continue;
@@ -946,6 +992,19 @@ List<ConsolidationMerge> _consolidationPairs(
             ]);
       List<MergeFit?> found = [for (MergeRow row in fewer.rows) fitOf(row)];
       mergeable = mergeable && !found.contains(null);
+      if (mergeable && oneDeleted) {
+        ConsolidationEntry deleted = a.deletedAt != null ? a : b;
+        MergeCandidate gone = MergeCandidate(
+          pk: deleted.pk,
+          values: deleted.values,
+          edits: deleted.edits,
+          rows: deleted.rows,
+          sourcePks: deleted.sourcePks,
+          firstSeen: deleted.firstSeen,
+          typedAt: deleted.typedAt,
+        );
+        mergeable = (identical(deleted, a) ? b : a).rows.every((row) => _isDeletedOne(row, gone, context));
+      }
       if (anyName && found.any((fit) => fit != null)) {
         bool proven = mergeable && found.every((fit) => fit!.proven);
         options.add(a.values.hasScan ? (b.pk, a.pk, proven) : (a.pk, b.pk, proven));
@@ -963,6 +1022,11 @@ List<ConsolidationMerge> _consolidationPairs(
   }
   pairs.sort((x, y) {
     int c = x.$3.compareTo(y.$3);
+    if (c != 0) return c;
+    // Of equal ones, the pair without a deleted one comes first.
+    int deleted((ConsolidationEntry, ConsolidationEntry, double) p) =>
+        (p.$1.deletedAt == null ? 0 : 1) + (p.$2.deletedAt == null ? 0 : 1);
+    c = deleted(x).compareTo(deleted(y));
     if (c != 0) return c;
     int gap((ConsolidationEntry, ConsolidationEntry, double) p) => _timeGap(
         p.$1.shown.eventDate, p.$1.shown.eventTimeKnown, p.$2.shown.eventDate, p.$2.shown.eventTimeKnown);

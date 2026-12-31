@@ -17,7 +17,6 @@ import 'package:budget/pages/external/slateReview.dart' show stretchTitle;
 import 'package:budget/pages/external/typedTransactionSheet.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/balanceLines.dart';
-import 'package:budget/struct/external/decisions.dart' show markedVoid;
 import 'package:budget/struct/external/linkState.dart' show pendingAtBank;
 import 'package:budget/struct/external/matchingDays.dart';
 import 'package:budget/struct/external/reconcile.dart';
@@ -65,7 +64,8 @@ bool externalSearchMatches(ExternalTransaction transaction, String query) {
 // slate are faint, and linked or ignored. The balances stand among them as lines (EA-49), each checked
 // against the rows since the line before. Two rows of filter chips, for the sources and for the match state, and a search
 // narrow the list. Each row of chips takes several, and a transaction passes when it fits one of each. This hides the
-// lines, because the rows left would not add up to them, unless the user chose them too. A flag beside a date marks a day at
+// lines, because the rows left would not add up to them, unless the user chose them too. Deleted rows show only under a
+// chip of their own, with Restore as their one action. A flag beside a date marks a day at
 // the end of which Cashcaval has the bank's balance (EA-73), and shows while the lines do. A tap opens the detail; a long
 // press selects rows to delete (EA-53), or to merge (EA-71). "+" inserts a transaction (EA-52), records a balance or sets
 // a clean slate.
@@ -170,6 +170,12 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
       if (!mounted) return;
     }
     if (!mounted) return;
+    // A deleted row shows only under its chip.
+    if (widget.scrollTo case ExternalTransaction t when isDeleted(t)) {
+      setState(() => chosenStates = {ExternalMatchState.deleted});
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+    }
     bool found = await scrollToRow(
       page: context,
       controller: scroll,
@@ -234,6 +240,7 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
     Set<Object> sources = chosenSources.intersection({...sourceChips});
     Set<Object> matchStates = chosenStates.intersection({...stateChips});
     bool passes(ExternalTransaction t) =>
+        (!isDeleted(t) || matchStates.contains(ExternalMatchState.deleted)) &&
         (sources.isEmpty || externalSourceKindsOf(t.sourceKinds).any(sources.contains)) &&
         (matchStates.isEmpty || statesOf(t).any(matchStates.contains)) &&
         externalSearchMatches(t, search);
@@ -314,11 +321,18 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
     );
   }
 
+  bool isDeleted(ExternalTransaction t) => states.states[t.externalTransactionPk] == ExternalMatchState.deleted;
+
   Widget selectionBar(List<ExternalTransaction> chosen) => ReviewSelectionBar(
         rows: [for (ExternalTransaction x in chosen) (x, account)],
         busy: false,
         onClear: () => setState(() => selected = {}),
-        actions: [
+        actions: chosen.any(isDeleted)
+            ? [
+                ReviewSelectionBar.restoreAction(
+                    () => runOn([for (ExternalTransaction t in chosen) if (isDeleted(t)) t], restoreExternals)),
+              ]
+            : [
           ReviewSelectionBar.deleteAction(() => runOn(chosen, openDeleteExternals)),
           ReviewSelectionBar.linkAction(() => runOn(chosen, reviewLinkSeveral)),
           if (chosen.length > 1) ReviewSelectionBar.mergeAction(() => runOn(chosen, openMergeExternals)),
@@ -470,9 +484,6 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
               states.states[t.externalTransactionPk] ==
                   ExternalMatchState.awaiting &&
               states.linked.contains(t.externalTransactionPk),
-          markedVoid: markedVoid(
-            balances?.linkState.decisions[t.externalTransactionPk],
-          ),
           selected: selected.contains(t.externalTransactionPk),
           onLongPress: () => toggle(t.externalTransactionPk),
           // While rows are selected, a tap adds or removes the row.
@@ -585,7 +596,6 @@ class ExternalTransactionRow extends StatelessWidget {
     this.beforeSlate = false,
     this.state,
     this.inCashcaval = false,
-    this.markedVoid = false,
     this.selected = false,
     this.inSheet = false,
     this.onLongPress,
@@ -601,8 +611,6 @@ class ExternalTransactionRow extends StatelessWidget {
   final ExternalMatchState? state;
   // Whether a row that awaits the next statement is linked to a Cashcaval entry already.
   final bool inCashcaval;
-  // Whether the user marked it void, which Cashcaval up to 7.1.1 offered.
-  final bool markedVoid;
   final bool selected;
   // Whether the row stands in a sheet that has no padding of its own. Its text then starts below the title of the sheet,
   // its highlight has round corners, and it names its day, which a list has above it.
@@ -621,7 +629,7 @@ class ExternalTransactionRow extends StatelessWidget {
   Widget _row(BuildContext context) {
     ExternalTransaction t = transaction;
     Color faint = getColor(context, "textLight");
-    bool voided = t.status == ExternalRowStatus.voided || markedVoid;
+    bool voided = t.status == ExternalRowStatus.voided || state == ExternalMatchState.deleted;
     String name = externalTransactionName(t);
     String raw = (t.counterparty ?? "").trim();
     bool foreign =

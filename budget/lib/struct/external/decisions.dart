@@ -19,6 +19,7 @@ import 'package:budget/struct/compositeTransactions.dart'
         setLegAmount;
 import 'package:budget/struct/purchaseParts.dart' show deleteRow;
 import 'package:budget/struct/external/cancelledPairs.dart';
+import 'package:budget/struct/external/deletedRows.dart';
 import 'package:budget/struct/external/externalImporter.dart' show ExternalImporter;
 import 'package:budget/struct/external/linkState.dart' show AccountLinkState, loadLinkState;
 import 'package:budget/struct/external/links.dart';
@@ -335,12 +336,28 @@ Future<void> ignoreSeveral(FinanceDatabase db, List<String> externalTransactionP
   }
 }
 
-// The note of the rows that Cashcaval up to 7.1.1 marked void: ignored ones that never happened.
-const String voidDecisionNote = "void";
+// Marks external transactions as deleted (deletedRows.dart), without running the engine. They and their rows count as
+// changed now, so a device that removed one of them before this doesn't take it away.
+Future<void> markDeleted(FinanceDatabase db, List<String> externalTransactionPks) => db.transaction(() async {
+      DateTime now = DateTime.now();
+      for (String pk in externalTransactionPks) {
+        ExternalMatchDecision? current = await db.externalAccountsDao.decisionOf(pk);
+        await _writeDecision(db, await _externalOf(db, pk),
+            kind: ExternalDecisionKind.ignored,
+            entryRef: const Value(null),
+            paired: noCounterpart,
+            rejected: withDeletionTime(current?.rejectedEntryRefs, now),
+            note: const Value(deletedDecisionNote));
+        await (db.update(db.externalTransactions)..where((x) => x.externalTransactionPk.equals(pk)))
+            .write(ExternalTransactionsCompanion(dateTimeModified: Value(now)));
+        await (db.update(db.externalSourceRows)..where((r) => r.externalTransactionFk.equals(pk)))
+            .write(ExternalSourceRowsCompanion(dateTimeModified: Value(now)));
+      }
+    });
 
-// Whether the user marked an external transaction void. It stays in the list and counts in no balance.
-bool markedVoid(ExternalMatchDecision? decision) =>
-    decision?.kind == ExternalDecisionKind.ignored && decision?.note == voidDecisionNote;
+// Brings deleted external transactions back into the queue.
+Future<void> restoreDeleted(FinanceDatabase db, List<String> externalTransactionPks) =>
+    unignoreSeveral(db, externalTransactionPks);
 
 // Takes an ignored external transaction back into the queue.
 Future<void> unignoreExternal(FinanceDatabase db, String externalTransactionPk) =>
@@ -350,7 +367,11 @@ Future<void> unignoreSeveral(FinanceDatabase db, List<String> externalTransactio
   Set<String> accountPks = {};
   for (String pk in externalTransactionPks) {
     ExternalTransaction x = await _externalOf(db, pk);
-    await _writeDecision(db, x, kind: ExternalDecisionKind.rejected, note: const Value(null));
+    ExternalMatchDecision? current = await db.externalAccountsDao.decisionOf(pk);
+    await _writeDecision(db, x,
+        kind: ExternalDecisionKind.rejected,
+        rejected: current?.rejectedEntryRefs == null ? null : withoutDeletionTime(current!.rejectedEntryRefs),
+        note: const Value(null));
     accountPks.add(x.externalAccountFk);
   }
   for (String accountPk in accountPks) {
@@ -358,16 +379,16 @@ Future<void> unignoreSeveral(FinanceDatabase db, List<String> externalTransactio
   }
 }
 
-// A transaction that Link Both deleted, with what goes with it, so that Undo can put it back.
-class _RemovedTransaction {
-  const _RemovedTransaction(this.transaction, this.tags, this.people, this.hashtags);
+// A transaction that an action on external transactions deletes, with what goes with it, so that Undo can put it back.
+class RemovedTransaction {
+  const RemovedTransaction._(this.transaction, this.tags, this.people, this.hashtags);
   final Transaction transaction;
   final List<TransactionToTagLink> tags;
   final List<TransactionToPersonLink> people;
   final List<DismissedHashtag> hashtags;
 
-  static Future<_RemovedTransaction> of(FinanceDatabase db, Transaction t) async =>
-      _RemovedTransaction(
+  static Future<RemovedTransaction> of(FinanceDatabase db, Transaction t) async =>
+      RemovedTransaction._(
         t,
         await (db.select(db.transactionToTagLinks)
               ..where((l) => l.transactionPk.equals(t.transactionPk)))
@@ -399,7 +420,7 @@ class _RemovedTransaction {
 class LinkedPair {
   const LinkedPair._(this._before, this._removed);
   final Map<String, ExternalMatchDecision?> _before;
-  final _RemovedTransaction? _removed;
+  final RemovedTransaction? _removed;
 
   // Whether a transaction that Cashcaval had made from the payment is gone.
   bool get removedTransaction => _removed != null;
@@ -433,7 +454,7 @@ Future<LinkedPair?> linkPair(FinanceDatabase db, String paymentPk, String refund
       paymentPk: await db.externalAccountsDao.decisionOf(paymentPk),
       refundPk: await db.externalAccountsDao.decisionOf(refundPk),
     },
-    added == null ? null : await _RemovedTransaction.of(db, added),
+    added == null ? null : await RemovedTransaction.of(db, added),
   );
   if (link != null && added == null) await clearStatementRateOf(db, link.ref);
   await db.transaction(() async {

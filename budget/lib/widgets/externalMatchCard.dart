@@ -1175,9 +1175,8 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
   Future<void> mergeWith() async {
     int window = widget.postingDelay + 1;
     List<ExternalTransaction> candidates = [
-      for (ExternalTransaction o in await (database.select(database.externalTransactions)
-            ..where((o) => o.externalAccountFk.equals(account.externalAccountPk)))
-          .get())
+      for (ExternalTransaction o
+          in await database.externalAccountsDao.listedTransactions(account.externalAccountPk))
         if (o.externalTransactionPk != pk &&
             o.status != ExternalRowStatus.voided &&
             confirmedByCompleteSource(o) &&

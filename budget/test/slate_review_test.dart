@@ -316,7 +316,7 @@ void main() {
             amount: s.$1,
             referenceDate: s.$2);
       }
-      ExternalTransaction taxi = (await db.select(db.externalTransactions).get()).single;
+      ExternalTransaction taxi = (await dao.listedTransactions(account.externalAccountPk)).single;
       await quickAddExternal(db, taxi.externalTransactionPk, categoryPk: "food");
       await runMatchingForAccount(db, account.externalAccountPk);
     });

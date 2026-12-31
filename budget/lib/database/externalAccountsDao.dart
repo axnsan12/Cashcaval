@@ -4,6 +4,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/aiReconcileDiagnostics.dart' show reconcileAttempts;
 import 'package:budget/struct/external/aiSuggestionStore.dart' show aiSuggestionStore;
+import 'package:budget/struct/external/deletedRows.dart';
 import 'package:budget/struct/external/reconcile.dart' show defaultOffsetAppliesTo;
 import 'package:budget/struct/external/slateKeys.dart';
 import 'package:budget/struct/external/statementPasswords.dart' show statementPasswords;
@@ -583,11 +584,20 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
   Future<List<ExternalImport>> getAccountImports(String accountPk) => _accountImports(accountPk).get();
 
   // Counts what removing an import takes away: the rows it last wrote, and the external
-  // transactions whose every row came from it.
+  // transactions whose every row came from it. The rows of deleted transactions stay (`removeImport`).
   Future<ExternalImportRemovalCounts> importRemovalCounts(String importPk) async {
-    List<ExternalSourceRow> rows = await (select(externalSourceRows)
-          ..where((r) => r.externalImportFk.equals(importPk)))
-        .get();
+    ExternalImport? import =
+        await (select(externalImports)..where((i) => i.externalImportPk.equals(importPk))).getSingleOrNull();
+    Set<String> deleted = {
+      if (import != null)
+        for (ExternalMatchDecision d in await deletionsOf(import.externalAccountFk).get()) d.externalTransactionFk,
+    };
+    List<ExternalSourceRow> rows = [
+      for (ExternalSourceRow r in await (select(externalSourceRows)
+            ..where((r) => r.externalImportFk.equals(importPk)))
+          .get())
+        if (!deleted.contains(r.externalTransactionFk)) r,
+    ];
     int only = 0;
     for (String pk in rows.map((r) => r.externalTransactionFk).whereType<String>().toSet()) {
       bool others = await (select(externalSourceRows)
@@ -669,10 +679,35 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
             ]))
           .watch();
 
-  // Emits how many external transactions an account holds.
+  // Finds the external transactions that the user deleted (deletedRows.dart).
+  Selectable<ExternalMatchDecision> deletionsOf(String accountPk) => select(externalMatchDecisions)
+    ..where((d) =>
+        d.externalAccountFk.equals(accountPk) &
+        d.kind.equalsValue(ExternalDecisionKind.ignored) &
+        d.note.equals(deletedDecisionNote));
+
+  // Returns the external transactions of an account without those that the user deleted.
+  Future<List<ExternalTransaction>> listedTransactions(String accountPk) async {
+    Set<String> deleted = {
+      for (ExternalMatchDecision d in await deletionsOf(accountPk).get()) d.externalTransactionFk,
+    };
+    return [
+      for (ExternalTransaction x in await (select(externalTransactions)
+            ..where((x) => x.externalAccountFk.equals(accountPk)))
+          .get())
+        if (!deleted.contains(x.externalTransactionPk)) x,
+    ];
+  }
+
+  // Emits how many external transactions an account holds, without those that the user deleted.
   Stream<int> watchTransactionCount(String accountPk) => (selectOnly(externalTransactions)
         ..addColumns([countAll()])
-        ..where(externalTransactions.externalAccountFk.equals(accountPk)))
+        ..where(externalTransactions.externalAccountFk.equals(accountPk) &
+            externalTransactions.externalTransactionPk.isNotInQuery(selectOnly(externalMatchDecisions)
+              ..addColumns([externalMatchDecisions.externalTransactionFk])
+              ..where(externalMatchDecisions.externalAccountFk.equals(accountPk) &
+                  externalMatchDecisions.kind.equalsValue(ExternalDecisionKind.ignored) &
+                  externalMatchDecisions.note.equals(deletedDecisionNote)))))
       .map((row) => row.read(countAll()) ?? 0)
       .watchSingle();
 
@@ -1099,7 +1134,6 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
 
   // Deletes external transactions for good, with what every source reported about them. The rows leave
   // delete logs of their own, because the sync removes a row only with its source or its account.
-  // Nothing remembers the deletion, so a source that reports one again adds it as a new one.
   Future<void> deleteTransactions(Iterable<String> externalTransactionPks) =>
       transaction(() async {
         for (String pk in externalTransactionPks) {

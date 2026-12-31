@@ -37,6 +37,7 @@ import 'package:budget/widgets/transactionEntry/compositeRows.dart' show PayerLi
 import 'package:budget/struct/external/cancelledPairs.dart';
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/editExternal.dart';
+import 'package:budget/struct/external/deletedRows.dart';
 import 'package:budget/struct/external/editedValues.dart';
 import 'package:budget/struct/external/linkState.dart' show loadLinkState, pendingAtBank, typedOnly;
 import 'package:budget/struct/external/links.dart';
@@ -180,6 +181,7 @@ class _ExternalTransactionDetailState
     bool edited = !editedValuesOf(decision?.rejectedEntryRefs).isEmpty;
     return _DetailMenu(
       ignored: decision?.kind == ExternalDecisionKind.ignored && !namesCounterpart(decision),
+      deleted: isDeletedExternal(decision),
       inPair: await counterpartOf(database, pk) != null,
       canBePaired: x != null && await canBePaired(database, await loadLinkState(database, account), x),
       canBeSplit: (await dao.watchRowsOf(pk).first).length > 1,
@@ -234,7 +236,7 @@ class _ExternalTransactionDetailState
               dragDownToDismiss: true,
               horizontalPaddingConstrained: true,
               actions: [
-                if (details?.account != null && menu.hasData)
+                if (details?.account != null && menu.hasData && !menu.data!.deleted)
                   _DetailActions(
                     transaction: widget.transaction,
                     account: details!.account!,
@@ -252,6 +254,7 @@ class _ExternalTransactionDetailState
                           statementImportOf(snapshot.data, details.sources),
                         ),
                         values: menu.data?.values,
+                        deleted: menu.data?.deleted ?? false,
                       ),
                       ExternalSectionHeader(title: "external-transaction-seen-by".tr()),
                       for (ExternalSourceRow row in snapshot.data?.$1 ?? const [])
@@ -289,11 +292,14 @@ class ExternalMergedCard extends StatelessWidget {
     required this.account,
     required this.statementExtension,
     this.values,
+    this.deleted = false,
     super.key,
   });
 
   final ExternalTransaction transaction;
   final ExternalAccount account;
+  // Whether the user deleted it.
+  final bool deleted;
   // The file type of the statement that listed it, for the statement badge.
   final String? statementExtension;
 
@@ -306,7 +312,7 @@ class ExternalMergedCard extends StatelessWidget {
     bool edited = values?.isEdited ?? false;
     bool typedName = edited && values!.edits.name != null;
     Color faint = getColor(context, "textLight");
-    bool voided = t.status == ExternalRowStatus.voided;
+    bool voided = t.status == ExternalRowStatus.voided || deleted;
     String name = externalTransactionName(t);
     String raw = (t.counterparty ?? "").trim();
     String dates = [
@@ -947,6 +953,7 @@ class _ExternalInCashcavalSectionState extends State<ExternalInCashcavalSection>
 
   Widget section(_InCashcaval data) {
     if (data.counterpart != null) return pairSection(data, data.counterpart!);
+    if (isDeletedExternal(data.decision)) return deletedSection(data);
     if (data.ignored) return ignoredSection(data);
     if (data.link == null || data.entry == null) return unlinkedSection(data);
     return linkedSection(data);
@@ -1004,9 +1011,7 @@ class _ExternalInCashcavalSectionState extends State<ExternalInCashcavalSection>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         text(
-          note == voidDecisionNote
-              ? "external-transaction-marked-void".tr()
-              : (note ?? "").trim().isEmpty
+          (note ?? "").trim().isEmpty
               ? "external-transaction-ignored".tr()
               : "external-transaction-ignored-because".tr(args: [note!.trim()]),
         ),
@@ -1017,6 +1022,25 @@ class _ExternalInCashcavalSectionState extends State<ExternalInCashcavalSection>
             expandedLayout: true,
             disabled: busy,
             onTap: () => act(() => unignoreExternal(database, x.externalTransactionPk)),
+          ),
+        ]),
+      ],
+    );
+  }
+
+  Widget deletedSection(_InCashcaval data) {
+    return Column(
+      key: const ValueKey("external-in-cashcaval-deleted"),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        text("external-transaction-deleted".tr(args: [externalDateText(deletedAtOf(data.decision)!)])),
+        buttons([
+          Button(
+            key: const ValueKey("external-in-cashcaval-restore"),
+            label: "restore".tr(),
+            expandedLayout: true,
+            disabled: busy,
+            onTap: () => act(() => restoreExternals(context, [(x, account)])),
           ),
         ]),
       ],
@@ -1145,6 +1169,7 @@ class _ExternalInCashcavalSectionState extends State<ExternalInCashcavalSection>
 class _DetailMenu {
   const _DetailMenu({
     required this.ignored,
+    required this.deleted,
     required this.inPair,
     required this.canBePaired,
     required this.canBeSplit,
@@ -1153,6 +1178,8 @@ class _DetailMenu {
   // What it shows and what its sources say. Null when the user edited nothing.
   final EditableExternal? values;
   final bool ignored;
+  // Whether the user deleted it. It then has no menu, only Restore.
+  final bool deleted;
   final bool inPair;
   final bool canBePaired;
   // Whether several source rows belong to it.
