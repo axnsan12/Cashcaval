@@ -141,7 +141,7 @@ void main() {
 
     await openMore(tester, made.single);
     await tapKey(tester, "review-go-to-candidate");
-    expect(search(tester).initialFilters!.walletPks, ["card"]);
+    expect(search(tester).initialFilters!.isClear(), true);
     expect(search(tester).scrollTo!.transactionPks, ["headphones"]);
     await back(tester, TransactionsSearchPage);
     expect(find.byKey(ValueKey("gemini-confirm-" + made.single.fingerprint)), findsOneWidget);
@@ -478,7 +478,8 @@ void main() {
     expect(find.textContaining("Same amount"), findsNWidgets(2));
     await openMore(tester, savings);
     await tapKey(tester, "review-go-to-candidate");
-    expect(search(tester).initialFilters!.walletPks, ["savings"]);
+    expect(search(tester).initialFilters!.isClear(), true);
+    expect(search(tester).scrollTo!.transactionPks, ["saved"]);
     // The open page reads again after each write, which needs a frame in between.
     await dbWork(tester, () => edit(f, "headphones", const TransactionsCompanion(amount: Value(-40))));
     await settleLong(tester, rounds: 2);

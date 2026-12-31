@@ -153,6 +153,8 @@ and balances. A screen with such a list builds only the rows near the visible pa
 - A page with a list for each group, such as a day, puts each into a `SliverWhenNear`
   (`lib/widgets/util/sliverWhenNear.dart`). A sliver list always lays out its first row, however far down the page it is.
   The groups below the screen are built one by one while nothing moves.
+- A page that opens at a row far down, such as Search, has empty spaces in the place of the days above it (`DaysAbove` in
+  `lib/widgets/util/scrollToRow.dart`) until it gets there. A list lays out everything that it scrolls past.
 - `AnimatedExpanded` builds what it hides when it first opens. Whatever has to work before that, such as a query that
   another widget waits for, stays outside it.
 - A write runs every stream that reads the table again, and each gives all of its data. A list leaves the rows alone whose

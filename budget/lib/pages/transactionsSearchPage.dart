@@ -6,6 +6,7 @@ import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/transactionFilters.dart';
 import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/transactionLinks.dart' show wholeCompositeKey;
 import 'package:budget/widgets/fab.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/widgets/fadeIn.dart';
@@ -39,13 +40,19 @@ class SearchPageTarget {
     required this.date,
     required this.transactionPks,
     required this.newerRows,
+    this.compositePk,
   });
 
   final DateTime date;
   // The transaction, or the items of a composite, which the list shows as one row.
   final List<String> transactionPks;
-  // How many rows the list has above it.
+  // How many transactions the page's filters list on its day and after it.
   final int newerRows;
+  // The composite that the transactions are the items of.
+  final String? compositePk;
+
+  // What flashes: the header of a composite, or the row of a transaction.
+  String get flashKey => compositePk == null ? transactionPks.first : wholeCompositeKey(compositePk!);
 }
 
 class TransactionsSearchPage extends StatefulWidget {
@@ -76,6 +83,8 @@ class TransactionsSearchPageState extends State<TransactionsSearchPage>
   TextEditingController searchInputController = new TextEditingController();
   // PageFramework disposes it.
   final ScrollController _scrollController = ScrollController();
+  late final DaysAbove? _daysAbove =
+      widget.scrollTo == null ? null : DaysAbove(widget.scrollTo!.date);
 
   // Scrolls to the row the page opens at, then flashes it.
   Future<void> _goToTarget(SearchPageTarget target) async {
@@ -85,9 +94,9 @@ class TransactionsSearchPageState extends State<TransactionsSearchPage>
       date: target.date,
       isRow: (key) =>
           key is ValueKey<String> && target.transactionPks.contains(key.value),
+      daysAbove: _daysAbove,
     );
-    if (found && mounted)
-      flashTransaction(target.transactionPks.first, flashCount: 3);
+    if (found && mounted) flashTransaction(target.flashKey, flashCount: 3);
   }
 
   @override
@@ -116,6 +125,7 @@ class TransactionsSearchPageState extends State<TransactionsSearchPage>
   @override
   void dispose() {
     searchInputController.dispose();
+    _daysAbove?.dispose();
     super.dispose();
   }
 
@@ -399,6 +409,7 @@ class TransactionsSearchPageState extends State<TransactionsSearchPage>
               // rows open, because it may be one of them.
               limit: max(2500, (widget.scrollTo?.newerRows ?? 0) + 100),
               enableFutureTransactionsCollapse: widget.scrollTo == null,
+              daysAbove: _daysAbove,
               noResultsExtraWidget: dateRangeWidget,
               totalCashFlowExtraWidget: Transform.translate(
                   offset: Offset(0, -15), child: dateRangeWidget),

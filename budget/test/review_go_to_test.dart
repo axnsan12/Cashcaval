@@ -403,7 +403,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Go to Candidate opens Search on the account, all time, at the candidate',
+  testWidgets('Go to Candidate opens Search over all accounts and all time, at the candidate',
       (tester) async {
     MatchingFixture f = await openReviewFixture(tester);
     await dbWork(tester, () async {
@@ -429,13 +429,13 @@ void main() {
     await settleLong(tester, rounds: 10);
     TransactionsSearchPage page =
         tester.widget<TransactionsSearchPage>(find.byType(TransactionsSearchPage));
-    expect(page.initialFilters!.walletPks, ["card"]);
-    expect(page.initialFilters!.dateTimeRange, isNull);
+    expect(page.initialFilters!.isClear(), isTrue);
     Finder taxi = find.byWidgetPredicate(
       (w) => w is TransactionEntry && w.transaction.transactionPk == "taxi",
     );
     expectOnScreen(tester, taxi);
-    expect(find.textContaining("Other account"), findsNothing);
+    // What the other accounts have on the days around it shows too.
+    expect(find.textContaining("Other account"), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 

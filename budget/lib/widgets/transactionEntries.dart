@@ -42,6 +42,7 @@ import 'package:budget/struct/randomConstants.dart';
 import 'package:sticky_and_expandable_list/sticky_and_expandable_list.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/util/keptRows.dart';
+import 'package:budget/widgets/util/scrollToRow.dart' show DaysAbove, PassedDays, dayExtent;
 import 'package:budget/widgets/util/tabStreamBuilder.dart';
 
 enum TransactionEntriesRenderType {
@@ -96,6 +97,7 @@ class TransactionEntries extends StatefulWidget {
     this.enableFutureTransactionsCollapse = true,
     this.initialLoadLimit,
     this.sort,
+    this.daysAbove,
     super.key,
   });
   final TransactionEntriesRenderType renderType;
@@ -145,6 +147,9 @@ class TransactionEntries extends StatefulWidget {
   // Orders the list; null keeps date created, newest first. Orders other than
   // date created draw one flat list without date banners or day totals.
   final TransactionSort? sort;
+  // The days that the page passes on its way to the row it opens at (scrollToRow), in a list of the render types slivers
+  // and sliversNotSticky.
+  final DaysAbove? daysAbove;
 
   @override
   State<TransactionEntries> createState() => _TransactionEntriesState();
@@ -325,6 +330,16 @@ class _TransactionEntriesState extends State<TransactionEntries> {
     return row;
   }
 
+  // Lists days with sticky headings. The places of the headings start anew with each call, so days of another height need
+  // one.
+  Widget expandableDays(List<Section> days) => SliverExpandableList(
+        builder: SliverExpandableChildDelegate<Widget, Section>(
+          sectionList: days,
+          headerBuilder: (context, sectionIndex, index) => days[sectionIndex].header,
+          itemBuilder: (context, sectionIndex, itemIndex, index) => days[sectionIndex].items[itemIndex],
+        ),
+      );
+
   Widget transactionEntryListBuilder(double? initialNetValue) {
     return TabStreamBuilder<List<TransactionWithCategory>>(
       stream: database.getTransactionCategoryWithDay(
@@ -462,6 +477,8 @@ class _TransactionEntriesState extends State<TransactionEntries> {
           double totalSpentForDayWithBalanceCorrection = 0;
           DateTime? currentDate;
           int totalPastUniqueDays = 0;
+          DaysAbove? daysAbove = widget.daysAbove;
+          PassedDays passedDays = PassedDays();
 
           // Returns the group of an entry: its day, or one shared group for
           // the whole flat list.
@@ -602,6 +619,17 @@ class _TransactionEntriesState extends State<TransactionEntries> {
                                         : ""),
                       );
 
+                bool isAbove = daysAbove?.contains(currentTransactionDate) ?? false;
+                List<TransactionWithCategory> entriesOfDay = transactionListForDay;
+                List<Widget> rowsOfDay() => [
+                      for (TransactionWithCategory item in entriesOfDay)
+                        createTransactionEntry(item, enableFutureTransactionsDivider),
+                    ];
+                // The rows of a day above are only created when the day is built.
+                late final List<Widget> items = isAbove
+                    ? [Builder(builder: (context) => Column(children: rowsOfDay()))]
+                    : rowsOfDay();
+
                 if (widget.renderType == TransactionEntriesRenderType.slivers) {
                   if (pastTransactionsDivider != null) {
                     sectionsOut.add(
@@ -618,20 +646,29 @@ class _TransactionEntriesState extends State<TransactionEntries> {
                         offset: Offset(0, -1),
                         child: dateDividerWidget,
                       )
-                      ..items = [
-                        for (TransactionWithCategory item in transactionListForDay)
-                          createTransactionEntry(item, enableFutureTransactionsDivider),
-                      ],
+                      ..items = items
+                      ..passed = isAbove
+                          ? (Section()
+                            ..expanded = true
+                            ..header = SizedBox.shrink()
+                            ..items = [passedDays.next(transactionListForDay.length)])
+                          : null,
                   );
                 } else if (widget.renderType ==
                     TransactionEntriesRenderType.sliversNotSticky) {
                   if (pastTransactionsDivider != null) {
                     widgetsOut.add(pastTransactionsDivider);
                   }
-                  widgetsOut.add(dateDividerWidget);
-                  for (TransactionWithCategory item in transactionListForDay) {
-                    widgetsOut.add(
-                        createTransactionEntry(item, enableFutureTransactionsDivider));
+                  // A day above is one child of the list, also once it is built, so that the others keep their index.
+                  if (isAbove) {
+                    Widget passed = passedDays.next(transactionListForDay.length);
+                    widgetsOut.add(ValueListenableBuilder(
+                      valueListenable: daysAbove!,
+                      builder: (context, passing, child) => passing ? passed : child!,
+                      child: Column(children: [dateDividerWidget, ...items]),
+                    ));
+                  } else {
+                    widgetsOut.addAll([dateDividerWidget, ...items]);
                   }
                 } else if (widget.renderType ==
                     TransactionEntriesRenderType.implicitlyAnimatedSlivers) {
@@ -641,8 +678,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
                   widgetsOut.add(
                     SliverWhenNear(
                       key: ValueKey(currentTransactionDate),
-                      // A heading and rows of two lines.
-                      extent: 35.0 + 60 * transactionListForDay.length,
+                      extent: dayExtent(transactionListForDay.length),
                       sliver: SliverStickyHeader(
                         header: Transform.translate(
                             offset: Offset(0, -1),
@@ -800,19 +836,14 @@ class _TransactionEntriesState extends State<TransactionEntries> {
             return MultiSliver(
               children: [
                 SliverToBoxAdapter(child: futureTransactionsDivider),
-                SliverExpandableList(
-                  builder: SliverExpandableChildDelegate<Widget, Section>(
-                    sectionList: sectionsOut,
-                    headerBuilder:
-                        (BuildContext context, int sectionIndex, int index) {
-                      return sectionsOut[sectionIndex].header;
-                    },
-                    itemBuilder: (context, sectionIndex, itemIndex, index) {
-                      Widget item = sectionsOut[sectionIndex].items[itemIndex];
-                      return item;
-                    },
+                if (daysAbove == null)
+                  expandableDays(sectionsOut)
+                else
+                  ValueListenableBuilder(
+                    valueListenable: daysAbove,
+                    builder: (context, passing, _) => expandableDays(
+                        passing ? [for (Section day in sectionsOut) day.passed ?? day] : sectionsOut),
                   ),
-                ),
                 SliverToBoxAdapter(
                   child: totalCashFlowWidget,
                 ),
@@ -1163,6 +1194,8 @@ class Section implements ExpandableListSection<Widget> {
   late bool expanded;
   late List<Widget> items;
   late Widget header;
+  // What stands in the place of the section while the list passes it (DaysAbove).
+  Section? passed;
 
   @override
   List<Widget> getItems() {

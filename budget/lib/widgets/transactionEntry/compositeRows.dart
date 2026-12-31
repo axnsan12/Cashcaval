@@ -19,6 +19,7 @@ import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/chipLine.dart';
 import 'package:budget/widgets/transactionEntry/connectorLine.dart';
+import 'package:budget/widgets/transactionEntry/flashingPart.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryAmount.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
@@ -343,9 +344,12 @@ class _RowFrame extends StatelessWidget {
     this.background,
     this.onTap,
     this.onLongPress,
+    this.flashKey,
   });
   final Widget child;
   final bool selected;
+  // What flashTransaction names to flash the row.
+  final String? flashKey;
   // The corners of the row's background. The rows of one composite join into one card.
   final BorderRadius radius;
   final Color? background;
@@ -360,6 +364,22 @@ class _RowFrame extends StatelessWidget {
     // A row that the next row of its card continues reaches one pixel under it, so no seam shows
     // where the two backgrounds meet.
     bool continues = radius.bottomLeft == Radius.zero;
+    Widget row = Tappable(
+      color: Colors.transparent,
+      borderRadius: 12,
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeInOutCubicEmphasized,
+        padding: const EdgeInsetsDirectional.only(start: 8, end: 10),
+        decoration: BoxDecoration(
+          color: selected ? selectedColor : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Semantics(selected: selected ? true : null, child: child),
+      ),
+    );
     return Padding(
       padding: const EdgeInsetsDirectional.symmetric(horizontal: 13),
       child: Stack(
@@ -377,22 +397,7 @@ class _RowFrame extends StatelessWidget {
               ),
             ),
           ),
-          Tappable(
-            color: Colors.transparent,
-            borderRadius: 12,
-            onTap: onTap,
-            onLongPress: onLongPress,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 300),
-              curve: Curves.easeInOutCubicEmphasized,
-              padding: const EdgeInsetsDirectional.only(start: 8, end: 10),
-              decoration: BoxDecoration(
-                color: selected ? selectedColor : Colors.transparent,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Semantics(selected: selected ? true : null, child: child),
-            ),
-          ),
+          flashKey == null ? row : FlashingPart(flashKey: flashKey!, child: row),
         ],
       ),
     );
@@ -697,6 +702,7 @@ class CompositeHeaderRow extends StatelessWidget {
       ],
     ];
     return _RowFrame(
+      flashKey: wholeCompositeKey(compositePk),
       selected: selected,
       background: background,
       radius: expanded
@@ -758,6 +764,8 @@ class CompositeHeaderRow extends StatelessWidget {
                               ),
                             for (Transaction payer in payers)
                               PayerLine(
+                                // A page that opens at this transaction finds its line.
+                                key: ValueKey(payer.transactionPk),
                                 payer: payer,
                                 entry: CashcavalEntryRef(transactionPk: payer.transactionPk),
                               ),
@@ -801,7 +809,7 @@ Transaction? _paidByMain(List<Transaction> items) {
 // What one account paid for a purchase: its chip, a line, and the amount in its currency, like one side of a grouped
 // transfer.
 class PayerLine extends StatelessWidget {
-  const PayerLine({required this.payer, required this.entry});
+  const PayerLine({required this.payer, required this.entry, super.key});
   final Transaction payer;
   // What a bank row of the account links.
   final CashcavalEntryRef entry;
@@ -809,7 +817,7 @@ class PayerLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     TransactionWallet? account = Provider.of<AllWallets>(context).indexedByPk[payer.walletFk];
-    return ConstrainedBox(
+    Widget line = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: transferLegContentHeight),
       child: Row(
         children: [
@@ -851,6 +859,10 @@ class PayerLine extends StatelessWidget {
         ],
       ),
     );
+    // The line of the main account is a part of the composite, which flashes as a whole.
+    return entry.transactionPk == null
+        ? line
+        : FlashingPart(flashKey: entry.transactionPk!, radius: 8, outset: 6, child: line);
   }
 }
 

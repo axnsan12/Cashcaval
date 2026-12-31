@@ -1160,6 +1160,8 @@ void toggleFutureTransactionsSection(String? listID) {
       "globalCollapsedFutureID", jsonEncode(globalCollapsedFutureID.value));
 }
 
+// Flashes the row of a transaction, or the header of a composite by its wholeCompositeKey. A row that isn't on the screen
+// flashes once it is.
 void flashTransaction(String transactionPk, {int flashCount = 5}) {
   recentlyAddedTransactionInfo.value.shouldAnimate = true;
   recentlyAddedTransactionInfo.value.transactionPk = transactionPk;
@@ -1173,9 +1175,11 @@ class FlashingContainer extends StatefulWidget {
   final bool isAnimating;
   final Color backgroundColor;
   final int loopCount; // Add this property
+  final BorderRadius? borderRadius;
 
   FlashingContainer({
     required this.child,
+    this.borderRadius,
     this.flashDuration = const Duration(milliseconds: 500),
     this.isAnimating = true,
     this.backgroundColor = Colors.red,
@@ -1246,7 +1250,10 @@ class _FlashingContainerState extends State<FlashingContainer>
       animation: _colorTween,
       builder: (context, child) {
         return Container(
-          color: _colorTween.value ?? Colors.transparent,
+          decoration: BoxDecoration(
+            color: _colorTween.value ?? Colors.transparent,
+            borderRadius: widget.borderRadius,
+          ),
           child: widget.child,
         );
       },

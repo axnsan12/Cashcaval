@@ -2388,7 +2388,7 @@
   "review-go-to-transaction-description": "Opens Bank Transactions",
   "review-go-to-candidate": "Go to Candidate",
   "review-go-to-linked": "Go to Linked Transaction",
-  "review-go-to-candidate-description": "Opens Cashcaval account in Search",
+  "review-go-to-candidate-description": "Opens all accounts in Search",
   "review-add-instead": "Add Instead",
   "review-ignore": "Ignore",
   "review-linked": "Linked",

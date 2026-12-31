@@ -22,29 +22,35 @@ Future<void> goToBankRow(BuildContext context, ExternalTransaction x) async {
   await pushRoute(context, ExternalTransactionsPage(account: account, scrollTo: x));
 }
 
-// Opens the search page at a Cashcaval entry, with all time and the entry's account as its filters.
+// Opens the search page at a Cashcaval entry, with all time and all accounts, because what the other accounts have around
+// it helps to recognize it.
 Future<void> goToEntry(BuildContext context, ReviewEntry entry) async {
   List<String> pks = entry.ref.transactionPk != null
       ? [entry.ref.transactionPk!]
       : [for (Transaction t in await itemsOf(database, entry.ref.compositePk!)) t.transactionPk];
   if (!context.mounted) return;
-  await goToTransactions(context, pks, walletPk: entry.resolved.walletPk, date: entry.resolved.date);
+  await goToTransactions(context, pks, date: entry.resolved.date, compositePk: entry.ref.compositePk);
 }
 
-// Opens the search page at transactions of one day, with all time and their account as its filters.
+// Opens the search page at transactions of one day, with all time, and with all accounts or only `walletPk`. The items of
+// `compositePk` are one row there.
 Future<void> goToTransactions(
   BuildContext context,
   List<String> pks, {
-  required String walletPk,
   required DateTime date,
+  String? walletPk,
+  String? compositePk,
 }) async {
   Expression<int> count = database.transactions.transactionPk.count();
   int newer =
       await (database.selectOnly(database.transactions)
             ..addColumns([count])
             ..where(
-              database.transactions.walletFk.equals(walletPk) &
-                  database.transactions.dateCreated.isBiggerOrEqualValue(date),
+              // The whole day, so that its total and its transfers are complete.
+              database.transactions.dateCreated.isBiggerOrEqualValue(date.justDay()) &
+                  (walletPk == null
+                      ? const Constant(true)
+                      : database.transactions.walletFk.equals(walletPk)),
             ))
           .map((row) => row.read(count) ?? 0)
           .getSingle();
@@ -52,8 +58,13 @@ Future<void> goToTransactions(
   await pushRoute(
     context,
     TransactionsSearchPage(
-      initialFilters: SearchFilters(walletPks: [walletPk]),
-      scrollTo: SearchPageTarget(date: date, transactionPks: pks, newerRows: newer),
+      initialFilters: SearchFilters(walletPks: [?walletPk]),
+      scrollTo: SearchPageTarget(
+        date: date,
+        transactionPks: pks,
+        newerRows: newer,
+        compositePk: compositePk,
+      ),
     ),
   );
 }

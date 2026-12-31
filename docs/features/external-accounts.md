@@ -1243,14 +1243,25 @@ primary one, and a row without an amount in its account's currency counts in the
 around it. The option is in the sheet of the row, or under ⋮ on a card:
 
 - **Go to Transaction** opens the external account's list (EA-22) at the bank row.
-- **Go to Candidate**, under Suggested and Conflicts, opens Search with all time and the Cashcaval entry's
-  account as its filters, at the entry. For possible duplicates and for the parts of a split, it goes to
-  the newest one. The candidate of a transfer between linked accounts is the other account's bank row, so
-  it opens that account's list. A conflict without a Cashcaval entry has no such option.
-- **Go to Linked Transaction**, under Matched, opens Search at the entry the row is linked to.
+- **Go to Candidate**, under Suggested and Conflicts, opens Search at the Cashcaval entry, over all time and
+  all accounts, because what the other accounts have on those days helps to recognize it. For possible
+  duplicates and for the parts of a split, it goes to the newest one. The candidate of a transfer between
+  linked accounts is the other account's bank row, so it opens that account's list. A conflict without a
+  Cashcaval entry has no such option.
+- **Go to Linked Transaction**, under Matched, opens Search at the entry the row is linked to, in the same way.
 
 Both lists build their rows only near the screen, so the page moves down by the dates of the day dividers
-until the row is built (`scrollToRow.dart`), puts it in the upper third of the screen and flashes it.
+until the row is built (`scrollToRow.dart`), puts it in the upper third of the screen and flashes it. A list
+of all accounts draws some entries together with others, and only the entry itself flashes:
+
+- one side of a transfer: its line, and not the line of the other side;
+- a fee, a refund or money back: its row under the transaction that it belongs to;
+- a receipt, or a purchase that several accounts paid: its header as a whole;
+- what one account paid of such a purchase: the line of that account in the header.
+
+Search has empty spaces in the place of the days above the entry until it gets there (`DaysAbove`), because
+building the rows of some years takes seconds. The correction of a clean slate opens in Search too, but only
+with its own account, because it is about that account's balance.
 
 **Rows from people.** Balances with friends live in the pending reimbursements account (§4), so a
 row whose counterparty looks like a person offers, before a plain Add:

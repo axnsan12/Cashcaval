@@ -388,6 +388,8 @@ void main() {
       expect(find.byType(CleanSlateSheet), findsNothing);
       TransactionsSearchPage page = tester.widget(find.byType(TransactionsSearchPage));
       expect(page.scrollTo!.transactionPks, [correctionKey(slate)]);
+      // A correction is about the balance of its own account.
+      expect(page.initialFilters!.walletPks, [account.walletFk]);
       expect(
         find.byWidgetPredicate(
             (w) => w is TransactionEntry && w.transaction.transactionPk == correctionKey(slate)),
