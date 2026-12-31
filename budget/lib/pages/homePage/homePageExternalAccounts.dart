@@ -116,11 +116,8 @@ class HomeExternalAccountCard extends StatelessWidget {
   // The part of the screen's width that the status leaves free, so that the row shows it goes on.
   static const double _nextCardWidth = 48;
 
-  // Whether a clock stands beside the amount. The triangle and the difference in the status are more urgent.
-  bool get _isDue =>
-      check.kind != BalanceCheckKind.difference &&
-      check.transactionsMatch &&
-      (due?.isDue(DateTime.now()) ?? false);
+  // Whether a clock stands beside the amount. The triangle is more urgent and takes its place.
+  bool get _isDue => !check.hasWarning && (due?.isDue(DateTime.now()) ?? false);
 
   // The status: rows to review first, then what is wrong with the balance, then that its check is due, then that it
   // matches or the day of the last balance. Without a balance, whether the account has transactions yet.
@@ -129,9 +126,7 @@ class HomeExternalAccountCard extends StatelessWidget {
       return (externalCount("review-count", queue.badgeCount), null);
     }
     if (_isDue) return ("balance-check-due".tr(), balanceAmber(context));
-    if (check.kind == BalanceCheckKind.ok ||
-        check.kind == BalanceCheckKind.difference ||
-        !check.transactionsMatch) {
+    if (check.kind == BalanceCheckKind.ok || check.hasWarning) {
       return balanceCheckLineOf(context, account, check)!;
     }
     BalanceRowInput? last = check.basis;
@@ -152,6 +147,7 @@ class HomeExternalAccountCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     double? balance = check.expected;
+    String? warning = balanceWarningOf(context, account, check);
     var (String line, Color? lineColor) = _status(context);
     Widget withClock(Widget amount) => !_isDue
         ? amount
@@ -191,16 +187,14 @@ class HomeExternalAccountCard extends StatelessWidget {
                   textAlign: TextAlign.start,
                   fontSize: 17,
                 ),
-                // The external transactions don't add up to the balances. The status below can be about
-                // something else.
-                if (!check.transactionsMatch)
+                // The status below can be about something else, such as the rows to review.
+                if (warning != null)
                   Padding(
                     padding: const EdgeInsetsDirectional.only(start: 4),
                     child: BalanceWarningIcon(
-                      key: ValueKey("transactions-mismatch-mark-" +
+                      key: ValueKey("home-external-warning-" +
                           account.externalAccountPk),
-                      message: externalCount("balance-lines-off",
-                          check.lines!.differing.length),
+                      message: warning,
                     ),
                   ),
               ],

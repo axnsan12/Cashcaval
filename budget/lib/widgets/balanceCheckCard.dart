@@ -524,13 +524,23 @@ class BalanceLinesOff extends StatelessWidget {
   return (text, _resultColor(context, check.kind));
 }
 
+// Returns what is wrong with a balance, for the tooltip of its triangle: by how much it differs, or else how many balances
+// don't match their transactions. Returns null without a warning.
+String? balanceWarningOf(BuildContext context, ExternalAccount account, BalanceCheck check) {
+  if (!check.hasWarning) return null;
+  if (check.kind == BalanceCheckKind.difference) {
+    return "balance-line-differs".tr(
+      args: [balanceDifferenceMoney(context, account, check.differenceToExplain)],
+    );
+  }
+  return externalCount("balance-lines-off", check.lines!.differing.length);
+}
+
 // Returns what a due check says on the account's cards. A balance that differs or that doesn't match its transactions is more
 // urgent, and an account without a balance says so instead. Null then, and while the check isn't due.
 String? dueTextOf(BalanceCheck? check, BalanceDue? due) {
   if (check == null || due == null || !due.isDue(DateTime.now())) return null;
-  if (check.kind == BalanceCheckKind.difference ||
-      check.kind == BalanceCheckKind.cantCheck ||
-      !check.transactionsMatch) return null;
+  if (check.hasWarning || check.kind == BalanceCheckKind.cantCheck) return null;
   return balanceLastCheckedText(due);
 }
 
@@ -661,9 +671,7 @@ class _BalanceMarkState extends State<BalanceMark> {
                     mark = BalanceWarningIcon(
                       key: ValueKey("balance-mismatch-mark-" + widget.walletPk),
                       fontSize: widget.fontSize,
-                      message: "balance-line-differs".tr(
-                        args: [balanceDifferenceMoney(context, linked, check.differenceToExplain)],
-                      ),
+                      message: balanceWarningOf(context, linked, check)!,
                     );
                   } else if (due != null && due.isDue(DateTime.now())) {
                     mark = BalanceDueIcon(

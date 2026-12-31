@@ -14,6 +14,7 @@ import 'package:budget/pages/homePage/homePageWalletList.dart';
 import 'package:budget/pages/homePage/homePageWalletSwitcher.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/accountCard.dart';
+import 'package:budget/widgets/balanceCheckCard.dart' show BalanceWarningIcon;
 import 'package:budget/widgets/walletEntry.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
@@ -41,6 +42,13 @@ Finder textIn(Finder card, String text) => find.descendant(
       matching: find.byWidgetPredicate((w) =>
           w is Text && (w.data ?? "").replaceAll("\u00a0", " ").contains(text)),
     );
+
+// The warning signs of a card, and what their tooltip says.
+Finder warningsIn(Finder card) =>
+    find.descendant(of: card, matching: find.byType(BalanceWarningIcon));
+
+String warningOf(WidgetTester tester, Finder card) =>
+    tester.widget<BalanceWarningIcon>(warningsIn(card)).message.replaceAll("\u00a0", " ");
 
 // The data that a home section of `type` shows.
 HomeExternalData? dataOf(WidgetTester tester, Type type) =>
@@ -112,6 +120,7 @@ void main() {
     expect(textIn(card, "Meridian Savings"), findsOneWidget);
     expect(textIn(card, "1,250.50"), findsOneWidget);
     expect(textIn(card, "Balance matches"), findsOneWidget);
+    expect(warningsIn(card), findsNothing);
     // External accounts have no color of their own, so a bank icon stands in its place.
     AccountCard shown = tester
         .widget(find.descendant(of: card, matching: find.byType(AccountCard)));
@@ -134,7 +143,49 @@ void main() {
     expect(textIn(card, "1,200.50"), findsOneWidget);
     expect(textIn(card, "Balance differs by"), findsOneWidget);
     expect(textIn(card, "50.00"), findsOneWidget);
+    expect(warningsIn(card), findsOneWidget);
   });
+
+  for (double textScale in [1.0, 1.5]) {
+    testWidgets('a balance that differs gets a warning sign while rows wait for review, at text scale $textScale',
+        (tester) async {
+      MatchingFixture f = await openReviewFixture(tester);
+      await dbWork(tester, () async {
+        // The amount is wider than the name, so the sign needs room of its own.
+        ExternalAccount card = (await f.db.externalAccountsDao.getAccount(f.accountPk))!;
+        await f.db.externalAccountsDao.updateAccount(card.copyWith(name: "Card"));
+        await f.cashcaval("salary", "Salary", 12345.50, daysAgo(3));
+        await f.notify([MatchingFixture.row(daysAgo(2), -77.77, "NO SUCH SHOP")]);
+        await f.run();
+        await read(f, f.accountPk, 12300.25);
+      });
+      await pumpSection(tester, textScale: textScale, size: const Size(360, 1200));
+      Finder card = cardOf(f.accountPk);
+      Finder amount = textIn(card, "12,300.25");
+      await settleIo(tester, until: appears(amount));
+      expect(textIn(card, "1 to review"), findsOneWidget);
+      expect(textIn(card, "Balance differs"), findsNothing);
+      expect(warningsIn(card), findsOneWidget);
+      expect(warningOf(tester, card), contains("Balance differs by 45.25"));
+
+      expect(tester.takeException(), isNull);
+      Rect sign = tester.getRect(find.descendant(of: warningsIn(card), matching: find.byType(Icon)));
+      Rect shown = tester.getRect(amount);
+      Rect box = tester.getRect(card);
+      expect(sign.left, greaterThan(shown.right));
+      expect(sign.left, lessThan(shown.right + 10));
+      expect(sign.center.dy, closeTo(shown.center.dy, 3 * textScale));
+      expect(sign.right, lessThanOrEqualTo(box.right - 26 + 0.5));
+      expect(box.right, lessThan(360));
+      expect(sign.overlaps(tester.getRect(find.descendant(
+          of: card, matching: find.byIcon(Icons.account_balance_rounded)))), isFalse);
+      for (Finder text in [amount, textIn(card, "1 to review")]) {
+        RenderParagraph paragraph =
+            tester.renderObject(find.descendant(of: text, matching: find.byType(RichText)));
+        expect(paragraph.didExceedMaxLines, isFalse);
+      }
+    });
+  }
 
   testWidgets('rows to review come before the balance check', (tester) async {
     MatchingFixture f = await openReviewFixture(tester);
@@ -161,6 +212,8 @@ void main() {
       await bankListsSince(f.db, f.accountPk, daysAgo(90));
       await read(f, a.externalAccountPk, 500);
       await read(f, f.accountPk, 100, minutesAgo: 5 * 24 * 60);
+      await f.cashcaval("salary", "Salary", 500, daysAgo(20), wallet: "savings");
+      await f.cashcaval("opening", "Opening", 64, daysAgo(20));
       await f.notify([MatchingFixture.row(daysAgo(2), -31.00, "BAKERY ROSE")]);
       await f.run();
       // 100 - 31 is 69.
@@ -168,17 +221,22 @@ void main() {
       return a;
     });
     await pumpSection(tester);
-    Finder mark(String pk) => find.byKey(ValueKey("transactions-mismatch-mark-" + pk));
     Finder card = cardOf(f.accountPk);
-    expect(find.descendant(of: card, matching: mark(f.accountPk)), findsOneWidget);
+    expect(warningsIn(card), findsOneWidget);
     // The status is about the review, and the sign says what else is wrong.
     expect(textIn(card, "1 to review"), findsOneWidget);
-    expect(find.byTooltip("1 balance doesn't match"), findsOneWidget);
+    expect(warningOf(tester, card), "1 balance doesn't match");
     Rect amount = tester.getRect(textIn(card, "64"));
-    expect(tester.getRect(mark(f.accountPk)).left, greaterThan(amount.right));
+    expect(tester.getRect(warningsIn(card)).left, greaterThan(amount.right));
     // The balance of the other account has no transactions to check it.
     expect(textIn(cardOf(savings.externalAccountPk), "500 RON"), findsOneWidget);
-    expect(mark(savings.externalAccountPk), findsNothing);
+    expect(warningsIn(cardOf(savings.externalAccountPk)), findsNothing);
+
+    // With a difference on top, the one sign tells of the difference.
+    await dbWorkBehind(tester, () => f.cashcaval("gift", "Gift", 25, daysAgo(19)));
+    await settleIo(tester, until: () async => warningOf(tester, card).contains("differs"));
+    expect(warningOf(tester, card), contains("Balance differs by 25"));
+    expect(warningsIn(card), findsOneWidget);
   });
 
   testWidgets('an account without a balance says so instead of showing 0', (tester) async {
@@ -220,6 +278,7 @@ void main() {
                 getWordedDateShort(end,
                     includeYear: end.year != DateTime.now().year, showTodayTomorrow: false)),
         findsOneWidget);
+    expect(warningsIn(card), findsNothing);
   });
 
   testWidgets('a tap opens the page of that external account', (tester) async {

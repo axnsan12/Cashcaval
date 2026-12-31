@@ -181,9 +181,7 @@ class BalanceNumbersCard extends StatelessWidget {
         );
 
     // What comes from before a start without a balance can't be explained here, so it is no warning.
-    bool warn = basis != null &&
-        (check.kind == BalanceCheckKind.difference || !check.transactionsMatch) &&
-        !(stretch?.explained ?? false);
+    bool warn = check.hasWarning && !(stretch?.explained ?? false);
     Color border = check.allMatch
         ? green
         : warn

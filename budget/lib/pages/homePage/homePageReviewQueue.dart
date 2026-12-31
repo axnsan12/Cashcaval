@@ -117,10 +117,7 @@ class _HomePageReviewQueueState extends State<HomePageReviewQueue>
           if (wallets[q.account.walletFk]?.archived != true) q.queue.balances.check,
       ];
       int matching = checks.where((check) => check.allMatch).length;
-      int differing = checks
-          .where((check) =>
-              check.kind == BalanceCheckKind.difference || !check.transactionsMatch)
-          .length;
+      int differing = checks.where((check) => check.hasWarning).length;
       if (differing > 0) return _shortcut(
         key: const ValueKey("home-review-queue-differs"),
         icon: Icons.warning_amber_rounded,

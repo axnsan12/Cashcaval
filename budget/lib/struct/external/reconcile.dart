@@ -647,6 +647,12 @@ class BalanceCheck {
   bool get transactionsMatch => linesOffBy == 0;
   double get linesOffBy => lines?.offBy ?? 0;
 
+  // Whether something is wrong: Cashcaval differs from the balance, or the external transactions do. The balance card's
+  // outline is yellow then, and the account's card on Home has a warning sign. A difference that is only waiting is no
+  // warning by itself.
+  bool get hasWarning =>
+      basis != null && (kind == BalanceCheckKind.difference || !transactionsMatch);
+
   // Whether nothing is wrong or waiting on either side.
   bool get allMatch => kind == BalanceCheckKind.ok && transactionsMatch;
 

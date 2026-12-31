@@ -221,8 +221,10 @@ system dialogs, which hold only text, go without the circle.
     they are then of the same size;
   - the bank's balance as the balance check has it (§5.7), so the same value as on the external account's
     page: the balance and not the available credit, with the rows seen after a reading counted in. "No
-    balance yet" when no source reported one and the user recorded none. A yellow warning sign stands beside
-    it while Transactions ± differs from it (§5.11), whatever the status line says;
+    balance yet" when no source reported one and the user recorded none. A warning sign stands beside it while
+    the Cashcaval account or Transactions ± differs from it (§5.11), whatever the status line says. Its tooltip says
+    "⚠ Balance differs by 12.50", or "1 balance doesn't match" when only a balance line doesn't. A difference that is
+    only waiting gets no sign;
   - one status line: "3 to review" while rows wait for review; else "⚠ Balance differs by 12.50", or "⚠ 1 balance
     doesn't match" when only a balance line doesn't (§5.11); else "Check due", with a clock beside the balance
     ([balance-checks.md](balance-checks.md), BC-09); else "✓ Balance matches"; else, while the difference
@@ -1603,9 +1605,10 @@ sentence each.
 
 **On the home page**, the card of the account (EA-58) keeps its layout. Its balance is Expected balance. It says
 "✓ Balance matches" only when both sums match, and "⚠ Balance differs by 12.50" when Account is off. When only
-Transactions ± is off it says "⚠ 1 balance doesn't match". While the result is only waiting it shows the day of
-the last balance, as it does for timing today. The count of rows to review leaves out what is before the clean
-slate.
+Transactions ± is off it says "⚠ 1 balance doesn't match". The count of rows to review takes the place of both, so a
+warning sign stands beside the balance exactly while the balance card's outline is amber. While the result is only
+waiting it shows the day of the last balance, as it does for timing today, without the sign. The count of rows to
+review leaves out what is before the clean slate.
 
 In the subtitle of the account page, "compared with Card" shows the account's color circle before the name.
 

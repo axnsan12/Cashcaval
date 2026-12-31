@@ -9,8 +9,10 @@ import 'package:budget/pages/external/externalAccountPage.dart';
 import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/pages/external/recordBalanceSheet.dart';
 import 'package:budget/pages/external/shownBalancePage.dart';
+import 'package:budget/pages/homePage/homePageExternalAccounts.dart' show HomeExternalAccountCard;
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/reconcile.dart';
+import 'package:budget/struct/external/reviewQueue.dart' show ReviewQueue;
 import 'package:budget/struct/external/slateKeys.dart' show firstSlateKey;
 import 'package:budget/widgets/balanceCheckCard.dart';
 import 'package:budget/widgets/balanceNumbersCard.dart';
@@ -29,6 +31,13 @@ import 'helpers/widget_harness.dart' show loadAppFonts;
 // The balance card (EA-48, EA-55, EA-59), the balance lines in the list of external transactions (EA-49)
 // and their sheet (EA-50), on the card of Example 10 (docs/features/external-accounts.md §7.9.8): an app
 // that shows the available credit on a 5,000.00 limit. Data is invented.
+
+// A review queue with rows to review, for a card that shows only how many.
+class RowsToReview extends Fake implements ReviewQueue {
+  @override
+  int get badgeCount => 3;
+}
+
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   late FinanceDatabase db;
@@ -289,6 +298,80 @@ void main() {
             lessThan(tester.getTopLeft(find.text("Transactions ±")).dy));
       });
     }
+
+    testWidgets("Home's card has a warning sign exactly while the outline is yellow", (tester) async {
+      phoneScreen(tester, width: 360);
+      (db, account) = await openStatementDatabase(tester);
+      DateTime recent = DateTime.now().subtract(const Duration(minutes: 10));
+      CashcavalRowInput right = entry("a", -1284.60, daysAgo(3, 12));
+      CashcavalRowInput newer = entry("b", -9.50, recent);
+      // The bank's transactions add up to 9.50 more than its balances.
+      BalanceRowInput before = BalanceRowInput(
+        key: "before",
+        type: ExternalBalanceType.reading,
+        amount: 3724.90,
+        referenceDate: daysAgo(3, 20),
+        enteredByUser: true,
+      );
+      List<ExternalRowInput> twice = [row("x1", -9.5, daysAgo(2, 8)), row("x2", -9.5, daysAgo(2, 9))];
+      const String differs = "Balance differs by 12.50";
+      const String linesOff = "1 balance doesn't match";
+      for (var (String state, BalanceCheckData data, BalanceCheckKind kind, String? warning) in [
+        ("matches", dataOf(cashcaval: [right]), BalanceCheckKind.ok, null),
+        ("waiting", dataOf(cashcaval: [right, newer]), BalanceCheckKind.timing, null),
+        ("difference", dataOf(cashcaval: [entry("a", -1272.10, daysAgo(3, 12))]), BalanceCheckKind.difference, differs),
+        (
+          "transactions difference",
+          dataOf(cashcaval: [right], earlier: [before], externals: twice),
+          BalanceCheckKind.ok,
+          linesOff
+        ),
+        (
+          "waiting, and a transactions difference",
+          dataOf(cashcaval: [right, newer], earlier: [before], externals: twice),
+          BalanceCheckKind.timing,
+          linesOff
+        ),
+        ("no balance", dataOf(shown: null, cashcaval: [right]), BalanceCheckKind.cantCheck, null),
+      ]) {
+        expect(data.check.kind, kind, reason: state);
+        late BuildContext context;
+        await tester.pumpWidget(Container());
+        await pumpAndOpen(
+          tester,
+          (c) => pushRoute(
+            c,
+            Scaffold(
+              body: Builder(builder: (inner) {
+                context = inner;
+                return ListView(children: [
+                  BalanceNumbersCard(data: data),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: HomeExternalAccountCard(
+                      account: account,
+                      queue: RowsToReview(),
+                      check: data.check,
+                      due: null,
+                      wallet: null,
+                    ),
+                  ),
+                ]);
+              }),
+            ),
+          ),
+        );
+        expect(tester.takeException(), isNull, reason: state);
+        Finder sign = find.byType(BalanceWarningIcon);
+        expect(outline(tester) == balanceAmber(context), warning != null, reason: state);
+        expect(sign, warning == null ? findsNothing : findsOneWidget, reason: state);
+        expect(find.text("3 to review"), findsOneWidget, reason: state);
+        if (warning != null) {
+          expect(tester.widget<BalanceWarningIcon>(sign).message.replaceAll("\u00a0", " "), contains(warning),
+              reason: state);
+        }
+      }
+    });
   });
 
   for (double scale in [1.0, 1.5]) {
