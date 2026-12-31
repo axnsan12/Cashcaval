@@ -26,7 +26,7 @@ class LinkedPage {
 // Opens the add page for a new transaction linked to `target`, the whole or an item of `main`. Returns what the page
 // leaves for the save of the main transaction. A page that isn't `held` saves by itself and returns null. `part` is what
 // an account paid of the purchase `target`: the new transaction is then in that account, and a refund starts with what it
-// paid.
+// paid. `payer` is the account to start in when the page edits a purchase that its own account paid nothing of.
 Future<LinkedEdit?> openNewLinked(
   BuildContext context,
   EditedMain main,
@@ -34,16 +34,19 @@ Future<LinkedEdit?> openNewLinked(
   TransactionLinkType type, {
   bool held = true,
   Transaction? part,
+  PayerInPlace? payer,
 }) async {
+  if (!held && part == null) payer = await payerInPlaceOf(database, target);
   Transaction draft = type == TransactionLinkType.fee
       ? await feeDraft(database, target)
       : await refundDraft(database, target,
           amount: part?.amount,
           walletPk: part?.walletFk,
+          payer: payer,
           type: type,
           linked: held ? main.linkedTo(target) : null,
           items: held && target.transactionPk == main.whole.transactionPk ? main.items : null);
-  if (part != null) draft = draft.copyWith(walletFk: part.walletFk);
+  draft = draft.copyWith(walletFk: part?.walletFk ?? payer?.walletPk);
   if (!context.mounted) return null;
   dynamic result = await pushRoute(
     context,

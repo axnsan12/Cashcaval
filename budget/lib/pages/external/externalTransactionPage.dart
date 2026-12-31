@@ -19,8 +19,20 @@ import 'package:budget/pages/renameRules/editRenameRulePage.dart';
 import 'package:budget/pages/renameRules/renameRuleLabels.dart';
 import 'package:budget/struct/external/statementFiles.dart' show lastStatementExtension, statementExtensionOf;
 import 'package:budget/struct/compositeTransactions.dart'
-    show CashcavalEntryRef, ResolvedEntry, itemsOf, resolveEntry, resolvedTransaction;
+    show
+        AllComposites,
+        CashcavalEntryRef,
+        ResolvedEntry,
+        isMoneyFromAccount,
+        itemsOf,
+        loadAllComposites,
+        purchasePrice,
+        resolveEntry,
+        resolvedTransaction;
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/transactionCurrency.dart' show withoutTransactionCurrency;
+import 'package:budget/struct/transactionLinks.dart' show mainTransaction, wholeCompositeKey;
+import 'package:budget/widgets/transactionEntry/compositeRows.dart' show PayerLine;
 import 'package:budget/struct/external/cancelledPairs.dart';
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/editExternal.dart';
@@ -723,6 +735,7 @@ class _InCashcaval {
     this.entry,
     this.transaction,
     this.items = const [],
+    this.payers = const [],
     this.categories = const {},
     this.implausibleRate = false,
     this.fromPerson = false,
@@ -736,8 +749,11 @@ class _InCashcaval {
   final ReviewEntry? entry;
   // The linked plain transaction.
   final Transaction? transaction;
-  // The items of a linked composite.
+  // The items of a linked composite, as lists show them.
   final List<Transaction> items;
+  // For a purchase that several accounts paid, a row with what each of them paid and the key of its entry, its own account
+  // first.
+  final List<(Transaction, CashcavalEntryRef)> payers;
   final Map<String, TransactionCategory> categories;
   final bool implausibleRate;
   final bool fromPerson;
@@ -776,6 +792,34 @@ Future<_InCashcaval> _loadInCashcaval(FinanceDatabase db, ExternalTransaction x)
     );
   }
   ResolvedEntry? resolved = await resolveEntry(db, link.ref);
+  List<Transaction> items = link.ref.compositePk == null ? const [] : await itemsOf(db, link.ref.compositePk!);
+  double? price = purchasePrice(items);
+  List<(Transaction, CashcavalEntryRef)> payers = [
+    if (price != null && resolved!.total != 0)
+      (
+        withoutTransactionCurrency(items.first, amount: resolved.total).copyWith(income: false),
+        link.ref,
+      ),
+    if (price != null)
+      for (Transaction item in items)
+        if (isMoneyFromAccount(item) && item.pairedTransactionFk != null)
+          if (await db.tryGetTransactionFromPk(item.pairedTransactionFk!) case Transaction leg)
+            (leg, CashcavalEntryRef(transactionPk: leg.transactionPk)),
+  ];
+  // The purchase stands there with its price, as in lists.
+  if (price != null) {
+    Transaction whole = (await mainTransaction(db, wholeCompositeKey(link.ref.compositePk!)))!;
+    resolved = ResolvedEntry(
+      date: resolved!.date,
+      walletPk: resolved.walletPk,
+      total: whole.amount,
+      name: resolved.name,
+      originalAmount: whole.originalAmount,
+      originalCurrency: whole.originalCurrency,
+      source: resolved.source,
+    );
+  }
+  AllComposites composites = items.isEmpty ? const AllComposites.empty() : await loadAllComposites(db);
   Map<String, TransactionCategory> categories = {
     for (TransactionCategory c
         in await db.getAllCategories(includeSubCategories: true))
@@ -786,12 +830,14 @@ Future<_InCashcaval> _loadInCashcaval(FinanceDatabase db, ExternalTransaction x)
     match: match,
     link: link,
     entry: resolved == null ? null : ReviewEntry(ref: link.ref, resolved: resolved),
+    payers: payers,
     transaction: link.ref.transactionPk == null
         ? null
         : await db.tryGetTransactionFromPk(link.ref.transactionPk!),
-    items: link.ref.compositePk == null
-        ? const []
-        : await itemsOf(db, link.ref.compositePk!),
+    items: [
+      for (Transaction item in items)
+        if (!composites.isNotItemized(item) && !(price != null && isMoneyFromAccount(item))) item,
+    ],
     categories: categories,
     implausibleRate: await statementRateImplausible(db, x, link.ref),
     fromPerson: fromPerson,
@@ -1023,6 +1069,12 @@ class _ExternalInCashcavalSectionState extends State<ExternalInCashcavalSection>
                 category: data.categories[data.transaction?.categoryFk],
                 onTap: () => openEntry(data),
               ),
+              for ((Transaction, CashcavalEntryRef) payer in data.payers)
+                Padding(
+                  key: ValueKey("external-in-cashcaval-payer-" + payer.$1.walletFk),
+                  padding: const EdgeInsetsDirectional.only(start: 60, end: 4),
+                  child: PayerLine(payer: payer.$1, entry: payer.$2),
+                ),
               for (Transaction item in data.items)
                 Padding(
                   padding: const EdgeInsetsDirectional.only(start: 20),

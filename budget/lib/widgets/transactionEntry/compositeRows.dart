@@ -752,12 +752,12 @@ class CompositeHeaderRow extends StatelessWidget {
                           children: [
                             Row(children: [Expanded(child: texts), SizedBox(width: 7), amounts]),
                             if (_paidByMain(listed) case Transaction main)
-                              _PayerLine(
+                              PayerLine(
                                 payer: main,
                                 entry: CashcavalEntryRef(compositePk: compositePk),
                               ),
                             for (Transaction payer in payers)
-                              _PayerLine(
+                              PayerLine(
                                 payer: payer,
                                 entry: CashcavalEntryRef(transactionPk: payer.transactionPk),
                               ),
@@ -800,8 +800,8 @@ Transaction? _paidByMain(List<Transaction> items) {
 
 // What one account paid for a purchase: its chip, a line, and the amount in its currency, like one side of a grouped
 // transfer.
-class _PayerLine extends StatelessWidget {
-  const _PayerLine({required this.payer, required this.entry});
+class PayerLine extends StatelessWidget {
+  const PayerLine({required this.payer, required this.entry});
   final Transaction payer;
   // What a bank row of the account links.
   final CashcavalEntryRef entry;

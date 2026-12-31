@@ -184,7 +184,18 @@ mixin PageLinks<T extends StatefulWidget> on State<T>, PageItems<T> {
 
   Future<void> addLinked(TransactionLinkType type) async {
     EditedMain main = _mainWithLinked;
-    _hold(await openNewLinked(context, main, main.whole, type));
+    _hold(await openNewLinked(context, main, main.whole, type, payer: _payerInPlace));
+  }
+
+  // The account that paid most of the purchase while the account of the page pays nothing of it.
+  PayerInPlace? get _payerInPlace {
+    if (!hasItems || items!.payments.isEmpty || items!.paidByMain != 0) return null;
+    CompositeItemDraft most = items!.payments.reduce((a, b) => b.amount > a.amount ? b : a);
+    TransactionWallet? main = _accounts[items!.draft.walletPk], other = _accounts[most.transferWalletPk];
+    if (main == null || other == null || most.amount == 0) return null;
+    double worth = most.accountAmountIn(items!.draft.currency) ?? most.amount * (items!.draft.currency?.rate ?? 1);
+    double? paid = legAmountOf(most, items!.draft, main, other)?.abs();
+    return paid == null || worth == 0 ? null : (walletPk: other.walletPk, rate: paid / worth);
   }
 
   // Opens the page of a linked transaction. When it opened this page, that is the way back to it.

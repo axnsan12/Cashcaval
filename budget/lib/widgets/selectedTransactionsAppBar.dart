@@ -32,6 +32,7 @@ import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
 import 'package:budget/widgets/transactionEntry/transactionLabel.dart';
 import 'package:budget/widgets/util/showDatePicker.dart';
 import 'package:drift/drift.dart' hide Column;
+import 'package:budget/widgets/watchAllWallets.dart' show allCompositesOf;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -192,7 +193,7 @@ class SelectedTransactionsAppBar extends StatelessWidget {
                                                     10),
                                             child: TextFont(
                                               text:
-                                                  listOfIDs.length.toString() +
+                                                  allCompositesOf(context).rowsAmong(listOfIDs).toString() +
                                                       " " +
                                                       "selected".tr(),
                                               fontSize: 17.5,
@@ -563,7 +564,7 @@ Future openEditSelectedTransactions(BuildContext context, String pageID,
     context,
     EditSelectedTransactionsPopup(
       notice: notice,
-      numTransactions: transactionPks.length,
+      numTransactions: allCompositesOf(context, listen: false).rowsAmong(transactionPks),
       showAccount: enableWalletSelection,
       showBudget: enableAddableBudgetSelection,
       showGoal: enableObjectiveSelection,

@@ -3,6 +3,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/transactionItems.dart';
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/transactionLinksSection.dart';
@@ -21,7 +22,13 @@ Future<void> deleteItemizedPopup(
   CompositeDraft? draft = await loadCompositeDraft(database, whole.compositeFk!);
   if (draft == null || !context.mounted) return;
   AllWallets wallets = Provider.of<AllWallets>(context, listen: false);
-  String title = "delete-composite-question".tr(args: [draft.items.length.toString()]);
+  // As many items as the page shows.
+  int count = TransactionItems.opened(draft.copy()).shownItems.length;
+  String title = switch (count) {
+    0 => "delete-transaction-question".tr(),
+    1 => "delete-composite-question-one".tr(),
+    _ => "delete-composite-question".tr(args: [count.toString()]),
+  };
   List<String> legs = [
     for (CompositeItemDraft t in draft.items)
       if (t.isTransfer && t.transferWalletPk != null)

@@ -546,7 +546,8 @@ Future<void> unlinkTransaction(FinanceDatabase db, Transaction row) async {
 // least 0), and to 0 for a transfer. For a purchase in another currency that is open in its currency, at the rate of the
 // refund's day. `payment` holds both amounts of a bank row. `income` is the direction when it is known, such as that of
 // a bank row. Money for an income that isn't given back has no category to take over. `linked` and `items` hold what is linked to the target and
-// the items it has on the page that edits it, in place of the stored rows.
+// the items it has on the page that edits it, in place of the stored rows, and `payer` the account that it starts in then
+// (PayerInPlace).
 Future<Transaction> refundDraft(
   FinanceDatabase db,
   Transaction target, {
@@ -558,7 +559,20 @@ Future<Transaction> refundDraft(
   bool? income,
   Iterable<Transaction>? linked,
   List<Transaction>? items,
+  PayerInPlace? payer,
 }) async {
+  if (walletPk == null && payment == null) {
+    if (items == null) payer ??= await payerInPlaceOf(db, target);
+    if (payer != null) {
+      TransactionWallet? account = await db.getWalletInstanceOrNull(payer.walletPk);
+      double back = (linked == null
+              ? (await _signedBack(db, keys: [target.transactionPk]))[target.transactionPk]?.account ?? 0
+              : moneyBackOf(target, linked, currencies: await _currenciesOf(db))?.account ?? 0)
+          .abs();
+      amount ??= roundAmount(max(0, target.amount.abs() - back) * payer.rate, account?.decimals ?? 2);
+      walletPk = payer.walletPk;
+    }
+  }
   if (isTransferSide(target)) {
     Transaction draft = _draftWith(target, type,
             amount: amount ?? payment?.accountAmount ?? 0, category: await lastBackOfTransferCategory(db))
@@ -705,6 +719,21 @@ Future<(String, String?)?> _lastCategory(
   return last == null ? null : (last.categoryFk, last.subCategoryFk);
 }
 
+// The account that a fee or a refund of a purchase starts in when the purchase's own account paid nothing: the one that
+// paid most, and what one unit of the price is worth there.
+typedef PayerInPlace = ({String walletPk, double rate});
+
+// Returns it for a stored purchase, or null when its own account paid something.
+Future<PayerInPlace?> payerInPlaceOf(FinanceDatabase db, Transaction target) async {
+  if (!isWholeComposite(target)) return null;
+  List<Transaction> items = await itemsOf(db, target.compositeFk!);
+  if (purchasePrice(items) == null || sumOf(items.map((t) => t.amount)) != 0) return null;
+  Transaction most = items.where(isMoneyFromAccount).reduce((a, b) => b.amount > a.amount ? b : a);
+  Transaction? leg =
+      most.pairedTransactionFk == null ? null : await db.tryGetTransactionFromPk(most.pairedTransactionFk!);
+  return leg == null ? null : (walletPk: leg.walletFk, rate: leg.amount.abs() / most.amount);
+}
+
 // Creates and saves a transaction that gives money back for the transaction `targetPk` names, for
 // "Add Refund" and for statement rows. Without a category to take over (refundDraft), it goes in `category`, and for a
 // transfer in the one of the newest. Returns its key, or null when the target can't be named or the category is open.
@@ -720,8 +749,13 @@ Future<String?> addAsRefund(
   (String, String?)? category,
 }) async {
   Transaction? target = await mainTransaction(db, targetPk);
-  if (target != null) target = await purchaseOfPart(db, target) ?? target;
-  if (target == null || !canHaveLinked(target)) return null;
+  if (target == null) return null;
+  if (await purchaseOfPart(db, target) case Transaction purchase) {
+    if (payment == null) amount ??= target.amount;
+    walletPk ??= target.walletFk;
+    target = purchase;
+  }
+  if (!canHaveLinked(target)) return null;
   Transaction draft = await refundDraft(db, target,
       amount: amount, payment: payment, date: date, walletPk: walletPk, type: type, income: income);
   if (category != null && (isTransferSide(target) || draft.categoryFk == "")) {

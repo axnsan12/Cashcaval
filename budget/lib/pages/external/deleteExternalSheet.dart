@@ -5,6 +5,7 @@ import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/externalTransactionPage.dart' show externalDateText;
 import 'package:budget/pages/external/reviewActions.dart';
+import 'package:budget/struct/compositeSelection.dart' show PartialDelete;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/deletion.dart';
 import 'package:budget/widgets/balanceCheckCard.dart' show balanceDayText;
@@ -15,6 +16,7 @@ import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 // Deletes external transactions after asking (EA-53). Returns whether it deleted them.
 Future<bool> openDeleteExternals(
@@ -135,6 +137,16 @@ class _DeleteExternalSheetState extends State<DeleteExternalSheet> {
     );
   }
 
+  String _effectText(PartialDelete p, AllWallets wallets) {
+    TransactionWallet? account = wallets.indexedByPk[p.walletPk];
+    String money(double amount) => convertToMoney(wallets, amount.abs(),
+        currencyKey: p.currency ?? account?.currency, decimals: p.currency != null ? 2 : account?.decimals);
+    String name = p.name.trim() == "" ? "receipt".tr() : p.name.trim();
+    return p.price == null
+        ? "external-delete-part-open".tr(args: [money(p.amount), name])
+        : "external-delete-part-price".tr(args: [name, money(p.price!.before), money(p.price!.after)]);
+  }
+
   Widget _entriesChoice(BuildContext context) {
     DeletedLink first = plan.links.first;
     ExternalAccount account = widget.rows.first.$2;
@@ -149,6 +161,12 @@ class _DeleteExternalSheetState extends State<DeleteExternalSheet> {
         "external-delete-entries".tr(args: [plan.links.length.toString()]),
       if (others > 0) externalCount("external-delete-others", others),
     ].join(" • ");
+    // What becomes of a purchase that loses one account's part, or a friend's share.
+    AllWallets wallets = Provider.of<AllWallets>(context, listen: false);
+    List<String> effects = [
+      for (DeletedLink link in plan.links)
+        if (link.partial case PartialDelete p) _effectText(p, wallets),
+    ];
     void toggle() => setState(() => entries = !entries);
     return Tappable(
       key: const ValueKey("external-delete-entries"),
@@ -172,6 +190,13 @@ class _DeleteExternalSheetState extends State<DeleteExternalSheet> {
                     maxLines: 4,
                     textColor: externalSecondaryText(context),
                   ),
+                  for (String effect in effects)
+                    TextFont(
+                      text: effect,
+                      fontSize: 13,
+                      maxLines: 4,
+                      textColor: externalSecondaryText(context),
+                    ),
                 ],
               ),
             ),

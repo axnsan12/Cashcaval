@@ -357,6 +357,29 @@ void main() {
     });
   });
 
+  for (var (String wallet, double? leg, String shown) in [("cash", null, "lei340"), ("euro", 68.0, "€68")]) {
+    testWidgets("a refund starts in the account that paid everything: $wallet", (tester) async {
+      await seed(tester);
+      await dbWork(tester, () async {
+        CompositeDraft draft = draftFromTransaction(await f.db.getTransactionFromPk("shop"))
+          ..items = [
+            CompositeItemDraft(amount: -340, kind: CompositeItemKind.expense, categoryPk: "food"),
+            CompositeItemDraft(amount: 340, kind: CompositeItemKind.transfer, transferWalletPk: wallet, legAmount: leg),
+          ]
+          ..total = 0;
+        await saveComposite(f.db, draft);
+        String purchase = wholeCompositeKey((await f.db.getTransactionFromPk("shop")).compositeFk!);
+        Transaction refund = await f.db.getTransactionFromPk((await addAsRefund(f.db, purchase))!);
+        expect((refund.walletFk, refund.amount), (wallet, leg ?? 340));
+        await f.db.deleteTransaction(refund.transactionPk);
+      });
+      await open(tester, await shopPage(tester));
+      await tap(tester, find.text("More Options"));
+      await tap(tester, find.text("Add Refund"));
+      expect(find.text(shown), findsOneWidget);
+    });
+  }
+
   testWidgets("the others can't pay more than the price", (tester) async {
     await seedPaid(tester);
     await open(tester, await shopPage(tester));
