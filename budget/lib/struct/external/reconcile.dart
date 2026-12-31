@@ -187,9 +187,10 @@ class ShownBalance {
       (isShownType(row.type) && includesPendingSetting);
 }
 
-// A balance the user read or a source reported.
+// A balance the user read or a source reported. The checks ask for its times once for every transaction, and making a local
+// date is slow, so each is worked out once.
 class BalanceRowInput {
-  const BalanceRowInput({
+  BalanceRowInput({
     required this.key,
     required this.type,
     required this.amount,
@@ -221,7 +222,7 @@ class BalanceRowInput {
   bool get ofCashcaval => cleanSlate && type == ExternalBalanceType.cashcaval;
   // Whether it is a balance of the user's at the start of its day, which holds nothing of that day. A clean
   // slate without a balance always starts with its day.
-  bool get startOfDay =>
+  late final bool startOfDay =
       startOnly || (enteredByUser && !isDayBalance(type) && referenceDate == _day(referenceDate));
   // Whether it is a clean slate at the end of its day.
   bool get endOfItsDay => cleanSlate && !time.isBefore(slateEndOf(referenceDate));
@@ -241,11 +242,11 @@ class BalanceRowInput {
 
   // Whether it stands for the end of a day: a day balance, or one that a source gave with a date and no
   // time.
-  bool get wholeDay =>
+  late final bool wholeDay =
       isDayBalance(type) || (!enteredByUser && referenceDate == _day(referenceDate));
 
   // When the value was true.
-  DateTime get time => wholeDay
+  late final DateTime time = wholeDay
       ? endOfDay(referenceDate)
       : startOnly
           ? _day(referenceDate)
