@@ -2737,7 +2737,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   }
 
   // The box of the bank transactions (EA-30), in one of its two places. Null on the page that adds a bank row, whose
-  // banner names it, and for an item, whose composite has the box.
+  // banner names it, and for an item, whose composite has the box. The other accounts that paid a purchase have boxes of
+  // their own (payerBankBoxes).
   Widget? bankBox({required bool inMoreOptions}) {
     Transaction? saved = widget.transaction;
     String? categoryName = (shownSubCategory ?? shownCategory)?.name;
@@ -2751,6 +2752,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       key: ValueKey("bank-box-$inMoreOptions"),
       entry: entryRefOf(saved),
       inMoreOptions: inMoreOptions,
+      namesAccount: hasPayers,
       edited: () => entryAsEdited(categoryName: categoryName),
       beforePaying: () async {
         if (!await addTransaction()) return null;
@@ -3113,6 +3115,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                   onOpen: openOfOtherSide,
                 ),
               ?bankBox(inMoreOptions: false),
+              ...payerBankBoxes(inMoreOptions: false),
               AnimatedSizeSwitcher(
                 child: showMoreOptions == false
                     ? Padding(
@@ -3138,6 +3141,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                               child: AddLinkedButtons(onAdd: addLinked),
                             ),
                           ?bankBox(inMoreOptions: true),
+                          ...payerBankBoxes(inMoreOptions: true),
                           HorizontalBreakAbove(
                             enabled: enableDoubleColumn(context) &&
                                 (selectedType == null || showSplitButton),

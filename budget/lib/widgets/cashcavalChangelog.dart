@@ -38,6 +38,11 @@ const List<CashcavalChange> nextVersionChanges = [
     "changelog-shadow-account-names-description",
     Icons.drive_file_rename_outline_rounded,
   ),
+  CashcavalChange(
+    "changelog-transfer-bank-links",
+    "changelog-transfer-bank-links-description",
+    Icons.link_rounded,
+  ),
 ];
 
 /// The releases after [cashewComparisonVersion] that have cards, newest first.

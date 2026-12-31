@@ -1,5 +1,6 @@
 import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
 import 'package:budget/pages/external/externalWidgets.dart' show externalIcon;
+import 'package:budget/widgets/accountText.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:flutter/material.dart';
@@ -11,28 +12,34 @@ class LinkChip extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.onTap,
+    this.account,
     this.description,
     this.badges,
     this.linked = true,
     this.onLongPress,
+    this.margin = 22,
     super.key,
   });
 
   final IconData icon;
   final String title;
+  // The `accountName` of the account that the box belongs to, where several have one. It starts the line below the title.
+  final String? account;
   // The line below the title: a text, or badges in its place.
   final String? description;
   final Widget? badges;
   final bool linked;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
+  // The space at both sides, which lines the box up with the fields around it.
+  final double margin;
 
   @override
   Widget build(BuildContext context) {
     ColorScheme colors = Theme.of(context).colorScheme;
     Color faint = externalSecondaryText(context);
     return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 22, vertical: 5),
+      padding: EdgeInsetsDirectional.symmetric(horizontal: margin, vertical: 5),
       child: Tappable(
         color: linked ? colors.secondaryContainer.withValues(alpha: 0.6) : Colors.transparent,
         borderRadius: 15,
@@ -64,13 +71,25 @@ class LinkChip extends StatelessWidget {
                       textColor: linked ? null : faint,
                     ),
                     SizedBox(height: 3),
-                    badges ??
-                        TextFont(
-                          text: description ?? "",
-                          fontSize: 13,
-                          maxLines: 3,
-                          textColor: faint,
-                        ),
+                    if (badges == null)
+                      AccountText(
+                        text: [?account, ?description].join(" · "),
+                        fontSize: 13,
+                        maxLines: 3,
+                        textColor: faint,
+                      )
+                    else if (account == null)
+                      badges!
+                    else
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 3,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          AccountText(text: account!, fontSize: 13, maxLines: 3, textColor: faint),
+                          badges!,
+                        ],
+                      ),
                   ],
                 ),
               ),

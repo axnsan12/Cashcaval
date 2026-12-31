@@ -8,7 +8,7 @@ import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/reviewActions.dart' show reviewPickOne;
 import 'package:budget/struct/compositeTransactions.dart'
-    show CashcavalEntryRef, ResolvedEntry, resolveEntry;
+    show CashcavalEntryRef, ResolvedEntry, itemOfLeg, resolveEntry;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/bankChoice.dart' show BankChoice;
 import 'package:budget/struct/external/cleanSlates.dart' show slateOf;
@@ -22,12 +22,13 @@ import 'package:budget/widgets/linkChip.dart';
 import 'package:drift/drift.dart' show TableUpdateQuery;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 // The bank box of a transaction (EA-30): "Linked to Bank" with the badges of the sources that saw it, or
 // "2 bank transactions" when several belong to it. A tap opens "Link Bank Transactions" (bankRowPicker.dart), where the
-// linked ones are checked, and a long press opens the bank transaction. A composite has the box on its page, never on its
-// items. Without a bank transaction the box is an outline, in an account with an external account. Linking a pending
-// entry marks it paid.
+// linked ones are checked, and a long press opens the bank transaction. A composite has the box on its page, and the other
+// side of a transfer item has one of its own (legBankBox.dart). Without a bank transaction the box is an outline, in an
+// account with an external account. Linking a pending entry marks it paid.
 
 // A bank row linked to a Cashcaval entry, with its external account and the file type of the account's statements.
 class ExternalRowOfEntry {
@@ -108,8 +109,8 @@ Stream<T> watchExternalLinks<T>(
 
 // What the box shows: the linked bank rows, or for an entry without any, the external account whose
 // rows can be linked to it.
-class _ChipData {
-  const _ChipData(this.rows, {this.emptyFor, this.entry, this.due, this.expected = true});
+class BankBoxData {
+  const BankBoxData(this.rows, {this.emptyFor, this.entry, this.due, this.expected = true, this.waitsForWhole = false});
 
   final List<ExternalRowOfEntry> rows;
   // The external account of an entry without bank rows.
@@ -120,29 +121,36 @@ class _ChipData {
   // Whether a bank row should come for the entry. An empty box stands on the page only then, and otherwise under More
   // Options.
   final bool expected;
+  // Whether the entry is the other side of a transfer item, in a composite that waits to be paid. A bank row can't pay it
+  // alone, so nothing can be linked to it until then.
+  final bool waitsForWhole;
 }
 
-Future<_ChipData> _loadChip(FinanceDatabase db, CashcavalEntryRef ref) async {
+Future<BankBoxData> loadBankBox(FinanceDatabase db, CashcavalEntryRef ref) async {
   List<ExternalRowOfEntry> rows = await externalRowsOfEntry(db, ref);
-  if (rows.isNotEmpty) return _ChipData(rows);
   Transaction? due;
   Transaction? transaction = ref.compositePk != null
       ? await storedTransaction(db, wholeCompositeKey(ref.compositePk!))
       : await db.tryGetTransactionFromPk(ref.transactionPk!);
-  if (transaction == null) return const _ChipData([]);
+  bool waitsForWhole = transaction != null &&
+      ref.compositePk == null &&
+      isPendingEntry(transaction) &&
+      await itemOfLeg(db, transaction.transactionPk) != null;
+  if (rows.isNotEmpty) return BankBoxData(rows, waitsForWhole: waitsForWhole);
+  if (transaction == null || waitsForWhole) return const BankBoxData([]);
   // While a payment of today would belong to an earlier occurrence, no bank row can pay this one.
   if (isPendingEntry(transaction) && canPayOn(transaction, DateTime.now(), days: pickBankRowDays)) {
     due = transaction;
   }
-  if (!transaction.paid && due == null) return const _ChipData([]);
+  if (!transaction.paid && due == null) return const BankBoxData([]);
   ResolvedEntry? entry = await resolveEntry(db, ref);
-  if (entry == null) return const _ChipData([]);
+  if (entry == null) return const BankBoxData([]);
   ExternalAccount? account = await db.externalAccountsDao.accountOfWallet(entry.walletPk);
-  if (account == null) return const _ChipData([]);
+  if (account == null) return const BankBoxData([]);
   // Nothing from before the clean slate waits for a link, apart from a payment that is still due.
   bool before = due == null &&
       ((await slateOf(db, account.externalAccountPk))?.includes(entry.date) ?? false);
-  return _ChipData(const [], emptyFor: account, entry: entry, due: due, expected: !before);
+  return BankBoxData(const [], emptyFor: account, entry: entry, due: due, expected: !before);
 }
 
 // The box of a saved transaction. It links at once, whatever the page still has to save.
@@ -152,15 +160,23 @@ class ExternalTransactionChip extends StatefulWidget {
     this.inMoreOptions = false,
     this.edited,
     this.beforePaying,
+    this.initial,
+    this.namesAccount = false,
+    this.margin = 22,
     super.key,
   });
 
   final CashcavalEntryRef entry;
+  // What the box shows until it has read the database itself.
+  final BankBoxData? initial;
+  // Whether the box names its Cashcaval account, where several accounts have a box.
+  final bool namesAccount;
+  final double margin;
   // The page has the box in two places, and one of the two shows it: a linked one and one that a bank row should come for
   // stand on the page, and an empty one from before the clean slate stands under More Options.
   final bool inMoreOptions;
   // Returns the entry as its page has it now, with changes that aren't saved. The picker compares the rows with that.
-  final ResolvedEntry Function()? edited;
+  final ResolvedEntry? Function()? edited;
   // Runs before the bank rows that the user picked mark a pending entry paid. The page that edits the entry
   // saves and closes here, because its fields would write the unpaid entry back. Returns the entry as it is saved, or
   // null to stop.
@@ -172,11 +188,11 @@ class ExternalTransactionChip extends StatefulWidget {
 }
 
 class _ExternalTransactionChipState extends State<ExternalTransactionChip> {
-  late Stream<_ChipData> rows = watch();
+  late Stream<BankBoxData> rows = watch();
 
-  Stream<_ChipData> watch() => watchExternalLinks(
+  Stream<BankBoxData> watch() => watchExternalLinks(
     database,
-    () => _loadChip(database, widget.entry),
+    () => loadBankBox(database, widget.entry),
   );
 
   @override
@@ -201,18 +217,32 @@ class _ExternalTransactionChipState extends State<ExternalTransactionChip> {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<_ChipData>(
+    return StreamBuilder<BankBoxData>(
       stream: rows,
+      initialData: widget.initial,
       builder: (context, snapshot) {
-        _ChipData? data = snapshot.data;
+        BankBoxData? data = snapshot.data;
         bool empty = data == null || data.rows.isEmpty;
         if (data == null || empty && data.emptyFor == null) return SizedBox.shrink();
         if ((empty && !data.expected) != widget.inMoreOptions) return SizedBox.shrink();
-        if (empty) return EmptyBankBox(onTap: () => pick(data.emptyFor!, due: data.due));
+        ExternalAccount account = empty ? data.emptyFor! : data.rows.first.account;
+        TransactionWallet? wallet =
+            widget.namesAccount ? Provider.of<AllWallets>(context).indexedByPk[account.walletFk] : null;
+        String? named = wallet == null ? null : accountName(wallet);
+        if (empty) {
+          return EmptyBankBox(
+            account: named,
+            margin: widget.margin,
+            onTap: () => pick(data.emptyFor!, due: data.due),
+          );
+        }
+        void open() => openBankRowOf(context, data.rows);
         return LinkedBankBox(
           rows: data.rows,
-          onTap: () => pick(data.rows.first.account),
-          onLongPress: () => openBankRowOf(context, data.rows),
+          account: named,
+          margin: widget.margin,
+          onTap: data.waitsForWhole ? open : () => pick(data.rows.first.account),
+          onLongPress: open,
         );
       },
     );
@@ -278,7 +308,9 @@ class _UnsavedBankChipState extends State<UnsavedBankChip> {
 }
 
 class EmptyBankBox extends StatelessWidget {
-  const EmptyBankBox({required this.onTap, super.key});
+  const EmptyBankBox({required this.onTap, this.account, this.margin = 22, super.key});
+  final String? account;
+  final double margin;
   final VoidCallback onTap;
 
   @override
@@ -287,7 +319,9 @@ class EmptyBankBox extends StatelessWidget {
         linked: false,
         icon: externalLinkIcon(),
         title: "external-chip-ghost-title".tr(),
+        account: account,
         description: "tap-to-choose".tr(),
+        margin: margin,
         onTap: onTap,
       );
 }
@@ -297,10 +331,14 @@ class LinkedBankBox extends StatelessWidget {
     required this.rows,
     required this.onTap,
     required this.onLongPress,
+    this.account,
     this.description,
+    this.margin = 22,
     super.key,
   });
   final List<ExternalRowOfEntry> rows;
+  final String? account;
+  final double margin;
   // Takes the place of the badges and of the number of bank rows.
   final String? description;
   final VoidCallback onTap;
@@ -325,6 +363,8 @@ class LinkedBankBox extends StatelessWidget {
               sourceKinds: rows.single.transaction.sourceKinds,
               statementExtension: rows.single.statementExtension,
             ),
+      account: account,
+      margin: margin,
       onTap: onTap,
       onLongPress: onLongPress,
     );

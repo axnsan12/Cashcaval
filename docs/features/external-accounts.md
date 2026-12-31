@@ -1030,12 +1030,25 @@ lists and the account cards use for the same thing, and the word "linked". Fees 
   Transactions, where the linked ones are checked. A long press opens the bank transaction. With several, the sheet "Open
   Bank Transaction" asks which one.
 - **Empty**: an outline, "No bank transaction linked · Tap to choose". A tap opens Link Bank Transactions.
-- It shows only in an account with an external account. An itemized transaction has it on its page, not in the sheet of
-  an item.
+- It shows only in an account with an external account. An itemized transaction has it on its page.
+- **The other side of a transfer item** is an entry of its own, with a box of its own (`widgets/legBankBox.dart`). It stands in
+  the sheet of the item. For an account that paid a part of a purchase, it stands on the page, below the box of the main
+  account. Each of these boxes names its Cashcaval account below the title: "● Cash", or "● Cash · Tap to choose". The box
+  of the main account names its own too, while other accounts paid with it.
 
 The box has two places. An empty one stands on the page only when a bank transaction should come: the transaction is paid
 and dated after the clean slate. Before the clean slate, and on a new transaction, the empty box stands under More
 Options, because nothing waits there. As soon as something is linked or chosen, the box stands on the page.
+
+**The box of the other side** links at once, like every box of a saved transaction, and saves nothing else of the sheet or
+the page.
+
+- The picker compares the rows with the other side as it is edited: its amount, the day and the name.
+- An item that was never saved has no box, because there is nothing to link to yet. Neither has one with another account than
+  the saved one. The box comes back with the saved account.
+- The sheet has no More Options, so before the clean slate it has no empty box.
+- While the transaction waits to be paid, the other side has no empty box: the box of the main account pays all of it. A tap
+  on a linked one opens the bank transaction instead of the picker.
 
 **Before the first save**, the page keeps what the user chooses, and links it in the database transaction of the save
 (`PageBankLinks`, `linkChosen`). So the matching never sees the transaction without its link, and links no second one. This
@@ -4429,7 +4442,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA4 PDF statements and saved passwords | `pdfText.dart`, `pdfiumText.dart`, `issuers/`, `statementPasswords.dart`; `statementPasswordSheet.dart` | `test/statement_pdf_parsers_test.dart`, `test/statement_pdf_import_test.dart`, `test/statement_pdfium_test.dart`, `test/statement_passwords_test.dart`, `test/statement_password_sheet_test.dart` |
 | EA5 Matching | `matching.dart`, `matchRunner.dart`, `entryNet.dart`, `links.dart`, `linkState.dart`, `decisions.dart`, `entryCallbacks.dart`, `postingDelay.dart`, `statementRates.dart`, `settlement.dart` | `test/external_matching_test.dart`, `test/pending_entry_matching_test.dart`, `test/net_matching_test.dart`, `test/external_match_runner_test.dart`, `test/posting_delay_test.dart`, `test/statement_rates_test.dart` |
 | EA5 The review queue | `reviewQueue.dart`, `duePayments.dart`, `openAmount.dart`; `reviewQueuePage.dart`, `reviewActions.dart`, `addFromExternal.dart`, `awaitingStatementPage.dart`, `pages/homePage/homePageReviewQueue.dart`, `widgets/externalMatchCard.dart` | `test/review_queue_test.dart`, `test/review_queue_queries_test.dart`, `test/review_others_test.dart`, `test/add_from_external_test.dart`, `test/pending_entry_links_test.dart`, `test/pending_entry_reach_test.dart`, `test/due_payments_test.dart`, `test/entry_ranking_test.dart`, `test/home_review_queue_test.dart` |
-| EA5 The bank box of the transaction page (EA-30) | `bankChoice.dart`, `decisions.dart` (`linkChosen`, `keepAutomaticLinks`); `widgets/externalTransactionChip.dart`, `widgets/linkChip.dart`, `widgets/bankRowPicker.dart`, `widgets/pageBankLinks.dart`, `widgets/bankChoice.dart` | `test/bank_box_test.dart`, `test/external_transaction_chip_test.dart`, `test/link_from_entry_test.dart`, `test/split_links_test.dart` |
+| EA5 The bank box of the transaction page (EA-30) | `bankChoice.dart`, `decisions.dart` (`linkChosen`, `keepAutomaticLinks`); `widgets/externalTransactionChip.dart`, `widgets/legBankBox.dart`, `widgets/linkChip.dart`, `widgets/bankRowPicker.dart`, `widgets/pageBankLinks.dart`, `widgets/bankChoice.dart` | `test/bank_box_test.dart`, `test/leg_bank_box_test.dart`, `test/external_transaction_chip_test.dart`, `test/link_from_entry_test.dart`, `test/split_links_test.dart` |
 | EA5 The link in transaction lists | `linkState.dart` (`watchLinkedEntries`); `widgets/watchAllWallets.dart`, `widgets/transactionEntry/transactionEntryTag.dart` (`AccountTag`), `widgets/transactionEntry/compositeRows.dart` | `test/linked_icon_test.dart` |
 | EA6 Balance check, offsets and readings | `reconcile.dart`; `widgets/balanceCheckCard.dart`, `shownBalancePage.dart`, `balanceForm.dart`, `recordBalanceSheet.dart`, `balanceHistoryPage.dart` | `test/reconcile_test.dart`, `test/record_balance_test.dart`, `test/balance_form_test.dart` |
 | EA7 Notifications | `notificationSource.dart`, `notificationRuntime.dart`, `newRowAsks.dart`, `notificationFailures.dart`, `notificationDiagnostics.dart`, `notificationDiagnosticsBundle.dart`, `struct/backgroundJobs.dart`; `notificationSetupPage.dart`, `notificationSourcePage.dart`, `newRowPrompt.dart`; the templates are in [notification-templates.md](notification-templates.md); `CashcavalNotificationListener.kt`, `NotificationIntake.kt`, `NotificationStore.kt`, `CashcavalNotifications.kt`, `NotificationDiagnostics.kt`, `CashcavalBackgroundWorker.kt` | `test/notification_source_test.dart`, `test/notification_runtime_test.dart`, `test/notification_pages_test.dart`, `test/new_row_prompt_test.dart`; `NotificationStoreTest.kt`, `ProcessesTest.kt` |

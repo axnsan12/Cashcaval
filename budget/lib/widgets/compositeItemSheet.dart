@@ -21,7 +21,9 @@ import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/categoryHeading.dart';
+import 'package:budget/widgets/externalTransactionChip.dart' show BankBoxData;
 import 'package:budget/widgets/framework/popupFramework.dart';
+import 'package:budget/widgets/legBankBox.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart' show discardChangesPopup;
 import 'package:budget/widgets/paymentRateSheet.dart' show HeaderRateLine;
@@ -73,6 +75,8 @@ Future<CompositeItemSheetResult?> openCompositeItemSheet(
   // Loaded before the sheet opens, so its heading starts in the category's colour.
   TransactionCategory? category = await _categoryOrNull(item.categoryPk);
   TransactionCategory? subCategory = await _categoryOrNull(item.subCategoryPk);
+  // Loaded before as well, so the sheet opens in its full height.
+  BankBoxData? bankBox = await loadLegBankBox(item);
   if (!context.mounted) return null;
   GlobalKey<_CompositeItemSheetState> sheet = GlobalKey();
   dynamic result = await openBottomSheet(
@@ -89,6 +93,7 @@ Future<CompositeItemSheetResult?> openCompositeItemSheet(
       links: links,
       category: category,
       subCategory: subCategory,
+      bankBox: bankBox,
     ),
   );
   return result is CompositeItemSheetResult ? result : null;
@@ -110,6 +115,7 @@ class CompositeItemSheet extends StatefulWidget {
     this.links,
     this.category,
     this.subCategory,
+    this.bankBox,
     super.key,
   });
   final CompositeItemDraft item;
@@ -123,6 +129,8 @@ class CompositeItemSheet extends StatefulWidget {
   // The item's category and subcategory as the sheet opens.
   final TransactionCategory? category;
   final TransactionCategory? subCategory;
+  // The bank transactions of a transfer's other side as the sheet opens.
+  final BankBoxData? bankBox;
 
   @override
   State<CompositeItemSheet> createState() => _CompositeItemSheetState();
@@ -790,6 +798,11 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
               padding: const EdgeInsetsDirectional.only(top: 14, start: 18, end: 18),
               child: AddLinkedButtons(onAdd: addLinked, of: "item"),
             ),
+          if (savedLegOf(item) != null)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(top: 7),
+              child: LegBankBox(item: item, draft: widget.draft, initial: widget.bankBox, margin: 18),
+            ),
           SizedBox(height: 14),
           Padding(
             padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
@@ -1179,8 +1192,9 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
             }
             item.transferWalletPk = w.walletPk;
           });
-          // The other account's amount shows up in the heading or under the accounts.
-          if (to?.currency != w.currency) fitSheet();
+          // The other account's amount shows up in the heading or under the accounts, and the bank box comes back with the
+          // saved account.
+          if (to?.currency != w.currency || savedLegOf(item) != null) fitSheet();
         },
       ),
       // The heading has the amount of an account with a rate of its own.

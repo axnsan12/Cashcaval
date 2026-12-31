@@ -4324,5 +4324,7 @@
   "changelog-same-receipt-names-description": "Renaming an item of a scanned receipt also renames the others with the same printed name",
   "external-chip-linked": "Linked to Bank",
   "changelog-shadow-account-names": "One Name for Both Accounts",
-  "changelog-shadow-account-names-description": "A shadow account now shows the name of the account it follows, so you only rename one of them."
+  "changelog-shadow-account-names-description": "A shadow account now shows the name of the account it follows, so you only rename one of them.",
+  "changelog-transfer-bank-links": "Bank Transactions of Transfer Items",
+  "changelog-transfer-bank-links-description": "The other account of a transfer item, and each account that paid a purchase, shows its linked bank transaction."
 }

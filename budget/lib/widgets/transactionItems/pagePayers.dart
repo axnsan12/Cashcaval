@@ -4,6 +4,7 @@ import 'package:budget/struct/balanceTransfer.dart' show TransferAmounts;
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/widgets/accountPicker.dart' show SeveralAccounts;
 import 'package:budget/widgets/framework/popupFramework.dart';
+import 'package:budget/widgets/legBankBox.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/selectAmount.dart';
 import 'package:budget/widgets/transactionItems/paidFromCard.dart';
@@ -147,6 +148,19 @@ mixin PagePayers<T extends StatefulWidget> on State<T>, PageItems<T> {
       if (mounted) items!.setPayment(item, amount, keepLeg: keepLeg);
     }
   }
+
+  // The bank box of each other account that paid, in one of the two places of the page (ExternalTransactionChip).
+  List<Widget> payerBankBoxes({required bool inMoreOptions}) => [
+        for (CompositeItemDraft item in items?.payments ?? const [])
+          if (savedLegOf(item) != null)
+            LegBankBox(
+              key: ValueKey("payer-bank-box-${item.key}-$inMoreOptions"),
+              item: item,
+              draft: items!.draft,
+              inMoreOptions: inMoreOptions,
+              beforeCompare: pageToItems,
+            ),
+      ];
 
   // Who paid, below the row of accounts.
   Widget? payersCard() => items == null || items!.payments.isEmpty

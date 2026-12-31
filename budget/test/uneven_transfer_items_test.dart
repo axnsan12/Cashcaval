@@ -369,7 +369,8 @@ void main() {
         await tap(tester, key("transfer-amounts-done"));
         expect(key("item-other-amount"), choice == "Only Current" ? findsOneWidget : findsNothing);
         await tap(tester, find.text("Done"));
-        await dbWork(tester, () => saveComposite(f.db, draft));
+        // The bank box of the closing sheet still watches the database.
+        await dbWorkBehind(tester, () => saveComposite(f.db, draft));
         expect(
             await dbWork(tester, () async => (
                   (await f.db.getTransactionFromPk("out")).amount,

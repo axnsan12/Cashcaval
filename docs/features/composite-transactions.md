@@ -293,7 +293,8 @@ is the *main account*, which has the composite. Cash *pays a part*.
 
 **Bank rows.** The bank of the card has 300, and never the price. A bank row of the main account matches the composite's
 total, and one of another account matches its paired leg, by the name of the purchase. Use Bank Amount on the latter
-leaves the price and the part as they are, also when several bank rows add up to what the account paid. The balance check of
+leaves the price and the part as they are, also when several bank rows add up to what the account paid. The page has a bank box
+for each account that paid (EA-30 of [external-accounts.md](external-accounts.md)), the main account first. The balance check of
 each account counts what that account paid. When the main account's part is the charge of a bank row, it stays: another
 account that pays a part makes the price higher.
 
@@ -461,6 +462,8 @@ body of the sheet instead. A transfer item's heading reads "Transfer" and has no
     in a new item.
   - Without a known rate between the two currencies the line says "No rate for EUR", and "Enter Amount" is in
     place of "Done". No save takes a rate that nobody knows.
+  - The bank box of the other account at the end, with that account's name, "● Cash" (EA-30 of
+    [external-accounts.md](external-accounts.md)). It links at once, and the box on the page is about the composite's own account.
   - Item note and item tags. A transfer item has no category, quantity, goal, budget exclusions or
     link: it is a Balance Correction row, which Summary and budgets leave out.
 - Buttons: "Delete Item" and "Done". An expense or income item needs a name and a category. "Enter Name" or the reason
@@ -1329,7 +1332,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | C4, C9 Lists: the header, item and leg rows, the swipe | `struct/listGrouping.dart`, `widgets/transactionEntries.dart`, `widgets/transactionEntry/compositeRows.dart`, `widgets/transactionEntry/swipeToSplit.dart` | `test/list_grouping_test.dart`, `test/composite_list_test.dart` |
 | C11 A purchase that several accounts paid | `struct/compositeTransactions.dart`, `struct/purchaseParts.dart`, `struct/transactionItems.dart`, `widgets/transactionItems/pagePayers.dart`, `widgets/transactionItems/paidFromCard.dart`, `widgets/transferAmounts.dart`, `widgets/transactionEntry/compositeRows.dart` | `test/paid_from_accounts_test.dart`, `test/paid_from_accounts_bank_test.dart`, `test/paid_from_accounts_list_test.dart`, `test/paid_from_accounts_page_test.dart`, `test/paid_from_accounts_edges_test.dart`, `test/paid_from_accounts_questions_test.dart`, `test/paid_from_accounts_random_test.dart` |
 | C12 Two sides with different amounts | `struct/compositeTransactions.dart`, `struct/sharedSync.dart`, `widgets/transferAmounts.dart` | `test/uneven_transfer_items_test.dart` |
-| C5 Editor and item sheet | `pages/addTransactionPage.dart`, `pages/openTransaction.dart`, `struct/transactionItems.dart`, `widgets/transactionItems/`, `widgets/compositeItemSheet.dart`, `widgets/categoryHeading.dart` | `test/composite_editor_test.dart`, `test/itemized_page_test.dart`, `test/transaction_items_test.dart`, `test/transaction_items_box_test.dart`, `test/category_heading_test.dart` |
+| C5 Editor and item sheet | `pages/addTransactionPage.dart`, `pages/openTransaction.dart`, `struct/transactionItems.dart`, `widgets/transactionItems/`, `widgets/compositeItemSheet.dart`, `widgets/legBankBox.dart`, `widgets/categoryHeading.dart` | `test/composite_editor_test.dart`, `test/leg_bank_box_test.dart`, `test/itemized_page_test.dart`, `test/transaction_items_test.dart`, `test/transaction_items_box_test.dart`, `test/category_heading_test.dart` |
 | C6 Selection, bulk edit, duplicate, delete | `struct/compositeSelection.dart`, `struct/bulkEdit.dart`, `widgets/selectedTransactionsAppBar.dart` | `test/composite_selection_test.dart`, `test/kept_total_test.dart`, `test/bulk_edit_test.dart` |
 | C7 CSV and Export to Cashew | `struct/compositeExport.dart`, `widgets/exportCSV.dart`, `widgets/importCSV.dart` | `test/composite_export_test.dart` |
 | C8 Receipt scan | `struct/receiptScan.dart`, `struct/receiptDate.dart`, `struct/receiptPhotos.dart`, `struct/receiptSum.dart`, `struct/receiptShop.dart`, `struct/receiptMatch.dart`, `widgets/receiptScanFlow.dart`, `widgets/existingTransactionBox.dart`, `pages/receiptReviewPage.dart` | `test/receipt_scan_test.dart`, `test/receipt_date_test.dart`, `test/receipt_sum_test.dart`, `test/receipt_shop_test.dart`, `test/receipt_match_test.dart`, `test/receipt_scan_flow_test.dart` |

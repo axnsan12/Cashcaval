@@ -4324,5 +4324,7 @@
   "changelog-same-receipt-names-description": "Când redenumești un produs de pe un bon scanat, se redenumesc și celelalte cu același nume tipărit",
   "external-chip-linked": "Legată de bancă",
   "changelog-shadow-account-names": "Un singur nume pentru ambele conturi",
-  "changelog-shadow-account-names-description": "Contul oglindă arată acum numele contului pe care îl urmează, așa că redenumești doar unul."
+  "changelog-shadow-account-names-description": "Contul oglindă arată acum numele contului pe care îl urmează, așa că redenumești doar unul.",
+  "changelog-transfer-bank-links": "Tranzacțiile bancare ale transferurilor",
+  "changelog-transfer-bank-links-description": "Celălalt cont al unui articol de transfer și fiecare cont care a plătit o cumpărătură își arată tranzacția bancară legată."
 }
