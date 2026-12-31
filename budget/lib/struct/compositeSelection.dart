@@ -255,11 +255,18 @@ Future<void> changeAmountOfSelection(
         item.amount = item.isTransfer
             ? (item.income ? itemSize : -itemSize)
             : signedForKind(itemSize, item.kind);
+        // With both sides selected, both get the amount.
+        if (item.unevenSides && selection.legs.containsKey(item.legPk)) item.legAmount = size;
         continue;
       }
       Transaction? leg = selection.legs[item.legPk];
       if (leg == null) continue;
       TransactionWallet? other = await db.getWalletInstanceOrNull(leg.walletFk);
+      // A side that differs from its item changes alone.
+      if (item.unevenSides) {
+        item.legAmount = size;
+        continue;
+      }
       if (account != null && other != null && account.currency == other.currency) {
         item.amount = leg.income ? -itemSize : itemSize;
         selectedItems.add(item.transactionPk!);

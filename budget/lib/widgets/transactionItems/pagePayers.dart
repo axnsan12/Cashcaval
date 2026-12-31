@@ -86,7 +86,8 @@ mixin PagePayers<T extends StatefulWidget> on State<T>, PageItems<T> {
     if (mounted && payers.isNotEmpty) _setPayers(payers);
   }
 
-  // Changes what one of the other accounts paid. One in another currency has two amounts and a rate between them.
+  // Changes what one of the other accounts paid. One in another currency has two amounts and a rate between them, and one
+  // that paid another amount than its part has two amounts as well.
   Future<void> editPayment(CompositeItemDraft item) async {
     pageToItems();
     AllWallets accounts = Provider.of<AllWallets>(context, listen: false);
@@ -94,7 +95,7 @@ mixin PagePayers<T extends StatefulWidget> on State<T>, PageItems<T> {
     TransactionWallet? main = accounts.indexedByPk[draft.walletPk];
     TransactionWallet? account = accounts.indexedByPk[item.transferWalletPk];
     if (main == null || account == null) return;
-    if (draft.currency == null && account.currency != main.currency) {
+    if (draft.currency == null && (account.currency != main.currency || item.unevenSides)) {
       double? paid = item.amount == 0 ? null : legAmountOf(item, draft, main, account)?.abs();
       (double, double)? typed = await openTransferAmounts(
         context,
@@ -127,7 +128,10 @@ mixin PagePayers<T extends StatefulWidget> on State<T>, PageItems<T> {
         ),
       ),
     );
-    if (typed case double amount when mounted && amount != item.amount) items!.setPayment(item, amount);
+    if (typed case double amount when mounted && amount != item.amount) {
+      bool keepLeg = item.unevenSides && !await askToUpdateBothSides(context);
+      if (mounted) items!.setPayment(item, amount, keepLeg: keepLeg);
+    }
   }
 
   // Who paid, below the row of accounts.

@@ -123,6 +123,9 @@ typedef GoalAndBudgets = ({
   List<String>? budgetFksExclude,
 });
 
+// Whether the two sides of a transfer in one currency have different amounts. A user can change one side alone.
+bool sidesDiffer(double item, double leg) => (item + leg).abs() >= 0.005;
+
 // The amounts of the two sides of a saved transfer item: the item's with its currency, and the leg's with its account.
 typedef SavedTransfer = ({double amount, String? currency, double legAmount, String? legWalletPk});
 
@@ -148,6 +151,7 @@ class CompositeItemDraft {
     this.transfersIn = false,
     this.legPk,
     this.legAmount,
+    this.unevenSides = false,
     this.savedAmount,
     this.savedCurrency,
     this.savedLegAmount,
@@ -194,6 +198,9 @@ class CompositeItemDraft {
   bool transfersIn;
   String? legPk;
   double? legAmount;
+  // Whether the leg has an amount of its own although it is in the currency of the item, because the user changed one side
+  // alone. The leg then stays when the item changes. Without it, such a leg is the item's amount negated.
+  bool unevenSides;
   // The item's amount and its leg's amount as saved, for showing the leg before the next save, with the currency of the
   // first and the account of the second.
   double? savedAmount;
@@ -307,6 +314,7 @@ class CompositeItemDraft {
         transfersIn: transfersIn,
         legPk: legPk,
         legAmount: legAmount,
+        unevenSides: unevenSides,
         savedAmount: savedAmount,
         savedCurrency: savedCurrency,
         savedLegAmount: savedLegAmount,
@@ -339,6 +347,7 @@ List<Object?> itemSignature(CompositeItemDraft item) => [
       item.unitPrice,
       item.transferWalletPk,
       item.legAmount,
+      item.unevenSides,
       item.mainKey,
       item.linkType?.index,
     ];
@@ -1264,6 +1273,15 @@ Transaction withoutComposite(Transaction item) {
           ));
 }
 
+// Whether the leg of the item `t` is in the currency of the item and isn't its amount negated. A leg in the original
+// currency of the item compares with its original amount. Two other currencies have a rate between them instead.
+bool _hasOwnLeg(Transaction t, Transaction leg, {required String? accountCurrency, required String? legCurrency}) =>
+    legCurrency == accountCurrency
+        ? sidesDiffer(t.amount, leg.amount)
+        : t.originalAmount != null &&
+            t.originalCurrency == legCurrency &&
+            sidesDiffer(t.originalAmount!, leg.amount);
+
 // A saved item as a draft. `leg` is the other side of a transfer item. `currency` is the one of the draft: an item of
 // a composite in another currency goes by its original amount.
 CompositeItemDraft itemDraftOf(Transaction t,
@@ -1273,6 +1291,7 @@ CompositeItemDraft itemDraftOf(Transaction t,
     Set<String>? offWords,
     TransactionCurrency? currency,
     String? accountCurrency,
+    String? legCurrency,
     int decimals = 2}) {
   double amount = currency == null
       ? t.amount
@@ -1299,6 +1318,7 @@ CompositeItemDraft itemDraftOf(Transaction t,
       transferWalletPk: leg?.walletFk,
       transfersIn: t.income,
       legPk: t.pairedTransactionFk,
+      unevenSides: leg != null && _hasOwnLeg(t, leg, accountCurrency: accountCurrency, legCurrency: legCurrency),
       savedAmount: amount,
       savedCurrency: currency?.originalCurrency ?? accountCurrency,
       savedLegAmount: leg?.amount,
@@ -1340,6 +1360,7 @@ Future<CompositeDraft?> loadCompositeDraft(
     };
     drafts.add(itemDraftOf(t,
         leg: leg,
+        legCurrency: leg == null ? null : (await db.getWalletInstanceOrNull(leg.walletFk))?.currency,
         tagPks: pksOfLinks(LabelKind.tag, own),
         personPks: pksOfLinks(LabelKind.person, own),
         offWords: row.off,
@@ -1655,6 +1676,7 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
           to: other,
           date: draft.date,
           draftLegAmount: item.legAmount,
+          uneven: item.unevenSides,
           saved: oldAmount == null || oldLeg == null
               ? null
               : (
@@ -1927,15 +1949,16 @@ double? legAmountOf(
     to: other,
     date: draft.date,
     draftLegAmount: item.legAmount,
+    uneven: item.unevenSides,
     saved: item.savedTransfer,
   );
 }
 
-// The amount of a transfer item's leg. In one currency it is the item's amount negated. Across
-// currencies it is the draft's own leg amount, or the saved leg scaled with the item so the transfer
-// keeps its rate, or the item converted at the rate of its day, `date`, or else at the one known today. The saved leg
-// counts only while the item has the currency and the other account that it was saved with. Returns null when nothing
-// gives a rate.
+// The amount of a transfer item's leg. In one currency it is the item's amount negated, or with `uneven` the draft's own
+// leg amount, or else the saved one. Across currencies it is the draft's own leg amount, or the saved leg scaled with the
+// item so the transfer keeps its rate, or the item converted at the rate of its day, `date`, or else at the one known
+// today. The saved leg counts only while the item has the currency and the other account that it was saved with. Returns
+// null when nothing gives a rate.
 //
 // `currency` is that of `itemAmount` in a composite in another currency, and `accountAmount` what the item takes from
 // its account. A leg in the account's currency then follows that, and one in `currency` holds the item's amount.
@@ -1947,10 +1970,19 @@ double? transferLegAmount({
   String? currency,
   double? accountAmount,
   double? draftLegAmount,
+  bool uneven = false,
   SavedTransfer? saved,
 }) {
-  if (from.currency == to.currency) return -(accountAmount ?? itemAmount);
-  if (currency != null && currency == to.currency) return roundToDecimals(-itemAmount, to.decimals);
+  double? even = from.currency == to.currency
+      ? -(accountAmount ?? itemAmount)
+      : currency != null && currency == to.currency
+          ? roundToDecimals(-itemAmount, to.decimals)
+          : null;
+  if (even != null) {
+    double? own = uneven ? draftLegAmount ?? (saved?.legWalletPk == to.walletPk ? saved!.legAmount : null) : null;
+    if (own == null || own == 0) return even;
+    return itemAmount == 0 ? saved?.legAmount ?? even : roundToDecimals(-itemAmount.sign * own.abs(), to.decimals);
+  }
   int decimals = to.decimals;
   if (draftLegAmount != null && draftLegAmount != 0) {
     return roundToDecimals(-itemAmount.sign * draftLegAmount.abs(), decimals);
@@ -1970,9 +2002,9 @@ double? transferLegAmount({
 }
 
 // Gives the items of a stored composite the two amounts of `whole`, which are those of its items with an original
-// amount: the bank's amount or an estimate. The items without one keep theirs, a kept total becomes the sum of the
-// items, and the legs in the account's currency follow their items. Without `modifiedAt`, the rows keep their
-// modification time, as in setTransactionCurrency.
+// amount: the bank's amount or an estimate. The items without one keep theirs, and a kept total becomes the sum of the
+// items. A leg in the account's currency follows its item, unless it had another amount before. Without `modifiedAt`, the
+// rows keep their modification time, as in setTransactionCurrency.
 Future<void> setCompositeCurrency(FinanceDatabase db, String compositePk, TransactionCurrency whole,
         {DateTime? modifiedAt}) =>
     db.transaction(() async {
@@ -1986,7 +2018,7 @@ Future<void> setCompositeCurrency(FinanceDatabase db, String compositePk, Transa
         if (changed[i] != items[i]) await write(changed[i]);
         if (items[i].pairedTransactionFk == null || changed[i].amount == items[i].amount) continue;
         Transaction? leg = await db.tryGetTransactionFromPk(items[i].pairedTransactionFk!);
-        if (leg == null) continue;
+        if (leg == null || sidesDiffer(items[i].amount, leg.amount)) continue;
         TransactionWallet? other = await db.getWalletInstanceOrNull(leg.walletFk);
         if (account == null || other?.currency != account.currency) continue;
         await write(leg.copyWith(amount: -changed[i].amount, income: changed[i].amount < 0));
@@ -2351,9 +2383,14 @@ Future<void> restoreDeletedTransaction(FinanceDatabase db, Transaction t) async 
   await db.transaction(() async {
     if (draft != null) {
       CompositeItemDraft item =
-          itemDraftOf(t, leg: leg ?? deletedLeg, currency: draft.currency)
-            ..legAmount = deletedLeg?.amount.abs()
+          itemDraftOf(t,
+              leg: leg ?? deletedLeg,
+              currency: draft.currency,
+              accountCurrency: (await db.getWalletInstanceOrNull(t.walletFk))?.currency,
+              legCurrency: (await db.getWalletInstanceOrNull((leg ?? deletedLeg)?.walletFk ?? ""))?.currency)
             ..offWords = await offWordsOf(t, deletedPk);
+      // The item has no stored row to compare with, so it brings the amount of its other side along.
+      item.legAmount = (item.unevenSides ? leg ?? deletedLeg : deletedLeg)?.amount.abs();
       CompositeItemDraft? holder = deletedAmountHolders.containsKey(deletedPk)
           ? draft.items
               .where((i) => i.transactionPk == holderPk && i.canBeRest)
@@ -2478,6 +2515,10 @@ Future<CashcavalEntryRef> combineIntoComposite(
         transfersIn: t.income,
         legPk: other?.transactionPk,
         legAmount: other?.amount,
+        unevenSides: other != null &&
+            _hasOwnLeg(t, other,
+                accountCurrency: account?.currency,
+                legCurrency: (await db.getWalletInstanceOrNull(other.walletFk))?.currency),
         savedAmount: amountOf(t),
         savedCurrency: inOneCurrency ? currency.originalCurrency : account?.currency,
         savedLegAmount: other?.amount,
@@ -2534,8 +2575,87 @@ Future<CashcavalEntryRef> combineIntoComposite(
   return CashcavalEntryRef(compositePk: pk);
 }
 
+// Lets the leg of each transfer item among `before` follow it, after a change that wrote the items alone, such as another
+// day for an estimate. `before` holds the items as they were. A leg that had an amount of its own then stays.
+Future<void> legsFollowItems(FinanceDatabase db, List<Transaction> before) async {
+  for (Transaction old in before) {
+    if (old.compositeFk == null || old.pairedTransactionFk == null) continue;
+    Transaction? item = await db.tryGetTransactionFromPk(old.transactionPk);
+    Transaction? leg = await db.tryGetTransactionFromPk(old.pairedTransactionFk!);
+    if (item == null || leg == null || item.amount == old.amount) continue;
+    String? currency = (await db.getWalletInstanceOrNull(leg.walletFk))?.currency;
+    String? accountBefore = (await db.getWalletInstanceOrNull(old.walletFk))?.currency;
+    String? account = (await db.getWalletInstanceOrNull(item.walletFk))?.currency;
+    if (currency != account ||
+        currency != accountBefore ||
+        _hasOwnLeg(old, leg, accountCurrency: accountBefore, legCurrency: currency)) continue;
+    await db.into(db.transactions).insert(
+        leg
+            .copyWith(amount: -item.amount, income: item.amount < 0, dateTimeModified: Value(DateTime.now()))
+            .toCompanion(true),
+        mode: InsertMode.insertOrReplace);
+  }
+}
+
+// The amounts of both sides of each transfer item, by the item's key.
+typedef TransferPairs = Map<String, (double, double)>;
+
+Future<TransferPairs> transferPairsOf(FinanceDatabase db) async => {
+      for (QueryRow row in await db
+          .customSelect("SELECT i.transaction_pk AS pk, i.amount AS item, l.amount AS leg FROM transactions i "
+              "JOIN transactions l ON l.transaction_pk = i.paired_transaction_fk WHERE i.composite_fk IS NOT NULL")
+          .get())
+        row.read<String>("pk"): (row.read<double>("item"), row.read<double>("leg")),
+    };
+
+// Makes the two sides of a transfer item equal again after a merge that took them from two different saves. That is so when
+// neither device had the two amounts together before: `known` holds what each of them had. A pair that one of them had is
+// the user's choice, also when its sides differ. The item says the amount, so every device comes to the same one.
+Future<bool> mendMixedPairs(FinanceDatabase db, List<TransferPairs> known) async {
+  bool changed = false;
+  for (MapEntry<String, (double, double)> pair in (await transferPairsOf(db)).entries) {
+    if (!sidesDiffer(pair.value.$1, pair.value.$2) || known.any((had) => had[pair.key] == pair.value)) continue;
+    Transaction item = await db.getTransactionFromPk(pair.key);
+    Transaction leg = await db.getTransactionFromPk(item.pairedTransactionFk!);
+    TransactionWallet? from = await db.getWalletInstanceOrNull(item.walletFk);
+    TransactionWallet? to = await db.getWalletInstanceOrNull(leg.walletFk);
+    if (from == null || to == null) continue;
+    double? amount = from.currency == to.currency
+        ? -item.amount
+        : item.originalAmount != null && item.originalCurrency == to.currency
+            ? roundToDecimals(-item.originalAmount!, to.decimals)
+            : null;
+    if (amount == null || amount == leg.amount) continue;
+    await db.into(db.transactions).insert(
+        leg
+            .copyWith(
+                amount: amount,
+                income: amount == 0 ? !item.income : amount > 0,
+                dateTimeModified: Value(DateTime.now()))
+            .toCompanion(true),
+        mode: InsertMode.insertOrReplace);
+    changed = true;
+  }
+  return changed;
+}
+
+// Gives the other side of a transfer item the amount that its bank reports, and leaves the item and the price as they are.
+// `legPk` is its key. Returns false when the bank says that the money went the other way.
+Future<bool> setLegAmount(FinanceDatabase db, String legPk, double amount) async {
+  Transaction? row = await itemOfLeg(db, legPk);
+  CompositeDraft? draft = row?.compositeFk == null ? null : await loadCompositeDraft(db, row!.compositeFk!);
+  CompositeItemDraft? item = draft?.items.where((item) => item.legPk == legPk).firstOrNull;
+  if (item == null || amount == 0 || (amount > 0) == item.income) return false;
+  item
+    ..legAmount = amount.abs()
+    ..unevenSides = true;
+  await saveComposite(db, draft!, keepTitle: true, keepEmptyRest: true);
+  return true;
+}
+
 // Restores the invariants after a sync merge or an import, where another device or other code may
-// have changed one item alone. Returns whether it changed anything.
+// have changed one item alone. The two sides of a transfer item keep their amounts when they differ, because a user can
+// choose that (`mendMixedPairs` finds the ones that a merge mixed up). Returns whether it changed anything.
 Future<bool> repairComposites(FinanceDatabase db) async {
   bool changed = false;
   DateTime now = DateTime.now();
@@ -2637,9 +2757,13 @@ Future<bool> repairComposites(FinanceDatabase db) async {
           if (leg == null) continue;
           TransactionWallet? to = await db.getWalletInstanceOrNull(leg.walletFk);
           double legAmount = leg.amount;
-          if (from != null && to != null && from.currency == to.currency) {
+          // Tells the sides apart by their sizes, because a leg can have the wrong sign.
+          bool own = _hasOwnLeg(t, leg.copyWith(amount: t.amount < 0 ? leg.amount.abs() : -leg.amount.abs()),
+              accountCurrency: from?.currency, legCurrency: to?.currency);
+          if (!own && from != null && to != null && from.currency == to.currency) {
             legAmount = -fixed.amount;
-          } else if (to != null &&
+          } else if (!own &&
+              to != null &&
               fixed.originalAmount != null &&
               fixed.originalCurrency == to.currency) {
             legAmount = roundToDecimals(-fixed.originalAmount!, to.decimals);

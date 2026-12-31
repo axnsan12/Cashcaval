@@ -18,7 +18,7 @@ import 'package:budget/database/searchFunctions.dart';
 import 'package:budget/struct/accountMerge.dart';
 import 'package:budget/struct/categoryMerge.dart';
 import 'package:budget/struct/compositeCategory.dart';
-import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, totalsFollowItems;
+import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, legsFollowItems, totalsFollowItems;
 import 'package:budget/struct/depositsCategory.dart' show depositsCategoryPk;
 import 'package:budget/struct/syncRegistry.dart' show SyncedTable, rowsPerBatch, syncedTables;
 import 'package:budget/struct/settings.dart';
@@ -6315,6 +6315,7 @@ class FinanceDatabase extends _$FinanceDatabase {
       allTransactionsToUpdate.add(moved);
     }
     await updateBatchTransactionsOnly(allTransactionsToUpdate);
+    await legsFollowItems(this, transactionsForMove);
     // Cashcaval: the kept total of a composite is in the currency of its account.
     await totalsFollowItems(this, {
       for (Transaction transaction in transactionsForMove)
@@ -6367,6 +6368,8 @@ class FinanceDatabase extends _$FinanceDatabase {
       secondOffset++;
     }
     await updateBatchTransactionsOnly(allTransactionsToUpdate);
+    // Cashcaval: an estimate has another amount on another day.
+    await legsFollowItems(this, transactionsToUpdate);
   }
 
   // Returns the number of updates transactions

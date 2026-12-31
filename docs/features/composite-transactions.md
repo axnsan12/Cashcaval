@@ -292,9 +292,9 @@ is the *main account*, which has the composite. Cash *pays a part*.
   not of who paid.
 
 **Bank rows.** The bank of the card has 300, and never the price. A bank row of the main account matches the composite's
-total, and one of another account matches its paired leg, by the name of the purchase. The balance check of each account
-counts what that account paid. When the main account's part is the charge of a bank row, it stays: another account that
-pays a part makes the price higher.
+total, and one of another account matches its paired leg, by the name of the purchase. Use Bank Amount on the latter
+leaves the price and the part as they are. The balance check of each account counts what that account paid. When the main
+account's part is the charge of a bank row, it stays: another account that pays a part makes the price higher.
 
 **Rates.** There are two kinds, and they never mix:
 
@@ -1007,8 +1007,9 @@ Kept by `struct/compositeTransactions.dart`, which is the only code that writes 
    naming its paired leg.
 4. A paired leg is a row in another account with category "0", the opposite sign, the same
    `date_created` and `paid` as its item, and `composite_fk`, `paired_transaction_fk` and the quantity
-   columns null. When both accounts use one currency, the leg's amount is the item's amount negated;
-   otherwise the leg keeps its own amount, which carries the transfer's rate. The item always holds
+   columns null. When both accounts use one currency, the leg's amount is the item's amount negated,
+   unless the user gave the two sides different amounts ([below](#two-sides-with-different-amounts)).
+   Otherwise the leg keeps its own amount, which carries the transfer's rate. The item always holds
    the link, whichever way the money moves.
 5. A composite has at least two items. With one left it dissolves; with none it is deleted.
 6. `composite_order` runs 0…n−1 without gaps within a composite.
@@ -1047,7 +1048,8 @@ outside the composite logic, can break them (one device moves the date while ano
 
 - takes the shared fields from the most recently modified item of each composite and copies them to
   the others, and `date_created` and `paid` to the paired legs, with a fresh `date_time_modified`;
-- fixes a paired leg's sign, and, when both accounts use one currency, its amount;
+- fixes a paired leg's sign, and lets a leg that had the item's amount follow a change that the repair
+  makes to the item;
 - brings items in another currency back in agreement: amounts that don't fit the shared rate count as typed by the
   user and are split again;
 - clears `composite_fk` and the quantity on items whose composite row is missing (the item becomes a
@@ -1067,6 +1069,25 @@ Every start puts rows right that break 3 and 12, or that name a composite that i
 A leg whose transfer item was deleted holds no link, so it stays as a plain Balance Correction row, as
 a transfer leg whose partner was deleted does today. Both devices run the same repair on the same
 merged data, so they converge.
+
+#### Two sides with different amounts
+
+105 can leave Card while Savings gets 100, because a user can change one side of a transfer alone. The question
+"Update Both Balance Transfers?" has "Only Current" for that. It holds for transfer items too, and for what an account
+paid of a purchase.
+
+- **Nothing changes the other side without a word.** Combining, saving, splitting, merging back, paying, copying, a change of
+  the date or the account, and the repair leave both amounts as they are. While they are equal, the leg follows the item.
+  A change that writes the items alone, such as another day for an estimate, brings an equal leg along itself
+  (`legsFollowItems`), because the repair can't tell it from a chosen difference.
+- **The item's sheet and the card with who paid show both**, as for two currencies: the item's amount, and the other side's in
+  small text. A tap opens the two sides. After a new amount for one of them, the app asks whether it is for both.
+- **Use Bank Amount** on the bank row of the other side changes that side alone. The item, the total and the price stay.
+- **No column says that the difference is chosen.** The amounts say it, so an item whose sides differ keeps them. Only a merge
+  can mix up a pair, by taking the item from one device's save and the leg from another's. It compares the two amounts with
+  the ones that each device had before (`mendMixedPairs`). When neither had them together, the item's amount goes to
+  the leg. The modification times can't tell this, because a change of a note or a tag on one side moves its time too.
+- **A device with 7.5.0 or older makes both sides equal** at its next sync or save, and sends that to the other devices.
 
 ### Schema version and migration
 
@@ -1264,6 +1285,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | C3 Sync | `struct/syncRegistry.dart`, `struct/sharedSync.dart` | `test/shared_sync_test.dart` |
 | C4, C9 Lists: the header, item and leg rows, the swipe | `struct/listGrouping.dart`, `widgets/transactionEntries.dart`, `widgets/transactionEntry/compositeRows.dart`, `widgets/transactionEntry/swipeToSplit.dart` | `test/list_grouping_test.dart`, `test/composite_list_test.dart` |
 | C11 A purchase that several accounts paid | `struct/compositeTransactions.dart`, `struct/transactionItems.dart`, `widgets/transactionItems/pagePayers.dart`, `widgets/transactionItems/paidFromCard.dart`, `widgets/transferAmounts.dart`, `widgets/transactionEntry/compositeRows.dart` | `test/paid_from_accounts_test.dart`, `test/paid_from_accounts_bank_test.dart`, `test/paid_from_accounts_list_test.dart`, `test/paid_from_accounts_page_test.dart` |
+| C12 Two sides with different amounts | `struct/compositeTransactions.dart`, `struct/sharedSync.dart`, `widgets/transferAmounts.dart` | `test/uneven_transfer_items_test.dart` |
 | C5 Editor and item sheet | `pages/addTransactionPage.dart`, `pages/openTransaction.dart`, `struct/transactionItems.dart`, `widgets/transactionItems/`, `widgets/compositeItemSheet.dart`, `widgets/categoryHeading.dart` | `test/composite_editor_test.dart`, `test/itemized_page_test.dart`, `test/transaction_items_test.dart`, `test/transaction_items_box_test.dart`, `test/category_heading_test.dart` |
 | C6 Selection, bulk edit, duplicate, delete | `struct/compositeSelection.dart`, `struct/bulkEdit.dart`, `widgets/selectedTransactionsAppBar.dart` | `test/composite_selection_test.dart`, `test/kept_total_test.dart`, `test/bulk_edit_test.dart` |
 | C7 CSV and Export to Cashew | `struct/compositeExport.dart`, `widgets/exportCSV.dart`, `widgets/importCSV.dart` | `test/composite_export_test.dart` |

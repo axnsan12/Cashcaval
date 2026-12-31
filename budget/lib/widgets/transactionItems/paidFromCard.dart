@@ -82,7 +82,8 @@ class PaidFromCard extends StatelessWidget {
   // What left the account, when that is another amount than the part of the price.
   static String? _inAccount(CompositeDraft draft, CompositeItemDraft item, TransactionWallet? main,
       TransactionWallet? account, String Function(double amount, String? currency, int? decimals) money) {
-    if (item.amount == 0 || main == null || account == null || account.currency == draft.currencyIn(main)) return null;
+    if (item.amount == 0 || main == null || account == null) return null;
+    if (account.currency == draft.currencyIn(main) && !item.unevenSides) return null;
     double? amount = legAmountOf(item, draft, main, account);
     return amount == null ? null : money(amount, account.currency, account.decimals);
   }

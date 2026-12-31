@@ -232,6 +232,8 @@ Every other account starts with "Enter Amount".
   change (`openTransferAmounts`): the 20 euro that left it, the 100 lei that they paid, and "× 5". The side that wasn't
   typed gets the rate of the day. In the card, the 100 lei stand at the end like the amounts of the others, and the 20 euro
   in small text under the account's name (TE-20).
+- **An account that paid another amount** than its part, such as 42 for 40, has both like an account in another currency
+  ([Two sides with different amounts](composite-transactions.md#two-sides-with-different-amounts)).
 - **A price in another currency** than the main account's: the rate line of the page is about the main account's part, and
   its sheet says so, "Card · €60" ([Rates](composite-transactions.md#a-purchase-that-several-accounts-paid-screens-1821)).
 - With "Save After the Last Step", the last step leads to the page while several accounts are ticked.

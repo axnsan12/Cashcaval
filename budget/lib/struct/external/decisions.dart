@@ -10,10 +10,12 @@ import 'package:budget/struct/compositeTransactions.dart'
         ResolvedEntry,
         combineIntoComposite,
         entryRefOf,
+        itemOfLeg,
         loadCompositeDraft,
         resolveEntry,
         saveComposite,
-        setCompositeCurrency;
+        setCompositeCurrency,
+        setLegAmount;
 import 'package:budget/struct/external/cancelledPairs.dart';
 import 'package:budget/struct/external/externalImporter.dart' show ExternalImporter;
 import 'package:budget/struct/external/linkState.dart' show AccountLinkState, loadLinkState;
@@ -551,6 +553,12 @@ Future<bool> useBankAmount(FinanceDatabase db, String externalTransactionPk) asy
   }
   Transaction? t = await db.tryGetTransactionFromPk(link.ref.transactionPk!);
   if (t == null) return false;
+  // The part of an account that paid a purchase, or a friend's share: only what the bank reports for changes.
+  if (t.categoryFk == "0" && await itemOfLeg(db, t.transactionPk) != null) {
+    if (!await setLegAmount(db, t.transactionPk, x.amount!)) return false;
+    await _confirmLink(db, x, link);
+    return true;
+  }
   Transaction? leg = await _mirroredLeg(db, t);
   Transaction changed = await _withBankAmount(db, t, x);
   await db.createOrUpdateTransaction(

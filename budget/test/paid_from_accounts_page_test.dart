@@ -239,6 +239,34 @@ void main() {
     });
   }
 
+  testWidgets("an account that paid another amount than its part shows both, and keeps its own", (tester) async {
+    await seedPaid(tester);
+    await dbWork(tester, () async {
+      CompositeDraft draft = (await loadCompositeDraft(f.db, (await f.db.getTransactionFromPk("shop")).compositeFk!))!;
+      draft.items.firstWhere((item) => item.isTransfer)
+        ..legAmount = 42
+        ..unevenSides = true;
+      await saveComposite(f.db, draft);
+    });
+    await open(tester, await shopPage(tester));
+    expect(within(key("payer-cash"), "lei40"), findsOneWidget);
+    expect(within(key("payer-cash"), "lei42"), findsOneWidget);
+    // Another price changes neither of them.
+    await tap(tester, find.text("lei340"));
+    await type(tester, "0");
+    expect(within(key("payer-cash"), "lei42"), findsOneWidget);
+    await tap(tester, within(key("payer-cash"), "lei40"));
+    await tap(tester, find.descendant(of: key("transfer-amount-to"), matching: find.text("lei40")));
+    await type(tester, "50");
+    await tap(tester, find.text("Only Current"));
+    await tap(tester, key("transfer-amounts-done"));
+    expect(within(key("payer-cash"), "lei50"), findsOneWidget);
+    expect(within(key("payer-cash"), "lei42"), findsOneWidget);
+    expect(within(card, "lei3,350"), findsOneWidget);
+    await save(tester);
+    expect((await rows(tester))["cash"], [("0", -42.0)]);
+  });
+
   testWidgets("two saved parts of one account each have a row", (tester) async {
     await seedPaid(tester);
     await dbWork(tester, () async {

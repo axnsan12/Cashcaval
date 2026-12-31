@@ -302,6 +302,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
         if (old == CompositeItemKind.transfer) {
           item.transferWalletPk = null;
           item.legAmount = null;
+          item.unevenSides = false;
           // The item starts with the receipt's category, goal and budgets, as a new one does.
           CategoryChoice? root = widget.draft.rootCategory;
           item.categoryPk = root?.categoryPk;
@@ -950,7 +951,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
     return Padding(
       // The amount of the other account follows closely.
       padding: EdgeInsetsDirectional.only(
-          start: 12, end: 12, bottom: otherWithRate(Provider.of<AllWallets>(context)) == null ? 8 : 0),
+          start: 12, end: 12, bottom: otherInHeading(Provider.of<AllWallets>(context)) == null ? 8 : 0),
       child: Wrap(
         alignment: WrapAlignment.end,
         crossAxisAlignment: WrapCrossAlignment.center,
@@ -996,17 +997,20 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
     );
   }
 
-  // Whether the other account of a transfer has a currency of its own, beside the one of the item and the account's. The
-  // two amounts then have a rate between them.
-  TransactionWallet? otherWithRate(AllWallets wallets) {
+  // The other account of a transfer whose amount the heading shows: one in a currency of its own, beside the one of the item
+  // and the account's, or one with another amount than the item.
+  TransactionWallet? otherInHeading(AllWallets wallets) {
     TransactionWallet? other = item.isTransfer ? wallets.indexedByPk[item.transferWalletPk] : null;
-    return other == null || other.currency == account?.currency || other.currency == currency ? null : other;
+    return other == null || !hasOwnRate(other) && !item.unevenSides ? null : other;
   }
 
+  // Whether the two amounts of a transfer with `other` have a rate between them.
+  bool hasOwnRate(TransactionWallet other) => other.currency != account?.currency && other.currency != currency;
+
   // Under the amount of such a transfer: what the other account gets or sends, and the rate, where the page of a payment in
-  // another currency has them. A tap on the rate opens the two sides of the transfer.
+  // another currency has them. A tap opens the two sides of the transfer.
   List<Widget> otherCurrencyLines(AllWallets wallets) {
-    TransactionWallet? other = otherWithRate(wallets);
+    TransactionWallet? other = otherInHeading(wallets);
     if (other == null || account == null || item.amount == 0) return const [];
     double amount = item.amount.abs();
     double leg = legAmountOf(item, widget.draft, account!, other)?.abs() ?? 0;
@@ -1026,15 +1030,21 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
           padding: const EdgeInsetsDirectional.only(start: 18, end: 18, bottom: 8),
           child: Align(
             alignment: AlignmentDirectional.centerEnd,
-            child: TextFont(
-              key: const ValueKey("item-other-amount"),
-              text: convertToMoney(walletsForField(context, leg), leg, currencyKey: other.currency, decimals: other.decimals),
-              fontSize: 18,
-              maxLines: 1,
+            child: Tappable(
+              color: Colors.transparent,
+              borderRadius: 8,
+              onTap: () => enterLegAmount(other),
+              child: TextFont(
+                key: const ValueKey("item-other-amount"),
+                text: convertToMoney(walletsForField(context, leg), leg,
+                    currencyKey: other.currency, decimals: other.decimals),
+                fontSize: 18,
+                maxLines: 1,
+              ),
             ),
           ),
         ),
-      HeaderRateLine(
+      if (hasOwnRate(other)) HeaderRateLine(
         key: const ValueKey("item-rate-line"),
         currency: TransactionCurrency(
           originalAmount: fromOther ? leg == 0 ? 1 : leg : amount,
@@ -1065,17 +1075,18 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
         },
       );
 
-  // The other account of a transfer when it has another currency, so that the user can set both amounts. An item of a
-  // receipt in another currency has none: its own amount isn't what the receipt's account pays.
+  // The other account of a transfer when it has another currency or another amount, so that the user can set both amounts.
+  // An item of a receipt in another currency has none: its own amount isn't what the receipt's account pays.
   TransactionWallet? get accountWithOwnAmount {
     TransactionWallet? other =
         item.isTransfer ? Provider.of<AllWallets>(context, listen: false).indexedByPk[item.transferWalletPk] : null;
-    return widget.draft.currency != null || other?.currency == account?.currency ? null : other;
+    return widget.draft.currency != null || other?.currency == account?.currency && !item.unevenSides ? null : other;
   }
 
-  Future<void> enterItemAmount() {
+  Future<void> enterItemAmount() async {
     if (accountWithOwnAmount case TransactionWallet other) return enterTransferAmounts(other);
-    return enterAmount(
+    double before = item.amount;
+    await enterAmount(
       title: "amount".tr(),
       initial: item.amount,
       suggested: amountIsSuggested,
@@ -1090,6 +1101,12 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
         }
       },
     );
+    if (!mounted || !item.isTransfer || !item.unevenSides || item.amount == before) return;
+    if (await askToUpdateBothSides(context) && mounted) {
+      setState(() => item
+        ..unevenSides = false
+        ..legAmount = null);
+    }
   }
 
   // Describes an item whose sign is the opposite of its category's, such as a discount in an
@@ -1152,7 +1169,14 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
         onSelected: (TransactionWallet? w) {
           if (w == null) return;
           setState(() {
-            if (to?.currency != w.currency) item.legAmount = null;
+            if (to?.currency != w.currency) {
+              item
+                ..legAmount = null
+                ..unevenSides = false;
+            } else if (item.unevenSides) {
+              // The amount goes along to the other account.
+              item.legAmount ??= item.savedLegAmount?.abs();
+            }
             item.transferWalletPk = w.walletPk;
           });
           // The other account's amount shows up in the heading or under the accounts.
@@ -1160,7 +1184,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
         },
       ),
       // The heading has the amount of an account with a rate of its own.
-      if (from != null && to != null && otherWithRate(wallets) == null) otherSide(wallets, from, to),
+      if (from != null && to != null && otherInHeading(wallets) == null) otherSide(wallets, from, to),
     ];
   }
 
@@ -1200,7 +1224,8 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
       amountIsSuggested = false;
       item
         ..amount = incoming ? typed.$2 : -typed.$1
-        ..legAmount = incoming ? typed.$1 : typed.$2;
+        ..legAmount = incoming ? typed.$1 : typed.$2
+        ..unevenSides = typed.$1 != typed.$2;
     });
   }
 

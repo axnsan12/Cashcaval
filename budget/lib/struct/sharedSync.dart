@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:budget/database/rowVersions.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/budgetHistoryStorage.dart';
+import 'package:budget/struct/compositeTransactions.dart' show TransferPairs, mendMixedPairs, transferPairsOf;
 import 'package:budget/struct/hashtags.dart' show canHaveNoteWords, labelKey;
 import 'package:budget/struct/labelNotes.dart' show linkId, linksOfPks, wordId;
 import 'package:budget/struct/labels.dart';
@@ -252,6 +253,9 @@ Future<MergeResult> mergeSharedDatabase(
     }
   }
 
+  // What each device has on the two sides of a transfer item, which the merge can take from both of them.
+  TransferPairs remotePairs = await transferPairsOf(remote);
+
   // Cashew's tables go through processSyncLogs, with the tags, people and dismissed hashtags of transactions.
   List<(SyncedTable, SyncLog)> syncLogs = [];
   for (SyncedTable synced in registry.where((synced) => !synced.isGeneric)) {
@@ -337,6 +341,7 @@ Future<MergeResult> mergeSharedDatabase(
       for ((SyncedTable, SyncLog) log in syncLogs)
         if (isTaken(log.$1, log.$2.pk)) log.$2,
     ];
+    TransferPairs localPairs = applied.isEmpty ? const {} : await transferPairsOf(local);
     localNames = await _labelNames(local);
     Set<String> withDeletedLabels = {
       for (LabelKind kind in LabelKind.values)
@@ -392,6 +397,9 @@ Future<MergeResult> mergeSharedDatabase(
     await insertRawRows(local, "delete_logs", newLogs, replace: false);
     if (newLogs.isNotEmpty) changedTables.add("delete_logs");
     if (local.isMainDatabase) await pauseRowVersionTriggers(local, false);
+    if (applied.isNotEmpty && await mendMixedPairs(local, [localPairs, remotePairs])) {
+      changedTables.add("transactions");
+    }
 
     // A kept choice makes a version of its own, newer than both, so that it reaches every device.
     for ((SyncedTable, String, SyncChoice, List<Object?>, int) kept in keptChoices) {

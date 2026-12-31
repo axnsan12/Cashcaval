@@ -150,12 +150,18 @@ class TransactionItems extends ChangeNotifier {
         }
       });
 
-  // Sets what one of the other accounts paid: `amount` of the price, and `legAmount` in its own currency when that is
-  // another one.
-  void setPayment(CompositeItemDraft item, double amount, {double? legAmount}) => _changePayments(() => item
-    ..amount = amount.abs()
-    ..transfersIn = true
-    ..legAmount = legAmount?.abs());
+  // Sets what one of the other accounts paid: `amount` of the price, and `legAmount`, what left the account, when that is
+  // in another currency or another amount. With `keepLeg`, what left the account stays.
+  void setPayment(CompositeItemDraft item, double amount, {double? legAmount, bool keepLeg = false}) =>
+      _changePayments(() {
+        item
+          ..amount = amount.abs()
+          ..transfersIn = true;
+        if (keepLeg) return;
+        item
+          ..legAmount = legAmount?.abs()
+          ..unevenSides = legAmount != null && legAmount.abs() != amount.abs();
+      });
 
   // Changes what the other accounts paid. The price stays, so the main account pays the difference, unless its part is
   // fixed.

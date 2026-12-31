@@ -174,7 +174,8 @@ Future<void> undoCompositePayment(FinanceDatabase db, CompositeDraft before,
       ..amount = was.amount
       ..payment = was.payment
       ..unitPrice = was.unitPrice
-      ..legAmount = was.savedLegAmount?.abs();
+      ..legAmount = was.savedLegAmount?.abs()
+      ..unevenSides = was.unevenSides;
   }
   CompositeSchedule schedule = before.schedule;
   draft

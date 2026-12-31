@@ -9,6 +9,7 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
+import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/selectAmount.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -99,8 +100,23 @@ class TransferRateButton extends StatelessWidget {
       );
 }
 
-/// Opens the two sides of a transfer between accounts in different currencies, with only the amounts and their rate to
-/// change. [amounts] are the ones of now, and [date] is the day whose rate the side that wasn't typed gets. With
+/// Asks whether the other side of a transfer changes with the one that the user changed. True for Update Both.
+Future<bool> askToUpdateBothSides(BuildContext context) async =>
+    await openPopup(
+      context,
+      title: "update-both-transfers-question".tr(),
+      description: "update-both-transfers-question-description".tr(),
+      icon: appStateSettings["outlinedIcons"] ? Icons.compare_arrows_outlined : Icons.compare_arrows_rounded,
+      onCancelLabel: "only-current".tr(),
+      onCancel: () => popRoute(context, false),
+      onSubmitLabel: "update-both".tr(),
+      onSubmit: () => popRoute(context, true),
+    ) ==
+    true;
+
+/// Opens the two sides of a transfer whose accounts have different currencies, or different amounts in one currency, with
+/// only the amounts and their rate to change. In one currency there is no rate, and it asks whether a new amount is for
+/// both sides. [amounts] are the ones of now, and [date] is the day whose rate the side that wasn't typed gets. With
 /// [suggested], nobody typed [amounts], so the first typed one replaces both. Returns the amounts of [from] and [to],
 /// unsigned, or null when the user closes the sheet.
 Future<(double, double)?> openTransferAmounts(
@@ -159,6 +175,7 @@ class _TransferAmountsSheetState extends State<_TransferAmountsSheet> {
     }
   }
 
+  bool get oneCurrency => widget.from.currency == widget.to.currency;
   double? get knownRate => transferRateOn(widget.date, widget.from.currency, widget.to.currency);
   double get sent => typed.sourceAmount(knownRate, widget.from.decimals);
   double get received => typed.destinationAmount(knownRate, widget.to.decimals);
@@ -167,6 +184,17 @@ class _TransferAmountsSheetState extends State<_TransferAmountsSheet> {
       TransactionWallet account, TransferAmounts Function(TransferAmounts typed, double amount) take) async {
     double? amount = await enterTransferAmount(context, account);
     if (amount == null || !mounted) return;
+    if (oneCurrency) {
+      bool from = account.walletPk == widget.from.walletPk;
+      double other = from ? received : sent;
+      bool both = amount != other && await askToUpdateBothSides(context);
+      if (!mounted) return;
+      setState(() => typed = TransferAmounts(
+            source: from || both ? amount : sent,
+            destination: from && !both ? received : amount,
+          ));
+      return;
+    }
     setState(() {
       typed = take(suggested ? TransferAmounts(typedRate: typed.typedRate) : typed, amount);
       suggested = false;
@@ -198,7 +226,7 @@ class _TransferAmountsSheetState extends State<_TransferAmountsSheet> {
                       : Icons.arrow_downward_rounded,
                   color: getColor(context, "textLight"),
                 ),
-                TransferRateButton(
+                if (!oneCurrency) TransferRateButton(
                   key: const ValueKey("transfer-rate"),
                   rate: typed.rate(knownRate),
                   onTap: () async {
