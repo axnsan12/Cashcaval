@@ -12,6 +12,7 @@ import 'package:budget/struct/compositeTransactions.dart'
         entryRefOf,
         itemOfLeg,
         loadCompositeDraft,
+        purchaseParts,
         resolveEntry,
         saveComposite,
         setCompositeCurrency,
@@ -834,7 +835,8 @@ Future<void> moveAndLink(FinanceDatabase db, String externalTransactionPk, Cashc
   ExternalAccount? account = await db.externalAccountsDao.getAccount(x.externalAccountFk);
   if (account == null || ref.transactionPk == null) return;
   Transaction? t = await db.tryGetTransactionFromPk(ref.transactionPk!);
-  if (t == null) return;
+  // An account that takes part in the purchase already can't get another account's part of it.
+  if (t == null || (await purchaseParts(db))[t.transactionPk]?.walletPks.contains(account.walletFk) == true) return;
   await db.createOrUpdateTransaction(
     // Move offers only accounts in the currency of this one, so both amounts stay.
     t.copyWith(walletFk: account.walletFk, dateTimeModified: Value(DateTime.now())),

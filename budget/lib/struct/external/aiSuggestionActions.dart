@@ -1,6 +1,6 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart'
-    show CashcavalEntryRef, ResolvedEntry, entryRefOf, resolveEntries, resolveEntry;
+    show CashcavalEntryRef, PurchasePart, ResolvedEntry, entryRefOf, purchaseParts, resolveEntries, resolveEntry;
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/aiReconcile.dart';
 import 'package:budget/struct/external/aiSuggestionStore.dart';
@@ -87,6 +87,8 @@ Future<List<AiSuggestion>> applicableSuggestions(
       if (isPendingEntry(t)) entryKey(entryRefOf(t)),
   };
   Set<String> items = await _itemKeys(db, [for (AiSuggestion s in suggestions) ...s.entryKeys]);
+  Map<String, PurchasePart> parts =
+      suggestions.any((s) => s.kind == ReconcileKind.split) ? await purchaseParts(db) : const {};
   bool free(String key) =>
       existing.contains(key) &&
       !linked.contains(key) &&
@@ -121,7 +123,10 @@ Future<List<AiSuggestion>> applicableSuggestions(
           s.entryKeys.every((key) => entryFits(s, key)) &&
           (s.linkedKey == null || existing.contains(s.linkedKey) && linked.contains(s.linkedKey)) &&
           (s.kind != ReconcileKind.split ||
-              s.entryKeys.every((k) => entryRefOfKey(k).transactionPk != null)) &&
+              s.entryKeys.every((k) => switch (entryRefOfKey(k).transactionPk) {
+                    String pk => !parts.containsKey(pk),
+                    null => false,
+                  })) &&
           s.purchaseKeys.every(canComeBack) &&
           s.otherKeys.every((k) => free(k) && movable.contains(k)) &&
           (s.kind != ReconcileKind.transfer || !s.externalPks.any(beforeSlate.contains)) &&
@@ -235,7 +240,8 @@ Future<Set<String>> _itemKeys(FinanceDatabase db, Iterable<String> keys) async {
 }
 
 // Returns which of `keys` name a transaction that can move into `account`: one in the account's
-// currency, since the move keeps the number, and not an item of a composite, which moves only with it.
+// currency, since the move keeps the number, and not an item of a composite, which moves only with it. An account's part of
+// a purchase moves only into one that has no part in it.
 Future<Set<String>> _movableKeys(
   FinanceDatabase db,
   ExternalAccount account,
@@ -247,12 +253,14 @@ Future<Set<String>> _movableKeys(
   };
   if (pks.isEmpty) return {};
   Set<String> wallets = await walletsInCurrency(db, account.currency);
+  Map<String, PurchasePart> parts = await purchaseParts(db);
   return {
     for (Transaction t in await (db.select(db.transactions)
           ..where((t) =>
               t.transactionPk.isIn(pks) & t.compositeFk.isNull() & t.walletFk.isIn(wallets)))
         .get())
-      entryKey(CashcavalEntryRef(transactionPk: t.transactionPk)),
+      if (parts[t.transactionPk]?.walletPks.contains(account.walletFk) != true)
+        entryKey(CashcavalEntryRef(transactionPk: t.transactionPk)),
   };
 }
 

@@ -296,6 +296,10 @@ total, and one of another account matches its paired leg, by the name of the pur
 leaves the price and the part as they are. The balance check of each account counts what that account paid. When the main
 account's part is the charge of a bank row, it stays: another account that pays a part makes the price higher.
 
+A part stays with its purchase. The review never combines it with other payments, and offers it only to an account that
+has no part in the purchase. When the bank of an account takes a fee together with its part, the row links to the part by
+the sum of both (`entryNet.dart`), as for a payment from one account.
+
 **Rates.** There are two kinds, and they never mix:
 
 - **The purchase's rate** is there when the price is in another currency than the main account, such as 100 euro paid by a

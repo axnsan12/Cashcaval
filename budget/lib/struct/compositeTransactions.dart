@@ -2309,6 +2309,29 @@ Future<Map<String, String>> purchaseNamesOfLegs(FinanceDatabase db, {Set<String>
   return {for (QueryRow row in rows) row.read<String>("leg"): row.read<String>("name")};
 }
 
+// Another account's part of a purchase, or a friend's share: the name of the composite, and the accounts that take part.
+typedef PurchasePart = ({String name, Set<String> walletPks});
+
+// Returns the other sides of the transfer items of all composites, by their keys.
+Future<Map<String, PurchasePart>> purchaseParts(FinanceDatabase db) async {
+  List<QueryRow> rows = await db
+      .customSelect("SELECT i.composite_fk AS composite, c.name, i.wallet_fk AS main, l.transaction_pk AS leg, "
+          "l.wallet_fk AS wallet FROM transactions i "
+          "JOIN transactions l ON l.transaction_pk = i.paired_transaction_fk "
+          "JOIN composite_transactions c ON c.composite_pk = i.composite_fk")
+      .get();
+  Map<String, Set<String>> accounts = {};
+  for (QueryRow row in rows) {
+    accounts
+        .putIfAbsent(row.read<String>("composite"), () => {row.read<String>("main")})
+        .add(row.read<String>("wallet"));
+  }
+  return {
+    for (QueryRow row in rows)
+      row.read<String>("leg"): (name: row.read<String>("name"), walletPks: accounts[row.read<String>("composite")]!),
+  };
+}
+
 // Deletes items of composites by key. A leg's key deletes its transfer item, and a transfer item
 // takes its leg along. A composite that keeps its total still does (takeItemsOff), unless `lowerTotal`
 // is set, and keeps its Not itemized amount (deletableItems), unless `alsoNotItemized` is set. A
@@ -2467,7 +2490,8 @@ TransactionCurrency? _currencyOfRows(List<Transaction> rows, {required int decim
 }
 
 // Turns 2–4 transactions of one account into a composite and returns its reference. A transfer leg
-// among them becomes a transfer item paired with its other side.
+// among them becomes a transfer item paired with its other side. The other side of an item of another composite can't be
+// among them, because it belongs to that one.
 Future<CashcavalEntryRef> combineIntoComposite(
     FinanceDatabase db, List<String> transactionPks,
     {String? name}) async {
@@ -2476,6 +2500,11 @@ Future<CashcavalEntryRef> combineIntoComposite(
   ];
   if (rows.length < 2 || rows.map((t) => t.walletFk).toSet().length != 1) {
     throw CompositeError("combine-needs-one-account");
+  }
+  for (Transaction t in rows) {
+    if (t.categoryFk == balanceCorrectionCategoryPk && await itemOfLeg(db, t.transactionPk) != null) {
+      throw CompositeError("combine-part-of-purchase");
+    }
   }
   Map<String, RowNote> notes = {
     for (EntryNotes entry in await loadEntryNotes(db, transactionPks: transactionPks))

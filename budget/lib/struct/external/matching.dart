@@ -147,6 +147,7 @@ class MatchEntry {
     this.fromBank = false,
     this.income,
     this.linked = const [],
+    this.purchaseWalletPks = const {},
   });
   final String key;
   final String walletPk;
@@ -166,6 +167,9 @@ class MatchEntry {
   final bool? income;
   // The fees and the money that came back that day (entryNet.dart): the key of each one's own entry, and its amount.
   final List<(String, double)> linked;
+  // The accounts that take part in the purchase that this is one account's part of. Empty for any other entry. The part
+  // stays with its purchase: nothing combines it with other entries, or moves it into another one of these accounts.
+  final Set<String> purchaseWalletPks;
 
   String get text => note.isEmpty ? name : "$name $note";
 }
@@ -992,6 +996,7 @@ class _Engine {
       List<MatchEntry> window = [
         for (MatchEntry e in input.entries)
           if (!e.composite &&
+              e.purchaseWalletPks.isEmpty &&
               !usedEntries.contains(e.key) &&
               !x.rejected.contains(e.key) &&
               e.total != 0 &&

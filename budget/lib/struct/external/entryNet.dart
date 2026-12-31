@@ -8,7 +8,8 @@ import 'package:drift/drift.dart';
 // entry alone.
 
 // Returns, by entry key, the signed sum of the fees and the money that came back which are linked to the paid entries of
-// an account, on the same day and in the same account. `linked` holds the keys of entries with bank rows of their own,
+// an account, on the same day and in the same account. For a purchase that several accounts paid, those of each account
+// belong to the part that it paid. `linked` holds the keys of entries with bank rows of their own,
 // whose amounts the bank lists apart.
 Future<Map<String, double>> linkedSums(FinanceDatabase db, String walletPk, {Set<String> linked = const {}}) async {
   Map<String, double> sums = {};
@@ -34,8 +35,16 @@ Future<Map<String, List<(String, double)>>> linkedParts(FinanceDatabase db, Stri
     "UNION ALL "
     "SELECT t.transaction_pk, t.composite_fk, t.amount, NULL, t.linked_composite_fk "
     "FROM transactions t WHERE t.linked_composite_fk IS NOT NULL AND EXISTS "
-    "(SELECT 1 FROM transactions i WHERE i.composite_fk = t.linked_composite_fk AND ${onDayOf("i")})",
-    variables: [Variable(walletPk), Variable(walletPk)],
+    "(SELECT 1 FROM transactions i WHERE i.composite_fk = t.linked_composite_fk AND ${onDayOf("i")}) "
+    // The purchase is in another account, and this one paid a part of it.
+    "UNION ALL "
+    "SELECT t.transaction_pk, t.composite_fk, t.amount, MIN(l.transaction_pk), NULL "
+    "FROM transactions t LEFT JOIN transactions g ON g.transaction_pk = t.linked_transaction_fk "
+    "JOIN transactions i ON i.composite_fk = COALESCE(t.linked_composite_fk, g.composite_fk) "
+    "JOIN transactions l ON l.transaction_pk = i.paired_transaction_fk "
+    "WHERE (t.linked_composite_fk IS NOT NULL OR t.linked_transaction_fk IS NOT NULL) AND ${onDayOf("l")} "
+    "GROUP BY t.transaction_pk",
+    variables: [Variable(walletPk), Variable(walletPk), Variable(walletPk)],
     readsFrom: {db.transactions},
   ).get()) {
     String keyOf(String composite, String pk) {

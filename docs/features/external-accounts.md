@@ -1161,6 +1161,8 @@ A tap on a row under Unmatched opens the row actions sheet, which offers:
     entry of 500 with a fee of 2 and 3 back fits a row of 499, and shows "net −lei499.00". A linked transaction with a
     bank row of its own doesn't count. A row that is the net of its entry is no conflict (§7.4.6), and AI suggestions
     leave the pair alone. Suggested proposes such a link by itself (pass 12 of §7.4.2).
+  - Of a purchase that several accounts paid, each account's part has its own net: the part with the fees and what came
+    back in that account.
   - "Best match" has the entries whose open amount is the row's, and those within 7 days whose name shares a word with
     the row, whatever their amount: a bill can have another amount every month. The same amount goes first, then the
     nearest day.
@@ -3040,10 +3042,10 @@ then 0. A row without an amount in the account's currency matches only like this
 | 12 | The amount of an entry together with its fees and what came back, on the same day and in the same account (`entryNet.dart`), in the entry's direction. What another row takes doesn't count. Runs after pass 9 | −4 to +4 | `suggested`, "net −1,201.50". The fees and what came back go to no other row |
 | 2 | Exact amount | −12 to +12 | `suggested` |
 | 3 | 2–3 external transactions sum to one Cashcaval transaction. Mixed signs only when all were booked the same day. Rows that share a `groupRef` go first. Skipped above 14 candidates in the window | ±3 around the Cashcaval date; ±12 when all were booked the same day, such as interest and its tax | `groupSuggested`: one match row per external transaction, with one `groupId` |
-| 4 | One external transaction equals 2–4 plain transactions of W, transfer legs included | ±3 | `splitSuggested`, only once composite transactions exist. "Combine" calls `combineIntoComposite` (§9) |
+| 4 | One external transaction equals 2–4 plain transactions of W, transfer legs included. An account's part of a purchase, and a friend's share, are left out, because they belong to their composite | ±3 | `splitSuggested`, only once composite transactions exist. "Combine" calls `combineIntoComposite` (§9) |
 | 9 | Within 5 % of an entry's estimate, when the row names no original amount. Runs after pass 1 | −4 to +4 | `autoLinked` when §7.4.3 holds, else `suggested` |
 | 5 | Same direction, amount within 5 % (at least 1.00), or within 10 % of an entry's estimate | −2 to +2 | `suggested`, "amount differs" |
-| 6 | Exact amount in another wallet | −4 to +4 | `otherAccountSuggested` |
+| 6 | Exact amount in another wallet. Not an account's part of a purchase in which W takes part too | −4 to +4 | `otherAccountSuggested` |
 | 7 | Leftover rules: opposite amounts in two linked accounts within 3 days, or exchange pairs on the same day; a pending entry (below); a credit whose merchant key matches an earlier debit of at least that amount within 90 days, unless the row is from a person: the debit of exactly that amount, else the newest one | As stated | `transferSuggested`, `markPaidSuggested`, `refundSuggested` (the last only once linked transactions exist) |
 | 10 | An entry that only rows without an amount in the account's currency are linked to: the same original amount, or within 10 % of its estimate | −4 to +4 | `suggested`. Linking merges the rows |
 | 11 | Only one side states another currency, the names agree (similarity ≥ 0.5), and the amounts in the account's currency are within 25 %. A row without such an amount counts with the rate of its day. Takes the entries of pass 10 too, for a row that names no original amount. Runs last, after the pending entries and the refunds of pass 7 | −4 to +4 | `suggested`, "amount differs" |

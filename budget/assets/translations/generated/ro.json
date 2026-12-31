@@ -4313,5 +4313,6 @@
   "changelog-transfer-other-account": "Celălalt cont al unui transfer",
   "changelog-transfer-other-account-description": "Un transfer din lista unui singur cont arată și contul de la celălalt capăt, de exemplu „→ Economii”.",
   "changelog-not-itemized": "Sume nedetaliate",
-  "changelog-not-itemized-description": "Ce nu este detaliat are mereu categoria tranzacției, iar listele nu îl mai arată ca articol."
+  "changelog-not-itemized-description": "Ce nu este detaliat are mereu categoria tranzacției, iar listele nu îl mai arată ca articol.",
+  "combine-part-of-purchase": "O parte dintr-o cumpărătură nu poate fi combinată"
 }

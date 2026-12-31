@@ -4313,5 +4313,6 @@
   "changelog-transfer-other-account": "The Other Account of a Transfer",
   "changelog-transfer-other-account-description": "A transfer in the list of one account also names the account at the other end, such as “→ Savings”.",
   "changelog-not-itemized": "Not Itemized Amounts",
-  "changelog-not-itemized-description": "What is not itemized always has the category of its transaction, and lists no longer show it as an item."
+  "changelog-not-itemized-description": "What is not itemized always has the category of its transaction, and lists no longer show it as an item.",
+  "combine-part-of-purchase": "A part of a purchase can't be combined"
 }

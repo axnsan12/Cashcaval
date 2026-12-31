@@ -3,7 +3,8 @@ import 'dart:async';
 import 'package:budget/database/tables.dart';
 import 'package:budget/database/transferLinks.dart' show transferSideKeys;
 import 'package:budget/struct/compositeCurrency.dart' show currencyOfItems;
-import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, isIncomeAsWhole, purchaseNamesOfLegs;
+import 'package:budget/struct/compositeTransactions.dart'
+    show CashcavalEntryRef, PurchasePart, isIncomeAsWhole, purchaseNamesOfLegs, purchaseParts;
 import 'package:budget/struct/databaseErrors.dart';
 import 'package:budget/struct/databaseGlobal.dart' show database;
 import 'package:budget/struct/external/backgroundReads.dart';
@@ -65,7 +66,7 @@ Future<List<MatchEntry>> matchEntriesOf(
   Map<String, List<(String, double)>> linked = const {},
 }) async {
   List<MatchEntry> entries = [];
-  Map<String, String> purchases = legKeys.isEmpty ? const {} : await purchaseNamesOfLegs(db);
+  Map<String, PurchasePart> parts = legKeys.isEmpty ? const {} : await purchaseParts(db);
   Map<String, List<Transaction>> byComposite = {};
   for (Transaction t in rows) {
     if (isSlateCorrection(t.transactionPk)) continue;
@@ -80,13 +81,14 @@ Future<List<MatchEntry>> matchEntriesOf(
       date: t.dateCreated,
       total: t.amount,
       // The bank names the shop on the part that this account paid.
-      name: t.name.trim() == "" ? purchases[t.transactionPk] ?? "" : t.name,
+      name: t.name.trim() == "" ? parts[t.transactionPk]?.name ?? "" : t.name,
       note: t.note,
       originalAmount: t.originalAmount,
       originalCurrency: t.originalCurrency,
       estimated: hasEstimatedAmount(t),
       fromBank: isBankSource(t.amountSource),
       linked: linked["t:" + t.transactionPk] ?? const [],
+      purchaseWalletPks: parts[t.transactionPk]?.walletPks ?? const {},
     ));
   }
   if (byComposite.isNotEmpty) {
@@ -308,6 +310,7 @@ Future<MatchInput?> loadMatchInput(
       if (e.walletPk != wallet.walletPk &&
           currencyOfWallet[e.walletPk] == matchAccount.currency &&
           !linked.contains(e.key) &&
+          !e.purchaseWalletPks.contains(wallet.walletPk) &&
           amounts.contains(e.total.toStringAsFixed(wallet.decimals)))
         e,
   ];
