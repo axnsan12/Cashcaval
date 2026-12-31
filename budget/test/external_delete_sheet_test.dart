@@ -4,6 +4,7 @@ import 'package:budget/pages/external/balanceLineRow.dart';
 import 'package:budget/pages/external/deleteExternalSheet.dart';
 import 'package:budget/pages/external/externalTransactionPage.dart';
 import 'package:budget/pages/external/externalTransactionsPage.dart';
+import 'package:budget/pages/external/reviewActions.dart' show openReviewRowActions;
 import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
 import 'package:budget/struct/external/decisions.dart';
@@ -352,6 +353,24 @@ void main() {
       await dismissSnackbars(tester);
       expect(await run(tester, rows), ["luna1", "luna2", "market"]);
       expect(find.descendant(of: page, matching: find.byIcon(Icons.more_vert_rounded)), findsOneWidget);
+    });
+
+    testWidgets("the sheets say whether a row still counts, at text scale $scale", (tester) async {
+      phoneScreen(tester, width: 360, height: 1800);
+      await seed(tester);
+      ExternalTransaction luna = (await run(tester, () => db.externalAccountsDao.getTransaction("luna2")))!;
+      await pumpAndOpen(
+        tester,
+        (context) => openReviewRowActions(context, luna, account),
+        textScale: scale,
+      );
+      Finder option(String key, String text) => find.descendant(of: byKey(key), matching: find.text(text));
+      expect(option("review-action-delete", "Counts in no balance"), findsOneWidget);
+      expect(option("review-action-ignore", "Still counts in the balances"), findsOneWidget);
+      await tester.tap(byKey("review-action-ignore"));
+      await settle(tester);
+      expect(byKey("review-ignore-counts"), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   }
 

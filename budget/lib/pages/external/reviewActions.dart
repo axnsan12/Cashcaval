@@ -1510,6 +1510,12 @@ class _IgnoreSheetState extends State<_IgnoreSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          ExternalFact(
+            key: const ValueKey("review-ignore-counts"),
+            icon: externalIcon(Icons.account_balance_outlined, Icons.account_balance_rounded),
+            color: externalSecondaryText(context),
+            text: "review-ignore-counts".tr(),
+          ),
           TextInput(
             key: const ValueKey("review-ignore-reason"),
             labelText: "review-ignore-reason".tr(),
@@ -1794,15 +1800,14 @@ class ReviewRowActionsSheet extends StatelessWidget {
               Icons.visibility_off_rounded,
             ),
             title: "review-ignore".tr(),
-            description: "review-action-ignore-description".tr(
-              args: [externalDateText(x.eventDate)],
-            ),
+            description: "review-ignore-counts".tr(),
             onTap: () => pick(ReviewRowAction.ignore),
           ),
           ReviewOption(
             key: const ValueKey("review-action-delete"),
             icon: externalIcon(Icons.delete_outlined, Icons.delete_rounded),
             title: "delete".tr(),
+            description: "review-delete-counts".tr(),
             onTap: () => pick(ReviewRowAction.delete),
           ),
           SizedBox(height: 6),

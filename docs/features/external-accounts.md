@@ -2011,6 +2011,9 @@ How the three ways to dismiss a row differ:
 | Delete | It never happened, is there twice, or the balance already holds it | Only under the chip Deleted | Doesn't count | Stays deleted |
 | Clean slate | Everything before it is left for later, or for good | Stays, faint | Part of the starting balance | |
 
+The row actions (EA-25) say so in one line each: "Still counts in the balances" under Ignore, "Counts in no balance" under
+Delete. The sheet of Ignore has the same line.
+
 Up to version 7.1.1, the queue offered **Mark void** instead. A row that was marked void is a deleted row, and shows under
 the same chip.
 
