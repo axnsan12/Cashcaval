@@ -14,6 +14,7 @@ import 'package:budget/struct/external/decisions.dart' show markedVoid;
 import 'package:budget/struct/external/editedValues.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart' show markPaidDays;
+import 'package:budget/struct/external/matchingDays.dart';
 import 'package:budget/struct/external/merge.dart' show softAmountTolerance;
 import 'package:budget/struct/external/postingDelay.dart';
 import 'package:budget/struct/external/replacement.dart' show ListingImport, followOneAnother;
@@ -747,6 +748,9 @@ class BalanceReconciler {
   // The lines as the bank's transactions alone check them. They settle which external transactions each balance holds,
   // and so what the clean slates hold of Cashcaval's.
   late final BalanceLines bankLines = balanceLinesOf(this);
+
+  // The days at the end of which both sides agree.
+  late final MatchingDays matchingDays = MatchingDays(this);
 
   bool agrees(double a, double b) => minorOf(a - b) == 0;
 

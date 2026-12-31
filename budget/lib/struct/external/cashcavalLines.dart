@@ -91,7 +91,8 @@ BalanceLines checkedByCashcaval(BalanceReconciler reconciler, BalanceLines lines
   );
 }
 
-bool _scanned(BalanceRowInput row) => row.type == ExternalBalanceType.appScreen && !row.enteredByUser;
+// Whether an app scan read the balance.
+bool readByScan(BalanceRowInput row) => row.type == ExternalBalanceType.appScreen && !row.enteredByUser;
 
 // The external transactions that a line holds, by those of the line before it.
 Set<String> _heldBy(BalanceLines lines, BalanceLine line, Set<String> before) =>
@@ -121,7 +122,7 @@ BalanceLine _checked(
           ? previous.time
           : first;
   bool completeSince(DateTime? since) =>
-      reconciler.input.complete.covers(from?.row, line.time, since: since, scanned: _scanned(line.row));
+      reconciler.input.complete.covers(from?.row, line.time, since: since, scanned: readByScan(line.row));
   bool complete = completeSince(since);
   if (complete && from == null) {
     return startedFirst(

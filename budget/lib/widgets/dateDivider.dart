@@ -12,6 +12,7 @@ class DateDivider extends StatelessWidget {
     Key? key,
     required this.date,
     this.info,
+    this.infoWidget,
     this.color,
     this.useHorizontalPaddingConstrained = true,
     this.afterDate = "",
@@ -20,6 +21,7 @@ class DateDivider extends StatelessWidget {
 
   final DateTime date;
   final String? info;
+  final Widget? infoWidget;
   final Color? color;
   final bool useHorizontalPaddingConstrained;
   final String afterDate;
@@ -43,6 +45,7 @@ class DateDivider extends StatelessWidget {
             ) +
             afterDate,
         extraInfo: info,
+        extraInfoWidget: infoWidget,
         color: color,
         fontSize: 14,
         maxLines: maxLines,

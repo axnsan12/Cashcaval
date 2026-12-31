@@ -30,8 +30,9 @@ import 'package:provider/provider.dart';
 // EA-57 and EA-61), and the sheet that asks before one is deleted (EA-54).
 
 // Opens the clean slate sheet of an account: for a new clean slate, for `editing` to change or delete it, or
-// for the balance of a line (`from`). With `startOf`, it offers to start at that day without a balance. With
-// `fromCorrection`, the user comes from its balance correction, so the sheet doesn't lead there.
+// for the balance of a line (`from`). With `startOf`, it offers to start at that day without a balance. With `endOf`, it
+// starts as in Cashcaval at the end of that day. With `fromCorrection`, the user comes from its balance correction, so the
+// sheet doesn't lead there.
 // Returns whether something was saved or deleted.
 Future<bool> openCleanSlateSheet(
   BuildContext context,
@@ -39,6 +40,7 @@ Future<bool> openCleanSlateSheet(
   String? editing,
   BalanceRowInput? from,
   DateTime? startOf,
+  DateTime? endOf,
   bool fromCorrection = false,
 }) async {
   ExternalAccount current =
@@ -57,14 +59,16 @@ Future<bool> openCleanSlateSheet(
       ? null
       : await database.tryGetTransactionFromPk(correctionKey(slate.key));
   if (!context.mounted) return false;
-  if (slate ?? from case BalanceRowInput known
-      when !await unlockAmount(context, known.amount, currency: current.currency)) return false;
+  double? known = (slate ?? from)?.amount ??
+      (endOf == null ? null : data.reconciler.cashcavalAt(slateTimeOn(endOf)));
+  if (known != null && !await unlockAmount(context, known, currency: current.currency)) return false;
   if (!context.mounted) return false;
   dynamic result = await openBottomSheet(
     context,
     fullSnap: true,
     popupWithKeyboard: true,
-    CleanSlateSheet(data: data, editing: slate, from: from, startOf: startOf, correction: correction),
+    CleanSlateSheet(
+        data: data, editing: slate, from: from, startOf: startOf, endOf: endOf, correction: correction),
   );
   if (result == CleanSlateSheet.goToCorrection && context.mounted) {
     await goToTransactions(context, [correction!.transactionPk],
@@ -178,6 +182,7 @@ class CleanSlateSheet extends StatefulWidget {
     this.editing,
     this.from,
     this.startOf,
+    this.endOf,
     this.correction,
     this.input,
     super.key,
@@ -196,6 +201,8 @@ class CleanSlateSheet extends StatefulWidget {
   final BalanceRowInput? from;
   // The day that a clean slate without a balance starts with.
   final DateTime? startOf;
+  // The day at the end of which the clean slate takes Cashcaval's balance.
+  final DateTime? endOf;
   // The stored balance correction of `editing`, which the sheet leads to. Null when there is none.
   final Transaction? correction;
   // What the user typed in Record Balance.
@@ -215,6 +222,13 @@ class _CleanSlateSheetState extends State<CleanSlateSheet> with BalanceFormState
     super.initState();
     startForm(widget.data, input: widget.input);
     BalanceRowInput? known = widget.editing ?? widget.from;
+    if (widget.endOf case DateTime day when known == null) {
+      balance = SlateBalance.cashcaval;
+      time = slateTimeOn(day);
+      asShown = false;
+      _writeCashcaval();
+      return;
+    }
     if (known == null) {
       balance = widget.startOf == null ? SlateBalance.typed : SlateBalance.none;
       if (widget.startOf != null) time = widget.startOf!;

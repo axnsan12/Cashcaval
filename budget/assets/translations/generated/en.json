@@ -4326,5 +4326,8 @@
   "changelog-shadow-account-names": "One Name for Both Accounts",
   "changelog-shadow-account-names-description": "A shadow account now shows the name of the account it follows, so you only rename one of them.",
   "changelog-transfer-bank-links": "Bank Transactions of Transfer Items",
-  "changelog-transfer-bank-links-description": "The other account of a transfer item, and each account that paid a purchase, shows its linked bank transaction."
+  "changelog-transfer-bank-links-description": "The other account of a transfer item, and each account that paid a purchase, shows its linked bank transaction.",
+  "matching-day-title": "Balance Matches Cashcaval",
+  "changelog-matching-days": "Flags on Days That Match",
+  "changelog-matching-days-description": "A blue flag beside a date in the transactions of a shadow account marks a day that ended with the same balance in Cashcaval, and offers a clean slate there"
 }

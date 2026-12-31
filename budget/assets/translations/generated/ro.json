@@ -4326,5 +4326,8 @@
   "changelog-shadow-account-names": "Un singur nume pentru ambele conturi",
   "changelog-shadow-account-names-description": "Contul oglindă arată acum numele contului pe care îl urmează, așa că redenumești doar unul.",
   "changelog-transfer-bank-links": "Tranzacțiile bancare ale transferurilor",
-  "changelog-transfer-bank-links-description": "Celălalt cont al unui articol de transfer și fiecare cont care a plătit o cumpărătură își arată tranzacția bancară legată."
+  "changelog-transfer-bank-links-description": "Celălalt cont al unui articol de transfer și fiecare cont care a plătit o cumpărătură își arată tranzacția bancară legată.",
+  "matching-day-title": "Soldul se potrivește cu Cashcaval",
+  "changelog-matching-days": "Steaguri pe zilele care se potrivesc",
+  "changelog-matching-days-description": "Un steag albastru lângă o dată, în tranzacțiile unui cont oglindă, marchează o zi încheiată cu același sold în Cashcaval și oferă un start curat de acolo"
 }

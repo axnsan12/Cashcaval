@@ -8,6 +8,7 @@ import 'package:budget/pages/external/cleanSlateSheet.dart';
 import 'package:budget/pages/external/deleteExternalSheet.dart';
 import 'package:budget/pages/external/externalTransactionPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/external/matchingDay.dart';
 import 'package:budget/pages/external/mergeExternalsSheet.dart';
 import 'package:budget/pages/external/reviewActions.dart' show reviewIgnoreSeveral, reviewLinkSeveral, runReviewAction;
 import 'package:budget/pages/external/reviewQueuePage.dart';
@@ -18,6 +19,7 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/decisions.dart' show markedVoid;
 import 'package:budget/struct/external/linkState.dart' show pendingAtBank;
+import 'package:budget/struct/external/matchingDays.dart';
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/external/reviewStore.dart';
@@ -63,7 +65,8 @@ bool externalSearchMatches(ExternalTransaction transaction, String query) {
 // slate are faint, and linked or ignored. The balances stand among them as lines (EA-49), each checked
 // against the rows since the line before. Two rows of filter chips, for the sources and for the match state, and a search
 // narrow the list. Each row of chips takes several, and a transaction passes when it fits one of each. This hides the
-// lines, because the rows left would not add up to them, unless the user chose them too. A tap opens the detail; a long
+// lines, because the rows left would not add up to them, unless the user chose them too. A flag beside a date marks a day at
+// the end of which Cashcaval has the bank's balance (EA-73), and shows while the lines do. A tap opens the detail; a long
 // press selects rows to delete (EA-53), or to merge (EA-71). "+" inserts a transaction (EA-52), records a balance or sets
 // a clean slate.
 class ExternalTransactionsPage extends StatefulWidget {
@@ -239,7 +242,8 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
         if (passes(t)) t,
     ];
     bool filtered = sources.isNotEmpty || matchStates.isNotEmpty;
-    if (search.trim().isNotEmpty || (filtered && !sources.contains(_balancesFilter))) lines = [];
+    bool showsLines = search.trim().isEmpty && (!filtered || sources.contains(_balancesFilter));
+    if (!showsLines) lines = [];
     bool empty = shown.isEmpty && lines.isEmpty;
     List<ExternalTransaction> chosen = [
       for (ExternalTransaction t in shown)
@@ -297,7 +301,12 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
               ),
             )
           else
-            groupedList(shown, lines, selecting: chosen.isNotEmpty),
+            groupedList(
+              shown,
+              lines,
+              matching: showsLines && widget.beforeSlate == null ? balances?.reconciler.matchingDays : null,
+              selecting: chosen.isNotEmpty,
+            ),
           // Keeps the last row clear of the Add button.
           SliverToBoxAdapter(child: SizedBox(height: 75)),
         ],
@@ -386,10 +395,12 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
   }
 
   // The rows and the balance lines under a date divider for each day, the newest first. A line stands
-  // above the rows of its day that happened before it, and above those without a time.
+  // above the rows of its day that happened before it, and above those without a time. The days that `matching` finds get
+  // a flag.
   Widget groupedList(
     List<ExternalTransaction> shown,
     List<BalanceLine> lines, {
+    required MatchingDays? matching,
     required bool selecting,
   }) {
     Set<String> beforeSlate = balances?.reconciler.lines.beforeSlate ?? const {};
@@ -419,8 +430,16 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
       itemBuilder: (context, index) {
         Object item = items[index];
         if (item is DateTime) {
+          Key key = ValueKey("external-day-${item.toIso8601String()}");
+          if (matching?.matches(item) ?? false) {
+            return MatchingDayDivider(
+              key: key,
+              date: item,
+              onTap: () => openMatchingDaySheet(context, balances!, item),
+            );
+          }
           return DateDivider(
-            key: ValueKey("external-day-${item.toIso8601String()}"),
+            key: key,
             date: item,
             useHorizontalPaddingConstrained: false,
             maxLines: 3,

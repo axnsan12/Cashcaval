@@ -993,7 +993,7 @@ A list per external account, grouped by day like the transactions list:
   before the clean slate are faint. Nothing waits for the user there, so a row that isn't linked says – Ignored, as if the
   user had ignored it. Cancelled-out rows are as faint. A row that Cashcaval added a
   transaction from says ✓ Linked too. The detail tells the two apart.
-- **Balances** stand among the rows as lines (EA-49, §5.11).
+- **Balances** stand among the rows as lines (EA-49, §5.11). The date of a day that matches has a flag (EA-73, §5.11).
 - **Filters**: two rows of chips that scroll sideways, each to choose several from. The first has Balances while
   there are any, and one chip per source, outlined in the colour of its badge. The second has the match states that the
   rows have, in their colours, and Pending while the bank lists any payment as pending. A row shows when one of its sources and its state are chosen; a
@@ -1606,7 +1606,7 @@ the source; the rows below them go with the parent (§6.5).
 | View, review, balance check, readings, offset | Yes | Yes | Yes |
 | Gemini templates and suggestions | Yes | Yes | Yes |
 
-### 5.11 Keeping the external account accurate (EA-48 to EA-57 and EA-59 to EA-67)
+### 5.11 Keeping the external account accurate (EA-48 to EA-57, EA-59 to EA-67 and EA-71 to EA-73)
 
 The review queue compares an external account with Cashcaval's account. It says nothing about whether
 the external account itself is right: a source can miss a payment, or add one that never happened. This
@@ -1745,6 +1745,26 @@ balance that was read, and the difference. A red line then offers, in this order
 When Cashcaval counted a row on the other side of the line because its time isn't known (§7.9.2), the
 sheet says so: "FreshMart −15.00 • no time from the bank, counted after".
 
+#### Days that match (EA-73)
+
+In the list of external transactions, the date line of a day has a blue flag at its end when the bank and Cashcaval have the
+same balance at the end of that day (§7.9.10). The flag has the look of a clean slate's, because such a day is a good place
+for one: it needs no correction.
+
+- **Which days:** those after the clean slate that applies, or all of them without one. Today has none, because it isn't
+  over. The days of the clean slate and before it have none, and neither has the page of what lies before a clean slate
+  (EA-64).
+- **Without any balance** there is nothing to compare Cashcaval with, so no day has a flag. A clean slate counts as a
+  balance.
+- **A flag isn't a green line.** A line is about the transactions since the line before it, and a flag about the balance.
+  After a payment that Cashcaval lacks, the lines can be green while no day has a flag. A day with a red line can have a
+  flag, when Cashcaval has a payment that the bank's sources missed.
+- **The flags show and hide with the balance lines**, under filters and in a search.
+
+**A tap anywhere on such a date line** opens a sheet titled "Balance Matches Cashcaval", with the day, the account and its
+balance at the end of that day. Its button, Clean Slate from Here, opens the clean slate sheet for the end of that day, with
+"As in Cashcaval" on. Nothing is set until the user saves there.
+
 #### Clean slate (EA-51, EA-54, EA-56, EA-57 and EA-60 to EA-63)
 
 A clean slate is a balance the user vouches for. Cashcaval brings its account to that balance, leaves alone
@@ -1756,6 +1776,7 @@ count from now on without the backlog, and delete it when they are ready for the
 **Setting one** is possible at any time, on any external account:
 
 - "+" on the list of external transactions;
+- the flag on a day that matches (EA-73);
 - "Clean slate from here" on a line, and on a row of Balance history, where ✓ marks the days on which Cashcaval
   agreed with the bank;
 - the Clean slate row in the account's settings;
@@ -1774,7 +1795,7 @@ only place where Cashcaval brings a clean slate up by itself.
 
 All of the entry points open the same sheet, with the form of Record Balance ([balance-checks.md](balance-checks.md),
 BC-05). For now, the default, it asks for the value the bank's app shows (EA-51). For
-an earlier day it starts with Cashcaval's balance of then, and the chip "As in Cashcaval" is on. Typing another amount
+an earlier day, and from the flag of a day, it starts with Cashcaval's balance of then, and the chip "As in Cashcaval" is on. Typing another amount
 turns it off (BC-06). From a line, it takes over the line's balance. Before saving it says what follows:
 
 - "● Card at 9:30 −1,272.10", "Balance Correction −12.50" and "● Card −1,284.60", or "No correction". For an earlier day
@@ -4216,6 +4237,29 @@ For a clean slate `s` with a balance, and `r`, the clean slate before it by time
 
 Nothing of a stretch is stored but its links, so there is nothing else to sync or migrate.
 
+#### 7.9.10 The days that match
+
+`MatchingDays` tells for each day `d` whether Cashcaval's account `K(d)` has the bank's balance `B(d)` at the end of it (EA-73).
+
+- **The balance to go by**, `b`, is the last one of the day itself. A day without one goes by the first balance after it, and
+  the days after the last balance go by that one. The balances are those of the lines, from the clean slate that applies on.
+  A start without a balance isn't one of them.
+- **The bank's side** is `B(d) = V(b) − Σ e held by b + Σ e dated up to d`. Which rows `b` holds comes from the check
+  (§7.9.2), and the days are those that the list shows the rows under.
+- **Cashcaval's side** is every paid entry up to the end of `d`. A linked or proposed pair counts on the bank's day on both
+  sides, so two dates of one payment never make a difference. A row that nothing pairs is a difference.
+- **They match** when the two differ by no more than the tolerance of the lines. While a balance waits for payments that the
+  bank books later ([balance-checks.md](balance-checks.md) §5.6), its day doesn't match. A row without a known amount between
+  `b` and `d` leaves the day without a match.
+- **Where no source lists all of the bank's transactions**, entries that only Cashcaval has don't rule a day out, because the
+  bank may have them too. They are then taken as the bank's. After the last balance of the day itself, or of all, such a
+  match counts only when a later balance agrees with it as well.
+- **The first day** that can match is the one after the clean slate. Without a clean slate that has a balance, it is the day of
+  Cashcaval's first entry. Today and later days never match.
+
+Both sides are added up once for all days, the first time that a list asks, and each day then takes two lookups. Nothing is
+stored.
+
 ---
 
 ### 7.10 One result for every screen
@@ -4459,6 +4503,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA15 Inserting by hand | `typedRows.dart`, `externalImporter.dart` (`insertTyped`, `updateTyped`), `merge.dart` (what a typed row joins); `typedTransactionSheet.dart`, `externalTransactionsPage.dart`, `balanceLineRow.dart`, `externalTransactionPage.dart` | `test/external_typed_test.dart`, `test/external_typed_sheet_test.dart`, `test/external_backup_test.dart`, `test/cashew_export_test.dart` |
 | Editing (EA-72) | `editExternal.dart`, `editedValues.dart`, `merge.dart` (`withEdits`, `readings`), `externalImporter.dart`; `typedTransactionSheet.dart`, `externalTransactionPage.dart`, `reviewActions.dart` | `test/external_edit_test.dart`, `test/external_edit_sync_test.dart`, `test/external_edit_sheet_test.dart` |
 | EA16 Clean slates | `slateKeys.dart`, `cleanSlates.dart` (corrections, previews, how far a scan must go), `balanceLines.dart`, `reconcile.dart`, `matchRunner.dart`, `reviewQueue.dart`; `cleanSlateSheet.dart`, `balanceLineRow.dart`, `linkExternalAccountSheet.dart`, `balanceHistoryPage.dart`, `scanSourcePage.dart`, `scanPreviewPage.dart` | `test/clean_slate_test.dart`, `test/clean_slate_database_test.dart`, `test/clean_slate_sheet_test.dart`, `test/external_accounts_pages_test.dart`, `test/migration_test.dart` |
+| Days that match (EA-73) | `matchingDays.dart`, `reconcile.dart`; `matchingDay.dart`, `cleanSlateSheet.dart`, `externalTransactionsPage.dart`, `widgets/dateDivider.dart` | `test/matching_days_test.dart`, `test/matching_day_flags_test.dart` |
 | EA17 The introduction, and the review before a clean slate | `slateStretch.dart`, `slateLinks.dart`, `slateHints.dart`, `reviewQueue.dart` (`loadStretchQueue`), `matchRunner.dart` (`proposalsFor`), `balanceLines.dart`, `reconcile.dart`; `slateIntroSheet.dart`, `slateReview.dart`, `reviewQueuePage.dart`, `externalTransactionsPage.dart`, `widgets/balanceNumbersCard.dart`, `widgets/balanceCheckCard.dart` | `test/slate_stretch_test.dart`, `test/slate_stretch_queue_test.dart`, `test/slate_links_test.dart`, `test/slate_links_sync_test.dart`, `test/slate_review_test.dart` |
 | EA11 Other APIs | Not built. §5.4 describes the adapter; the first service also needs the pages of EA-43 and EA-20 and the API fetch of §8.1 | — |
 
@@ -4472,7 +4517,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 - **EA-67 departs from its mockup.** Remove clean slate has no line under it. The sheet that asks says what follows.
 - **EA-58 has no mockup.** It copies the row of accounts on the home page, and both are built from the same
   widgets.
-- **EA-68 to EA-72 have no mockup.** They are built from the app's sheets, chips and rows.
+- **EA-68 to EA-73 have no mockup.** They are built from the app's sheets, chips and rows.
 - **The mockups show shadow accounts with names of their own**, and EA-03 has a Name field. The screens show the name of the
   Cashcaval account (§4), so a line that names both, such as "compared with Card" in EA-05, is left out.
 - **EA-08 departs from its mockup.** It has the counts and the rows of the scan's preview (EA-19), built from the
