@@ -1,6 +1,7 @@
 import 'package:budget/database/tables.dart' show ExternalBalanceType;
 import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/completeDays.dart';
+import 'package:budget/struct/external/firstBalance.dart';
 import 'package:budget/struct/external/latePayments.dart';
 import 'package:budget/struct/external/reconcile.dart';
 
@@ -64,6 +65,8 @@ BalanceLines checkedByCashcaval(BalanceReconciler reconciler, BalanceLines lines
   int gaps = 0;
   int off = 0;
   for (BalanceLine line in byBank) {
+    // A first balance says nothing about the bank's transactions.
+    if (line.listed) continue;
     if (line.status != BalanceLineStatus.matches && line.status != BalanceLineStatus.differs) continue;
     int gap = reconciler.minorOf(line.gap);
     gaps += gap;
@@ -109,18 +112,27 @@ BalanceLine _checked(
   BalanceLine? from = previous == null || previous.row.startOnly ? null : previous;
   List<CashcavalLineEntry> late = from?.notBooked ?? const [];
   // The first balance has Cashcaval's transactions from the first one on before it, or those since a start without a
-  // balance. A source that reaches back to a few months ago doesn't list all of them. Without any, a source that lists the
-  // day of the balance leaves nothing to compare.
+  // balance. A source that reaches back to a few months ago doesn't list all of them. Without any, only the day of the
+  // balance has to be listed.
   DateTime? first = reconciler.firstEntry;
   DateTime? since = first == null || first.isAfter(line.time)
       ? null
       : previous != null && previous.time.isAfter(first)
           ? previous.time
           : first;
-  if (reconciler.input.complete
-      .covers(from?.row, line.time, since: since, scanned: _scanned(line.row))) {
-    return settleLatePayments(reconciler, line.after(previous), late);
+  bool completeSince(DateTime? since) =>
+      reconciler.input.complete.covers(from?.row, line.time, since: since, scanned: _scanned(line.row));
+  bool complete = completeSince(since);
+  if (complete && from == null) {
+    return startedFirst(
+      reconciler,
+      line,
+      slate: previous != null && completeSince(previous.time) ? previous : null,
+      before: held,
+      held: _heldBy(reconciler.bankLines, line, held),
+    );
   }
+  if (complete) return settleLatePayments(reconciler, line.after(previous), late);
   if (from != null) {
     BalanceLine byBank = settleLatePayments(reconciler, line.after(previous), late);
     if (byBank.status == BalanceLineStatus.matches && byBank.rows.isNotEmpty) return byBank;

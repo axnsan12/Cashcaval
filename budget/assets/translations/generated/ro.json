@@ -3253,7 +3253,6 @@
   "balance-line-earlier": "{} tranzacții mai vechi",
   "balance-line-earlier-one": "O tranzacție mai veche",
   "balance-line-not-in-it": "neînregistrată încă",
-  "balance-line-first": "Primul sold",
   "balance-line-moved-before": "{} {} • fără oră de la bancă, numărată înainte",
   "balance-line-moved-after": "{} {} • fără oră de la bancă, numărată după",
   "balance-line-twice": "{} {} • de două ori pe {}",
@@ -3275,7 +3274,6 @@
   "slate-end-of-day": "Sfârșitul zilei",
   "slate-worked-back": "Dedus",
   "slate-worked-back-from": "din {}",
-  "slate-worked-back-note": "Neverificat • startul curat este dedus din acest sold",
   "slate-not-in-use": "Nefolosit",
   "slate-from-zero": "de la 0, fără start curat",
   "slate-left-alone": "Rămân neatinse",
@@ -4323,5 +4321,7 @@
   "keep-the-price": "Păstrează prețul",
   "delete-composite-question-one": "Ștergi tranzacția cu 1 articol?",
   "external-delete-part-price": "Prețul pentru {} scade de la {} la {}",
-  "external-delete-part-open": "{} din {} devine nedetaliat"
+  "external-delete-part-open": "{} din {} devine nedetaliat",
+  "balance-line-bank-before": "Banca înainte de {}",
+  "slate-from-before": "Start curat înainte de {}"
 }

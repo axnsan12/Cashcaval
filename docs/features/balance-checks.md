@@ -120,6 +120,16 @@ from the first one on: "+11.50 • 10 transactions • since Nov 2", or "Matches
 the same calculation as any other balance and starts at 0. A clean slate that is the first balance says how much lies before
 it: "Correction −5,519.86 • 179 transactions before".
 
+**With a source that lists everything**, such as the bank connection, the first balance is a line of the bank's transactions
+like every later one. It starts as if there were a balance on the last day that the bank and Cashcaval agreed, which the card
+names too: "Matches • 3 transactions • since Dec 14". Its sheet goes from "Last match Dec 14" over the bank's transactions
+since to the balance. How far Cashcaval is off since that day stays on the card and in Balance Check (§5.7).
+
+**When the two never agreed**, the line starts from Cashcaval's 0 before its first transaction, and it is off by what the bank
+had then: "−350.00 • 35 transactions • since Aug 1". The sheet says "Bank before Aug 1: 350.00" under the difference and
+offers **Clean Slate before Aug 1**, which opens Clean Slate with that balance at the end of the day before. "Correct ● Savings
+by 350.00" and Add a Missing Transaction follow, as below.
+
 The sheet of a balance that Cashcaval's transactions check offers, while it differs: "Correct ● Cash by −11.50" (BC-05 with
 the balance filled in), Add a Missing Transaction (Cashcaval's own add page, with the amount, the account and a day in
 between filled in), Change This Balance and Delete Reading. An account with a source also has Insert a Bank Transaction
@@ -315,9 +325,8 @@ cashcaval(b) = (K(b) − K(p)) − (V(b) − V(p))
 2. Not complete, and there are bank transactions in between with `bank(b)` = 0: the line matches because of them.
 3. Not complete otherwise: the gap is `cashcaval(b)`.
 4. Without a balance before it, or after a start without a balance: the gap is `K(b) − V(b)`. When every day is complete since
-   Cashcaval's first transaction, or since that start, the line stays "Not checked", because nothing says what the bank had
-   before. Statements that reach back six months while Cashcaval has a year don't cover those days, so the first closing
-   balance is checked.
+   Cashcaval's first transaction, or since that start, the line is one of the bank's transactions instead, and starts at the
+   last match (§5.7). Statements that reach back six months while Cashcaval has a year don't cover those days.
 
 A gap of 0 matches. The sign is that of external plan §7.9.3: "+48.00" when the transactions come to 48.00 less spent than
 the balance shows. The count and "since" on the line are about the transactions that decided. A receipt with items counts as
@@ -438,6 +447,52 @@ Three repayments of Dec 28 on a card that owed 5,000.00 on Dec 26, with 60.20 sp
 The bank had booked 2,500.00 by 19:59, and the other two, of 1,800.00 and 700.00, have the same sum. Nothing tells which
 came first, so the line takes the single one for the one that waits.
 
+### 5.7 The first balance of a source that lists everything
+
+The bank's complete transactions give its balance on every earlier day: `Bank(d)` is `V(b)` without the transactions that the
+bank posted after `d`. `K(d)` is Cashcaval's balance by the rules of §5.2, so a payment that the bank posts days later moves
+both on the same day. The line starts from a balance that nobody read, `V(start)`:
+
+1. **The last match**: the end of the latest day before `b` on which `Bank(d) = K(d)`, within the tolerance of amounts at the
+   day's rate. `V(start)` is what both had. The walk goes back to the day before Cashcaval's first transaction. Before that,
+   an agreement would only say that the bank had nothing. It stops at a transaction whose worth isn't known.
+2. **Cashcaval's first transaction**, when there is no such day. `V(start)` is Cashcaval's 0 at the end of the day before, and
+   the bank had something else then: "Bank before Nov 2". No transaction explains that part, so the way out is a clean slate
+   there.
+3. **Cashcaval's first transaction**, when `b` itself agrees. `V(start)` is what the bank had, so the line matches.
+
+```
+gap(b) = V(start) + Σ bank transactions between the start and b − V(b)
+```
+
+The line then works as any line of the bank's transactions, with payments that the bank books later (§5.6) and the most likely
+cause.
+
+- **It can only be off** by what the bank had before Cashcaval's first transaction, or by a transaction that only a notification
+  or the user told of. The bank doesn't have such a transaction, or it is too new for the bank's list. A day counts as a match
+  when the two sides agree with or without it. While one is at most 10 days older than `b`, the line doesn't say what the bank
+  had before.
+- **After a start without a balance**, the walk goes back to the start and no further. The start's own balance is worked back
+  from `b`, so it counts as a match when Cashcaval had as much: "since Nov 13" for a start on Nov 14. Otherwise `V(start)` is
+  what Cashcaval had by then, and "Bank before Nov 14" is the balance that was worked back.
+- **Last match** on the card (external plan §7.5.2, step 4) is `b` when both sides agree there, and otherwise the line's own
+  start, for every day up to the first balance. After it, the card walks back from the newest balance.
+- The line isn't counted in "N balances don't match", nor in Transactions ±, because it differs from what Cashcaval had and not
+  from the bank's transactions.
+
+The account "Northbank current" has a bank connection that lists everything since August, and Cashcaval has transactions
+since Nov 2. The bank reports 1,374.50 on Dec 28. The user typed a dinner of 40.00 on Dec 15 that the bank never had:
+
+| Day | Bank | K | |
+|---|---|---|---|
+| Dec 14 | 1,400.00 | 1,400.00 | The last match |
+| Dec 15, dinner in Cashcaval −40.00 | 1,400.00 | 1,360.00 | |
+| Dec 18, books −25.50 | 1,374.50 | 1,334.50 | |
+| Dec 28 | 1,374.50 | 1,334.50 | "Matches • 1 transaction • since Dec 14". The card has the difference of 40.00 and "Last match Dec 14" |
+
+If the bank had 200.00 before Cashcaval's first transaction and there is no dinner, it reports 1,574.50 and no day agrees:
+"−200.00 • 5 transactions • since Nov 2", with "Bank before Nov 2: 200.00".
+
 ---
 
 ## 6. Risks
@@ -512,7 +567,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 
 | Part | Code | Tests |
 |---|---|---|
-| BC1 Balances checked by Cashcaval's transactions | `struct/external/completeDays.dart` (§5.1), `struct/external/cashcavalLines.dart` (§5.2 and §5.3), `struct/external/reconcile.dart` (`lines`, `bankLines`, `entriesBetween`), `struct/external/balanceLines.dart`, `struct/external/latePayments.dart` (§5.6), `struct/external/merge.dart` (`arrived`); `pages/external/balanceLineRow.dart`, `pages/external/balanceHistoryPage.dart`, `widgets/balanceNumbersCard.dart` | `test/cashcaval_lines_test.dart`, `test/balance_by_cashcaval_test.dart`, `test/late_payments_test.dart`, `test/balance_mixed_sources_test.dart` (a year of transactions, statements of six months, a scan, notifications, and the next statement) |
+| BC1 Balances checked by Cashcaval's transactions | `struct/external/completeDays.dart` (§5.1), `struct/external/cashcavalLines.dart` (§5.2 and §5.3), `struct/external/firstBalance.dart` (§5.7), `struct/external/reconcile.dart` (`lines`, `bankLines`, `entriesBetween`), `struct/external/balanceLines.dart`, `struct/external/latePayments.dart` (§5.6), `struct/external/merge.dart` (`arrived`); `pages/external/balanceLineRow.dart`, `pages/external/balanceHistoryPage.dart`, `widgets/balanceNumbersCard.dart` | `test/cashcaval_lines_test.dart`, `test/first_balance_test.dart`, `test/first_balance_sheet_test.dart`, `test/balance_by_cashcaval_test.dart`, `test/late_payments_test.dart`, `test/balance_mixed_sources_test.dart` (a year of transactions, statements of six months, a scan, notifications, and the next statement) |
 | BC2 One form for Record Balance and Clean Slate | `pages/external/balanceForm.dart` (the form), `pages/external/recordBalanceSheet.dart`, `pages/external/cleanSlateSheet.dart` | `test/balance_form_test.dart`, `test/record_balance_test.dart`, `test/clean_slate_sheet_test.dart` |
 | BC3 The page without bank transactions, and working back | `pages/external/externalAccountPage.dart` (the sections and `LastBalances`), `widgets/balanceCheckCard.dart` (`byHand`), `pages/external/slateReview.dart` (`StretchBalances`), `pages/external/reviewQueuePage.dart`, `pages/external/linkExternalAccountSheet.dart`, `pages/settingsSearch/settingsEntries.dart` | `test/account_by_hand_test.dart` |
 | BC4 Reminders: due dates | `database/externalAccountsDao.dart` (`watchLastBalances`, `setCheckDays`), `struct/external/balanceDue.dart` (§5.4), `struct/syncRegistry.dart` | `test/balance_due_test.dart`, `test/migration_test.dart` |

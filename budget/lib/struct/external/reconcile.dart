@@ -997,7 +997,7 @@ class BalanceReconciler {
 
   // What a balance holds of an entry by all of the payments that stand for it (paymentsOf), such as a suggested one. A
   // fee in the bank's transactions of its entry comes with the first of them, and the entry is what the later ones leave.
-  int? _movedBy(BalanceRowInput b, Set<String> held, String entryKey) {
+  int? heldAt(BalanceRowInput b, Set<String> held, String entryKey) {
     Set<String> now = {
       for (ExternalRowInput x in paymentsOf(entryKey))
         if (held.contains(x.key) && !_laterThatDay(b, x, entryKey)) x.key,
@@ -1019,6 +1019,10 @@ class BalanceReconciler {
         dayNumber(entered) == dayNumber(b.time) &&
         dayNumber(x.eventDate) == dayNumber(b.time);
   }
+
+  // The same for any of the entries that a payment is linked to or suggested for.
+  bool comesLaterThatDay(BalanceRowInput b, ExternalRowInput x) =>
+      [?x.linkKey, ...x.proposedKeys].any((key) => _laterThatDay(b, x, key));
 
   // The entries with a paid transaction dated after `b`, up to now, that no payment of the bank's stands for, and what
   // those transactions add up to. `held` has the external transactions that `b` holds. An entry whose payment is among
@@ -1054,6 +1058,12 @@ class BalanceReconciler {
   // The time of the first paid entry. Null without any.
   DateTime? get firstEntry => _paid.where((k) => !k.correction).firstOrNull?.date;
 
+  // The keys of the entries with a paid transaction, without the corrections of clean slates.
+  Set<String> paidEntries() => {
+        for (CashcavalRowInput k in _paid)
+          if (!_entries[k.entryKey]!.first.correction) k.entryKey,
+      };
+
   // How many Cashcaval entries a clean slate holds.
   int entriesHeldBy(BalanceLine slate) =>
       _entries.entries.where((e) => !e.value.first.correction && heldOf(slate, e.key) != null).length;
@@ -1088,12 +1098,12 @@ class BalanceReconciler {
     return [
       for (String key in keys)
         if (_entries[key] case List<CashcavalRowInput> entry when !entry.first.correction)
-          if ((_movedBy(to, heldByTo, key) ?? 0) - (from == null ? 0 : _movedBy(from, heldByFrom, key) ?? 0)
+          if ((heldAt(to, heldByTo, key) ?? 0) - (from == null ? 0 : heldAt(from, heldByFrom, key) ?? 0)
               case int amount when amount != 0)
             CashcavalLineEntry(entryKey: key, amount: ofMinor(amount), date: entry.first.date),
       // Cashcaval has no entry for a payment and the refund that cancels it out. The balance holds the first one alone.
       for (ExternalRowInput x in rows)
-        if (_paired.containsKey(x.key) && _paired.containsKey(x.pairKey) && !moved.contains(x.pairKey))
+        if (cancelsOut(x) && !moved.contains(x.pairKey))
           CashcavalLineEntry(
             externalKey: x.key,
             amount: heldByTo.contains(x.key) ? x.sumAmount ?? 0 : -(x.sumAmount ?? 0),
@@ -1157,6 +1167,9 @@ class BalanceReconciler {
           bankLines.beforeSlate.contains(x.key) == bankLines.beforeSlate.contains(x.pairKey))
         x.key: x,
   };
+
+  // Whether a payment and its refund cancel each other out, so that Cashcaval has an entry for neither.
+  bool cancelsOut(ExternalRowInput x) => _paired.containsKey(x.key) && _paired.containsKey(x.pairKey);
 
   // The sum of the rows that `held` picks without the other half of their pair.
   double _halfPairs(bool Function(ExternalRowInput x) held) {
@@ -1320,17 +1333,24 @@ class BalanceReconciler {
   }
 
   // Returns the last moment both sides agreed, up to `until`: `b`'s own time, a day found walking
-  // back from it to the clean slate, or another balance that agreed with Cashcaval at its own time.
+  // back from it to the clean slate, or another balance that agreed with Cashcaval at its own time. For the time up to a
+  // first balance whose line starts at the last match, it is that one, so that the two never differ.
   DateTime? _anchor(BalanceRowInput b, BalancePoint at, DateTime until) {
+    BalanceLine? first = lines.lines.where((line) => line.listed && !line.time.isAfter(b.time)).firstOrNull;
+    if (first?.row.key == b.key) return _lastMatchOf(first!);
     DateTime t = b.time;
     DateTime? found;
     if (minorOf(at.difference) == 0) {
       found = t;
     } else {
-      found = _walkBack(b, at);
+      // From the end of the first balance's day on, or the day after a balance of a whole day.
+      found = _walkBack(
+          b, at, first == null ? firstDay : _day(first.time.add(const Duration(seconds: 1))));
     }
+    if (first != null) found ??= _lastMatchOf(first);
     for (BalanceRowInput r in input.balances) {
       if (r.key == b.key || r.startOnly || r.time.isAfter(until)) continue;
+      if (first != null && (r.key == first.row.key || r.time.isBefore(first.time))) continue;
       // What agreed before the clean slate says nothing about the time since.
       if (input.slate case BalanceRowInput slate when r.time.isBefore(slate.time)) continue;
       if (found != null && !r.time.isAfter(found)) continue;
@@ -1339,9 +1359,23 @@ class BalanceReconciler {
     return found;
   }
 
-  // Returns the end of the latest day before `b`'s on which both sides agree.
-  DateTime? _walkBack(BalanceRowInput b, BalancePoint at) {
-    for (var (DateTime end, int difference, int tolerance, _) in _backFrom(b, at, firstDay)) {
+  // The last moment up to a first balance that is `listed` at which both sides agreed: its own time, also when it waits for
+  // payments that Cashcaval has, or that of its start.
+  DateTime? _lastMatchOf(BalanceLine first) {
+    int off = minorOf(first.cashcaval!) - minorOf(first.balance);
+    for (CashcavalLineEntry e in first.notBooked) {
+      if (e.entryKey != null) off -= minorOf(e.amount);
+    }
+    return off == 0
+        ? first.time
+        : (first.start?.agreed ?? false)
+            ? first.start!.time
+            : null;
+  }
+
+  // Returns the end of the latest day before `b`'s, and not before `stop`, on which both sides agree.
+  DateTime? _walkBack(BalanceRowInput b, BalancePoint at, DateTime stop) {
+    for (var (DateTime end, int difference, int tolerance, _) in _backFrom(b, at, stop)) {
       if (difference.abs() <= tolerance) return end;
     }
     return null;
@@ -1376,7 +1410,7 @@ class BalanceReconciler {
       if (_day(end) != before) continue;
       Set<String> rows = {
         for (ExternalRowInput x in input.externals)
-          if (!x.voided && !_notYetIn(first, x) && !_postedIn(first, x).isAfter(end)) x.key,
+          if (!x.voided && !_notYetIn(first, x) && !postedIn(first, x).isAfter(end)) x.key,
       };
       var (Set<String> entries, double? split) = _pairsBefore(end, rows, _leftOutOf(first).$1);
       if (split == null) return null;
@@ -1424,7 +1458,7 @@ class BalanceReconciler {
 
   // The day on which `b` counts a payment: the one it was made on when `b` includes pending payments, else the one the
   // bank booked it on.
-  DateTime _postedIn(BalanceRowInput b, ExternalRowInput x) =>
+  DateTime postedIn(BalanceRowInput b, ExternalRowInput x) =>
       shown.includesPending(b) ? x.eventDate : (x.bookingDate ?? x.eventDate);
 
   // The first day with a bank row, or of a statement. No row says what the bank had before it.
@@ -1438,7 +1472,7 @@ class BalanceReconciler {
   // were posted after each day. Returns the end of each day with the difference and its tolerance, in minor units, and
   // the bank's balance. It goes no further back than a payment whose worth isn't known.
   Iterable<(DateTime, int, int, double)> _backFrom(BalanceRowInput b, BalancePoint at, DateTime stop) sync* {
-    DateTime posted(ExternalRowInput x) => _postedIn(b, x);
+    DateTime posted(ExternalRowInput x) => postedIn(b, x);
     List<ExternalRowInput> held = [
       for (ExternalRowInput x in input.externals)
         if (!x.voided && !x.eventDate.isAfter(b.time) && !_notYetIn(b, x)) x,

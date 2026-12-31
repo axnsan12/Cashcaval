@@ -1657,7 +1657,7 @@ the status:
 |---|---|---|
 | Matches | Green, ✓ | "Matches • 3 transactions • since Nov 30" |
 | Doesn't match | Red, ✕ | "−9.50 • 2 transactions • since Dec 13" |
-| Nothing to check it against | Grey, – | "Not checked • 4 transactions" |
+| An amount isn't known (§7.9.1) | Grey, – | "Not checked • 1 without an amount in RON" |
 | The clean slate that applies | Blue, flag | "Correction −12.50", "No correction", "As in Cashcaval" for one taken from Cashcaval's balance, or "Worked back • from Nov 30" for a start without a balance |
 | The clean slate that applies, once the account no longer agrees with it | Amber, flag | "Differs by 2.00" |
 | An older clean slate | Faint, flag | "Not in use • correction +40.00" |
@@ -1672,8 +1672,11 @@ the status:
 - **"since"** names the day of the line before, or its time when that is the same day.
 - **Where no source lists all of the bank's transactions**, Cashcaval's own transactions check a line: an incomplete
   source can confirm a balance and can't contradict one ([balance-checks.md](balance-checks.md) §2). The count and "since"
-  are then about those, and the first balance of an account is checked too. What this section says about red lines and
-  Transactions ± is about lines that the bank's transactions decided.
+  are then about those. What this section says about red lines and Transactions ± is about lines that the bank's
+  transactions decided.
+- **The first balance** of an account has none before it. Where a source lists everything, its line starts at the last match,
+  as if there were a balance on that day ([balance-checks.md](balance-checks.md) §5.7). Elsewhere, Cashcaval's transactions
+  check it from the first one on.
 - **Each line is checked against the line right before it**, not against the last green one. One mistake
   therefore makes one red line, and the lines after it are green again.
 
@@ -1855,8 +1858,9 @@ When the app shows no balance next to the list, the preview offers Record balanc
 **A start without a balance** comes from "Ignore everything before this date". An account that was linked with Cashcaval
 7.2.0 or older can have one 30 days before that, and one from before clean slates has it on the
 day that its matching started. The Clean slate row in the settings opens it, to give it a balance or to delete it. Cashcaval works its balance back from the first balance after it (§7.9.5), the line reads
-"Worked back • from Nov 30", and there is no correction. It starts with its day. The first line after such a start is grey, because nothing independent confirms it, and the
-account page offers "Set a clean slate" until the user sets one.
+"Worked back • from Nov 30", and there is no correction. It starts with its day. The start's balance comes from the first line after it, so it can't check that line, which
+goes by Cashcaval's balance instead ([balance-checks.md](balance-checks.md) §5.7). The account page offers "Set a clean slate"
+until the user sets one.
 
 It never stands in the way of a real one: setting a clean slate with a balance removes every start without a
 balance that is dated after it. One that is dated before it stays as the older one to fall back to.
@@ -3288,8 +3292,9 @@ Steps:
    §7.9.4). Otherwise the steps below explain `d0` without the entries newer than `b`.
 4. **Anchor.** Walk back day by day from `t` to the clean slate. `Bank(d)` is `balanceOf(b)` minus the
    external transactions that `b` includes and that were booked after `d` (booking date, else event
-   date). The anchor is the latest `d` on which `Bank(d)` and `K(d)` agree. Every balance row is also
-   a direct checkpoint at its own time: a statement's closing balance (with §7.5.3), a booked
+   date). The anchor is the latest `d` on which `Bank(d)` and `K(d)` agree. For the days up to a first
+   balance whose source lists everything, it is that balance or the start of its line
+   ([balance-checks.md](balance-checks.md) §5.7). Every balance row is also a direct checkpoint at its own time: a statement's closing balance (with §7.5.3), a booked
    balance, and a reading that agreed with Cashcaval when it was taken.
    - **Older than the first statement.** Without an anchor, and unless a clean slate has a balance, the first
      statement says what the bank had on the day before it: its closing balance without its rows. When that differs from `K`, this
@@ -3843,7 +3848,8 @@ This is the gap where a source lists all of the bank's transactions between `p` 
   Otherwise red, with the gap as its amount: "−9.50" when the transactions come to 9.50
   more spent than the balance shows, "+9.50" when they come to 9.50 less.
 - The number of transactions on the line is how many rows are held by one of `b` and `p` only.
-- Grey when there is no line before it, or when that is a start without a balance.
+- Without a line before it, or after a start without a balance, `p` is the last day on which the bank and Cashcaval agreed
+  ([balance-checks.md](balance-checks.md) §5.7).
 - Lines before the newest clean slate have no status.
 
 #### 7.9.4 The numbers of the card
@@ -3866,7 +3872,7 @@ When no source is complete since `b`, `E` also has the Cashcaval entries after i
 clean slate and the last one have gaps that don't cancel out, and a new payment can't make it amber. Without a
 clean slate, `T − E` also holds the money that was there before the first line. The examples below check it.
 
-A line that is grey, because nothing checks it or because an amount isn't known, adds nothing to `T − E`. After a
+The first line, one that Cashcaval's transactions check, and one whose amounts aren't known add nothing to `T − E`. After a
 start without a balance, `T` therefore begins at the first line after it. Without any balance, `T` is `K` at that
 start plus the rows since.
 
@@ -4086,7 +4092,8 @@ gap is 0.
 
 **Example 17: a start without a balance.** The account starts on Nov 14. The first line after it is the bank's
 closing of Nov 30, −1,096.40, which holds rows of −44.60 (Nov 14) and −30.00 (Nov 20). The clean slate's
-value is −1,096.40 + 74.60 = −1,021.80, and the line of Nov 30 is grey.
+value is −1,096.40 + 74.60 = −1,021.80. The line of Nov 30 matches when Cashcaval had as much at the start, or since a later
+day on which both agreed.
 
 **Example 18: a declined payment.** N1 "ZipRide" −23.40 at 18:40 was declined, N2 −23.40 at 18:42 went
 through. The user deletes N1.
@@ -4131,8 +4138,9 @@ a balance of 1,830.80 and these rows since Dec 12: −60.00, ZipRide −18.40 (l
   4 transactions • since Dec 12". When no row is missing, Correct it moves the clean slate to 2,095.30, with
   a correction of −50.00, and the line is green. Or the user finds the payment of 50.00 that was missing on Dec 3 and adds
   it: the clean slate goes to 2,095.30 with the account, without a correction, and the line is green too.
-- Had the user chosen "I'll set it later", the start would be on Nov 23 without a balance, and the line of Dec 23
-  grey. Setting the clean slate on Dec 12 afterwards gives the same numbers as above. Had they linked the
+- Had the user chosen "I'll set it later", the start would be on Nov 23 without a balance. The scan doesn't reach back that
+  far, so all of Cashcaval's transactions would check the line of Dec 23, and it would be red with "+219.00"
+  ([balance-checks.md](balance-checks.md) §5.2). Setting the clean slate on Dec 12 afterwards gives the same numbers as above. Had they linked the
   account so late that the start fell on Dec 15, setting it on Dec 12 would remove that start.
 
 **Example 22: the stretch between two clean slates.** The account of Example 10, with clean slates on Nov 30 at

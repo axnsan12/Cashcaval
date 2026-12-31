@@ -3253,7 +3253,6 @@
   "balance-line-earlier": "{} earlier transactions",
   "balance-line-earlier-one": "1 earlier transaction",
   "balance-line-not-in-it": "not booked yet",
-  "balance-line-first": "First balance",
   "balance-line-moved-before": "{} {} • no time from the bank, counted before",
   "balance-line-moved-after": "{} {} • no time from the bank, counted after",
   "balance-line-twice": "{} {} • twice on {}",
@@ -3275,7 +3274,6 @@
   "slate-end-of-day": "End of day",
   "slate-worked-back": "Worked back",
   "slate-worked-back-from": "from {}",
-  "slate-worked-back-note": "Not checked • the clean slate is worked back from this balance",
   "slate-not-in-use": "Not in use",
   "slate-from-zero": "from 0, no clean slate",
   "slate-left-alone": "Left alone",
@@ -4323,5 +4321,7 @@
   "keep-the-price": "Keep the Price",
   "delete-composite-question-one": "Delete transaction with 1 item?",
   "external-delete-part-price": "The price of {} goes from {} to {}",
-  "external-delete-part-open": "{} of {} becomes not itemized"
+  "external-delete-part-open": "{} of {} becomes not itemized",
+  "balance-line-bank-before": "Bank before {}",
+  "slate-from-before": "Clean Slate before {}"
 }

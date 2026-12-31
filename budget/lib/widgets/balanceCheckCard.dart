@@ -81,6 +81,21 @@ Future<void> openUnmatchedRows(BuildContext context, ExternalAccount account) as
   );
 }
 
+// Opens Clean Slate with what the bank had at the end of `day`, by its later transactions.
+Future<void> openEarlierSlate(BuildContext context, ExternalAccount account, DateTime day, double bank) =>
+    openCleanSlateSheet(
+      context,
+      account,
+      from: BalanceRowInput(
+        key: "earlier",
+        type: ExternalBalanceType.closingBooked,
+        amount: bank,
+        referenceDate: day,
+        // The balance itself, not what the bank reported.
+        enteredByUser: true,
+      ),
+    );
+
 // Opens the actions of a bank row that isn't in Cashcaval (EA-25): Add, Link to existing… and the rest.
 Future<void> openRowActionsOf(
   BuildContext context,
@@ -917,18 +932,7 @@ class _BalanceCheckDetail extends StatelessWidget {
                 key: const ValueKey("balance-earlier-slate"),
                 label: "slate-set".tr(),
                 expandedLayout: true,
-                onTap: () => openCleanSlateSheet(
-                  context,
-                  account,
-                  from: BalanceRowInput(
-                    key: "earlier",
-                    type: ExternalBalanceType.closingBooked,
-                    amount: earlier.bank,
-                    referenceDate: addDays(earlier.from, -1),
-                    // The balance itself, not what the bank reported.
-                    enteredByUser: true,
-                  ),
-                ),
+                onTap: () => openEarlierSlate(context, account, addDays(earlier.from, -1), earlier.bank),
               ),
           ],
         ),

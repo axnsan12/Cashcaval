@@ -261,8 +261,9 @@ void main() {
           );
       BalanceLine line = of(dec(1)).reconciler.lines.lines.single;
       expect((line.status, line.gap, line.entries.length, line.since), (differs, 11.5, 11, nov(2, 10)));
-      // With all of them, nothing says what the bank had before, as in 7.5.0.
-      expect(of(nov(2)).reconciler.lines.lines.single.status, unchecked);
+      // With all of them, the bank's transactions are on the line (first_balance_test.dart). It had 295.00 before Nov 2.
+      BalanceLine listed = of(nov(2)).reconciler.lines.lines.single;
+      expect((listed.status, listed.gap, listed.listed, listed.start!.bank), (differs, -295.0, true, 295.0));
     });
 
     test("is checked when all of Cashcaval's transactions came after it", () {
@@ -432,8 +433,9 @@ void main() {
   });
 
   // Every check of an account whose sources are complete is that of Cashcaval 7.5.0, where the bank's transactions always
-  // decided.
-  test("with complete sources, every line and every number is that of the bank's transactions alone", () {
+  // decided. Only the first balance has a start there (first_balance_test.dart), and what it says about the time before it
+  // replaces an older last match.
+  test("with complete sources, every line but the first and every number is that of the bank's transactions alone", () {
     Random random = Random(11);
     int differing = 0;
     for (int round = 0; round < 300; round++) {
@@ -469,12 +471,21 @@ void main() {
       List<Object?> all(BalanceCheckData data) {
         BalanceLines lines = data.reconciler.lines;
         BalanceCheck c = data.check;
+        BalanceLine? first = lines.lines
+            .where((line) => line.status != BalanceLineStatus.before && line.status != BalanceLineStatus.start)
+            .where((line) => line.previous?.row.startOnly ?? true)
+            .firstOrNull;
+        DateTime? anchor = first != null && (c.anchor?.isAfter(first.time) ?? false) ? c.anchor : null;
         return [
           for (BalanceLine line in lines.lines)
-            (line.row.key, line.status, line.gap, line.balance, line.previous?.row.key, line.byCashcaval,
+            if (line == first)
+              (line.row.key, line.balance)
+            else
+              (line.row.key, line.status, line.gap, line.balance, line.previous?.row.key, line.byCashcaval,
                 [for (ExternalRowInput x in line.rows) x.key].join(), line.moved.length),
           (lines.expected, lines.transactions, lines.offBy, lines.showsTransactions, lines.since.length),
-          (c.kind, c.bank, c.cashcaval, c.anchor, c.rowsSince, c.newerEntries.length, c.explanations.length),
+          (c.kind, c.bank, c.cashcaval, anchor, c.rowsSince, c.newerEntries.length),
+          if (anchor != null) c.explanations.length,
         ];
       }
 

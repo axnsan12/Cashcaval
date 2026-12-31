@@ -151,9 +151,10 @@ class BalanceHistoryRow extends StatelessWidget {
     ShownBalance shown = data.input.shown;
     if (row.cleanSlate) return _slate(context);
     BalancePoint point = data.reconciler.pointAt(row);
+    double cashcaval = line.cashcaval ?? point.cashcaval;
     bool agrees = line.byCashcaval
         ? line.status == BalanceLineStatus.matches
-        : data.reconciler.agrees(point.bank, point.cashcaval);
+        : data.reconciler.agrees(point.bank, cashcaval);
     ExternalBalance? stored = data.balanceRows[row.key];
     bool editable = stored != null && stored.enteredByUser;
     bool converted = shown.isShown(row) && shown.mode != ExternalShownBalanceMode.balance;
@@ -196,7 +197,7 @@ class BalanceHistoryRow extends StatelessWidget {
                     ? "✓"
                     : line.byCashcaval
                         ? externalAmountText(context, line.gap, account: account)
-                        : balanceDifferenceMoney(context, account, point.difference),
+                        : balanceDifferenceMoney(context, account, point.bank - cashcaval),
                 fontSize: 15,
                 fontWeight: FontWeight.bold,
                 maxLines: 2,
@@ -223,10 +224,10 @@ class BalanceHistoryRow extends StatelessWidget {
               )
             else
               BalanceValueRow(
-                label: point.leftOut == 0
+                label: point.leftOut == 0 || line.cashcaval != null
                     ? "balance-history-cashcaval-then".tr()
                     : "balance-history-cashcaval-then-unposted".tr(),
-                value: balanceMoney(context, account, point.cashcaval),
+                value: balanceMoney(context, account, cashcaval),
               ),
           ],
         ),

@@ -214,12 +214,12 @@ void main() {
         await import(file.$1, pdfFile(file.$2));
       }
 
-      // The lines after the day from which the account is matched.
+      // The lines after the day from which the account is matched, as the bank's transactions check them.
       Future<List<BalanceLine>> balanceLines() async => (await loadBalanceCheck(
             db,
             account,
             now: DateTime(2026, 11, 20),
-          )).reconciler.lines.lines.skip(1).toList();
+          )).reconciler.bankLines.lines.skip(1).toList();
       List<BalanceLine> lines = await balanceLines();
       expect(lines.map((line) => line.balance), [-398.40, -489.90]);
       // October has none before it to compare with. The payment of Oct 4 is on November's statement.

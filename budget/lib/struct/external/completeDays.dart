@@ -104,4 +104,11 @@ class CompleteDays {
     if (first > last) return true;
     return _ranges.any((r) => r.$1 <= first && last <= r.$2);
   }
+
+  // The first of the complete days that lead up to `day`, as a day number. Null when `day` isn't complete, and for an
+  // account whose sources never miss anything.
+  int? firstDayWith(DateTime day) {
+    int number = dayNumber(day);
+    return _ranges.where((r) => r.$1 <= number && number <= r.$2).firstOrNull?.$1;
+  }
 }

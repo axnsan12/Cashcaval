@@ -505,7 +505,8 @@ void main() {
         Map<String, String> statuses = {
           "external-balance-r3": "−9.50 • 2 transactions • since ${day(2)}",
           "external-balance-r2": "Matches • 3 transactions • since ${day(15)}",
-          "external-balance-r1": "Not checked • no transactions",
+          // Cashcaval has nothing at all, and the bank had that much from the start.
+          "external-balance-r1": "+1,096.40 • no transactions • since ${day(20)}",
           "external-balance-" + firstSlateKey(account.externalAccountPk):
               "Worked back • from ${day(15)}",
         };
