@@ -60,7 +60,7 @@ import 'package:flutter/material.dart' show RangeValues;
 import 'package:easy_localization/easy_localization.dart';
 part 'tables.g.dart';
 
-int schemaVersionGlobal = 1019;
+int schemaVersionGlobal = 1020;
 
 // Whether budgets and the Summary count a refund, cashback or reimbursement with the transaction it
 // is linked to: on that transaction's date and side ("Count with the Purchase").
@@ -1883,6 +1883,12 @@ class FinanceDatabase extends _$FinanceDatabase {
             // How often the balance of a shadow account is due to be checked. Accounts without a value have the default.
             from1018To1019: (m, schema) async {
               await _addColumnOnce(m, schema.externalAccounts, schema.externalAccounts.checkEveryDays);
+            },
+            // Balances of the type `notification` (9), which earlier versions can't read. An account whose bank shows
+            // another amount in its app shows it in its notifications too, so they follow the setting of the readings (6).
+            from1019To1020: (m, schema) async {
+              await customStatement("UPDATE external_accounts SET offset_applies_to = offset_applies_to | 512 "
+                  "WHERE offset_applies_to & 64 != 0");
             },
           ),
         );

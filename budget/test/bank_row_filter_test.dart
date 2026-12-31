@@ -65,13 +65,15 @@ void main() {
           ]);
       await db.customStatement("DELETE FROM external_balances");
       for (int i = random.nextInt(4); i > 0; i--) {
+        bool cleanSlate = random.nextInt(3) > 0;
         await db.into(db.externalBalances).insert(ExternalBalancesCompanion.insert(
               externalAccountFk: f.accountPk,
               type: any(ExternalBalanceType.values),
               amount: 10,
               referenceDate: moment(),
-              enteredByUser: Value(random.nextBool()),
-              cleanSlate: Value(random.nextInt(3) > 0),
+              // Only the user sets a clean slate.
+              enteredByUser: Value(cleanSlate || random.nextBool()),
+              cleanSlate: Value(cleanSlate),
             ));
       }
       List<CashcavalEntryRef> entries = [];

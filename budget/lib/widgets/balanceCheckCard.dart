@@ -185,6 +185,7 @@ String balanceTypeName(ExternalBalanceType type) => switch (type) {
       ExternalBalanceType.reading => "balance-type-reading".tr(),
       ExternalBalanceType.other => "balance-type-other".tr(),
       ExternalBalanceType.cashcaval => "slate-as-in-cashcaval".tr(),
+      ExternalBalanceType.notification => "balance-type-notification".tr(),
     };
 
 // What the card doesn't show about a balance that differs: "Last match Nov 30".

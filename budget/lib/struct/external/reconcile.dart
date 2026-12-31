@@ -64,18 +64,21 @@ bool isDayBalance(ExternalBalanceType type) =>
 // The bit of `type` in ExternalAccounts.offsetAppliesTo.
 int balanceTypeBit(ExternalBalanceType type) => 1 << type.index;
 
-// The types a card's offset applies to once it is linked: readings, app scans and the bank
+// The types a card's offset applies to once it is linked: readings, app scans, notifications and the bank
 // connection's available balance, whose bit can also stand for its other balances (ShownBalance.isShown).
 final int cardOffsetAppliesTo = balanceTypeBit(ExternalBalanceType.reading) |
     balanceTypeBit(ExternalBalanceType.appScreen) |
+    balanceTypeBit(ExternalBalanceType.notification) |
     balanceTypeBit(ExternalBalanceType.interimAvailable);
 
-// The types that are shown values by default: readings and app scans, and on a card also the bank
+// The types that are shown values by default: readings, app scans and notifications, and on a card also the bank
 // connection's available balance. In the balance mode there is no offset, so the bits only decide
 // which values follow "Includes pending payments".
 int defaultOffsetAppliesTo({required bool card}) => card
     ? cardOffsetAppliesTo
-    : balanceTypeBit(ExternalBalanceType.reading) | balanceTypeBit(ExternalBalanceType.appScreen);
+    : balanceTypeBit(ExternalBalanceType.reading) |
+        balanceTypeBit(ExternalBalanceType.appScreen) |
+        balanceTypeBit(ExternalBalanceType.notification);
 
 // The amount the bank's app adds from a day on: the credit limit, or another fixed amount.
 class BalanceOffsetInput {
@@ -179,12 +182,14 @@ class ShownBalance {
       isShown(row) ? row.amount - offsetAt(row.referenceDate) : row.amount;
 
   // Whether a row's value already holds the payments that aren't booked yet. A booked balance never does, also when
-  // the offset applies to it. A clean slate without a balance of the bank's divides the rows by date alone.
+  // the offset applies to it, and one from a notification always does, because it comes with a pending payment. A clean
+  // slate without a balance of the bank's divides the rows by date alone.
   bool includesPending(BalanceRowInput row) =>
       row.startOnly ||
       row.ofCashcaval ||
       row.type == ExternalBalanceType.expected ||
       row.type == ExternalBalanceType.interimAvailable ||
+      row.type == ExternalBalanceType.notification ||
       (isShownType(row.type) && includesPendingSetting);
 }
 
@@ -242,9 +247,9 @@ class BalanceRowInput {
   bool includes(DateTime t) => startOfDay ? t.isBefore(time) : !t.isAfter(time);
 
   // Whether it stands for the end of a day: a day balance, or one that a source gave with a date and no
-  // time.
-  late final bool wholeDay =
-      isDayBalance(type) || (!enteredByUser && referenceDate == _day(referenceDate));
+  // time. A notification always has a time.
+  late final bool wholeDay = isDayBalance(type) ||
+      (!enteredByUser && type != ExternalBalanceType.notification && referenceDate == _day(referenceDate));
 
   // When the value was true.
   late final DateTime time = wholeDay
@@ -691,7 +696,8 @@ int _priority(ExternalBalanceType type) => switch (type) {
       ExternalBalanceType.interimAvailable || ExternalBalanceType.expected => 2,
       ExternalBalanceType.apiBalance => 3,
       ExternalBalanceType.appScreen => 4,
-      ExternalBalanceType.other || ExternalBalanceType.cashcaval => 5,
+      ExternalBalanceType.notification => 5,
+      ExternalBalanceType.other || ExternalBalanceType.cashcaval => 6,
     };
 
 // The check of §7.5.2 over one account's inputs at `now`.
@@ -829,7 +835,7 @@ class BalanceReconciler {
   }
 
   // Orders the balances of one day by which of them counts: a day balance first, then a reading, then
-  // the bank connection's balances, then an API's, then an app scan's. On a card with two bank
+  // the bank connection's balances, then an API's, then an app scan's, then a notification's. On a card with two bank
   // balances of opposite sign, the negative one.
   int compareOfDay(BalanceRowInput a, BalanceRowInput b) {
     int byPriority = _priority(a.type).compareTo(_priority(b.type));

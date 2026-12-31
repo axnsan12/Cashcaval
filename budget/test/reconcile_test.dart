@@ -450,6 +450,31 @@ void main() {
       );
       expect(reconciler.newestBalance()!.key, "booked");
     });
+
+    test('of the reported balances of a day, a notification\'s comes last', () {
+      String newest(Map<String, ExternalBalanceType> types) => BalanceReconciler(
+            checkInput(
+              shown: plain(),
+              from: DateTime(2026, 11, 1),
+              balances: [
+                balance("notification", ExternalBalanceType.notification, -10, DateTime(2026, 12, 14, 21)),
+                for (var MapEntry(key: name, value: type) in types.entries)
+                  balance(name, type, -10, DateTime(2026, 12, 14, 20)),
+              ],
+            ),
+          ).newestBalance()!.key;
+      expect(newest({"scan": ExternalBalanceType.appScreen}), "scan");
+      expect(newest({"available": ExternalBalanceType.interimAvailable}), "available");
+      expect(newest(const {}), "notification");
+    });
+
+    test('a notification\'s balance has a time, also at midnight, and holds pending payments', () {
+      BalanceRowInput row = balance("n", ExternalBalanceType.notification, -10, DateTime(2026, 12, 14));
+      expect((row.wholeDay, row.time), (false, DateTime(2026, 12, 14)));
+      expect(row.includes(DateTime(2026, 12, 14)), isTrue);
+      expect(row.includes(DateTime(2026, 12, 14, 0, 0, 1)), isFalse);
+      expect(plain().includesPending(row), isTrue);
+    });
   });
 
   group('the check', () {

@@ -58,6 +58,7 @@ enum ExternalBalanceType {
   reading, // what the user read in the bank's app and typed in
   other, // a clean slate without a balance of its own (§7.9.5)
   cashcaval, // a clean slate that takes what the Cashcaval account held
+  notification, // the balance after a payment, as a notification printed it
 }
 
 // statementTable: a column mapping for CSV and XLSX files. statementText: a PDF layout.

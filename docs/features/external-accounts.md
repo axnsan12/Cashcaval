@@ -1498,8 +1498,8 @@ replaces it, and the sheet says so. Each row has a delete button that asks first
 Before saving, the sheet shows what the amount does: Cashcaval's balance now, what the app should show for it, and
 the last value that was read in the app from that day on, converted and compared like in Record Balance.
 
-"Use it for" says which values are shown values: balances the user records, app scans and the bank connection's
-balances (on by default), and statements (off: statements print what is owed). The bank connection's box covers the
+"Use it for" says which values are shown values: balances the user records, app scans, notifications and the bank
+connection's balances (on by default), and statements (off: statements print what is owed). The bank connection's box covers the
 available balance. Many banks report none, and give what their app shows as the expected or the booked balance. The
 box then covers those too, so a value stands for the same balance whether the user types it or the bank reports it.
 With available credit, it covers them only where they are above zero: 13,000.00 is the credit left on a limit of
@@ -1521,7 +1521,7 @@ stores it. "Correct ● Card by −12.50" goes on as a clean slate instead. A va
 offset itself, or that has the wrong sign for the setting, asks "Did the app show available credit?" before saving.
 
 **Balance history (EA-40).** The readings the user recorded and the balances sources reported
-(booked balances, statement closings, app scan headers, API balances), newest first, each with
+(booked balances, statement closings, app scan headers, notifications, API balances), newest first, each with
 Cashcaval's balance at that time and ✓ or the difference. It holds the balances that have a line in the list
 of external transactions (§5.11): every reading, every clean slate, and at most one a day from the sources. A
 tap opens the sheet of the balance's line (EA-50), where one of the user's readings, or another balance that they typed, can be changed or deleted
@@ -1707,7 +1707,7 @@ the status:
 **Which balances get a line:**
 
 - every balance the user typed, and every clean slate;
-- of the balances that sources reported (bank, statement, app scan, API), at most one per day: the one
+- of the balances that sources reported (bank, statement, app scan, notification, API), at most one per day: the one
   the balance check would pick (§7.5.2);
 - a reported balance that matches and has no transaction since the line before it gets none, unless it
   is the newest.
@@ -2161,7 +2161,9 @@ enum ExternalBalanceType {
   appScreen, // the account header that a scan read
   apiBalance, // what an API source reports: Splitwise's net balance, a broker's free cash
   reading, // what the user read in the bank's app and typed in
-  other,
+  other, // a clean slate without a balance of its own (§7.9.5)
+  cashcaval, // a clean slate that takes what the Cashcaval account held
+  notification, // the balance after a payment, as a notification printed it (§7.1.4)
 }
 
 // statementTable: a column mapping for CSV and XLSX files. statementText: a PDF layout.
@@ -2822,6 +2824,28 @@ upload. A statement imported through one has the parser ID `statementText:<templ
 template for a layout whose stored one no longer adds up is saved under the same key, so a layout has
 one template and earlier imports still name it.
 
+#### 7.1.4 Balances from notifications
+
+A template can mark the balance that a notification prints ([notification-templates.md](notification-templates.md) §2). It
+is the account's balance after the payment, so the bank row of the payment has it in `balance_after`, and the account gets
+a balance of the type `notification` in the same database transaction as its rows (`saveNotificationBalances`).
+
+- **One a day.** The source keeps the last balance of each day, worked out again from its rows whenever a payment of that
+  day comes in. So it makes no difference in which order notifications arrive, or that an earlier one is added later under
+  Earlier Notifications. The checks take it last among the reported balances of a day (§7.5.2), and a reading of the user's
+  goes before all of them.
+- **It holds its own payment.** Its time is that of the newest notification of the day that printed a balance, and a
+  payment counts for a balance up to and including its time. It always holds pending payments.
+- **The wrong order.** Two payments in a row can be posted in the wrong order or in the same second. Within ten minutes, a
+  payment whose balance is that of another one with its own amount added comes after it, whatever their times say.
+- **Posted again.** A notification whose text came within the last 30 days counts for no balance, because it prints one
+  that is no longer true.
+- **Which account.** The balance goes only to the account that takes the payment. A paused account, a payment without an
+  account and a balance in another currency than the account's store none.
+- **Available credit.** On an account whose bank shows another amount in its app, "Notifications" under "Use it for" (§5.7)
+  says whether the printed balances are that amount.
+- The balance comes from a source, so it is read-only, like those of statements and scans.
+
 ### 7.2 Merging source rows into external transactions
 
 #### 7.2.1 Same-transaction test
@@ -3301,7 +3325,7 @@ into `dismissedConflicts`.
   Those that the user entered, such as a clean slate (§7.9.5), are the balance itself. A clean slate that 7.4.0 made from
   one holds it as reported, so the line after it is off by the amount until the user sets it again.
 - `balanceOf(row)`: for a shown value, `row.amount − offsetAt(row's day)`; for any other row, `row.amount`.
-- `includesPending(row)`: true for `expected` and `interimAvailable`, and for shown values when
+- `includesPending(row)`: true for `expected`, `interimAvailable` and `notification`, and for shown values when
   `shownIncludesPending` is set, but never for `closingBooked`.
 - A row for which it is false holds booked payments only. It leaves out the payments that the bank
   lists as pending, those booked after its day, and those that only notifications or the user reported and
@@ -3310,8 +3334,8 @@ into `dismissedConflicts`.
   of the bank's: it keeps that type, and holds the balance itself. Changing the limit history changes the balances
   computed from old rows at once, and every device computes the same values.
 - Defaults when an account is linked: a card gets `availableCredit` with `offsetAppliesTo` = {reading,
-  appScreen, interimAvailable}; any other kind gets `balance` with {reading, appScreen}, and `interimAvailable` is added
-  when the user picks another mode. The balance
+  appScreen, notification, interimAvailable}; any other kind gets `balance` with {reading, appScreen, notification}, and
+  `interimAvailable` is added when the user picks another mode. The balance
   mode has no offset, so those bits only make readings and app scans follow
   `shownIncludesPending`: bank apps usually show the balance less card payments not booked yet.
 
@@ -3322,7 +3346,7 @@ Inputs:
 - The newest balance `b` at time `t`: the last balance line (§7.9.3). A balance that a source gave with a date
   and no time stands for the end of its day. Of the balances that sources reported on one day, one counts: a
   `closingBooked` or `statementClosing` row first, then `interimAvailable` or `expected`, then `apiBalance`,
-  then `appScreen`. On a card with two PSD2 balances of opposite sign, the negative one.
+  then `appScreen`, then `notification`. On a card with two PSD2 balances of opposite sign, the negative one.
 - `K(t)`: the sum of W's paid transactions dated up to `t`, without currency conversion (as
   `watchTotalOfWalletNoConversion` sums), balance corrections included. For day balances
   (`closingBooked`, `statementClosing`), `t` is the end of that day; for readings and fetched

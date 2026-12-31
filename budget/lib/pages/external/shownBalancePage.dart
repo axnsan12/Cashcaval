@@ -33,6 +33,7 @@ Future<void> openShownBalancePage(BuildContext context, ExternalAccount account)
 const List<ExternalBalanceType> shownBalanceUseFor = [
   ExternalBalanceType.reading,
   ExternalBalanceType.appScreen,
+  ExternalBalanceType.notification,
   ExternalBalanceType.interimAvailable,
   ExternalBalanceType.statementClosing,
 ];
@@ -40,6 +41,7 @@ const List<ExternalBalanceType> shownBalanceUseFor = [
 String _useForLabel(ExternalBalanceType type, {required bool limit}) => switch (type) {
       ExternalBalanceType.reading => "balance-use-readings".tr(),
       ExternalBalanceType.appScreen => "balance-use-scans".tr(),
+      ExternalBalanceType.notification => "balance-use-notifications".tr(),
       // A limit applies only to the balances that hold it. The others are what the card owes.
       ExternalBalanceType.interimAvailable => (limit ? "balance-use-bank" : "balance-use-bank-all").tr(),
       _ => "balance-use-statements".tr(),

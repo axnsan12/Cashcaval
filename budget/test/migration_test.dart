@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:budget/database/rowVersions.dart';
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/external/reconcile.dart' show balanceTypeBit;
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
@@ -751,6 +752,25 @@ void main() {
     ExternalAccount account = await db.select(db.externalAccounts).getSingle();
     expect((account.storedName, account.order, account.checkEveryDays), ("Northbank", 3, null));
     expect(account.dateTimeModified, DateTime.fromMillisecondsSinceEpoch(100000));
+    await db.close();
+  });
+
+  test('from v1019, the balances of notifications follow the setting of the readings', () async {
+    final schema = await verifier.schemaAt(1019);
+    void account(String pk, int appliesTo) => schema.rawDatabase.execute(
+        "INSERT INTO external_accounts (external_account_pk, name, kind, currency, wallet_fk, match_from, \"order\", "
+        "date_created, date_time_modified, offset_applies_to) VALUES ('$pk', '$pk', 1, 'ron', 'w', 1000, 0, 900, 100, $appliesTo)");
+    // Readings and scans, the bank connection alone, and nothing.
+    account("card", 64 | 16 | 2);
+    account("bank", 2);
+    account("none", 0);
+    FinanceDatabase db = FinanceDatabase(schema.newConnection(), isMainDatabase: false);
+    List<ExternalAccount> accounts = await db.select(db.externalAccounts).get();
+    expect({for (ExternalAccount a in accounts) a.externalAccountPk: a.offsetAppliesTo},
+        {"card": 512 | 64 | 16 | 2, "bank": 2, "none": 0});
+    expect(balanceTypeBit(ExternalBalanceType.notification), 512);
+    // It is no change of the user's, so it doesn't win over one on another device.
+    expect({for (ExternalAccount a in accounts) a.dateTimeModified}, {DateTime.fromMillisecondsSinceEpoch(100000)});
     await db.close();
   });
 

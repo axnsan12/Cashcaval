@@ -771,8 +771,13 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
     required ExternalBalanceType type,
     required double amount,
     required DateTime referenceDate,
+    bool unlessSame = false,
   }) async {
     String day = "${referenceDate.year}-${referenceDate.month}-${referenceDate.day}";
+    if (unlessSame) {
+      ExternalBalance? stored = await getBalance("$sourcePk|${type.name}|$day");
+      if (stored != null && stored.amount == amount && stored.referenceDate.isAtSameMomentAs(referenceDate)) return;
+    }
     await into(externalBalances).insertOnConflictUpdate(
       ExternalBalancesCompanion.insert(
         externalBalancePk: Value("$sourcePk|${type.name}|$day"),

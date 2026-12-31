@@ -68,6 +68,7 @@ The kinds of accounts follow from that. The user picks none of them, and one acc
 |---|---|---|---|---|
 | Wallet, broker, account with friends | By hand | None | Cashcaval's transactions | Every two weeks |
 | Card with notifications | By hand | Card payments only | Either of the two | Every two weeks |
+| Card whose notifications print the balance | The last notification of each day | Card payments only | Either of the two | Two weeks after the last payment |
 | Monthly statements | Statements, and by hand in between | All, up to the last statement | The bank's up to there, Cashcaval's after it | Two weeks after the last balance |
 | App scan now and then | The scan | All of the days it read | The same | Two weeks after the last scan |
 | Bank connection | Every fetch | All | The bank's | Never, while it updates |
@@ -360,8 +361,8 @@ Moving unsure rows to the other side of a line (external plan §7.9.2) stays a m
 `due` = the day of the last balance + `checkEveryDays`. The check is due from the start of that day. The time always counts
 from the balance and never from the day that the check was due, so a check that comes late or early moves the next one.
 
-- Every balance of the bank's counts, whoever reported it: a reading, a clean slate, a statement, a scan, the bank
-  connection. A clean slate that is as in Cashcaval doesn't, because the bank never gave that balance.
+- Every balance of the bank's counts, whoever reported it: a reading, a clean slate, a statement, a scan, a notification,
+  the bank connection. A clean slate that is as in Cashcaval doesn't, because the bank never gave that balance.
 - The day of the bank connection's balance is that of its last successful update (`external_source_states.last_success`),
   once it has reported a balance. Some banks date a balance by the last movement, so an account without one would become due
   although it updates every day. When the updates stop or fail, the check is due that long after the last good one.

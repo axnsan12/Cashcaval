@@ -9,6 +9,7 @@ import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/matchRunner.dart';
 import 'package:budget/struct/external/newRowAsks.dart';
+import 'package:budget/struct/external/notificationBalances.dart';
 import 'package:budget/struct/external/notificationDiagnostics.dart';
 import 'package:budget/struct/external/notificationFailures.dart';
 import 'package:budget/struct/external/notificationLinks.dart';
@@ -317,14 +318,20 @@ Future<NotificationDrainResult> drainNotifications(
         if (before[r.sourceId] case ExternalSourceRow row when row.rawPayload == jsonEncode(r.raw))
           row.externalSourceRowPk,
     };
-    ExternalImportResult result = await importer.apply(
-      ExternalImportRequest(
-        accountPk: source.externalAccountFk,
-        sourcePk: source.externalSourcePk,
-        rows: entry.value,
-        parserId: "notification",
-      ),
-    );
+    ExternalImportResult result = await db.transaction(() async {
+      ExternalImportResult result = await importer.apply(
+        ExternalImportRequest(
+          accountPk: source.externalAccountFk,
+          sourcePk: source.externalSourcePk,
+          rows: entry.value,
+          parserId: "notification",
+        ),
+      );
+      await saveNotificationBalances(db, source, [
+        for (ParsedRow r in entry.value) if (r.balanceAfter != null) r.eventDate,
+      ]);
+      return result;
+    });
     try {
       await db.externalAccountsDao.recordSourceRun(
         source.externalSourcePk,
