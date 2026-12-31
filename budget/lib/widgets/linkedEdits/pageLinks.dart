@@ -98,7 +98,9 @@ mixin PageLinks<T extends StatefulWidget> on State<T>, PageItems<T> {
   // The transaction as the page has it now, with its items. `edited` is an item as its sheet has it, new or not.
   EditedMain get editedMain => _mainWith(null);
 
-  EditedMain _mainWith(CompositeItemDraft? edited) {
+  // The transaction as the page has it now, with what its own account pays. The bank has that and not the price, when
+  // several accounts pay a purchase.
+  Transaction get editedInAccount {
     CategoryChoice? category = hasItems ? items!.draft.rootCategory : null;
     Transaction entered = createTransaction();
     // A purchase that several accounts paid is stored with what its own account paid.
@@ -108,11 +110,15 @@ mixin PageLinks<T extends StatefulWidget> on State<T>, PageItems<T> {
           ? entered.copyWith(amount: items!.paidByMain)
           : withTransactionCurrency(entered, paid);
     }
-    Transaction whole = entered.copyWith(
+    return entered.copyWith(
       compositeFk: Value(openedTransaction?.compositeFk),
       categoryFk: category?.categoryPk,
       subCategoryFk: category == null ? const Value.absent() : Value(category.subCategoryPk),
     );
+  }
+
+  EditedMain _mainWith(CompositeItemDraft? edited) {
+    Transaction whole = editedInAccount;
     if (!hasItems && edited == null) return EditedMain(whole);
     CompositeDraft draft = items!.draft;
     if (edited != null) {
@@ -125,12 +131,13 @@ mixin PageLinks<T extends StatefulWidget> on State<T>, PageItems<T> {
       }
     }
     TransactionWallet? account = _accounts[draft.walletPk];
-    return EditedMain(whole, items: [
+    List<Transaction> rows = [
       ...rowsOfDraft(draft, account),
       // What isn't itemized has a row once it is saved.
       if (draft.openItem?.$1 case CompositeItemDraft open when draft.notItemized != 0)
         ...rowsOfDraft(draft.copy()..items = [open.copy()..amount = draft.notItemized], account),
-    ]);
+    ];
+    return EditedMain(atPrice(whole, rows), items: rows);
   }
 
   @override

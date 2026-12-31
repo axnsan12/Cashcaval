@@ -282,7 +282,7 @@ String repeatsLeftDescription({
 Future<Transaction> _wholeOf(Transaction transaction) async {
   String? compositePk = await compositeKeyOf(database, transaction);
   if (compositePk == null) return transaction;
-  return await mainTransaction(database, wholeCompositeKey(compositePk)) ?? transaction;
+  return await storedTransaction(database, wholeCompositeKey(compositePk)) ?? transaction;
 }
 
 Future openPayPopup(
@@ -610,7 +610,7 @@ Future<OccurrencePayment> _finishComposite(
     for (CompositeItemDraft item in before.items) {
       if (item.mainKey != null) await linkNextOccurrences(database, item.mainKey!);
     }
-    Transaction? due = await mainTransaction(database, wholeCompositeKey(next.compositePk!));
+    Transaction? due = await storedTransaction(database, wholeCompositeKey(next.compositePk!));
     return due == null ? null : await _nextOccurrenceMessage(context, series, due);
   });
   if (message != null && showMessage) openSnackbar(message);

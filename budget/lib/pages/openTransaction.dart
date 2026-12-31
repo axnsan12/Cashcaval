@@ -15,7 +15,7 @@ import 'package:flutter/material.dart';
 Future<Object?> openCompositeEditor(BuildContext? context, String compositePk,
     {String? itemPk, String? openedFrom}) async {
   CompositeDraft? draft = await loadCompositeDraft(database, compositePk);
-  Transaction? whole = await mainTransaction(database, wholeCompositeKey(compositePk));
+  Transaction? whole = await storedTransaction(database, wholeCompositeKey(compositePk));
   if (draft == null || whole == null || context != null && !context.mounted) return null;
   return await pushRoute(
     context,

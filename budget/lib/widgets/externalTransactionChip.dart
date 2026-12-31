@@ -15,7 +15,7 @@ import 'package:budget/struct/external/cleanSlates.dart' show slateOf;
 import 'package:budget/struct/external/duePayments.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/statementFiles.dart' show lastStatementExtension;
-import 'package:budget/struct/transactionLinks.dart' show mainTransaction, wholeCompositeKey;
+import 'package:budget/struct/transactionLinks.dart' show storedTransaction, wholeCompositeKey;
 import 'package:budget/widgets/bankRowPicker.dart';
 import 'package:budget/widgets/linkChip.dart';
 import 'package:drift/drift.dart' show TableUpdateQuery;
@@ -126,7 +126,7 @@ Future<_ChipData> _loadChip(FinanceDatabase db, CashcavalEntryRef ref) async {
   if (rows.isNotEmpty) return _ChipData(rows);
   Transaction? due;
   Transaction? transaction = ref.compositePk != null
-      ? await mainTransaction(db, wholeCompositeKey(ref.compositePk!))
+      ? await storedTransaction(db, wholeCompositeKey(ref.compositePk!))
       : await db.tryGetTransactionFromPk(ref.transactionPk!);
   if (transaction == null) return const _ChipData([]);
   // While a payment of today would belong to an earlier occurrence, no bank row can pay this one.

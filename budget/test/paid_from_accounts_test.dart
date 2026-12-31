@@ -4,6 +4,7 @@ import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionItems.dart';
+import 'package:budget/struct/transactionLinks.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -60,6 +61,10 @@ void main() {
     }
     return items;
   }
+
+  // Money for `amount` that came back on the day after.
+  Transaction refundOf(double amount) =>
+      entered(amount: -amount, income: true).copyWith(transactionPk: "money", dateCreated: DateTime(2026, 12, 30));
 
   CompositeItemDraft item(String name, double amount, {String category = "home"}) => CompositeItemDraft(
       name: name, amount: amount, kind: amount < 0 ? CompositeItemKind.expense : CompositeItemKind.income,
@@ -265,5 +270,81 @@ void main() {
     await folded.save(db);
     expect((await rows())["card"], unorderedEquals([("0", -50), ("0", 40), ("home", -290)]));
     expect((await db.getTransactionFromPk(rest)).amount, -290);
+  });
+
+  group("a refund", () {
+    late String pk;
+    late Transaction purchase;
+    late Transaction part;
+    setUp(() async {
+      pk = (await paid().save(db)).compositeFk!;
+      purchase = (await mainTransaction(db, wholeCompositeKey(pk)))!;
+      part = await (db.select(db.transactions)..where((t) => t.walletFk.equals("wallet"))).getSingle();
+    });
+
+    Future<Transaction> added(String targetPk, {double? amount, String? wallet}) async =>
+        db.getTransactionFromPk((await addAsRefund(db, targetPk, amount: amount, walletPk: wallet))!);
+
+    test("belongs to the price, while the bank and a payment have what the main account paid", () async {
+      expect((purchase.amount, purchase.income), (-340, false));
+      expect((await storedTransaction(db, wholeCompositeKey(pk)))!.amount, -300);
+      expect((await mainTransactions(db, [part.transactionPk]))[part.transactionPk], part);
+    });
+
+    test("starts with what is left of the price", () async {
+      expect((await refundDraft(db, purchase)).amount, 340);
+      await added(purchase.transactionPk, amount: 40, wallet: "wallet");
+      expect((await refundDraft(db, purchase)).amount, 300);
+      await added(purchase.transactionPk);
+      expect((await refundDraft(db, purchase)).amount, 0);
+    });
+
+    test("of what another account paid is one of the purchase, in that account", () async {
+      Transaction refund = await added(part.transactionPk, amount: 40, wallet: "wallet");
+      expect((refund.linkedCompositeFk, refund.linkedTransactionFk), (pk, null));
+      expect((refund.walletFk, refund.categoryFk, refund.amount), ("wallet", "home", 40));
+      expect(await purchaseOfPart(db, part), purchase);
+      expect(await purchaseOfPart(db, refund), isNull);
+    });
+
+    test("can be for the purchase, and not for what one of the accounts paid", () async {
+      Transaction money = refundOf(-340);
+      List<LinkCandidate> found = await linkCandidates(db, money);
+      expect([for (LinkCandidate c in found) (c.transaction.walletFk, c.transaction.amount)], [("card", -340)]);
+      LinkCandidate whole = (await wholeCandidates(db, money, found, TransactionLinkType.refund))[pk]!;
+      expect((whole.transaction.amount, whole.bestMatch, whole.sameAmount), (-340, true, true));
+    });
+
+    test("for a friend's share is still one of that transfer", () async {
+      CompositeDraft dinner = CompositeDraft(
+        name: "Dinner",
+        walletPk: "card",
+        date: DateTime(2026, 12, 28, 20),
+        items: [item("My share", -45), CompositeItemDraft(amount: -135, kind: CompositeItemKind.transfer, transferWalletPk: "savings")],
+      );
+      String dinnerPk = (await saveComposite(db, dinner))!;
+      Transaction share = await (db.select(db.transactions)..where((t) => t.walletFk.equals("savings"))).getSingle();
+      expect(await purchaseOfPart(db, share), isNull);
+      expect((await mainTransaction(db, wholeCompositeKey(dinnerPk)))!.amount, -180);
+    });
+  });
+
+  test("the price of a purchase in another currency is in both currencies", () async {
+    TransactionCurrency euro = TransactionCurrency.atRate(
+        originalAmount: -100, originalCurrency: "eur", rate: 5, decimals: 2);
+    String pk = (await saveComposite(
+      db,
+      CompositeDraft(
+        name: "Lamp Studio",
+        walletPk: "card",
+        date: DateTime(2026, 12, 28, 17),
+        currency: euro,
+        items: [item("", -100), CompositeItemDraft(amount: 40, kind: CompositeItemKind.transfer, transferWalletPk: "euro")],
+      ),
+    ))!;
+    Transaction whole = (await mainTransaction(db, wholeCompositeKey(pk)))!;
+    expect((whole.amount, whole.originalAmount, whole.originalCurrency), (-500, -100, "eur"));
+    Transaction stored = (await storedTransaction(db, wholeCompositeKey(pk)))!;
+    expect((stored.amount, stored.originalAmount), (-300, -60));
   });
 }

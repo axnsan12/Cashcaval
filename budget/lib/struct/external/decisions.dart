@@ -31,7 +31,7 @@ import 'package:budget/struct/external/statementRates.dart';
 import 'package:budget/struct/merchantNames.dart' show textSimilarity;
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionLinks.dart'
-    show addAsRefund, mainTransaction, wholeCompositeKey;
+    show addAsRefund, storedTransaction, wholeCompositeKey;
 import 'package:drift/drift.dart';
 
 // The user's decisions on external transactions (docs/features/external-accounts.md §5.6, §6.2):
@@ -1067,7 +1067,7 @@ Future<PaymentMisfit?> linkRowsToEntry(
   bool asPayment = false,
 }) async {
   Transaction? t = ref.compositePk != null
-      ? await mainTransaction(db, wholeCompositeKey(ref.compositePk!))
+      ? await storedTransaction(db, wholeCompositeKey(ref.compositePk!))
       : await db.tryGetTransactionFromPk(ref.transactionPk!);
   bool pending = t != null && isPendingEntry(t);
   List<ExternalTransaction> rows = [

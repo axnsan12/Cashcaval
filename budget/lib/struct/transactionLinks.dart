@@ -15,8 +15,11 @@ import 'package:budget/struct/compositeTransactions.dart'
         CompositeItemKind,
         draftFromTransaction,
         isIncomeAsWhole,
+        isMoneyFromAccount,
         isScheduledType,
+        itemOfLeg,
         itemsOf,
+        purchasePrice,
         sumOf;
 import 'package:budget/struct/currencyFunctions.dart' show todaysRatio;
 import 'package:budget/struct/databaseGlobal.dart' show uuid;
@@ -137,9 +140,28 @@ Transaction wholeComposite(CompositeTransaction header, List<Transaction> items)
       : withTransactionCurrency(whole, currency);
 }
 
-// Returns the main transactions with the given keys that exist, by key.
-Future<Map<String, Transaction>> mainTransactions(
-    FinanceDatabase db, Iterable<String> keys) async {
+// Returns `whole`, which stands for a composite with these items, with the price of a purchase that several accounts paid
+// (purchasePrice). Fees and refunds belong to the purchase and not to what one of the accounts paid. Any other composite
+// stays as it is.
+Transaction atPrice(Transaction whole, List<Transaction> items) {
+  double? price = purchasePrice(items);
+  if (price == null) return whole;
+  TransactionCurrency? currency = whole.originalAmount == null
+      ? null
+      : currencyOfItems([for (Transaction t in items) if (!isMoneyFromAccount(t)) t]);
+  Transaction priced = whole.copyWith(amount: price, income: false);
+  return currency == null
+      ? priced
+      : priced.copyWith(
+          originalAmount: Value(currency.originalAmount),
+          originalCurrency: Value(currency.originalCurrency),
+        );
+}
+
+// Returns the main transactions with the given keys that exist, by key. A purchase that several accounts paid has its
+// price, unless `price` is off: then it has what its own account paid, as the bank and a payment have it.
+Future<Map<String, Transaction>> mainTransactions(FinanceDatabase db, Iterable<String> keys,
+    {bool price = true}) async {
   Set<String> all = keys.toSet();
   Set<String> compositePks = {
     for (String key in all)
@@ -172,7 +194,8 @@ Future<Map<String, Transaction>> mainTransactions(
       .get()) {
     List<Transaction>? own = items[header.compositePk];
     if (own != null) {
-      found[wholeCompositeKey(header.compositePk)] = wholeComposite(header, own);
+      Transaction whole = wholeComposite(header, own);
+      found[wholeCompositeKey(header.compositePk)] = price ? atPrice(whole, own) : whole;
     }
   }
   return found;
@@ -181,6 +204,19 @@ Future<Map<String, Transaction>> mainTransactions(
 // Returns the main transaction with the key `key`, or null when it is gone.
 Future<Transaction?> mainTransaction(FinanceDatabase db, String? key) async =>
     key == null ? null : (await mainTransactions(db, [key]))[key];
+
+// Returns the plain transaction or the whole composite with the key `key` as its own account has it, or null when it is
+// gone. It differs from `mainTransaction` for a purchase that several accounts paid.
+Future<Transaction?> storedTransaction(FinanceDatabase db, String key) async =>
+    (await mainTransactions(db, [key], price: false))[key];
+
+// Returns the purchase that `t` pays a part of, as the row of another account, or null for any other row. A fee or a
+// refund of the part belongs to the purchase.
+Future<Transaction?> purchaseOfPart(FinanceDatabase db, Transaction t) async {
+  Transaction? item = !isTransferSide(t) || t.income ? null : await itemOfLeg(db, t.transactionPk);
+  if (item == null || purchasePrice(await itemsOf(db, item.compositeFk!)) == null) return null;
+  return mainTransaction(db, wholeCompositeKey(item.compositeFk!));
+}
 
 // Whether `t` can be on either side of a link that gives money back (rule 3). A linked row of every kind
 // follows it too.
@@ -684,6 +720,7 @@ Future<String?> addAsRefund(
   (String, String?)? category,
 }) async {
   Transaction? target = await mainTransaction(db, targetPk);
+  if (target != null) target = await purchaseOfPart(db, target) ?? target;
   if (target == null || !canHaveLinked(target)) return null;
   Transaction draft = await refundDraft(db, target,
       amount: amount, payment: payment, date: date, walletPk: walletPk, type: type, income: income);
@@ -879,6 +916,9 @@ Future<List<LinkCandidate>> linkCandidates(
             t.dateCreated.isSmallerThanValue(end))
         ..orderBy([(t) => OrderingTerm.desc(t.dateCreated)]))
       .get();
+  // What another account paid of a purchase is no choice of its own: neither its row nor the item for it.
+  Set<String> payments = await _paymentsOfPurchases(db, rows);
+  rows.removeWhere((t) => payments.contains(t.transactionPk));
   SearchQuery query = SearchQuery(search);
   // A search also finds the items of a receipt by the receipt's name, the merchant.
   Map<String, String> receiptNames = {};
@@ -914,6 +954,29 @@ Future<List<LinkCandidate>> linkCandidates(
       for (LinkCandidate c in found)
         if (c.rank == rank) c
   ];
+}
+
+// Returns the ones of `rows` that are what another account paid of a purchase, by key: the rows of those accounts, and the
+// items that stand for them.
+Future<Set<String>> _paymentsOfPurchases(FinanceDatabase db, List<Transaction> rows) async {
+  if (!rows.any(isTransferSide)) return const {};
+  final $TransactionsTable paid = db.alias(db.transactions, 'paid');
+  Map<String, List<Transaction>> composites = {};
+  for (Transaction t in await (db.select(db.transactions)
+        ..where((t) => t.compositeFk.isInQuery(db.selectOnly(paid)
+          ..addColumns([paid.compositeFk])
+          ..where(paid.compositeFk.isNotNull() &
+              paid.categoryFk.equals(balanceCorrectionCategoryPk) &
+              paid.income.equals(true)))))
+      .get()) {
+    composites.putIfAbsent(t.compositeFk!, () => []).add(t);
+  }
+  return {
+    for (List<Transaction> items in composites.values)
+      if (purchasePrice(items) != null)
+        for (Transaction t in items)
+          if (isMoneyFromAccount(t)) ...[t.transactionPk, ?t.pairedTransactionFk],
+  };
 }
 
 // The whole composites of the items among `candidates` that `row` can be linked to as `type`, by their key.

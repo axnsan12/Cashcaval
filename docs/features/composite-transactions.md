@@ -300,6 +300,11 @@ A part stays with its purchase. The review never combines it with other payments
 has no part in the purchase. When the bank of an account takes a fee together with its part, the row links to the part by
 the sum of both (`entryNet.dart`), as for a payment from one account.
 
+**Fees and refunds** belong to the purchase, whoever paid it, so they count with the price: "Paid 340.00 · back 40.00 · net
+300.00". "Add Refund" and "Add Fee" on the row of another account add one for the purchase, in that account, and a refund
+starts with what the account paid. In code, `mainTransaction` has the price, and `storedTransaction` has what the main
+account paid, for bank rows and for paying the purchase.
+
 **Rates.** There are two kinds, and they never mix:
 
 - **The purchase's rate** is there when the price is in another currency than the main account, such as 100 euro paid by a

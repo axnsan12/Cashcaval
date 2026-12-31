@@ -206,9 +206,9 @@ class MainChange {
   // bank transactions that the engine linked to it.
   Future<void> applyTo(FinanceDatabase db, Transaction t) => db.transaction(() async {
         String key = t.compositeFk == null ? t.transactionPk : wholeCompositeKey(t.compositeFk!);
-        Transaction? stored = await mainTransaction(db, key);
+        Transaction? stored = await storedTransaction(db, key);
         await _apply(db, t);
-        Transaction? changed = await mainTransaction(db, key);
+        Transaction? changed = await storedTransaction(db, key);
         if (stored != null && changed != null) await keepAutomaticLinks(db, stored, changed);
       });
 

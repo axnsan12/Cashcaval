@@ -10,7 +10,7 @@ import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/privateMode.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionCurrency.dart';
-import 'package:budget/struct/transactionLinks.dart' show mainTransaction, wholeCompositeKey;
+import 'package:budget/struct/transactionLinks.dart' show addAsRefund, storedTransaction, wholeCompositeKey;
 import 'package:budget/widgets/accountPicker.dart' show AccountChips;
 import 'package:budget/widgets/compositeItemSheet.dart' show CompositeItemSheet;
 import 'package:budget/widgets/openPopup.dart';
@@ -74,7 +74,7 @@ void main() {
     return AddTransactionPage(
       transaction: draft == null
           ? shop
-          : await dbWork(tester, () => mainTransaction(f.db, wholeCompositeKey(shop.compositeFk!))),
+          : await dbWork(tester, () => storedTransaction(f.db, wholeCompositeKey(shop.compositeFk!))),
       startWithItems: draft == null ? null : StartWithItems(draft: draft),
       routesToPopAfterDelete: RoutesToPopAfterDelete.One,
     );
@@ -282,6 +282,24 @@ void main() {
     expect(within(card, "lei40"), findsOneWidget);
     expect(within(card, "lei25"), findsOneWidget);
   });
+
+  for (var (double back, String sums) in [
+    (40, "Paid lei340 · fees lei1.50 · back lei40 · net lei301.50"),
+    (340, "Paid lei340 · fees lei1.50 · back lei340 · net lei1.50"),
+  ]) {
+    testWidgets("fees and refunds add up with the price, and not with what the main account paid: $back back",
+        (tester) async {
+      await seedPaid(tester);
+      await dbWork(tester, () async {
+        String purchase = wholeCompositeKey((await f.db.getTransactionFromPk("shop")).compositeFk!);
+        await addAsRefund(f.db, purchase, amount: back, walletPk: "cash");
+        await addAsRefund(f.db, purchase, amount: 1.5, type: TransactionLinkType.fee, income: false);
+      });
+      await open(tester, await shopPage(tester));
+      expect(within(key("refunds-card"), sums), findsOneWidget);
+      expect(find.text("More came back than was paid"), findsNothing);
+    });
+  }
 
   testWidgets("without the main account, the next one takes its place", (tester) async {
     await seedPaid(tester, euro: true);

@@ -37,11 +37,20 @@ import 'package:provider/provider.dart';
 // Opens the add page for a new transaction that gives money back for `target`, from the menu of a list. The page saves
 // it at once. See refundDraft for what it starts with.
 Future<void> openAddRefund(BuildContext context, Transaction target) =>
-    openNewLinked(context, EditedMain(target), target, TransactionLinkType.refund, held: false);
+    _openAddLinked(context, target, TransactionLinkType.refund);
 
 // The same for a new fee of `target` (feeDraft).
 Future<void> openAddFee(BuildContext context, Transaction target) =>
-    openNewLinked(context, EditedMain(target), target, TransactionLinkType.fee, held: false);
+    _openAddLinked(context, target, TransactionLinkType.fee);
+
+// For what an account paid of a purchase, the fee or refund is one of the purchase, in that account.
+Future<void> _openAddLinked(BuildContext context, Transaction row, TransactionLinkType type) async {
+  Transaction? purchase = await purchaseOfPart(database, row);
+  if (!context.mounted) return;
+  Transaction target = purchase ?? row;
+  await openNewLinked(context, EditedMain(target), target, type,
+      held: false, part: purchase == null ? null : row);
+}
 
 // What a fee or a refund is for, below the types of its page and in the sheet of an item: the main transaction as in a
 // list, with "Refund for" over its title. A tap chooses another one, and a long press opens it. Before one is chosen, an

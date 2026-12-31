@@ -147,6 +147,8 @@ On the add and edit page, for a transaction that has linked rows, a card under t
   ([repeating-receipts-and-fees.md](repeating-receipts-and-fees.md#410-new-fees-and-refunds-wait-for-the-save)).
 - On a receipt that comes to an income, what came back for an item of it is added: "Received 15.00 · back 45.00 · net
   60.00".
+- A purchase that several accounts paid counts with its price, and not with what its own account paid
+  ([composite-transactions.md](composite-transactions.md#a-purchase-that-several-accounts-paid-screens-1821)).
 - When the linked amounts exceed the purchase: an amber line "More came back than was paid" under the summary.
 - Buttons "Add Fee" and "Add Refund", always both. "Add Refund" opens the add page for a new income transaction with:
   - the amount still open (purchase minus what came back, at least 0), editable;
@@ -199,7 +201,8 @@ The **link picker** sheet is built like "Link to Existing" of a bank row (`trans
 - A search field (title, note, amount, merchant). A search looks through all earlier days. Below it are the same order
   chips as in Link to Existing: Best match, Date and Amount. The order stays for the next time.
 - Candidates, newest first, after a "Best match" group. By date or amount, they are one list without groups:
-  - not loans or credit/debt; not themselves linked. An income can name anything else, and an expense that gives money
+  - not loans or credit/debt; not themselves linked; not what another account paid of a purchase, because the purchase is
+    there itself. An income can name anything else, and an expense that gives money
     back only an income. An income is never a best match for an income;
   - within 120 days before the row's date, with "Show Older" as a small button at the end;
   - best match: the same category and an amount at least as large, within 60 days; an exact amount

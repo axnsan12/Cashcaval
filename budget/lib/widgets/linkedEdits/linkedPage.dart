@@ -24,20 +24,26 @@ class LinkedPage {
 }
 
 // Opens the add page for a new transaction linked to `target`, the whole or an item of `main`. Returns what the page
-// leaves for the save of the main transaction. A page that isn't `held` saves by itself and returns null.
+// leaves for the save of the main transaction. A page that isn't `held` saves by itself and returns null. `part` is what
+// an account paid of the purchase `target`: the new transaction is then in that account, and a refund starts with what it
+// paid.
 Future<LinkedEdit?> openNewLinked(
   BuildContext context,
   EditedMain main,
   Transaction target,
   TransactionLinkType type, {
   bool held = true,
+  Transaction? part,
 }) async {
   Transaction draft = type == TransactionLinkType.fee
       ? await feeDraft(database, target)
       : await refundDraft(database, target,
+          amount: part?.amount,
+          walletPk: part?.walletFk,
           type: type,
           linked: held ? main.linkedTo(target) : null,
           items: held && target.transactionPk == main.whole.transactionPk ? main.items : null);
+  if (part != null) draft = draft.copyWith(walletFk: part.walletFk);
   if (!context.mounted) return null;
   dynamic result = await pushRoute(
     context,
@@ -93,7 +99,7 @@ Future<LinkedEdit?> openHeldLinked(BuildContext context, EditedMain main, Linked
 // Opens the page of a stored linked transaction from its main one. It saves by itself. `row` is the row that was tapped.
 // When that is an item, its sheet opens too.
 Future<void> openSavedLinked(BuildContext context, Transaction row) async {
-  Transaction? shown = await mainTransaction(database, linkedKeyOf(row));
+  Transaction? shown = await storedTransaction(database, linkedKeyOf(row));
   CompositeDraft? draft = row.compositeFk == null ? null : await loadCompositeDraft(database, row.compositeFk!);
   // The link is to the main transaction as it is stored, whatever its page has changed so far.
   Transaction? target = await mainTransaction(database, mainKeyOf(row));

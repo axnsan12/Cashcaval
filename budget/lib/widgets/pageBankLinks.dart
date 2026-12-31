@@ -37,7 +37,7 @@ mixin PageBankLinks<T extends StatefulWidget> on State<T>, PageItems<T>, PageLin
 
   // The transaction as the page has it now, as the picker compares it with the bank transactions.
   ResolvedEntry entryAsEdited({String? categoryName}) {
-    Transaction t = editedMain.whole;
+    Transaction t = editedInAccount;
     return ResolvedEntry(
       date: t.dateCreated,
       walletPk: t.walletFk,
@@ -62,7 +62,7 @@ mixin PageBankLinks<T extends StatefulWidget> on State<T>, PageItems<T>, PageLin
       );
 
   Future<void> _choose(ExternalAccount account, String? categoryName) async {
-    Transaction t = editedMain.whole;
+    Transaction t = editedInAccount;
     PickedBankRows? chosen = await chooseBankRows(
       context,
       null,

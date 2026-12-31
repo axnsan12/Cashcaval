@@ -605,7 +605,7 @@ class TransactionItems extends ChangeNotifier {
     String key = compositePk != null
         ? wholeCompositeKey(compositePk)
         : writing.items.map((item) => item.transactionPk).nonNulls.single;
-    return (await mainTransaction(db, key))!;
+    return (await storedTransaction(db, key))!;
   }
 
   // Makes the draft one of the transaction that the last save wrote, so that another save changes the same one.

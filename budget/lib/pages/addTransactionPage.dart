@@ -1606,7 +1606,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     await openMain(selectedLinkTarget!);
     if (!mounted) return;
     if (opened != null) {
-      Transaction? stored = await mainTransaction(database, opened.transactionPk);
+      Transaction? stored = await storedTransaction(database, opened.transactionPk);
       if (!mounted) return;
       if (stored == null) return popRoute(context);
       if (comparedText(stored) != comparedText(opened) && !await hasUnsavedChanges()) {
