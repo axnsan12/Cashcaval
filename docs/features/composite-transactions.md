@@ -720,6 +720,13 @@ the receipt. "Use Items" remembers the name as an item rename rule
 scan itself doesn't send these names, but Category Suggestions ask about a line by the name that it shows. A second name replaces the first, and the printed name again removes the rule. Deleting a
 line changes no rule. Renaming an item later, on the page of its transaction, makes no rule.
 
+The other lines with the same printed name, without regard to capitals and extra spaces, take the name too. Only the name
+goes along: the category, amount, note, tags and people of each line stay its own. A line keeps its name when an item
+rename rule gave it, or when the user typed one for that line. A line that took its name from another one follows the next
+rename, and goes back when the printed name is typed again. It keeps the name when the renamed line is deleted, and "Use
+Items" then remembers it. A printed text that can't have a rule, such as "1", is renamed on its own line only, and so are
+the discounts of "One per Category".
+
 #### A transaction that exists already
 
 A payment is often in Cashcaval before its receipt is scanned, from a bank row or a notification. When a scan started for

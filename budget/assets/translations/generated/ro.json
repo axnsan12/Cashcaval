@@ -4323,5 +4323,7 @@
   "external-delete-part-price": "Prețul pentru {} scade de la {} la {}",
   "external-delete-part-open": "{} din {} devine nedetaliat",
   "balance-line-bank-before": "Banca înainte de {}",
-  "slate-from-before": "Start curat înainte de {}"
+  "slate-from-before": "Start curat înainte de {}",
+  "changelog-same-receipt-names": "Redenumirea produselor repetate de pe bon",
+  "changelog-same-receipt-names-description": "Când redenumești un produs de pe un bon scanat, se redenumesc și celelalte cu același nume tipărit"
 }

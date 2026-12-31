@@ -176,6 +176,9 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
   final Map<int, ReceiptCategoryChoice> categoryOverrides = {};
   final Set<int> removed = {};
   final Map<int, CompositeItemDraft> edited = {};
+  // The names that the user typed, by printed line, the latest last. The other lines with the same printed name follow
+  // it, so their names are never taken from `edited`.
+  final Map<int, String> typedNames = {};
   // The category the user picked for the whole receipt. Without it, the receipt follows its lines.
   CategoryChoice? pickedCategory;
 
@@ -389,20 +392,39 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
       );
 
   // The rows as the user left them.
-  List<ReceiptItemLine> lineRows(AllWallets wallets) => [
-        for (ReceiptItemLine row in readRows(wallets))
-          edited[row.sourceIndex] == null
-              ? row
-              : ReceiptItemLine(
-                  item: edited[row.sourceIndex]!.copy(),
-                  sourceIndex: row.sourceIndex,
-                  sourceText: row.sourceText,
-                  discount: row.discount,
-                  grossAmount: row.grossAmount,
-                  categorySource: row.categorySource,
-                  namedByRule: row.namedByRule && edited[row.sourceIndex]!.name == row.item.name,
-                ),
-      ];
+  List<ReceiptItemLine> lineRows(AllWallets wallets) =>
+      [for (ReceiptItemLine row in readRows(wallets)) editedRow(row)];
+
+  ReceiptItemLine editedRow(ReceiptItemLine row) {
+    int index = row.sourceIndex;
+    CompositeItemDraft? edit = edited[index];
+    String? name = typedNames[index] ?? sharedName(index);
+    if (edit == null && name == null) return row;
+    CompositeItemDraft item = (edit ?? row.item).copy();
+    // The discount of a category has no printed line, and a transfer can go without a name.
+    if (index >= 0 && item.name.trim().isNotEmpty) item.name = name ?? row.item.name;
+    return ReceiptItemLine(
+      item: item,
+      sourceIndex: index,
+      sourceText: row.sourceText,
+      discount: row.discount,
+      grossAmount: row.grossAmount,
+      flagged: edit == null && row.flagged,
+      categorySource: row.categorySource,
+      namedByRule: row.namedByRule && item.name == row.item.name,
+    );
+  }
+
+  // Returns the name that the user typed last for a line with the same printed name as the line `index`, or null. An
+  // item rename rule comes before it, and so does the printed name when it can't have a rule, such as "1".
+  String? sharedName(int index) {
+    if (index < 0) return null;
+    List<ReceiptLine> lines = widget.result.lines;
+    String printed = lines[index].text;
+    if (!canNameItem(printed) || widget.itemRules.of(printed) != null) return null;
+    String key = itemRuleKey(printed);
+    return typedNames.entries.where((typed) => itemRuleKey(lines[typed.key].text) == key).lastOrNull?.value;
+  }
 
   List<ReceiptItemLine> shownRows(AllWallets wallets,
       Map<String, TransactionCategory> categories) {
@@ -479,13 +501,29 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
       categoryOverrides[row.sourceIndex] =
           ReceiptCategoryChoice(item.categoryPk!, item.subCategoryPk);
     }
+    if (row.sourceIndex >= 0 && item.name.trim() != row.item.name.trim()) {
+      typeName(row.sourceIndex, item.name.trim());
+    }
     edited[row.sourceIndex] = item;
+  }
+
+  // Takes over the name that the user typed for the line `index`. One that the line has anyway doesn't count as typed.
+  void typeName(int index, String name) {
+    typedNames.remove(index);
+    String printed = widget.result.lines[index].text;
+    String own = sharedName(index) ?? widget.itemRules.of(printed)?.name ?? printed.trim();
+    if (name.isNotEmpty && name != own) typedNames[index] = name;
+  }
+
+  void dropEdits() {
+    edited.clear();
+    typedNames.clear();
   }
 
   void setMergeDiscounts(bool merge) {
     setState(() {
       mergeDiscounts = merge;
-      edited.clear();
+      dropEdits();
     });
     updateSettings(receiptScanMergeDiscountsSetting, merge,
         updateGlobalState: false);
@@ -494,7 +532,7 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
   void setReceiptDiscounts(ReceiptDiscountMode value) {
     setState(() {
       receiptDiscounts = value;
-      edited.clear();
+      dropEdits();
     });
     updateSettings(receiptScanReceiptDiscountsSetting,
         value == ReceiptDiscountMode.spread ? "lines" : "categories",
@@ -526,8 +564,9 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
       ItemRenameRule? stored = widget.itemRules.of(printed);
       // A receipt can print one text twice. What the user did to the earlier line then counts before the stored rule.
       ItemRenameRule? rule = itemRules.containsKey(key) ? itemRules[key] : stored;
-      // A transfer needs no name, so an empty one changes nothing.
-      String typed = edited[i]?.name.trim() ?? "";
+      // The name of a line that took it from another one counts too, because that one can be deleted by now. A name typed
+      // for the line itself comes first.
+      String typed = typedNames[i] ?? (itemRules.containsKey(key) ? null : sharedName(i)) ?? "";
       if (typed.isNotEmpty && typed != (stored?.name ?? printed) && canNameItem(printed)) {
         rule = typed == printed
             ? null

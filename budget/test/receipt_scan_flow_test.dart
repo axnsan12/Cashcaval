@@ -412,8 +412,9 @@ void main() {
   });
 
   group('a line that the user renames', () {
-    Future<void> rename(WidgetTester tester, String shown, String name, {String? category}) async {
-      await tester.tap(find.text(shown));
+    // Changes the name and the category in the sheet of a line, which `row` opens.
+    Future<void> editLine(WidgetTester tester, Finder row, {String? name, String? category}) async {
+      await tester.tap(row);
       await settle(tester);
       Finder sheet = find.byType(CompositeItemSheet);
       if (category != null) {
@@ -422,12 +423,21 @@ void main() {
         await tester.tap(categoryInPicker(category));
         await settle(tester);
       }
-      await tester.enterText(
-          find.descendant(of: sheet, matching: find.widgetWithText(TextField, shown)), name);
-      await settle(tester);
+      if (name != null) {
+        await tester.enterText(find.descendant(of: sheet, matching: find.byType(TextField)).first, name);
+        await settle(tester);
+      }
       await tester.tap(find.descendant(of: sheet, matching: find.text("Done")));
       await settle(tester);
     }
+
+    Future<void> rename(WidgetTester tester, String shown, String name, {String? category}) =>
+        editLine(tester, find.text(shown), name: name, category: category);
+
+    Finder receiptLine(int index) => find.byKey(ValueKey("receipt-line-$index"));
+
+    Future<void> renameLine(WidgetTester tester, int index, String name) =>
+        editLine(tester, receiptLine(index), name: name);
 
     Future<void> useItems(WidgetTester tester) async {
       await tester.tap(find.byKey(const ValueKey("receipt-use-items")));
@@ -500,27 +510,138 @@ void main() {
       Map<String, Object?> receipt = receiptAnswer(total: 91.10);
       (receipt["lines"] as List).insert(4, line("DISH SOAP LEMON", 6.90, category: "c2"));
       await scanWith(tester, [receipt]);
-      for (String? category in ["food", null]) {
-        // The renamed line keeps its printed name in small text, so the second line stays the last one.
-        Finder printed = find.text("DISH SOAP LEMON");
-        expect(printed, findsNWidgets(2));
-        await tester.tap(category == null ? printed.last : printed.first);
-        await settle(tester);
-        Finder sheet = find.byType(CompositeItemSheet);
-        if (category != null) {
-          await tester.tap(find.byKey(const ValueKey("category-heading")));
-          await settle(tester);
-          await tester.tap(categoryInPicker(category));
-          await settle(tester);
-        }
-        await tester.enterText(
-            find.descendant(of: sheet, matching: find.widgetWithText(TextField, "DISH SOAP LEMON")), "Dish soap");
-        await settle(tester);
-        await tester.tap(find.descendant(of: sheet, matching: find.text("Done")));
-        await settle(tester);
-      }
+      await editLine(tester, receiptLine(3), name: "Dish soap", category: "food");
+      expect(find.text("Dish soap"), findsNWidgets(2));
       await useItems(tester);
       expect(await stored(tester), {"DISH SOAP LEMON": ("Dish soap", "food")});
+    });
+
+    // The invented receipt with the milk on three lines. The second one is printed with other capitals and spaces, and
+    // the third one comes last.
+    Map<String, Object?> threeMilks({DateTime? date}) {
+      Map<String, Object?> receipt = receiptAnswer(total: 97, date: date);
+      (receipt["lines"] as List)
+        ..insert(1, line("Milk  1.5% 1L", 6.40, category: "c1", confidence: "low"))
+        ..add(line("MILK 1.5% 1L", 6.40, category: "c1"));
+      return receipt;
+    }
+
+    // The rows of the three lines above, in the order of the receipt.
+    const List<int> milkLines = [0, 1, 7];
+    Finder inLine(int index, Finder matching) =>
+        find.descendant(of: receiptLine(index), matching: matching);
+
+    // Checks the names that the three lines show, each over its printed name unless it has that one.
+    void expectMilks(List<String> names) {
+      for (int i = 0; i < 3; i++) {
+        String printed = i == 1 ? "Milk  1.5% 1L" : "MILK 1.5% 1L";
+        expect(inLine(milkLines[i], find.text(names[i])), findsOneWidget, reason: "line ${i + 1}: ${names[i]}");
+        expect(inLine(milkLines[i], find.text(printed)), findsOneWidget, reason: "line ${i + 1}");
+      }
+    }
+
+    testWidgets('gives its name to the lines with the same printed name, and only the name', (tester) async {
+      await seed(tester);
+      await scanWith(tester, [threeMilks()]);
+      await renameLine(tester, 0, "Milk");
+      expectMilks(["Milk", "Milk", "Milk"]);
+      expect(find.text("CHEESE 250G"), findsOneWidget);
+      // The second line was hard to read, and the user hasn't checked it.
+      expect(inLine(1, find.byKey(const ValueKey("receipt-line-dot"))), findsOneWidget);
+      expect(sent, hasLength(1));
+
+      // Another category stays on its line, and that line still follows the next name.
+      await editLine(tester, receiptLine(1), category: "home");
+      expectMilks(["Milk", "Milk", "Milk"]);
+      expect(inLine(1, find.textContaining("Household")), findsOneWidget);
+      expect(inLine(7, find.textContaining("Groceries")), findsOneWidget);
+      await renameLine(tester, 0, "Low-fat milk");
+      expectMilks(["Low-fat milk", "Low-fat milk", "Low-fat milk"]);
+      expect(inLine(1, find.textContaining("Household")), findsOneWidget);
+
+      await useItems(tester);
+      expect(find.text("Low-fat milk"), findsNWidgets(3));
+      expect(await stored(tester), {"MILK 1.5% 1L": ("Low-fat milk", "home")});
+    });
+
+    testWidgets('takes the lines back to the printed name with it', (tester) async {
+      await seed(tester);
+      await scanWith(tester, [threeMilks()]);
+      await renameLine(tester, 7, "Milk");
+      // The second line keeps an edit from the time when it had the other name.
+      await editLine(tester, receiptLine(1), category: "home");
+      await renameLine(tester, 7, "MILK 1.5% 1L");
+      expectMilks(["MILK 1.5% 1L", "Milk  1.5% 1L", "MILK 1.5% 1L"]);
+      // None of them counts as renamed anymore.
+      await renameLine(tester, 0, "Oat milk");
+      expectMilks(["Oat milk", "Oat milk", "Oat milk"]);
+      await renameLine(tester, 0, "MILK 1.5% 1L");
+      await useItems(tester);
+      expect(await stored(tester), isEmpty);
+    });
+
+    testWidgets('leaves a line alone that the user named otherwise', (tester) async {
+      await seed(tester);
+      await scanWith(tester, [threeMilks()]);
+      await renameLine(tester, 0, "Milk");
+      await renameLine(tester, 1, "Milk for Mira");
+      expectMilks(["Milk", "Milk for Mira", "Milk for Mira"]);
+      await renameLine(tester, 0, "Oat milk");
+      expectMilks(["Oat milk", "Milk for Mira", "Oat milk"]);
+      // The printed name is the user's choice too, for a line that had another one from the first line.
+      await renameLine(tester, 7, "MILK 1.5% 1L");
+      await renameLine(tester, 0, "Soy milk");
+      expectMilks(["Soy milk", "Milk for Mira", "MILK 1.5% 1L"]);
+      await useItems(tester);
+      expect((await stored(tester)).values, [("Milk for Mira", null)]);
+    });
+
+    testWidgets('leaves the lines alone that have their name from a rule', (tester) async {
+      await seed(tester);
+      await tester.runAsync(
+          () => saveItemRenameRule(db, const ItemRenameRule(printed: "MILK 1.5% 1L", name: "Milk")));
+      await scanWith(tester, [threeMilks()]);
+      expectMilks(["Milk", "Milk", "Milk"]);
+      await renameLine(tester, 1, "Oat milk");
+      expectMilks(["Milk", "Oat milk", "Milk"]);
+      await useItems(tester);
+      expect(await stored(tester), {"MILK 1.5% 1L": ("Oat milk", null)});
+    });
+
+    testWidgets('leaves its name to the others when it is deleted, also by category', (tester) async {
+      await seed(tester);
+      await scanWith(tester, [threeMilks(date: DateTime.now())]);
+      await renameLine(tester, 0, "Milk");
+      await tester.tap(receiptLine(0));
+      await settle(tester);
+      await tester.tap(find.text("Delete Item"));
+      await settle(tester);
+      expect(receiptLine(0), findsNothing);
+      expect(inLine(1, find.text("Milk")), findsOneWidget);
+      expect(inLine(7, find.text("Milk")), findsOneWidget);
+
+      await tester.tap(find.text("By Category"));
+      await settle(tester);
+      await useItems(tester);
+      expect((await stored(tester)).values, [("Milk", null)]);
+      await tester.tap(find.byKey(const ValueKey("save-transaction")));
+      await settleIo(tester, until: disappears(find.byType(AddTransactionPage)));
+      List<Transaction> saved = (await tester.runAsync(() => db.select(db.transactions).get()))!;
+      String note = saved.singleWhere((t) => t.note.contains("CHEESE 250G")).note;
+      expect("Milk".allMatches(note), hasLength(2));
+      expect(note, isNot(contains("1.5%")));
+      await dismissSnackbars(tester);
+    });
+
+    testWidgets('gives up its name with the others when the discounts are read again', (tester) async {
+      await seed(tester);
+      await scanWith(tester, [threeMilks()]);
+      await renameLine(tester, 0, "Milk");
+      await tester.tap(find.byIcon(Icons.more_vert_rounded).last);
+      await settle(tester);
+      await tester.tap(find.text("Separate Discounts"));
+      await settle(tester);
+      expectMilks(["MILK 1.5% 1L", "Milk  1.5% 1L", "MILK 1.5% 1L"]);
     });
 
     testWidgets('keeps its rule when it is deleted from the receipt', (tester) async {

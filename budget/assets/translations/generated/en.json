@@ -4323,5 +4323,7 @@
   "external-delete-part-price": "The price of {} goes from {} to {}",
   "external-delete-part-open": "{} of {} becomes not itemized",
   "balance-line-bank-before": "Bank before {}",
-  "slate-from-before": "Clean Slate before {}"
+  "slate-from-before": "Clean Slate before {}",
+  "changelog-same-receipt-names": "Rename Repeated Receipt Items",
+  "changelog-same-receipt-names-description": "Renaming an item of a scanned receipt also renames the others with the same printed name"
 }
