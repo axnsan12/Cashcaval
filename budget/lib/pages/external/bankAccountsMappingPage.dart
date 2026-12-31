@@ -237,6 +237,10 @@ class _BankAccountsMappingPageState extends State<BankAccountsMappingPage> {
                       bankName: session.aspspName,
                       current: choices[a.uid] ?? const EbAccountChoice.skip(),
                       externals: externals,
+                      others: [
+                        for (EbAccount other in session.accounts)
+                          if (other.uid != a.uid) ?choices[other.uid],
+                      ],
                     );
                     if (picked != null) setState(() => choices[a.uid] = picked);
                   },

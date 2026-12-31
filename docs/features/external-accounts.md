@@ -505,7 +505,8 @@ IBAN, currency and type, and the Cashcaval account it goes to, picked in the acc
 ([tags-and-people.md](tags-and-people.md) §4.8), or "Don't link". The IBAN is in full there and in the picker, in groups
 of four on a line of its own, because the user compares it with the bank's app. The source detail (EA-21) and the source's
 stored config mask it. A Cashcaval account without an external account gets one when it is linked, with the Cashcaval
-account's name. Accounts already known by `identification_hash` are preselected, which makes renewals and reconnects one
+account's name. Each Cashcaval account takes one bank account: the picker leaves out those that another account of the
+login goes to. Accounts already known by `identification_hash` are preselected, which makes renewals and reconnects one
 tap. A login at a bank whose accounts aren't linked in the Control Panel succeeds, but returns no accounts. The page
 then says so, and Log In Again opens the sheet of EA-13 with both of its steps. "Fetch history" runs at once with
 `strategy=longest`, inside the hour after the consent in which banks allow a full history read, with progress per

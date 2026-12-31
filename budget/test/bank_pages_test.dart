@@ -165,8 +165,7 @@ void main() {
     expect(find.text("Don't link"), findsNWidgets(2));
     // The accounts in the bank account's currency come first, and the others say theirs.
     double top(String name) => tester.getRect(find.byKey(ValueKey("picker-row-" + name))).top;
-    expect(top("Don't link"), lessThan(top("Card")));
-    expect(top("Card"), lessThan(top("Savings")));
+    expect(top("Don't link"), lessThan(top("Savings")));
     expect(top("Savings"), lessThan(top("Cash")));
     expect(find.text("In EUR"), findsOneWidget);
     expect(
@@ -239,6 +238,55 @@ void main() {
     cashAccountType: "CARD",
     product: "Northbank Card",
   );
+
+  testWidgets('the picker leaves out the accounts that the other bank accounts go to', (tester) async {
+    phoneScreen(tester, width: 360, height: 1800);
+    await openTestDatabase(tester);
+    await pumpExternalApp(tester, BankAccountsMappingPage(result: loginWith(const [current, card])));
+    await settle(tester);
+    Finder row(String name) => find.byKey(ValueKey("picker-row-" + name));
+    Future<void> choose(EbAccount a, String name) async {
+      await tester.tap(find.byKey(ValueKey("eb-account-choice-${a.uid}")));
+      await settle(tester);
+      expect(row(name), findsOneWidget);
+      await tester.tap(row(name));
+      await settle(tester);
+    }
+
+    await choose(current, "Card");
+    await tester.tap(find.byKey(const ValueKey("eb-account-choice-uid-card")));
+    await settle(tester);
+    expect(row("Card"), findsNothing);
+    expect(row("Cash"), findsOneWidget);
+    await tester.tap(row("Cash"));
+    await settle(tester);
+    // The bank account's own choice stays in its list, and an account that it gives up is free for the other one.
+    await tester.tap(find.byKey(const ValueKey("eb-account-choice-uid-current")));
+    await settle(tester);
+    expect(row("Card"), findsOneWidget);
+    expect(row("Cash"), findsNothing);
+    await tester.tap(row("Don't link"));
+    await settle(tester);
+    await choose(card, "Card");
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('one Cashcaval account gets one shadow account and one bank connection', (tester) async {
+    FinanceDatabase db = await openTestDatabase(tester);
+    Future<List<ExternalSource>> login(Map<String, EbAccountChoice> choices) =>
+        linkBankAccounts(db, loginWith(const [current, card]), choices, deviceId: "device-1");
+    await dbRun(tester, () async {
+      const EbAccountChoice onCard = EbAccountChoice.newOn("card");
+      expect(await login({current.uid: onCard, card.uid: onCard}), hasLength(1));
+      ExternalAccount account = (await db.externalAccountsDao.getAccounts()).single;
+      expect((account.storedName, account.identificationHash), ("Card", "hash-current"));
+      // The same choices, after another device's shadow account came with a sync.
+      EbAccountChoice linked = EbAccountChoice.link(account.externalAccountPk);
+      expect(await login({current.uid: onCard, card.uid: linked}), hasLength(1));
+      expect(await db.externalAccountsDao.getAccounts(), hasLength(1));
+      expect(await db.select(db.externalSources).get(), hasLength(1));
+    });
+  });
 
   // Expects the whole IBAN on lines of its own inside `area`, broken only between its groups.
   void expectWholeIban(WidgetTester tester, String iban, Finder area) {

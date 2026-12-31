@@ -15,14 +15,17 @@ import 'package:provider/provider.dart';
 // account picker, or Don't Link, which is the picker's first row. The bank account links to the picked
 // account's external account, which linking creates when the account has none.
 
-// Opens the picker for `bankAccount`. Returns the choice, or null when the user closed the sheet.
+// Opens the picker for `bankAccount`. It leaves out the accounts that the `others` of the login go to, because a
+// Cashcaval account mirrors one bank account. Returns the choice, or null when the user closed the sheet.
 Future<EbAccountChoice?> openBankAccountPicker(
   BuildContext context, {
   required EbAccount bankAccount,
   required String bankName,
   required EbAccountChoice current,
   required List<ExternalAccount> externals,
+  required Iterable<EbAccountChoice> others,
 }) async {
+  Set<String?> taken = {for (EbAccountChoice c in others) _walletPkOf(c, externals)};
   String? currency = bankAccount.currency?.toLowerCase();
   bool sameCurrency(TransactionWallet wallet) =>
       currency == null || (wallet.currency ?? "").toLowerCase() == currency;
@@ -41,8 +44,8 @@ Future<EbAccountChoice?> openBankAccountPicker(
       noAccountLabel: "eb-accounts-skip".tr(),
       // Accounts in the bank account's currency come first.
       accounts: (all) => [
-        ...all.where(sameCurrency),
-        ...all.where((wallet) => !sameCurrency(wallet)),
+        for (bool same in const [true, false])
+          ...all.where((wallet) => sameCurrency(wallet) == same && !taken.contains(wallet.walletPk)),
       ],
       // Notes an account in another currency than the bank account's.
       getDescription: (wallet) => sameCurrency(wallet)

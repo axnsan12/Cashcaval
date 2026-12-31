@@ -245,7 +245,8 @@ Future<Map<String, EbAccountChoice>> proposeAccountChoices(
 }
 
 // Links the accounts of a finished login as `choices` say. Each linked account gets a bank source
-// that this device fetches, with the session in its secret store. Returns the linked sources.
+// that this device fetches, with the session in its secret store. Of two bank accounts that go to one Cashcaval
+// account, only the first is linked. Returns the linked sources.
 Future<List<ExternalSource>> linkBankAccounts(
   FinanceDatabase db,
   EbConsentResult result,
@@ -255,13 +256,17 @@ Future<List<ExternalSource>> linkBankAccounts(
   EbSession session = result.session;
   DateTime validUntil = session.validUntil ?? result.pending.validUntil;
   List<ExternalSource> linked = [];
+  Set<String> takenWallets = {};
   for (EbAccount a in session.accounts) {
     EbAccountChoice choice = choices[a.uid] ?? const EbAccountChoice.skip();
     if (choice.skips) continue;
-    ExternalAccount? account;
-    if (choice.externalAccountPk != null) {
-      account = await db.externalAccountsDao.getAccount(choice.externalAccountPk!);
-    } else {
+    // A sync can have brought the account's external account since the choice was made.
+    ExternalAccount? account = choice.externalAccountPk != null
+        ? await db.externalAccountsDao.getAccount(choice.externalAccountPk!)
+        : await db.externalAccountsDao.accountOfWallet(choice.walletPk!);
+    // One external account per Cashcaval account, and one bank connection for each.
+    if (!takenWallets.add(account?.walletFk ?? choice.walletPk ?? "")) continue;
+    if (account == null && choice.walletPk != null) {
       TransactionWallet wallet = await db.getWalletInstance(choice.walletPk!);
       account = await db.externalAccountsDao.createAccount(
         walletPk: wallet.walletPk,
