@@ -39,6 +39,7 @@ import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/struct/navBarIconsData.dart';
 import 'package:budget/struct/pinnedTransactions.dart';
 import 'package:budget/pages/external/newRowPrompt.dart';
+import 'package:budget/struct/purchaseParts.dart' show mendPurchases;
 import 'package:budget/struct/quickActions.dart';
 import 'package:budget/struct/localBackups.dart';
 import 'package:budget/struct/ai/aiSettings.dart' show AiFeature, showsAiFeature;
@@ -589,6 +590,7 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
 
       await database.releaseLeftoverItems();
       await database.deleteWanderingTransactions();
+      await mendPurchases(database);
       await database.deleteWanderingTitles();
       await database.fixDuplicateAssociatedTitles();
 

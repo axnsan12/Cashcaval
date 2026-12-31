@@ -17,6 +17,7 @@ import 'package:budget/struct/compositeTransactions.dart'
         saveComposite,
         setCompositeCurrency,
         setLegAmount;
+import 'package:budget/struct/purchaseParts.dart' show deleteRow;
 import 'package:budget/struct/external/cancelledPairs.dart';
 import 'package:budget/struct/external/externalImporter.dart' show ExternalImporter;
 import 'package:budget/struct/external/linkState.dart' show AccountLinkState, loadLinkState;
@@ -448,7 +449,7 @@ Future<LinkedPair?> linkPair(FinanceDatabase db, String paymentPk, String refund
         note: const Value(null),
       );
     }
-    if (added != null) await db.deleteTransaction(added.transactionPk);
+    if (added != null) await deleteRow(db, added.transactionPk);
   });
   await _rerun(db, payment.externalAccountFk);
   return pair;

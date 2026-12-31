@@ -52,18 +52,37 @@ Map<String, Set<String>> deletedLinks = {};
 // own: the Not itemized amount of a receipt whose items make up the total.
 Set<String> hiddenDeletions = {};
 
+// Cashcaval: what the activity log calls a deleted row without a title of its own: the name of its receipt.
+Map<String, String> deletedTitles = {};
+
+// Cashcaval: for the deleted row of an account that paid a part of a purchase, what brings the part back.
+Map<String, DeletedPart> deletedParts = {};
+
+// The item that stood for the part, and what the part was: of the price, in its currency. `survivorPk` is the plain
+// transaction that the purchase became, when no other part was left. `offPrice` says that the part came off the price, and
+// not that the purchase's own account paid it as well.
+typedef DeletedPart = ({String itemPk, String compositePk, double amount, String? survivorPk, bool offPrice});
+
+void rememberDeletedPart(String transactionPk, DeletedPart part) {
+  deletedParts[transactionPk] = part;
+  saveRecentlyDeletedTransactions();
+}
+
 void hideDeletedTransaction(String transactionPk) {
   hiddenDeletions.add(transactionPk);
   saveRecentlyDeletedTransactions();
 }
 
 void addTransactionToRecentlyDeleted(Transaction transaction,
-    {bool save = true, Set<String> offWords = const {}, Set<String> links = const {}}) {
+    {bool save = true, Set<String> offWords = const {}, Set<String> links = const {}, String? title}) {
   // Cashcaval: a transaction that was restored and deleted again comes back as it was last.
   recentlyDeletedTransactions
       .removeWhere((entry) => entry.key == transaction.transactionPk);
   deletedAmountHolders.remove(transaction.transactionPk);
   hiddenDeletions.remove(transaction.transactionPk);
+  deletedParts.remove(transaction.transactionPk);
+  deletedTitles.remove(transaction.transactionPk);
+  if (title != null) deletedTitles[transaction.transactionPk] = title;
   deletedOffWords[transaction.transactionPk] = offWords;
   deletedLinks[transaction.transactionPk] = transaction.compositeFk == null ? const {} : links;
   while (recentlyDeletedTransactions.length >= 50) {
@@ -95,6 +114,15 @@ Future<void> saveRecentlyDeletedTransactions() async {
               'offWords': deletedOffWords[entry.key]!.toList(),
             if (deletedLinks[entry.key]?.isNotEmpty == true)
               'links': deletedLinks[entry.key]!.toList(),
+            if (deletedTitles[entry.key] case String title) 'title': title,
+            if (deletedParts[entry.key] case DeletedPart part)
+              'part': {
+                'item': part.itemPk,
+                'composite': part.compositePk,
+                'amount': part.amount,
+                'survivor': part.survivorPk,
+                'offPrice': part.offPrice,
+              },
           })
       .toList();
   String jsonString = jsonEncode(encodedData);
@@ -133,6 +161,21 @@ Future<void> loadRecentlyDeletedTransactions() async {
           if ((entry as Map)['links'] case List links)
             entry['key'] as String: {for (Object? link in links) link.toString()},
       };
+      deletedTitles = {
+        for (dynamic entry in decodedData)
+          if ((entry as Map)['title'] case String title) entry['key'] as String: title,
+      };
+      deletedParts = {
+        for (dynamic entry in decodedData)
+          if ((entry as Map)['part'] case Map part)
+            entry['key'] as String: (
+              itemPk: part['item'] as String,
+              compositePk: part['composite'] as String,
+              amount: (part['amount'] as num).toDouble(),
+              survivorPk: part['survivor'] as String?,
+              offPrice: part['offPrice'] == true,
+            ),
+      };
     } catch (e) {
       print("Error loading recently deleted transactions: " + errorForLog(e));
     }
@@ -156,7 +199,8 @@ void restoreTransaction(
           : Icons.search_off_rounded,
     );
   } else {
-    String transactionLabel = await getTransactionLabel(transaction);
+    String transactionLabel =
+        deletedTitles[transaction.transactionPk] ?? await getTransactionLabel(transaction);
     openPopup(
       context,
       title: "restore-transaction".tr(),
@@ -271,7 +315,11 @@ class ActivityPageState extends State<ActivityPage> {
                         (BuildContext context, int index) {
                           TransactionActivityLog item = activityLogList[index];
                           bool wasADeletedTransaction = item.deleteLog != null;
-                          Transaction? transaction = item.transaction;
+                          // Cashcaval: a row of a receipt has the receipt's name here.
+                          final Transaction? transaction = wasADeletedTransaction
+                              ? item.transaction?.copyWith(
+                                  name: deletedTitles[item.transaction?.transactionPk])
+                              : item.transaction;
                           TransactionCategory? category =
                               item.transactionWithCategory?.category;
                           TransactionCategory? subCategory =

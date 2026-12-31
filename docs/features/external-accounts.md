@@ -999,9 +999,10 @@ A list per external account, grouped by day like the transactions list:
   arrived. Values that disagree are marked ("Notification said 23.00"). A notification's card shows no
   status.
 - **In Cashcaval**: the linked Cashcaval entry (§9): a transaction row, or a composite's header row with its
-  items (a tap opens it), and how it was linked: "Linked automatically: same amount, same day, names
+  items as lists show them (a tap opens it), and how it was linked: "Linked automatically: same amount, same day, names
   agree" or "You linked it on Dec 3". Actions: Change, Unlink. A row without a link shows its
-  suggestion card from the review queue, when it has one, above Add or Link….
+  suggestion card from the review queue, when it has one, above Add or Link…. A purchase that several accounts paid has its
+  price, and a line for each account with what it paid.
 - **Edit** (EA-72, §5.11) is a button at the top, unless the bank connection or an API reported the payment.
 - **Menu**: Ignore; Delete (§5.11); Split sources, when several sources saw it (moves a row that was merged by mistake
   into an external transaction of its own, §7.2.5); Rename merchant (rename plan), unless the user typed the name.
@@ -1902,7 +1903,8 @@ line.
 - **The Cashcaval transaction.** Whenever a row is linked, the sheet has the checkbox "Delete from Cashcaval
   Too". It says whether the user entered the transaction or Cashcaval added it, and it is never ticked
   beforehand. Left unticked, the transaction stays without its link, and can match another row at once. When
-  other external transactions link to it as well, the checkbox says how many.
+  other external transactions link to it as well, the checkbox says how many. For what one account paid of a purchase it says
+  what the price becomes, and for a friend's share that the amount becomes not itemized.
 - **For good.** Cashcaval removes the row, with what every source said about it, on every synced device, and
   keeps nothing of it. There is no list of deleted rows. A Cashcaval transaction deleted with it can be
   restored from the activity page, as after any deletion.

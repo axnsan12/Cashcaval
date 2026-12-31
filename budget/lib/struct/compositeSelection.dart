@@ -380,6 +380,7 @@ class PartialDelete {
     required this.keptTotal,
     required this.loweredTotal,
     this.currency,
+    this.price,
   });
   final String compositePk;
   final String name;
@@ -393,6 +394,9 @@ class PartialDelete {
   final double loweredTotal;
   // The currency of the amounts when it isn't the account's.
   final String? currency;
+  // Set when what another account paid of a purchase goes: the price before, the one without that part, and what the
+  // purchase's own account pays when the price stays instead.
+  final ({double before, double after, double ownPart})? price;
 }
 
 // Describes what deleting a selection does to each composite that keeps some of its items.
@@ -416,7 +420,21 @@ Future<List<PartialDelete>> partialDeletesOf(
         ]);
     double amount = amountOf(true), left = amountOf(false);
     double? total = draft.total;
+    double paid = total ?? draft.itemsSum;
+    double others = sumOf(draft.moneyFromAccounts.map((item) => item.amount));
+    double gonePart = sumOf([
+      if (draft.isPurchaseOfSeveral)
+        for (CompositeItemDraft item in draft.moneyFromAccounts)
+          if (gone.contains(item.transactionPk)) item.amount,
+    ]);
     result.add(PartialDelete(
+      price: gonePart == 0
+          ? null
+          : (
+              before: sumOf([paid, -others]),
+              after: sumOf([paid, -others, gonePart]),
+              ownPart: sumOf([paid, -gonePart]),
+            ),
       currency: draft.currency?.originalCurrency,
       compositePk: e.key,
       name: draft.name,
@@ -431,9 +449,9 @@ Future<List<PartialDelete>> partialDeletesOf(
 }
 
 // Deletes a selection: plain rows as they are, items and legs through their composites. Composites that
-// keep their total still do, unless `lowerTotal` is set.
+// keep their total still do, unless `lowerTotal` is set, and with `keepPaid` the others keep theirs as well.
 Future<void> deleteSelection(FinanceDatabase db, CompositeSelection selection,
-    {bool lowerTotal = false}) async {
+    {bool lowerTotal = false, bool keepPaid = false}) async {
   if (selection.plain.isNotEmpty) {
     await db.deleteTransactions([for (Transaction t in selection.plain) t.transactionPk]);
   }
@@ -443,7 +461,7 @@ Future<void> deleteSelection(FinanceDatabase db, CompositeSelection selection,
     ...selection.legs.keys,
   ];
   if (compositeRows.isNotEmpty) {
-    await deleteItems(db, compositeRows, lowerTotal: lowerTotal);
+    await deleteItems(db, compositeRows, lowerTotal: lowerTotal, keepPaid: keepPaid);
   }
 }
 

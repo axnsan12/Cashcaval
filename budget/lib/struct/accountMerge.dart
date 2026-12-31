@@ -5,6 +5,7 @@ import 'package:budget/struct/balanceTransfer.dart' show roundToDecimals;
 import 'package:budget/struct/budgetHistory.dart';
 import 'package:budget/struct/budgetHistoryStorage.dart';
 import 'package:budget/struct/currencyFunctions.dart' show amountRatioFromToCurrency;
+import 'package:budget/struct/purchaseParts.dart' show mendPurchases;
 import 'package:budget/struct/settings.dart';
 import 'package:drift/drift.dart';
 
@@ -28,6 +29,8 @@ Future<void> mergeAccounts(
   await db.externalAccountsDao
       .moveAccountsToWallet(from.walletPk, to.walletPk, keepMoved: keepMoved);
   await moveAccountReferences(db, from.walletPk, to.walletPk);
+  // Both can have paid a part of the same purchase.
+  await mendPurchases(db, join: true);
   if (from.walletPk == "0") {
     // Read again, because the references changed it.
     await db.convertToPrimaryWallet(await db.getWalletInstance(to.walletPk));

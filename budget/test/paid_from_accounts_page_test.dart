@@ -7,6 +7,8 @@ import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/external/linkState.dart' show LinkedEntries;
+import 'package:budget/struct/external/links.dart' show entryKey;
 import 'package:budget/struct/privateMode.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionCurrency.dart';
@@ -21,6 +23,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers/matching_fixture.dart';
@@ -310,6 +313,47 @@ void main() {
     await save(tester);
     expect(await rows(tester), {
       "cash": [("food", -340.0)],
+    });
+  });
+
+  for (bool linked in [false, true]) {
+    testWidgets("without the main account the price stays${linked ? ", also when its part is linked to the bank" : ""}",
+        (tester) async {
+      await seedPaid(tester);
+      CashcavalEntryRef purchase =
+          CashcavalEntryRef(compositePk: (await dbWork(tester, () => f.db.getTransactionFromPk("shop"))).compositeFk);
+      await open(
+          tester,
+          Provider<LinkedEntries>.value(
+              value: LinkedEntries({if (linked) entryKey(purchase)}, anyAccount: linked), child: await shopPage(tester)));
+      await pick(tester, ["Card"]);
+      expect(card, findsNothing);
+      expect(find.text("lei340"), findsOneWidget);
+      await save(tester);
+      expect(await rows(tester), {
+        "cash": [("food", -340.0)],
+      });
+    });
+  }
+
+  testWidgets("an account in another currency that pays alone pays at the rate of its part", (tester) async {
+    await seed(tester);
+    await dbWork(tester, () async {
+      CompositeDraft draft = draftFromTransaction(await f.db.getTransactionFromPk("shop"))
+        ..items = [
+          CompositeItemDraft(amount: -340, kind: CompositeItemKind.expense, categoryPk: "food"),
+          CompositeItemDraft(amount: 40, kind: CompositeItemKind.transfer, transferWalletPk: "euro", legAmount: 10),
+        ]
+        ..total = -300;
+      await saveComposite(f.db, draft);
+    });
+    await open(tester, await shopPage(tester));
+    await pick(tester, ["Card"]);
+    // The price is still 340 lei, at 4 lei for a euro.
+    expect(find.text("lei340"), findsOneWidget);
+    await save(tester);
+    expect(await rows(tester), {
+      "euro": [("food", -85.0)],
     });
   });
 

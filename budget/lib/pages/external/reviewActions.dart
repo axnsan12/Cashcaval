@@ -51,6 +51,7 @@ import 'package:budget/struct/ai/aiSettings.dart' show AiFeature, showsAiFeature
 import 'package:budget/struct/ai/categoryQuestion.dart' show CategoryAsk;
 import 'package:budget/struct/ai/categorySuggester.dart' show CategorySuggester;
 import 'package:budget/struct/merchantNames.dart' show textSimilarity;
+import 'package:budget/struct/purchaseParts.dart' show deleteRow;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionLinks.dart'
@@ -354,7 +355,7 @@ Future<bool> addRowInCategory(
     icon: externalIcon(Icons.add_circle_outline, Icons.add_circle_rounded),
     // Undo deletes the added transaction and puts the row back in the queue.
     undo: () => runReviewAction(() async {
-      await database.deleteTransaction(pk);
+      await deleteRow(database, pk);
       await restoreDecision(database, x.externalTransactionPk, before);
     }),
   );

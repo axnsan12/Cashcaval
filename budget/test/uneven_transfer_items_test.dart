@@ -152,7 +152,7 @@ void main() {
       expect((item.amount, item.savedLegAmount, item.unevenSides), (-105, 100, true));
     });
 
-    test("an estimate that moves leaves the side with an amount of its own", () async {
+    test("another charge of the card leaves what the other accounts paid, at the rate or not", () async {
       // 40 of 100 euro come from the cash account, which was charged 210 lei, and 20 from savings at the rate.
       CompositeDraft abroad = CompositeDraft(
         name: "Bistro",
@@ -173,9 +173,9 @@ void main() {
           [for (CompositeItemDraft item in (await draft(pk)).items) if (item.isTransfer) item.savedLegAmount!];
       expect(await legs(), [-210, -100]);
       await setCompositeCurrency(f.db, pk, (await draft(pk)).payment!.withAccountAmount(-204));
-      expect(await legs(), [-210, -102]);
+      expect(await legs(), [-210, -100]);
       await repairComposites(f.db);
-      expect(await legs(), [-210, -102]);
+      expect(await legs(), [-210, -100]);
     });
 
     // 340 at Garden Depot: 300 from the card, and 40 from cash.

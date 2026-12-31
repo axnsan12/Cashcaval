@@ -40,6 +40,31 @@ List<double> splitAccountAmount(
   return [for (int value in cents) value / factor];
 }
 
+// Splits what the account pays for a composite, `whole`, over its items with these original amounts. `payments` has, for
+// each item that another account paid, what its part was worth in the account's currency, and null for the others. The
+// others share what is left. Each account paid its part at a rate of its own, so they get the rate that this comes to.
+List<double> splitWithPayments(List<double> originals, List<double?> payments, TransactionCurrency whole) {
+  if (payments.every((payment) => payment == null)) {
+    return splitAccountAmount(originals,
+        rate: whole.rate, accountAmount: whole.accountAmount, decimals: whole.decimals);
+  }
+  List<int> bought = [for (int i = 0; i < originals.length; i++) if (payments[i] == null) i];
+  double original = _sum(bought.map((i) => originals[i]));
+  double account = roundAmount(whole.accountAmount - _sum(payments.nonNulls), whole.decimals);
+  List<double> shares = splitAccountAmount(
+    [for (int i in bought) originals[i]],
+    rate: original == 0 ? whole.rate : account / original,
+    accountAmount: account,
+    decimals: whole.decimals,
+  );
+  return [
+    for (int i = 0; i < originals.length; i++) payments[i] ?? shares[bought.indexOf(i)],
+  ];
+}
+
+// Whether `t`, an item of a composite, is money that another account brought in, with two amounts of its own.
+bool _isPayment(Transaction t) => t.categoryFk == "0" && t.income && t.originalAmount != null;
+
 // Returns the two amounts of a composite: those of its items with an original amount, added up. Null when none has
 // one.
 TransactionCurrency? currencyOfItems(List<Transaction> items, {int decimals = 2}) {
@@ -62,17 +87,16 @@ TransactionCurrency? currencyOfItems(List<Transaction> items, {int decimals = 2}
 }
 
 // Returns the items with the two amounts of `currency` split over those that have an original amount, which keep it.
-// Every item gets the rate.
+// Every item gets the rate. What other accounts paid stays as it is.
 List<Transaction> withItemsCurrency(List<Transaction> items, TransactionCurrency currency) {
   List<Transaction> foreign = [
     for (Transaction t in items)
       if (t.originalAmount != null) t,
   ];
-  List<double> shares = splitAccountAmount(
+  List<double> shares = splitWithPayments(
     [for (Transaction t in foreign) t.originalAmount!],
-    rate: currency.rate,
-    accountAmount: currency.accountAmount,
-    decimals: currency.decimals,
+    [for (Transaction t in foreign) _isPayment(t) ? t.amount : null],
+    currency,
   );
   int next = 0;
   return [
@@ -113,6 +137,7 @@ Transaction withShareOf(
 // - an item in another original currency than it, or in the account's, becomes an exact one with the amount that it has;
 // - when their amounts have different sources, such as the bank's and an estimate, all of them take its rate and source;
 // - otherwise, amounts that don't fit the rate count as typed by the user, and are split again.
+// What other accounts paid keeps its amount in all of this.
 List<Transaction> repairedItemsCurrency(
   List<Transaction> items, {
   required String? accountCurrency,
@@ -150,11 +175,15 @@ List<Transaction> repairedItemsCurrency(
   ];
   TransactionCurrency shared = currencyOfTransaction(newest, decimals: decimals)!;
   TransactionCurrency whole = currencyOfItems(agreeing, decimals: decimals)!;
+  // What was bought has the rate that is left for it by what other accounts paid (splitWithPayments).
+  List<Transaction> bought = [for (Transaction t in agreeing) if (t.originalAmount != null && !_isPayment(t)) t];
+  double boughtFor = _sum(bought.map((t) => t.originalAmount!));
+  double rate = bought.length == agreeing.length || boughtFor == 0
+      ? shared.rate
+      : (whole.originalAmount * shared.rate - whole.accountAmount + _sum(bought.map((t) => t.amount))) / boughtFor;
   // A share may be up to a cent off.
   bool fits = shared.rate != 0 &&
-      agreeing.every((t) =>
-          t.originalAmount == null ||
-          isRounded(t.amount, t.originalAmount! * shared.rate, decimals: decimals, units: 1));
+      bought.every((t) => isRounded(t.amount, t.originalAmount! * rate, decimals: decimals, units: 1));
   if (!fits && whole.originalAmount != 0) {
     bool oneSource = items
             .where((t) => foreign(t) && t.originalCurrency == newest.originalCurrency)

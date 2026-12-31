@@ -1,4 +1,5 @@
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/compositeSelection.dart';
 import 'package:budget/struct/compositeTransactions.dart'
     show CashcavalEntryRef, ResolvedEntry, deleteComposite, resolveEntries;
 import 'package:budget/struct/external/balanceLines.dart';
@@ -8,6 +9,7 @@ import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matchRunner.dart' show runMatchingForAccount;
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/statementRates.dart';
+import 'package:budget/struct/purchaseParts.dart' show deleteRow;
 
 // Deleting external transactions (docs/features/external-accounts.md §5.11 and §7.9.6): what a deletion
 // would do, for the sheet that asks first, and the deletion itself. A deleted external transaction leaves
@@ -20,6 +22,7 @@ class DeletedLink {
     required this.entry,
     required this.others,
     this.addedFromRow = false,
+    this.partial,
   });
   final CashcavalEntryRef ref;
   final ResolvedEntry entry;
@@ -27,6 +30,8 @@ class DeletedLink {
   final int others;
   // Whether Cashcaval added the entry from one of the deleted rows. The user entered it otherwise.
   final bool addedFromRow;
+  // What deleting the entry too does to its composite, when it is only the row of another account there.
+  final PartialDelete? partial;
 }
 
 // What a deletion does to a balance line: how far the line is off afterwards, 0 when it matches.
@@ -87,6 +92,13 @@ Future<ExternalDeletePlan> planExternalDelete(FinanceDatabase db, List<String> p
   }
   Map<CashcavalEntryRef, ResolvedEntry> resolved =
       await resolveEntries(db, {for ((CashcavalEntryRef, int) l in linked.values) l.$1});
+  Map<CashcavalEntryRef, PartialDelete> partial = {};
+  for ((CashcavalEntryRef, int) l in linked.values) {
+    Transaction? row = l.$1.transactionPk == null ? null : await db.tryGetTransactionFromPk(l.$1.transactionPk!);
+    if (row == null) continue;
+    CompositeSelection selection = await readSelection(db, [row]);
+    if (selection.touchesComposites) partial[l.$1] = (await partialDeletesOf(db, selection)).single;
+  }
   return ExternalDeletePlan(
     pks: going.toList(),
     links: [
@@ -97,6 +109,7 @@ Future<ExternalDeletePlan> planExternalDelete(FinanceDatabase db, List<String> p
             entry: resolved[l.value.$1]!,
             others: l.value.$2,
             addedFromRow: addedFromRow.contains(l.key),
+            partial: partial[l.value.$1],
           ),
     ],
     effects: effects,
@@ -171,7 +184,7 @@ Future<void> deleteExternals(
       if (link.ref.compositePk != null) {
         await deleteComposite(db, link.ref.compositePk!);
       } else {
-        await db.deleteTransaction(link.ref.transactionPk!);
+        await deleteRow(db, link.ref.transactionPk!);
       }
     }
   }

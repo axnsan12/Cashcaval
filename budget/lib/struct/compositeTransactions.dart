@@ -4,13 +4,15 @@ import 'package:budget/database/placeholderTransaction.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/activityPage.dart'
     show
+        DeletedPart,
         deletedAmountHolders,
         deletedLinks,
         deletedOffWords,
         getTransactionFromRecentlyDeleted,
         hideDeletedTransaction,
         recentlyDeletedTransactions,
-        rememberDeletedAmounts;
+        rememberDeletedAmounts,
+        rememberDeletedPart;
 import 'package:budget/pages/addWalletPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' show uuid;
 import 'package:budget/struct/datedRates.dart' show DatedRates;
@@ -19,6 +21,7 @@ import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeCurrency.dart';
 import 'package:budget/struct/labelNotes.dart';
 import 'package:budget/struct/labels.dart' show Label, LabelKind, UnsavedLabels;
+import 'package:budget/struct/purchaseParts.dart' show mendPurchases, restorePart;
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionLinks.dart'
     show
@@ -129,6 +132,9 @@ bool sidesDiffer(double item, double leg) => (item + leg).abs() >= 0.005;
 // The amounts of the two sides of a saved transfer item: the item's with its currency, and the leg's with its account.
 typedef SavedTransfer = ({double amount, String? currency, double legAmount, String? legWalletPk});
 
+// What `original` of another currency, `currency`, was worth in the currency of the composite's account, unsigned.
+typedef PaidInAccount = ({double original, String currency, double account});
+
 // One item of a composite the editor is working on.
 class CompositeItemDraft {
   CompositeItemDraft({
@@ -152,6 +158,7 @@ class CompositeItemDraft {
     this.legPk,
     this.legAmount,
     this.unevenSides = false,
+    this.paidInAccount,
     this.savedAmount,
     this.savedCurrency,
     this.savedLegAmount,
@@ -201,6 +208,10 @@ class CompositeItemDraft {
   // Whether the leg has an amount of its own although it is in the currency of the item, because the user changed one side
   // alone. The leg then stays when the item changes. Without it, such a leg is the item's amount negated.
   bool unevenSides;
+  // For money that another account paid of a price in another currency: what its part was worth in the currency of the
+  // composite's account. Each account paid at a rate of its own, so another charge of the composite's account leaves this
+  // alone. It counts while the item has that amount and the draft that currency (`accountAmountIn`).
+  PaidInAccount? paidInAccount;
   // The item's amount and its leg's amount as saved, for showing the leg before the next save, with the currency of the
   // first and the account of the second.
   double? savedAmount;
@@ -238,6 +249,17 @@ class CompositeItemDraft {
   }
 
   bool get isTransfer => kind == CompositeItemKind.transfer;
+
+  // The signed amount that `paidInAccount` says for a draft in `currency`, or null.
+  double? accountAmountIn(TransactionCurrency? currency) => switch (paidInAccount) {
+        PaidInAccount paid
+            when isTransfer &&
+                income &&
+                currency?.originalCurrency == paid.currency &&
+                amount.abs() == paid.original =>
+          paid.account,
+        _ => null,
+      };
 
   // The two amounts of a transfer as saved, or null before its first save.
   SavedTransfer? get savedTransfer => savedAmount == null || savedLegAmount == null
@@ -315,6 +337,7 @@ class CompositeItemDraft {
         legPk: legPk,
         legAmount: legAmount,
         unevenSides: unevenSides,
+        paidInAccount: paidInAccount,
         savedAmount: savedAmount,
         savedCurrency: savedCurrency,
         savedLegAmount: savedLegAmount,
@@ -532,6 +555,14 @@ class CompositeDraft {
   // The items that bring money in from other accounts. In a purchase each is what that account paid of the price.
   Iterable<CompositeItemDraft> get moneyFromAccounts => items.where((item) => item.isTransfer && item.income);
 
+  // Whether it is a purchase that several accounts paid (purchasePrice).
+  bool get isPurchaseOfSeveral {
+    double paid = total ?? itemsSum;
+    return moneyFromAccounts.isNotEmpty &&
+        paid <= 0 &&
+        sumOf([paid, for (CompositeItemDraft item in moneyFromAccounts) -item.amount]) < 0;
+  }
+
   // Whether the kept total goes down as a whole. What other accounts paid of a purchase doesn't count, because they can
   // pay all of it.
   bool get _isSpending => total! - sumOf(moneyFromAccounts.map((item) => item.amount)) < 0;
@@ -732,7 +763,23 @@ Set<String> deletableItems(CompositeDraft draft, Set<String> pks) {
 // amounts, or else the Not itemized amount. The draft then keeps the category that it had with all its items. The total
 // becomes the sum of the items left when `lowerTotal` asks for that, and when the items left come to more than the total.
 // Returns whether the draft still keeps the total it had.
-bool takeItemsOff(CompositeDraft draft, Set<String> pks, {bool lowerTotal = false}) {
+//
+// What another account paid of a purchase comes off the price instead (`_takePartsOff`), so its own account still pays what
+// it did. With `lowerTotal`, the price stays, and its own account pays that part too. `accountNames` are the names of the
+// accounts by key.
+bool takeItemsOff(CompositeDraft draft, Set<String> pks,
+    {bool lowerTotal = false, Map<String, String> accountNames = const {}}) {
+  List<CompositeItemDraft> parts = [
+    if (!lowerTotal && draft.isPurchaseOfSeveral)
+      for (CompositeItemDraft item in draft.moneyFromAccounts)
+        if (pks.contains(item.transactionPk)) item,
+  ];
+  if (parts.isNotEmpty && draft.items.any((item) => !item.isTransfer && !pks.contains(item.transactionPk))) {
+    Set<String> others = pks.difference({for (CompositeItemDraft part in parts) part.transactionPk});
+    bool kept = others.isEmpty || takeItemsOff(draft, others);
+    _takePartsOff(draft, parts, accountNames);
+    return kept;
+  }
   CategoryChoice? category = draft.rootCategory;
   // What every item shares goes to the items that the draft gets next, the one of the Not itemized amount included.
   // Otherwise it would stop being shared.
@@ -745,6 +792,37 @@ bool takeItemsOff(CompositeDraft draft, Set<String> pks, {bool lowerTotal = fals
   }
   draft.total = draft.itemsSum;
   return false;
+}
+
+// Takes what other accounts paid off the price of a purchase. The amount that is not itemized gets smaller by it. When that
+// isn't enough, the items stand for more than what is paid now, so each part stays as an amount that came off the price,
+// with the name of its account.
+void _takePartsOff(CompositeDraft draft, List<CompositeItemDraft> parts, Map<String, String> accountNames) {
+  CategoryChoice? category = draft.rootCategory;
+  bool keeps = draft.keepTotal;
+  draft
+    ..newItemGoalAndBudgets = goalAndBudgetsOfNewItem(draft)
+    ..total = draft.total ?? draft.itemsSum;
+  List<CompositeItemDraft> before = [...draft.items];
+  draft.items.removeWhere(parts.contains);
+  if (draft.categoryPk == null && draft.notItemized != 0) draft.setRootCategory(category);
+  if (!_moveToRest(draft)) {
+    draft.items = before;
+    for (CompositeItemDraft part in parts) {
+      part
+        ..kind = CompositeItemKind.income
+        ..name = accountNames[part.transferWalletPk] ?? "other-account".tr()
+        ..categoryPk = category?.categoryPk
+        ..subCategoryPk = category?.subCategoryPk
+        ..transferWalletPk = null
+        ..legPk = null
+        ..legAmount = null
+        ..unevenSides = false
+        ..paidInAccount = null
+        ..takeGoalAndBudgets(goalAndBudgetsOfNewItem(draft));
+    }
+  }
+  if (!keeps && draft.notItemized == 0) draft.total = null;
 }
 
 // Puts a deleted item back into the draft of its composite, at the place `order`. `holder` is the item of
@@ -1319,6 +1397,9 @@ CompositeItemDraft itemDraftOf(Transaction t,
       transfersIn: t.income,
       legPk: t.pairedTransactionFk,
       unevenSides: leg != null && _hasOwnLeg(t, leg, accountCurrency: accountCurrency, legCurrency: legCurrency),
+      paidInAccount: currency == null || !isMoneyFromAccount(t) || t.originalCurrency != currency.originalCurrency
+          ? null
+          : (original: amount.abs(), currency: currency.originalCurrency, account: t.amount.abs()),
       savedAmount: amount,
       savedCurrency: currency?.originalCurrency ?? accountCurrency,
       savedLegAmount: leg?.amount,
@@ -1497,6 +1578,10 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
   double? totalBefore;
   double? totalAfter;
   List<String> deletedItems = [];
+  // The rows of accounts that no longer pay a part of the purchase, with what each part was.
+  Map<String, DeletedPart> partsGone = {};
+  double paidBefore = 0;
+  double paidAfter = 0;
   await db.transaction(() async {
     DateTime now = modifiedAt ?? DateTime.now();
     Map<String, TransactionWallet> wallets = {
@@ -1584,6 +1669,20 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
         item.legPk ??= oldLeg;
       } else {
         toDelete.add(oldLeg);
+      }
+    }
+    if (toDelete.isNotEmpty && purchasePrice(existingItems) != null) {
+      paidBefore = sumOf(existingItems.map((t) => t.amount));
+      paidAfter = sumOf(amounts.account);
+      for (Transaction t in existingItems) {
+        if (!isMoneyFromAccount(t) || !toDelete.contains(t.pairedTransactionFk)) continue;
+        partsGone[t.pairedTransactionFk!] = (
+          itemPk: t.transactionPk,
+          compositePk: draft.compositePk!,
+          amount: draft.currency == null ? t.amount : t.originalAmount ?? t.amount,
+          survivorPk: null,
+          offPrice: false,
+        );
       }
     }
     if (items.any((item) => item.isTransfer)) {
@@ -1817,6 +1916,17 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
             ? items.where((item) => item.canBeRest).firstOrNull?.transactionPk
             : null);
   }
+  for (MapEntry<String, DeletedPart> gone in partsGone.entries) {
+    rememberDeletedPart(gone.key, (
+      itemPk: gone.value.itemPk,
+      compositePk: gone.value.compositePk,
+      amount: gone.value.amount,
+      survivorPk: result == null && items.length == 1 ? items.single.transactionPk : null,
+      offPrice: (paidAfter - paidBefore).abs() < 0.005,
+    ));
+    // The row of the account stands for the part in the activity log, as in the lists.
+    if (deletedItems.contains(gone.value.itemPk)) hideDeletedTransaction(gone.value.itemPk);
+  }
   draft.compositePk = result;
   draft.items = items;
   draft.adoptPk = null;
@@ -1828,15 +1938,25 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
 typedef _ItemAmounts = ({List<double> account, List<double?> original, TransactionCurrency? whole});
 
 // Works out what the items of a draft pay. In a draft with a `currency`, the account's amount is split over all of
-// them. In one without, the items that have a payment of their own keep it, and an amount that changed counts as typed
+// them. What other accounts paid keeps the amount that it has, or gets the rate of the draft, and the rest is split over
+// the others. In one without, the items that have a payment of their own keep it, and an amount that changed counts as typed
 // by the user.
 _ItemAmounts _amountsOf(List<CompositeItemDraft> items, TransactionCurrency? currency, {required int decimals}) {
   List<double> amounts = [for (CompositeItemDraft item in items) signedForKind(item.amount, item.kind)];
   if (currency != null) {
     TransactionCurrency whole = currency.withDecimals(decimals).withOriginalAmount(sumOf(amounts));
     return (
-      account: splitAccountAmount(amounts,
-          rate: whole.rate, accountAmount: whole.accountAmount, decimals: decimals),
+      account: splitWithPayments(
+        amounts,
+        [
+          for (int i = 0; i < items.length; i++)
+            if (items[i].isTransfer && items[i].income)
+              items[i].accountAmountIn(whole) ?? roundAmount(amounts[i] * whole.rate, decimals)
+            else
+              null,
+        ],
+        whole,
+      ),
       original: amounts,
       whole: whole,
     );
@@ -1944,7 +2064,9 @@ double? legAmountOf(
   return transferLegAmount(
     itemAmount: item.amount,
     currency: payment?.originalCurrency,
-    accountAmount: payment == null ? null : roundAmount(item.amount * payment.rate, account.decimals),
+    accountAmount: payment == null
+        ? null
+        : item.accountAmountIn(payment) ?? roundAmount(item.amount * payment.rate, account.decimals),
     from: account,
     to: other,
     date: draft.date,
@@ -2038,7 +2160,12 @@ void toRateOfItsDay(CompositeDraft draft, TransactionWallet? account, {required 
     return copied ? payment.atDayRate(rate) : payment.onDayWithRate(rate);
   }
 
-  if (draft.currency != null) draft.currency = moved(draft.currency!);
+  if (draft.currency case TransactionCurrency before) {
+    draft.currency = moved(before);
+    if (copied || draft.currency!.rate != before.rate) {
+      for (CompositeItemDraft item in draft.moneyFromAccounts) item.paidInAccount = null;
+    }
+  }
   for (CompositeItemDraft item in draft.items) {
     if (item.payment == null || item.amount.abs() != item.payment!.accountAmount.abs()) continue;
     TransactionCurrency payment = moved(item.payment!);
@@ -2309,6 +2436,23 @@ Future<Map<String, String>> purchaseNamesOfLegs(FinanceDatabase db, {Set<String>
   return {for (QueryRow row in rows) row.read<String>("leg"): row.read<String>("name")};
 }
 
+// Returns the names of the composites of the rows without a title among `pks`: items, and the other sides of transfer items.
+Future<Map<String, String>> receiptNamesOf(FinanceDatabase db, Iterable<String> pks) async {
+  Map<String, String> names = {};
+  for (String pk in pks) {
+    Transaction? row = await db.tryGetTransactionFromPk(pk);
+    if (row == null || row.name.trim() != "") continue;
+    String? compositePk = row.compositeFk ??
+        (row.categoryFk == balanceCorrectionCategoryPk ? (await itemOfLeg(db, pk))?.compositeFk : null);
+    if (compositePk == null) continue;
+    CompositeTransaction? header = await (db.select(db.compositeTransactions)
+          ..where((c) => c.compositePk.equals(compositePk)))
+        .getSingleOrNull();
+    if (header != null && header.name.trim() != "") names[pk] = header.name.trim();
+  }
+  return names;
+}
+
 // Another account's part of a purchase, or a friend's share: the name of the composite, and the accounts that take part.
 typedef PurchasePart = ({String name, Set<String> walletPks});
 
@@ -2336,9 +2480,9 @@ Future<Map<String, PurchasePart>> purchaseParts(FinanceDatabase db) async {
 // takes its leg along. A composite that keeps its total still does (takeItemsOff), unless `lowerTotal`
 // is set, and keeps its Not itemized amount (deletableItems), unless `alsoNotItemized` is set. A
 // composite left with one item dissolves, one left with none goes. Keys of rows that are no items or legs
-// are ignored.
+// are ignored. With `keepPaid`, also a composite whose total follows its items goes on paying what it did.
 Future<void> deleteItems(FinanceDatabase db, List<String> pks,
-    {bool lowerTotal = false, bool alsoNotItemized = false}) async {
+    {bool lowerTotal = false, bool alsoNotItemized = false, bool keepPaid = false}) async {
   Map<String, Set<String>> byComposite = {};
   for (String pk in pks) {
     Transaction? row = await db.tryGetTransactionFromPk(pk);
@@ -2356,7 +2500,10 @@ Future<void> deleteItems(FinanceDatabase db, List<String> pks,
     Set<String> taken =
         alsoNotItemized ? entry.value : deletableItems(draft, entry.value);
     if (taken.isEmpty) continue;
-    takeItemsOff(draft, taken, lowerTotal: lowerTotal);
+    if (keepPaid && !draft.isPurchaseOfSeveral) draft.total ??= draft.itemsSum;
+    takeItemsOff(draft, taken, lowerTotal: lowerTotal, accountNames: {
+      for (TransactionWallet w in await db.getAllWallets()) w.walletPk: w.name,
+    });
     if (draft.items.isEmpty) {
       await deleteComposite(db, entry.key);
     } else {
@@ -2374,8 +2521,10 @@ Future<void> deleteItems(FinanceDatabase db, List<String> pks,
 // - A transfer item and its other side come back together, from either one.
 // - The tags and people that its note names come back. The words that were turned off stay so, and a word that names
 //   nothing makes no new tag. An item whose composite is gone also keeps the ones that it had by the composite's note.
+// - What another account paid of a purchase is a part of it again (restorePart).
 // A transaction that was stored under the placeholder key gets a key of its own.
 Future<void> restoreDeletedTransaction(FinanceDatabase db, Transaction t) async {
+  if (await restorePart(db, t)) return;
   if (t.compositeFk == null && t.categoryFk == balanceCorrectionCategoryPk) {
     Transaction? item = recentlyDeletedTransactions
         .map((entry) => entry.value)
@@ -2675,10 +2824,18 @@ Future<bool> setLegAmount(FinanceDatabase db, String legPk, double amount) async
   CompositeDraft? draft = row?.compositeFk == null ? null : await loadCompositeDraft(db, row!.compositeFk!);
   CompositeItemDraft? item = draft?.items.where((item) => item.legPk == legPk).firstOrNull;
   if (item == null || amount == 0 || (amount > 0) == item.income) return false;
+  TransactionCurrency? currency = draft!.currency;
+  TransactionWallet? account = await db.getWalletInstanceOrNull(draft.walletPk);
+  TransactionWallet? other = await db.getWalletInstanceOrNull(item.transferWalletPk ?? "");
+  bool ownRate = item.income && currency != null && account != null && other?.currency == account.currency;
   item
     ..legAmount = amount.abs()
-    ..unevenSides = true;
-  await saveComposite(db, draft!, keepTitle: true, keepEmptyRest: true);
+    // Of a price in another currency, the bank says what the part was worth in the account's.
+    ..paidInAccount = ownRate
+        ? (original: item.amount, currency: currency.originalCurrency, account: amount.abs())
+        : item.paidInAccount
+    ..unevenSides = !ownRate;
+  await saveComposite(db, draft, keepTitle: true, keepEmptyRest: true);
   return true;
 }
 
@@ -2873,6 +3030,7 @@ Future<bool> repairComposites(FinanceDatabase db) async {
       }
     }
     await keepLinksInNotes(db, released);
+    if (await mendPurchases(db)) changed = true;
   });
   return changed;
 }
@@ -2923,6 +3081,24 @@ class AllComposites {
   // The amount a composite stands for: its kept total, or the sum of its items.
   double totalOf(String compositePk) =>
       byPk[compositePk]?.total ?? totals[compositePk] ?? 0;
+
+  // How many rows of a list the selected keys `pks` are. What other accounts paid of a purchase, and what is not itemized,
+  // are selected with their transaction and have no row of their own. A transaction without items is one row.
+  int rowsAmong(Iterable<String> pks) {
+    Set<String> selected = pks.toSet();
+    Set<String> paid = {
+      for (MapEntry<String, Transaction> leg in itemByLegPk.entries)
+        if (leg.value.income && prices.containsKey(leg.value.compositeFk)) ...[
+          leg.value.transactionPk,
+          if (selected.contains(leg.value.transactionPk)) leg.key,
+        ],
+    };
+    Set<String> withoutRow = {
+      for (MapEntry<String, String> open in openItemOf.entries)
+        if ((shownCounts[open.key] ?? 0) > 0) open.value,
+    };
+    return selected.where((pk) => !paid.contains(pk) && !withoutRow.contains(pk)).length;
+  }
 
   bool isNotItemized(Transaction t) => t.compositeFk != null && openItemOf[t.compositeFk] == t.transactionPk;
 

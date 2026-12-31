@@ -319,6 +319,7 @@ Future<DeletePopupAction?> openDeletePopup(
   String? subtitle,
   String? description,
   String? extraLabel,
+  String? deleteLabel,
 }) async {
   dynamic result = await openPopup(
     context,
@@ -335,7 +336,7 @@ Future<DeletePopupAction?> openDeletePopup(
     onSubmit: () async {
       popRoute(context, DeletePopupAction.Delete);
     },
-    onSubmitLabel: "delete".tr(),
+    onSubmitLabel: deleteLabel ?? "delete".tr(),
     onExtraLabel2: extraLabel,
     onExtra2: () async {
       popRoute(context, DeletePopupAction.Extra);

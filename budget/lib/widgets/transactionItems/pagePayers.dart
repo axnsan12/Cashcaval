@@ -61,9 +61,23 @@ mixin PagePayers<T extends StatefulWidget> on State<T>, PageItems<T> {
           ? [for (String pk in payers) if (pk != account.walletPk) pk]
           : [...payers, account.walletPk]);
     } else if (payers.isNotEmpty) {
-      _setPayers(payers.sublist(1));
-      setSelectedWalletPk(payers.first);
+      _passOnMain(payers);
     }
+  }
+
+  // Lets the first of the other accounts take the place of the main one, which the user unticked.
+  void _passOnMain(List<String> payers) {
+    String main = pageWalletPk;
+    CompositeItemDraft? next = items?.payments.firstOrNull;
+    setSelectedWalletPk(payers.first);
+    // A transaction from a bank row stays in its account.
+    if (pageWalletPk == main) return;
+    if (next == null) {
+      setState(() => _payersOnPad = payers.sublist(1));
+      return;
+    }
+    items!.passOnMain(next, Provider.of<AllWallets>(context, listen: false).indexedByPk);
+    if (items!.payments.isEmpty) closeForPayers();
   }
 
   void _setPayers(List<String> payers) {

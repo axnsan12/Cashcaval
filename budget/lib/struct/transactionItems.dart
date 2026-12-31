@@ -70,6 +70,13 @@ class TransactionItems extends ChangeNotifier {
   // items. What the transaction is a fee or a refund for counts only while the box is empty. From the first item on, each
   // item and the Not itemized amount have a link of their own, and the page shows what they share (`sharedLink`).
   void takePage(Transaction entered, {CategoryChoice? category, TransactionCurrency? currency}) {
+    // An estimate on another day is one of another rate, for every account that paid.
+    if (draft.currency case TransactionCurrency before
+        when before.source == AccountAmountSource.dayRate &&
+            currency?.source == AccountAmountSource.dayRate &&
+            currency!.rate != before.rate) {
+      for (CompositeItemDraft item in payments) item.paidInAccount = null;
+    }
     draft
       ..name = entered.name
       ..note = entered.note
@@ -181,6 +188,57 @@ class TransactionItems extends ChangeNotifier {
       }
     }
     if (own) draft.ownTotal = draft.total;
+    _payersLast();
+    notifyListeners();
+  }
+
+  // Lets the account of `next`, one of the other payers, take the place of the main one, which no longer pays. The price stays
+  // in its currency, and every other account keeps what it paid. The new main account pays the rest at the rate of the part
+  // that it paid so far, or at the one of the day when it had no amount yet. `accounts` are all accounts by key.
+  void passOnMain(CompositeItemDraft next, Map<String, TransactionWallet> accounts) {
+    TransactionWallet from = accounts[draft.walletPk]!;
+    TransactionWallet to = accounts[next.transferWalletPk]!;
+    String priceCurrency = draft.currency?.originalCurrency ?? from.currency ?? "";
+    double price = total;
+    bool own = draft.hasOwnTotal;
+    double? worthOf(CompositeItemDraft item) => switch (accounts[item.transferWalletPk]) {
+          TransactionWallet account => legAmountOf(item, draft, from, account)?.abs(),
+          null => null,
+        };
+    double worth = worthOf(next) ?? 0;
+    Map<CompositeItemDraft, double?> kept = {for (CompositeItemDraft item in payments) if (item != next) item: worthOf(item)};
+
+    draft.items.remove(next);
+    if (draft.keepTotal) draft.total = sumOf([price, _paidByOthers]);
+    if (_totalBeforeOff case double off) _totalBeforeOff = sumOf([off, -next.amount]);
+    bool atPartsRate = next.amount != 0 && worth != 0;
+    draft
+      ..walletPk = to.walletPk
+      ..currency = to.currency == priceCurrency
+          ? null
+          : TransactionCurrency.atRate(
+              originalAmount: paidByMain,
+              originalCurrency: priceCurrency,
+              rate: atPartsRate
+                  ? worth / next.amount
+                  : accountRateOn(draft.date, currency: priceCurrency, accountCurrency: to.currency ?? "") ?? 0,
+              source: atPartsRate ? AccountAmountSource.userRate : AccountAmountSource.dayRate,
+              decimals: to.decimals,
+            );
+    if (own) draft.ownTotal = draft.total;
+    kept.forEach((item, paid) {
+      String? currency = accounts[item.transferWalletPk]?.currency;
+      item
+        ..legAmount = paid
+        ..unevenSides = currency == priceCurrency && paid != null && paid != item.amount
+        ..paidInAccount = draft.currency != null && currency == to.currency && paid != null
+            ? (original: item.amount, currency: priceCurrency, account: paid)
+            : null;
+    });
+    // The amounts of single items in another currency were the old account's.
+    if (from.currency != to.currency) {
+      for (CompositeItemDraft item in draft.items) item.payment = null;
+    }
     _payersLast();
     notifyListeners();
   }

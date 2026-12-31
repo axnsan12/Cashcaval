@@ -2766,7 +2766,9 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     // What a bank row says that the account paid stays, whatever the others paid.
     items?.chargeIsFixed = widget.fromExternalTransaction != null ||
         bankChoice != null ||
-        widget.transaction != null && isLinkedEntry(context, entryRefOf(widget.transaction!));
+        widget.transaction != null &&
+            widget.transaction!.walletFk == selectedWalletPk &&
+            isLinkedEntry(context, entryRefOf(widget.transaction!));
     pageToItems();
     Color categoryColor = categoryHeaderColor(context, shownCategory);
 
@@ -5271,12 +5273,22 @@ Future<DeletePopupAction?> openCompositeDeletePopup(
     );
     return DeletePopupAction.Cancel;
   }
-  Iterable<PartialDelete> keeping = losing.where((p) => p.keptTotal != null);
+  Iterable<PartialDelete> keeping = losing.where((p) => p.keptTotal != null || p.price != null);
+  // What another account paid of a purchase either comes off the price, or the purchase's own account pays it too.
+  bool ofPrices = losing.isNotEmpty && losing.every((p) => p.price != null);
   List<String> lines = [
     for (PartialDelete p in partial)
       if (p.count == 0) "not-itemized-stays".tr(args: [nameOf(p)]),
     for (PartialDelete p in losing)
-      ((p.keptTotal == null ? "partial-delete-line" : "partial-delete-keeps-line") +
+      if (p.price case (:double before, :double after, :double ownPart))
+        "part-delete-line".tr(args: [
+          nameOf(p),
+          money(p, before.abs()),
+          money(p, after.abs()),
+          wallets.indexedByPk[p.walletPk]?.name ?? "",
+          money(p, ownPart.abs()),
+        ])
+      else ((p.keptTotal == null ? "partial-delete-line" : "partial-delete-keeps-line") +
               (p.count == 1 ? "-one" : ""))
           .tr(args: [
         if (p.count != 1) p.count.toString(),
@@ -5285,7 +5297,9 @@ Future<DeletePopupAction?> openCompositeDeletePopup(
         if (p.keptTotal != null) money(p, p.amount.abs()),
       ]),
     for (Transaction leg in selection.loneLegs)
-      "leg-deletes-item".tr(args: [
+      if (!losing.any((p) =>
+          p.price != null && p.compositePk == selection.itemOfLeg[leg.transactionPk]?.compositeFk))
+        "leg-deletes-item".tr(args: [
         selection.headers[selection.itemOfLeg[leg.transactionPk]?.compositeFk]
                 ?.name ??
             "receipt".tr(),
@@ -5296,10 +5310,15 @@ Future<DeletePopupAction?> openCompositeDeletePopup(
     title: title,
     subtitle: subtitle,
     description: lines.isEmpty ? null : lines.join("\n"),
+    deleteLabel: ofPrices ? "lower-the-price".tr() : null,
     // Without a deleted discount, the total becomes larger.
     extraLabel: keeping.isEmpty
         ? null
-        : keeping.every((p) => p.loweredTotal.abs() < p.keptTotal!.abs())
+        : ofPrices
+            ? "keep-the-price".tr()
+            : keeping.any((p) => p.keptTotal == null)
+                ? "change-the-total".tr()
+                : keeping.every((p) => p.loweredTotal.abs() < p.keptTotal!.abs())
             ? "lower-the-total".tr()
             : "change-the-total".tr(),
   );
@@ -5414,9 +5433,11 @@ Future deleteTransactionsPopup(
   // Items and legs of composites go through their composites' delete.
   CompositeSelection selection = await readSelection(
       database, await database.getTransactionsFromPk(transactionPks));
-  String subtitle = transactionPks.length.toString() +
+  if (!context.mounted) return null;
+  int count = allCompositesOf(context, listen: false).rowsAmong(transactionPks);
+  String subtitle = count.toString() +
       " " +
-      (transactionPks.length == 1
+      (count == 1
           ? "transaction".tr().toLowerCase()
           : "transactions".tr().toLowerCase());
   if (selection.touchesComposites) {

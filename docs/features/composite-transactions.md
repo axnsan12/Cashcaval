@@ -302,8 +302,27 @@ the sum of both (`entryNet.dart`), as for a payment from one account.
 
 **Fees and refunds** belong to the purchase, whoever paid it, so they count with the price: "Paid 340.00 · back 40.00 · net
 300.00". "Add Refund" and "Add Fee" on the row of another account add one for the purchase, in that account, and a refund
-starts with what the account paid. In code, `mainTransaction` has the price, and `storedTransaction` has what the main
+starts with what the account paid. When the main account paid nothing, both start in the account that paid most. In code, `mainTransaction` has the price, and `storedTransaction` has what the main
 account paid, for bank rows and for paying the purchase.
+
+**When a part goes, or its account** (`struct/purchaseParts.dart`), the price goes down by it, and every other account
+keeps its balance. No path leaves half a transfer:
+
+- **Deleting the row of another account** asks which one it is: "Garden Depot: the price goes from 340.00 to 300.00, or Card
+  pays 340.00", with Lower the Price and Keep the Price. "Delete from Cashcaval Too" on its bank row lowers the price, and the
+  sheet says so.
+- The amount that is not itemized gets smaller by the part. When the items come to more than what is paid then, the item
+  for the part becomes a deduction with the name of the account, "Cash +140.00", so the main account still pays what it did.
+- **Undo** from the activity log makes it a part again, also when the purchase had no other part and became a plain
+  transaction (`restorePart`). The bank rows of both accounts follow. The log has one row for it, with the name of the purchase.
+- **Deleting an account** takes its part off the price in the same way. When the main account goes, each of the others keeps
+  its part as an ordinary payment in the category of the purchase.
+- **Merging two accounts that both paid** makes one part of the two. When one of them is the main account, it pays that
+  part too, and no part is left. The bank rows of a part that goes follow its amount.
+- **Unticking the main account** on the page leaves the price, and the next account pays the rest. An account in another currency
+  pays at the rate of its part. The price stays in its currency.
+- **A purchase that is broken already**, by a version that deleted one row alone, is put right at the start, after a sync
+  and after an import (`mendPurchases`).
 
 **Rates.** There are two kinds, and they never mix:
 
@@ -316,7 +335,10 @@ account paid, for bank rows and for paying the purchase.
   item's account. Both amounts are stored as they are, so the rate only follows from them. The rate of the day gives the
   second amount until the user types it, or a rate.
 
-An account in the currency of the main one has no rate of its own in a purchase abroad. Its part follows the purchase's rate.
+An account in the currency of the main one starts at the purchase's rate in a purchase abroad. Once it is saved, what every
+other account paid is its own: another charge of the main account changes only what the main account paid, and what was bought is
+worth the sum of what all of them paid. So 68 euro cost 337 lei when the card was charged 297 for 60 and Cash paid 40 for 8.
+Another day changes all of them while they are at the rate of the day.
 An account in the currency of the purchase pays exactly its part. A bank row that differs from what left a paying account is
 suggested for it. Use Bank Amount then changes that amount, and the transfer's rate with it, but not the part of the price.
 
@@ -491,7 +513,7 @@ transfer items has no Merge Items.
 
 ### Deleting
 
-- The bin of the page: "Delete transaction with 6 items?" Deletes all items, the paired legs of
+- The bin of the page: "Delete transaction with 6 items?", with as many as the page shows. Deletes all items, the paired legs of
   transfer items, and the composite. The popup names each leg it deletes ("and +135.00 in Pending
   reimbursements").
 - Delete from the list or the selection bar with only some items of a composite selected
@@ -509,7 +531,8 @@ transfer items has no Merge Items.
     becomes −65.00".
   - **Keep Total off:** the total follows the items.
 - Deleting a paired leg, from its own account's list or the selection bar, deletes its transfer item
-  too, after a popup that shows both rows: "This is the other side of an item of Bistro. Delete both?"
+  too. For what an account paid of a purchase, see
+  [A purchase that several accounts paid](#a-purchase-that-several-accounts-paid-screens-1821). For another one it goes after a popup that shows both rows: "This is the other side of an item of Bistro. Delete both?"
   with "Delete Both" and "Cancel". A leg is never deleted alone, so no transfer item points to nothing.
 - When a deletion leaves one item, the composite dissolves: the last item takes the composite's name
   and note, keeps its own category, and loses `composite_fk` and its quantity. A last transfer item
@@ -895,7 +918,8 @@ The selection bar works on rows, so it selects items. Rules:
   the composite's name when it has none. A leg selected without its item copies as a plain Balance
   Correction row, as one leg of a transfer copies today.
 - **Delete:** see [Deleting](#deleting).
-- The selection total in the app bar sums the selected rows, as now.
+- The selection total in the app bar sums the selected rows, as now. Its count is the number of rows in the list, so a purchase
+  without items is one, whoever paid it (`rowsAmong`).
 
 ### Backup, CSV and Export to Cashew
 
@@ -1063,7 +1087,8 @@ outside the composite logic, can break them (one device moves the date while ano
   user and are split again;
 - clears `composite_fk` and the quantity on items whose composite row is missing (the item becomes a
   plain transaction titled with its own name, or a plain transfer leg);
-- leaves a transfer item whose leg is missing as it is; the editor shows it amber, "Other side
+- puts right the purchases whose parts no longer fit (`mendPurchases`);
+- leaves another transfer item whose leg is missing as it is; the editor shows it amber, "Other side
   missing", with a "Choose Account" row that creates the leg again;
 - dissolves composites with one item and deletes composites with none;
 - renumbers `composite_order`;
@@ -1072,8 +1097,8 @@ outside the composite logic, can break them (one device moves the date while ano
 - returns whether it changed anything, so sync knows to upload.
 
 Every start puts rows right that break 3 and 12, or that name a composite that is gone:
-`deleteWanderingTransactions` moves a row out of a subcategory instead of deleting it, and
-`releaseLeftoverItems` clears `composite_fk` and leftover quantities.
+`deleteWanderingTransactions` moves a row out of a subcategory instead of deleting it,
+`releaseLeftoverItems` clears `composite_fk` and leftover quantities, and `mendPurchases` puts right the parts of purchases.
 
 A leg whose transfer item was deleted holds no link, so it stays as a plain Balance Correction row, as
 a transfer leg whose partner was deleted does today. Both devices run the same repair on the same
@@ -1293,7 +1318,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | C2 Drafts, saving, merging, deleting, `repairComposites`, the interface for external accounts | `struct/compositeTransactions.dart`; `struct/exchangeRateHistory.dart` writes a rate to every item | `test/composite_transactions_test.dart` |
 | C3 Sync | `struct/syncRegistry.dart`, `struct/sharedSync.dart` | `test/shared_sync_test.dart` |
 | C4, C9 Lists: the header, item and leg rows, the swipe | `struct/listGrouping.dart`, `widgets/transactionEntries.dart`, `widgets/transactionEntry/compositeRows.dart`, `widgets/transactionEntry/swipeToSplit.dart` | `test/list_grouping_test.dart`, `test/composite_list_test.dart` |
-| C11 A purchase that several accounts paid | `struct/compositeTransactions.dart`, `struct/transactionItems.dart`, `widgets/transactionItems/pagePayers.dart`, `widgets/transactionItems/paidFromCard.dart`, `widgets/transferAmounts.dart`, `widgets/transactionEntry/compositeRows.dart` | `test/paid_from_accounts_test.dart`, `test/paid_from_accounts_bank_test.dart`, `test/paid_from_accounts_list_test.dart`, `test/paid_from_accounts_page_test.dart` |
+| C11 A purchase that several accounts paid | `struct/compositeTransactions.dart`, `struct/purchaseParts.dart`, `struct/transactionItems.dart`, `widgets/transactionItems/pagePayers.dart`, `widgets/transactionItems/paidFromCard.dart`, `widgets/transferAmounts.dart`, `widgets/transactionEntry/compositeRows.dart` | `test/paid_from_accounts_test.dart`, `test/paid_from_accounts_bank_test.dart`, `test/paid_from_accounts_list_test.dart`, `test/paid_from_accounts_page_test.dart`, `test/paid_from_accounts_edges_test.dart`, `test/paid_from_accounts_questions_test.dart`, `test/paid_from_accounts_random_test.dart` |
 | C12 Two sides with different amounts | `struct/compositeTransactions.dart`, `struct/sharedSync.dart`, `widgets/transferAmounts.dart` | `test/uneven_transfer_items_test.dart` |
 | C5 Editor and item sheet | `pages/addTransactionPage.dart`, `pages/openTransaction.dart`, `struct/transactionItems.dart`, `widgets/transactionItems/`, `widgets/compositeItemSheet.dart`, `widgets/categoryHeading.dart` | `test/composite_editor_test.dart`, `test/itemized_page_test.dart`, `test/transaction_items_test.dart`, `test/transaction_items_box_test.dart`, `test/category_heading_test.dart` |
 | C6 Selection, bulk edit, duplicate, delete | `struct/compositeSelection.dart`, `struct/bulkEdit.dart`, `widgets/selectedTransactionsAppBar.dart` | `test/composite_selection_test.dart`, `test/kept_total_test.dart`, `test/bulk_edit_test.dart` |

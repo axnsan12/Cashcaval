@@ -18,8 +18,10 @@ import 'package:budget/database/searchFunctions.dart';
 import 'package:budget/struct/accountMerge.dart';
 import 'package:budget/struct/categoryMerge.dart';
 import 'package:budget/struct/compositeCategory.dart';
-import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, legsFollowItems, totalsFollowItems;
+import 'package:budget/struct/compositeTransactions.dart'
+    show CashcavalEntryRef, legsFollowItems, receiptNamesOf, totalsFollowItems;
 import 'package:budget/struct/depositsCategory.dart' show depositsCategoryPk;
+import 'package:budget/struct/purchaseParts.dart' show takeAccountOutOfComposites;
 import 'package:budget/struct/syncRegistry.dart' show SyncedTable, rowsPerBatch, syncedTables;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/syncClient.dart';
@@ -3873,6 +3875,9 @@ class FinanceDatabase extends _$FinanceDatabase {
     Map<String, Set<String>> links = type == DeleteLogType.Transaction
         ? await linksOfRows(database, deletedPks)
         : {};
+    Map<String, String> titles = type == DeleteLogType.Transaction
+        ? await receiptNamesOf(database, deletedPks)
+        : {};
 
     await Future.wait(deletedPks.map((deletePk) async {
       deleteLogsToInsert.add(
@@ -3899,7 +3904,10 @@ class FinanceDatabase extends _$FinanceDatabase {
     fetchedTransactions.forEach((deletePk, transactionToDelete) {
       if (transactionToDelete != null)
         addTransactionToRecentlyDeleted(transactionToDelete,
-            offWords: offWords[deletePk] ?? {}, links: links[deletePk] ?? {}, save: false);
+            offWords: offWords[deletePk] ?? {},
+            links: links[deletePk] ?? {},
+            title: titles[deletePk],
+            save: false);
     });
     saveRecentlyDeletedTransactions();
 
@@ -6235,6 +6243,7 @@ class FinanceDatabase extends _$FinanceDatabase {
     }
     // Cashcaval: the wallet's external account goes first; its Cashcaval transactions go below.
     await externalAccountsDao.unlinkAccountsOfWallet(walletPk);
+    await takeAccountOutOfComposites(this, walletPk);
     await database.deleteWalletsTransactions(walletPk);
     await database.shiftWallets(-1, order);
     await createDeleteLog(DeleteLogType.TransactionWallet, walletPk);

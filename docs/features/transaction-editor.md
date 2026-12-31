@@ -210,7 +210,8 @@ same sheet into Select Accounts, with a box for each account (TE-14). The accoun
   the row of accounts on the page.
 - All ticked accounts are coloured in both rows of chips (TE-15). While several are ticked, a tap on a chip ticks or unticks
   it. With one left, the chips switch the account again.
-- Unticking the main account makes the next ticked one the main account.
+- Unticking the main account makes the next ticked one the main account. The price stays, also in its currency, and also when the
+  bank has the part of the account that goes. An account in another currency pays at the rate of its part.
 - It is offered for an expense that can have items: not for an income, a transfer, Lent and Borrowed, a loan, or a fee or
   a refund that waits for its main transaction's save. The page that adds a bank row has one account. Another one can be
   ticked once the transaction is saved.
@@ -246,8 +247,7 @@ that account paid, so it has one place for its amounts and its rate, the card. I
 **One account again.** Unticking all but one leaves a plain transaction with the price. Merging the items leaves the card as
 it is. A tap on Income turns everything around (§5.2): the parts become transfers to those accounts, and show in the box.
 
-**Fees and refunds** start as for every itemized transaction. A refund of the whole starts with what the main account paid,
-because the money comes back to it.
+**Fees and refunds** count with the price ([Fees and refunds](composite-transactions.md#a-purchase-that-several-accounts-paid-screens-1821)).
 
 ## 4. Entry points
 
