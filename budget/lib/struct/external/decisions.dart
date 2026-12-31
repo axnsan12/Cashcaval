@@ -1090,7 +1090,8 @@ Future<PaymentMisfit?> _misfitOf(
 // Links external transactions of one account to an entry, one as a link and several as a group. A pending
 // entry (links.dart) is marked paid first: with their sum, at the time of the last one. `markPaid` is the
 // app's mark-as-paid, which also schedules the next occurrence and pays the other leg of a transfer. It
-// gets no amount when an external transaction has none in the account's currency.
+// gets no amount when an external transaction has none in the account's currency, and for the other side of a transfer
+// item, so the scheduled amounts stay.
 //
 // Returns why the external transactions can't pay the entry, and then changes nothing. The entry may have
 // changed since the user picked it. `asPayment` also checks an entry that isn't pending anymore.
@@ -1118,10 +1119,12 @@ Future<PaymentMisfit?> linkRowsToEntry(
     if (link != null && link.key != entryKey(ref)) await rejectCandidate(db, pk, link.ref);
   }
   if (pending) {
+    // The other side of a transfer item is paid with the whole composite, whose total its bank rows don't have.
+    bool ofItem = ref.compositePk == null && await itemOfLeg(db, t.transactionPk) != null;
     await markPaid(
       t,
       // A payment in another currency is paid at the rate of its day. The link then gives it the bank's amount.
-      await foreignPaymentOf(db, ref) == null ? totalOfRows(rows) : null,
+      await foreignPaymentOf(db, ref) == null && !ofItem ? totalOfRows(rows) : null,
       rows.map(paymentTimeOf).reduce((a, b) => b.isAfter(a) ? b : a),
     );
   }

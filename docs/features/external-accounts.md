@@ -1049,6 +1049,8 @@ the page.
 - The sheet has no More Options, so before the clean slate it has no empty box.
 - While the transaction waits to be paid, the other side has no empty box: the box of the main account pays all of it. A tap
   on a linked one opens the bank transaction instead of the picker.
+- When a bank row of the other side pays the transaction from the review queue, every side keeps its scheduled amount. The
+  bank row says nothing about the total. "Amounts differ" asks when the bank has another amount.
 
 **Before the first save**, the page keeps what the user chooses, and links it in the database transaction of the save
 (`PageBankLinks`, `linkChosen`). So the matching never sees the transaction without its link, and links no second one. This

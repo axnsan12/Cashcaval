@@ -1,5 +1,6 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/external/externalTransactionPage.dart';
+import 'package:budget/pages/external/reviewActions.dart' show reviewLinkRows;
 import 'package:budget/pages/openTransaction.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
@@ -320,6 +321,22 @@ void main() {
       expect(tester.getRect(inSheet(empty)).bottom, lessThan(tester.getRect(inSheet(find.text("Done"))).top));
       expect(tester.getRect(inSheet(find.text("Done"))).bottom, lessThan(1100), reason: "the sheet opens in full height");
       expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (double amount in [-40.0, -42.0]) {
+    testWidgets("a bank row of $amount for one account of a pending purchase pays it at its price", (tester) async {
+      await open(tester);
+      CompositeDraft draft = await shared(tester, days: 1, paid: false);
+      String row = await bankRow(tester, amount, "Corner Kiosk", days: 1);
+      await pumpAndRun(tester, (context) async {});
+      await dbWorkBehind(
+          tester,
+          () => reviewLinkRows([row], CashcavalEntryRef(transactionPk: draft.items.last.legPk),
+              name: "Garden Depot", asPayment: true));
+      expect([for (Transaction t in await rows(tester)) (t.amount, t.paid)], [(-340, true), (-40, true), (40, true)]);
+      expect(await linkedTo(tester, row), "t:" + draft.items.last.legPk!);
+      await dismissSnackbars(tester);
     });
   }
 }
