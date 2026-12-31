@@ -72,8 +72,6 @@ class _PaidAmountsSheetState extends State<PaidAmountsSheet> {
       items: [for (CompositeItemDraft item in draft.items) item.copy()],
       categoryPk: draft.categoryPk,
       subCategoryPk: draft.subCategoryPk,
-      restCategoryPk: draft.restCategoryPk,
-      restSubCategoryPk: draft.restSubCategoryPk,
     );
     applyPaidAmounts(paid, itemAmounts: typed, total: typedTotal);
     return paid;
@@ -166,7 +164,7 @@ class _PaidAmountsSheetState extends State<PaidAmountsSheet> {
         if (added != 0)
           itemRow(
             key: const ValueKey("paid-added"),
-            categoryPk: paid.restCategory?.categoryPk,
+            categoryPk: paid.rootCategory?.categoryPk,
             label: "not-itemized".tr(),
             amount: money(added),
             color: colorOf(added > 0),

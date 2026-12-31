@@ -294,19 +294,10 @@ void main() {
 
   test('categories that are gone leave the draft', () {
     CompositeDraft draft = edit([item("Milk", -6.4, category: "food")], total: -84.2, category: "gone");
-    items.setRestCategory((categoryPk: "home", subCategoryPk: "garden"));
-    expect((draft.restCategoryPk, draft.restSubCategoryPk), ("home", "garden"));
-    expect(changes, 1);
-
     items.dropDeletedCategories({"food", "home"});
     expect(draft.categoryPk, isNull);
-    expect(draft.rootCategory?.categoryPk, "home");
-    expect(draft.restCategoryPk, "home");
-
-    items.dropDeletedCategories({"food"});
-    expect((draft.restCategoryPk, draft.restSubCategoryPk), (null, null));
     expect(draft.rootCategory?.categoryPk, "food");
-    expect(changes, 3);
+    expect(changes, 1);
   });
 
   // The tables of docs/features/transaction-editor.md §5.
@@ -501,8 +492,9 @@ void main() {
     test('an open amount without a category blocks saving', () {
       items = TransactionItems.split(entered())..takePage(entered());
       expect(items.blocker, "item-needs-category");
-      items.setRestCategory((categoryPk: "food", subCategoryPk: null));
-      expect(items.blocker, isNull);
+      expect(items.needsCategory, isTrue);
+      items.takePage(entered(), category: (categoryPk: "food", subCategoryPk: null));
+      expect((items.blocker, items.needsCategory), (null, false));
     });
 
     test('a new item without a name blocks saving, and a transfer or a saved item does not', () {

@@ -97,7 +97,6 @@ void main() {
         date: day,
         total: -0.33 + notItemized,
         ownTotal: -0.33 + notItemized,
-        restCategoryPk: "games",
         items: [
           for (String name in ["One", "Two", "Three"])
             billItem(name, -0.11, "games")..linkTo(console, TransactionLinkType.fee),

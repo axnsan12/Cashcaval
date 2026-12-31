@@ -139,10 +139,13 @@ Future<(List<Transaction>, String?)> rowsForAccountChange(FinanceDatabase db,
 }
 
 // Gives `category` to each composite that has a chosen category and whose expense and income items are
-// all among `items`, the rows that just got `category`. A composite that keeps another item keeps its
-// category, and one without a chosen category follows its items anyway.
+// all among `items`, the rows that just got `category`, as they were before. A composite that keeps another
+// item keeps its category, and one without a chosen category follows its items anyway.
+//
+// What is not itemized always has the category of the composite, so a composite moves with that row alone.
 Future<void> setCategoryOfWholeComposites(FinanceDatabase db,
     Iterable<Transaction> items, CategoryChoice category) async {
+  await _moveCompositesWithOpenRow(db, items);
   for (String compositePk in (await _wholeComposites(db, items)).keys) {
     await _replaceChosenCategory(db, compositePk, category);
   }
@@ -152,6 +155,7 @@ Future<void> setCategoryOfWholeComposites(FinanceDatabase db,
 // purchases: the composite takes the category that holds the most of its items' value now.
 Future<void> moveWholeCompositesWithItems(
     FinanceDatabase db, Iterable<Transaction> items) async {
+  await _moveCompositesWithOpenRow(db, items);
   for (MapEntry<String, List<Transaction>> entry
       in (await _wholeComposites(db, items)).entries) {
     CategoryChoice? largest = largestCategory([
@@ -182,6 +186,33 @@ Future<Map<String, List<Transaction>>> _wholeComposites(
   }
   return whole;
 }
+
+// Gives each composite whose row for what is not itemized is among `items` the category that this row has now.
+Future<void> _moveCompositesWithOpenRow(FinanceDatabase db, Iterable<Transaction> items) async {
+  Map<String, Transaction> before = {
+    for (Transaction t in items)
+      if (t.compositeFk != null) t.transactionPk: t,
+  };
+  for (String compositePk in {for (Transaction t in before.values) t.compositeFk!}) {
+    CompositeTransaction? header = await (db.select(db.compositeTransactions)
+          ..where((c) => c.compositePk.equals(compositePk)))
+        .getSingleOrNull();
+    List<Transaction> stored = await itemsOf(db, compositePk);
+    List<Transaction> rows = [for (Transaction t in stored) before[t.transactionPk] ?? t];
+    String? open = openRowOf(header, rows, rootCategoryOf(header, rows))?.transactionPk;
+    if (!before.containsKey(open)) continue;
+    Transaction now = stored.firstWhere((t) => t.transactionPk == open);
+    await _writeCategory(db, compositePk, (categoryPk: now.categoryFk, subCategoryPk: now.subCategoryFk));
+  }
+}
+
+Future<void> _writeCategory(FinanceDatabase db, String compositePk, CategoryChoice category) =>
+    (db.update(db.compositeTransactions)..where((c) => c.compositePk.equals(compositePk)))
+        .write(CompositeTransactionsCompanion(
+      categoryFk: Value(category.categoryPk),
+      subCategoryFk: Value(category.subCategoryPk),
+      dateTimeModified: Value(DateTime.now()),
+    ));
 
 Future<void> _replaceChosenCategory(
     FinanceDatabase db, String compositePk, CategoryChoice category) async {

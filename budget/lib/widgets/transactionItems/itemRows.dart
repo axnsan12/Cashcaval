@@ -202,8 +202,8 @@ class TransactionItemRow extends StatelessWidget {
   }
 }
 
-// The line for the part of a kept total that no item covers yet. It turns amber when the items add
-// up to more than the total. A tap picks the category the difference is saved in.
+// The line for the part of a kept total that no item covers yet, in the category of the whole transaction. It turns
+// amber when the items add up to more than the total.
 class NotItemizedRow extends StatelessWidget {
   const NotItemizedRow({
     required this.amount,
@@ -211,7 +211,6 @@ class NotItemizedRow extends StatelessWidget {
     required this.category,
     required this.currency,
     required this.decimals,
-    required this.onTap,
     this.chips = const [],
     this.categoryLoading = false,
   });
@@ -222,7 +221,6 @@ class NotItemizedRow extends StatelessWidget {
   final bool categoryLoading;
   final String? currency;
   final int decimals;
-  final VoidCallback onTap;
   // What the amount has that the page doesn't show for all items.
   final List<Widget> chips;
 
@@ -234,81 +232,73 @@ class NotItemizedRow extends StatelessWidget {
         currencyKey: currency, decimals: decimals);
     return Padding(
       padding: const EdgeInsetsDirectional.symmetric(horizontal: 10, vertical: 6),
-      child: Tappable(
+      child: Container(
         key: const ValueKey("not-itemized"),
-        color: Colors.transparent,
-        borderRadius: 12,
-        onTap: exceeds ? null : onTap,
-        child: Container(
-          padding: const EdgeInsetsDirectional.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: exceeds
-                  ? warning
-                  : getColor(context, "textInactive").withValues(alpha: 0.4),
-              width: 1.2,
-            ),
+        padding: const EdgeInsetsDirectional.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: exceeds
+                ? warning
+                : getColor(context, "textInactive").withValues(alpha: 0.4),
+            width: 1.2,
           ),
-          child: Row(
-            children: [
-              if (!exceeds && category != null)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(end: 10),
-                  child: CategoryIcon(
-                    categoryPk: category!.categoryPk,
-                    category: category,
-                    size: 22,
-                    sizePadding: 14,
-                    margin: EdgeInsetsDirectional.zero,
-                    borderRadius: 100,
-                    canEditByLongPress: false,
-                  ),
-                ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TextFont(
-                      text: exceeds
-                          ? "items-exceed-total-by".tr(args: [money])
-                          : "not-itemized".tr(),
-                      fontSize: 15,
-                      maxLines: 2,
-                      textColor: exceeds ? warning : null,
-                    ),
-                    if (!exceeds)
-                      TextFont(
-                        text: [
-                          if (!categoryLoading) category?.name ?? "select-category".tr(),
-                          "tap-to-change".tr(),
-                        ].join(" · "),
-                        fontSize: 12,
-                        textColor: getColor(context, "textLight"),
-                      ),
-                    if (chips.isNotEmpty)
-                      // The chips have a margin of 3, and the text starts at the edge.
-                      Transform.translate(
-                        offset: const Offset(-3, 0).withDirectionality(context),
-                        child: Padding(
-                          padding: const EdgeInsetsDirectional.only(top: 3),
-                          child: Wrap(runSpacing: 2, children: chips),
-                        ),
-                      ),
-                  ],
+        ),
+        child: Row(
+          children: [
+            if (!exceeds && category != null)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 10),
+                child: CategoryIcon(
+                  categoryPk: category!.categoryPk,
+                  category: category,
+                  size: 22,
+                  sizePadding: 14,
+                  margin: EdgeInsetsDirectional.zero,
+                  borderRadius: 100,
+                  canEditByLongPress: false,
                 ),
               ),
-              if (!exceeds)
-                TextFont(
-                  text: (amount < 0 ? "−" : "+") + money,
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                  textColor: amount < 0
-                      ? getColor(context, "expenseAmount")
-                      : getColor(context, "incomeAmount"),
-                ),
-            ],
-          ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextFont(
+                    text: exceeds
+                        ? "items-exceed-total-by".tr(args: [money])
+                        : "not-itemized".tr(),
+                    fontSize: 15,
+                    maxLines: 2,
+                    textColor: exceeds ? warning : null,
+                  ),
+                  if (!exceeds && (category != null || categoryLoading))
+                    TextFont(
+                      text: category?.name ?? "",
+                      fontSize: 12,
+                      textColor: getColor(context, "textLight"),
+                    ),
+                  if (chips.isNotEmpty)
+                    // The chips have a margin of 3, and the text starts at the edge.
+                    Transform.translate(
+                      offset: const Offset(-3, 0).withDirectionality(context),
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.only(top: 3),
+                        child: Wrap(runSpacing: 2, children: chips),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (!exceeds)
+              TextFont(
+                text: (amount < 0 ? "−" : "+") + money,
+                fontSize: 15,
+                fontWeight: FontWeight.bold,
+                textColor: amount < 0
+                    ? getColor(context, "expenseAmount")
+                    : getColor(context, "incomeAmount"),
+              ),
+          ],
         ),
       ),
     );

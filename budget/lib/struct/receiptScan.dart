@@ -1067,12 +1067,9 @@ Map<ReceiptCategoryChoice, int> foldedLineCounts(List<ReceiptItemLine> rows) {
 bool _scansIntoExisting(CompositeDraft draft) =>
     draft.compositePk != null || draft.adoptPk != null;
 
-// The category that an entry's money has before a scan: the one picked for its Not itemized line, or
-// else the one chosen for the whole entry.
-CategoryChoice? _categoryBeforeScan(CompositeDraft draft) {
-  if (draft.restCategoryPk != null) return draft.restCategory;
-  return draft.categoryPk == null ? null : draft.rootCategory;
-}
+// The category that an entry's money has before a scan: the one chosen for the whole entry.
+CategoryChoice? _categoryBeforeScan(CompositeDraft draft) =>
+    draft.categoryPk == null ? null : draft.rootCategory;
 
 // Returns the category that a receipt gets from its scanned items: the one that holds most of their
 // value. In an entry that exists, the part of its total that the items leave out counts in the
@@ -1134,7 +1131,6 @@ void applyReceiptToDraft(
   bool differs = receiptCurrencyDiffers(result, draft, account);
   AccountAmountSource? sourceBefore = draft.currency?.source;
   double? charge = differs ? accountCharge(draft) : null;
-  CategoryChoice? before = existing ? _categoryBeforeScan(draft) : null;
   double itemsSum = sumOf(items.map((item) => item.amount));
   // The receipt's own total, signed like its items.
   double? receiptTotal = (paid ?? result.total)?.abs();
@@ -1173,10 +1169,6 @@ void applyReceiptToDraft(
     draft.total = previousTotal;
   } else if (!draft.hasOwnTotal) {
     draft.total = receiptTotal;
-  }
-  if (before != null) {
-    draft.restCategoryPk = before.categoryPk;
-    draft.restSubCategoryPk = before.subCategoryPk;
   }
   if (chosen != null) draft.setRootCategory(chosen);
 }

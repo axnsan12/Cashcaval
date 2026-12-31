@@ -1,6 +1,6 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart' show pushRoute;
-import 'package:budget/pages/addTransactionPage.dart' show AddTransactionPage, MainAndSubcategory;
+import 'package:budget/pages/addTransactionPage.dart' show AddTransactionPage;
 import 'package:budget/pages/sharedFiles/filesToAttach.dart';
 import 'package:budget/struct/ai/aiSettings.dart' show AiFeature, showsAiFeature;
 import 'package:budget/struct/compositeCategory.dart';
@@ -158,7 +158,7 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
   }
 
   // The category picker can delete a category while the page is open. The transaction then follows its items again, as it
-  // does in the database, and so does the Not itemized line. The user didn't change the transaction, so leaving doesn't
+  // does in the database. The user didn't change the transaction, so leaving doesn't
   // ask about it.
   void _categoriesDeleted(Set<String> mains) {
     if (items == null || !mounted) return;
@@ -467,21 +467,6 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
         );
   }
 
-  // Asks for the category of the Not itemized amount. While that is the whole amount, it is the transaction's own.
-  Future<void> _pickRestCategory(TransactionCategory? current) async {
-    MainAndSubcategory? selected =
-        await pickRestCategory(context, income: items!.draft.notItemized > 0, current: current);
-    if (selected == null || items == null) return;
-    if (!hasItems) {
-      setCategory(selected.main!, selected.sub);
-    } else {
-      items!.setRestCategory((
-        categoryPk: selected.main!.categoryPk,
-        subCategoryPk: selected.sub?.categoryPk,
-      ));
-    }
-  }
-
   Future<void> editItem(int? index) async {
     pageToItems();
     await editTransactionItem(context, items!, index, links: itemLinks, onLinksDone: takeItemLinks);
@@ -494,7 +479,6 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
           items: items!,
           noteLabels: noteLabels,
           onEdit: editItem,
-          onPickRestCategory: _pickRestCategory,
           onScan: canScanReceipts ? scanIntoItems : null,
           onCategoriesDeleted: _categoriesDeleted,
           linkedTo: itemLinks?.linkedTo,

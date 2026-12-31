@@ -124,7 +124,7 @@ class TransactionItems extends ChangeNotifier {
     if (on) {
       draft.total = _totalBeforeOff ?? draft.itemsSum;
       _totalBeforeOff = null;
-      if (draft.itemsExceedTotal || draft.notItemized != 0 && draft.restCategory == null) {
+      if (draft.itemsExceedTotal || draft.notItemized != 0 && draft.rootCategory == null) {
         draft.total = draft.itemsSum;
       }
     } else {
@@ -159,12 +159,15 @@ class TransactionItems extends ChangeNotifier {
       ..payment = item.payment?.negated;
   }
 
+  // Whether something is not itemized and the whole transaction has no category for it.
+  bool get needsCategory => draft.notItemized != 0 && draft.rootCategory == null;
+
   // Why the transaction can't be saved with these items, as a translation key, or null when it can. A new item needs a
   // name, because an item that is saved without one holds the Not itemized amount.
   String? get blocker {
     String? reason = saveBlocker(draft);
     if (reason != null) return reason;
-    if (draft.notItemized != 0 && draft.restCategory == null) return "item-needs-category";
+    if (needsCategory) return "item-needs-category";
     bool unnamed = _flows.any((item) => item.transactionPk == null && item.name.trim() == "");
     return unnamed ? "item-needs-name" : null;
   }
@@ -226,13 +229,6 @@ class TransactionItems extends ChangeNotifier {
   void tookReceipt() {
     _linkNewItems();
     _totalBeforeOff = null;
-    notifyListeners();
-  }
-
-  // Sets the category that the Not itemized amount is saved in.
-  void setRestCategory(CategoryChoice category) {
-    draft.restCategoryPk = category.categoryPk;
-    draft.restSubCategoryPk = category.subCategoryPk;
     notifyListeners();
   }
 
@@ -456,14 +452,15 @@ class TransactionItems extends ChangeNotifier {
       });
 
   // Takes categories that are gone off the draft. The transaction then follows its items again, as it does in the
-  // database, and so does the Not itemized amount. `mains` holds the keys of every main category.
+  // database. `mains` holds the keys of every main category.
   void dropDeletedCategories(Set<String> mains) {
     if (draft.categoryPk != null && !mains.contains(draft.categoryPk)) {
       draft.setRootCategory(null);
     }
-    if (draft.restCategoryPk != null && !mains.contains(draft.restCategoryPk)) {
-      draft.restCategoryPk = null;
-      draft.restSubCategoryPk = null;
+    if (draft.openItem?.$1 case CompositeItemDraft open when !mains.contains(open.categoryPk)) {
+      open
+        ..categoryPk = null
+        ..subCategoryPk = null;
     }
     notifyListeners();
   }

@@ -75,7 +75,7 @@ List<String> mergedItemLines(
         line(item.name.trim() != "" ? item.name.trim() : wallets.indexedByPk[item.transferWalletPk]?.name ?? "",
             null, item.amount, item.note),
     if (draft.notItemized != 0)
-      line("", draft.restCategory?.subCategoryPk ?? draft.restCategory?.categoryPk, draft.notItemized,
+      line("", draft.rootCategory?.subCategoryPk ?? draft.rootCategory?.categoryPk, draft.notItemized,
           draft.openItem?.$1.note ?? ""),
   ];
 }

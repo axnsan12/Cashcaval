@@ -17,7 +17,6 @@ class TransactionItemsSection extends StatefulWidget {
     required this.items,
     required this.noteLabels,
     required this.onEdit,
-    required this.onPickRestCategory,
     required this.onScan,
     required this.onCategoriesDeleted,
     this.photosToAttach = 0,
@@ -31,7 +30,6 @@ class TransactionItemsSection extends StatefulWidget {
   final Map<String, MoneyBack>? backByItem;
   final NoteLabels noteLabels;
   final void Function(int? index) onEdit;
-  final void Function(TransactionCategory? current) onPickRestCategory;
   final VoidCallback? onScan;
   // Called when a main category is deleted while the box shows, with the keys of the ones that are left.
   final void Function(Set<String> mains) onCategoriesDeleted;
@@ -102,7 +100,6 @@ class _TransactionItemsSectionState extends State<TransactionItemsSection> {
       budgets: budgets,
       goals: goals,
       onEdit: widget.onEdit,
-      onPickRestCategory: widget.onPickRestCategory,
       onScan: widget.onScan,
       linkTargets: {
         for (MapEntry<String, Transaction?> e in linkTargets.entries)

@@ -1,5 +1,6 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/labels.dart';
 import 'package:budget/struct/settings.dart';
@@ -25,7 +26,6 @@ class TransactionItemsBox extends StatelessWidget {
     required this.items,
     required this.categories,
     required this.onEdit,
-    required this.onPickRestCategory,
     required this.onScan,
     this.linkTargets = const {},
     this.backByItem,
@@ -40,8 +40,6 @@ class TransactionItemsBox extends StatelessWidget {
   final Map<String, TransactionCategory> categories;
   // Edits the item at an index, or a new one when that is null.
   final void Function(int? index) onEdit;
-  // Asks for the category of the Not itemized amount, which has `current` now.
-  final void Function(TransactionCategory? current) onPickRestCategory;
   // Null leaves the scan button out.
   final VoidCallback? onScan;
   // The main transactions of the linked items, by key.
@@ -63,8 +61,8 @@ class TransactionItemsBox extends StatelessWidget {
         Provider.of<AllWallets>(context).indexedByPk[draft.walletPk];
     String? currency = draft.currencyIn(account);
     int decimals = draft.decimalsIn(account);
-    String? mainCategoryPk = draft.rootCategory?.categoryPk;
-    TransactionCategory? restCategory = categories[draft.restCategory?.categoryPk];
+    CategoryChoice? root = draft.rootCategory;
+    String? mainCategoryPk = root?.categoryPk;
     double notItemized = draft.notItemized;
     // What the whole transaction has shows on the page alone.
     List<String> shared = [...items.tagPks, ...items.personPks];
@@ -147,8 +145,8 @@ class TransactionItemsBox extends StatelessWidget {
             NotItemizedRow(
               amount: notItemized,
               exceeds: draft.itemsExceedTotal,
-              category: restCategory,
-              categoryLoading: categories.isEmpty && draft.restCategory != null,
+              category: categories[root?.categoryPk],
+              categoryLoading: categories.isEmpty && root != null,
               chips: [
                 if (linkTargets[items.openLink?.key] case Transaction main)
                   mainChip(context, main, items.openLink?.type),
@@ -167,7 +165,6 @@ class TransactionItemsBox extends StatelessWidget {
               ],
               currency: currency,
               decimals: decimals,
-              onTap: () => onPickRestCategory(restCategory),
             ),
           Padding(
             padding: const EdgeInsetsDirectional.only(start: 10, end: 10, top: 6),

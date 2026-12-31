@@ -3643,7 +3643,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         staticOverlay: Align(
           alignment: AlignmentDirectional.bottomCenter,
           child: BottomButtonBar(
-            main: hasItems
+            main: hasItems && (selectedCategory != null || !items!.needsCategory)
                 ? BottomButton(
                     key: const ValueKey("save-transaction"),
                     disabled: items!.blocker != null,

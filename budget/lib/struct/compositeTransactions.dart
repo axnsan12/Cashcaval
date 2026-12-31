@@ -27,6 +27,7 @@ import 'package:budget/struct/transactionLinks.dart'
         linkedCompositeOf,
         linkFits,
         mainTransaction,
+        mainKeyOf,
         mainTransactions,
         wholeCompositeKey,
         withLink;
@@ -241,6 +242,11 @@ class CompositeItemDraft {
           legWalletPk: savedLegWalletPk,
         );
 
+  // The category of an expense or income item.
+  CategoryChoice? get category => isTransfer || categoryPk == null
+      ? null
+      : (categoryPk: categoryPk!, subCategoryPk: subCategoryPk);
+
   // Whether the item brings money into the composite's account. An item keeps its direction at an amount of 0.
   bool get income => switch (kind) {
         CompositeItemKind.expense => false,
@@ -354,8 +360,6 @@ class CompositeDraft {
     List<CompositeItemDraft>? items,
     this.categoryPk,
     this.subCategoryPk,
-    this.restCategoryPk,
-    this.restSubCategoryPk,
     this.restLinkedTransactionFk,
     this.restLinkedCompositeFk,
     this.restLinkType,
@@ -399,10 +403,6 @@ class CompositeDraft {
   // Changing it leaves the items as they are.
   String? categoryPk;
   String? subCategoryPk;
-  // The category picked for the "Not itemized" line, which becomes an item when the composite is
-  // saved with a difference left. Null when the line follows the composite's category.
-  String? restCategoryPk;
-  String? restSubCategoryPk;
   // The link of the "Not itemized" line: the link of the transaction being split. Every new item without a
   // link of its own takes it too, so that the composite stays linked as a whole.
   String? restLinkedTransactionFk;
@@ -456,8 +456,6 @@ class CompositeDraft {
         items: [for (CompositeItemDraft item in items) item.copy()],
         categoryPk: categoryPk,
         subCategoryPk: subCategoryPk,
-        restCategoryPk: restCategoryPk,
-        restSubCategoryPk: restSubCategoryPk,
         restLinkedTransactionFk: restLinkedTransactionFk,
         restLinkedCompositeFk: restLinkedCompositeFk,
         restLinkType: restLinkType,
@@ -500,10 +498,11 @@ class CompositeDraft {
   String? currencyIn(TransactionWallet? account) => currency?.originalCurrency ?? account?.currency;
   int decimalsIn(TransactionWallet? account) => currency != null ? 2 : account?.decimals ?? 2;
 
-  // The index of the rest item, or null.
+  // The index of the rest item, or null. The rest has the category of the whole composite.
   int? get restIndex {
+    CategoryChoice? root = rootCategory;
     for (int i = 0; i < items.length; i++) {
-      if (items[i].canBeRest) return i;
+      if (items[i].canBeRest && items[i].category == root) return i;
     }
     return null;
   }
@@ -527,25 +526,17 @@ class CompositeDraft {
       keepTotal && notItemized != 0 && notItemized.isNegative != total!.isNegative;
 
   // The category the composite shows and gives to new items: the chosen one, or else the one that
-  // holds most of the items' value. The Not itemized amount counts when it has a category picked.
+  // holds most of the items' value. The Not itemized amount always has it too. A saved one counts with the category it
+  // was saved in.
   CategoryChoice? get rootCategory {
     if (categoryPk != null) {
       return (categoryPk: categoryPk!, subCategoryPk: subCategoryPk);
     }
     return largestCategory([
       ...categoryParts(items),
-      if (notItemized != 0 && restCategoryPk != null)
-        (
-          (categoryPk: restCategoryPk!, subCategoryPk: restSubCategoryPk),
-          notItemized
-        ),
+      if (openItem?.$1.category case CategoryChoice saved when notItemized != 0) (saved, notItemized),
     ]);
   }
-
-  // The category of the Not itemized line: the one picked for it, or else the composite's.
-  CategoryChoice? get restCategory => restCategoryPk != null
-      ? (categoryPk: restCategoryPk!, subCategoryPk: restSubCategoryPk)
-      : rootCategory;
 
   void setRootCategory(CategoryChoice? choice) {
     categoryPk = choice?.categoryPk;
@@ -579,7 +570,6 @@ String draftSignature(CompositeDraft d) => jsonEncode({
           c.isEstimate ? c.rate : c.accountAmount.abs(),
         ],
       "category": [d.categoryPk, d.subCategoryPk],
-      "rest": [d.restCategoryPk, d.restSubCategoryPk],
       "schedule": [
         d.schedule.type?.index,
         d.schedule.reoccurrence?.index,
@@ -598,11 +588,7 @@ String draftSignature(CompositeDraft d) => jsonEncode({
 // The categories and amounts of the expense and income items, for largestCategory.
 List<(CategoryChoice, double)> categoryParts(Iterable<CompositeItemDraft> items) => [
       for (CompositeItemDraft item in items)
-        if (!item.isTransfer && item.categoryPk != null)
-          (
-            (categoryPk: item.categoryPk!, subCategoryPk: item.subCategoryPk),
-            item.amount
-          ),
+        if (item.category case CategoryChoice category) (category, item.amount),
     ];
 
 // Whether a composite with this total is income as a whole. At 0 its first expense or income item says so, or its
@@ -617,36 +603,51 @@ bool isIncomeAsWhole(double total, Iterable<Transaction> items) {
       .income;
 }
 
-// Takes the saved item that holds what is not itemized out of the items of a draft that keeps its total, so that the
-// amount shows as the Not itemized line. It is the first expense or income item without a name and a quantity that goes the
-// way of the total. When it is a fee or a refund, the other ones have to be of its kind and for the same transaction, or
-// else it is an item like them. The line holds what is missing to the total, so an amount against it, such as a
-// discount in a purchase, stays an item, and so does one of 0. The category, tags, people, goal, budgets and link of the
-// item stay with the line.
-void takeOpenItemOut(CompositeDraft draft) {
-  if (!draft.keepTotal || draft.notItemized != 0) return;
-  List<CompositeItemDraft> flows = [
-    for (CompositeItemDraft item in draft.items)
-      if (!item.isTransfer) item
-  ];
-  bool oneLink = {
-        for (CompositeItemDraft item in flows)
-          if (item.isLinked) (item.mainKey, item.linkType)
-      }.length ==
-      1;
-  int at = draft.items.indexWhere((item) =>
-      !item.isTransfer &&
+// What tells the item of a composite that holds what is not itemized. `category` is null for a transfer.
+typedef OpenItemSigns = ({
+  String name,
+  double? quantity,
+  double amount,
+  CategoryChoice? category,
+  (String, TransactionLinkType?)? link,
+});
+
+// Returns the place of the item that holds what is not itemized of a kept total, or null. It is the first expense or
+// income item without a name and a quantity that has the category of the whole composite, `root`, and goes the way of what
+// is itemized, `income`. When it is a fee or a refund, the other ones have to be of its kind and for the same
+// transaction, or else it is an item like them. It stands for what is missing to the total, so an amount against that,
+// such as a discount in a purchase, is an item, and so is one of 0.
+int? openItemAt(List<OpenItemSigns> items, {required CategoryChoice? root, required bool income}) {
+  if (items.length < 2 || root == null) return null;
+  bool oneLink = {for (OpenItemSigns item in items) if (item.category != null) ?item.link}.length == 1;
+  int at = items.indexWhere((item) =>
+      item.category == root &&
       item.name.trim() == "" &&
       item.quantity == null &&
       item.amount != 0 &&
-      item.amount.isNegative == draft.total!.isNegative &&
-      (!item.isLinked || oneLink));
-  if (at < 0 || draft.items.length < 2) return;
+      (item.amount > 0) == income &&
+      (item.link == null || oneLink));
+  return at < 0 ? null : at;
+}
+
+// Takes the saved item that holds what is not itemized (openItemAt) out of the items of a draft that keeps its total, so
+// that the amount shows as the Not itemized line. The tags, people, goal, budgets and link of the item stay with the line.
+void takeOpenItemOut(CompositeDraft draft) {
+  if (!draft.keepTotal || draft.notItemized != 0) return;
+  int? at = openItemAt([
+    for (CompositeItemDraft item in draft.items)
+      (
+        name: item.name,
+        quantity: item.quantity,
+        amount: item.amount,
+        category: item.category,
+        link: item.isLinked ? (item.mainKey!, item.linkType) : null,
+      ),
+  ], root: draft.rootCategory, income: draft.total! >= 0);
+  if (at == null) return;
   CompositeItemDraft open = draft.items.removeAt(at);
   draft
     ..openItem = (open, at)
-    ..restCategoryPk = open.categoryPk
-    ..restSubCategoryPk = open.subCategoryPk
     ..newItemTagPks = [...open.tagPks]
     ..newItemPersonPks = [...open.personPks]
     ..newItemGoalAndBudgets = open.goalAndBudgets
@@ -713,10 +714,9 @@ Set<String> deletableItems(CompositeDraft draft, Set<String> pks) {
 }
 
 // Takes the items with the keys `pks` off a draft. When it keeps its total, the rest takes up their
-// amounts, or else the Not itemized amount, which the next save makes an item in the category that the
-// draft had with all its items. The total becomes the sum of the items left when `lowerTotal` asks for
-// that, and when the items left come to more than the total. Returns whether the draft still keeps the
-// total it had.
+// amounts, or else the Not itemized amount. The draft then keeps the category that it had with all its items. The total
+// becomes the sum of the items left when `lowerTotal` asks for that, and when the items left come to more than the total.
+// Returns whether the draft still keeps the total it had.
 bool takeItemsOff(CompositeDraft draft, Set<String> pks, {bool lowerTotal = false}) {
   CategoryChoice? category = draft.rootCategory;
   // What every item shares goes to the items that the draft gets next, the one of the Not itemized amount included.
@@ -725,10 +725,7 @@ bool takeItemsOff(CompositeDraft draft, Set<String> pks, {bool lowerTotal = fals
   draft.items.removeWhere((item) => pks.contains(item.transactionPk));
   if (!draft.keepTotal) return false;
   if (!lowerTotal && draft.items.isNotEmpty) {
-    if (draft.categoryPk == null && category != null) {
-      draft.restCategoryPk = category.categoryPk;
-      draft.restSubCategoryPk = category.subCategoryPk;
-    }
+    if (draft.categoryPk == null && draft.notItemized != 0) draft.setRootCategory(category);
     if (_moveToRest(draft)) return true;
   }
   draft.total = draft.itemsSum;
@@ -789,7 +786,7 @@ bool _moveToRest(CompositeDraft draft) {
   int? rest = draft.restIndex;
   double amount = rest == null ? draft.notItemized : restAmount(draft)!;
   if (amount != 0 && amount.isNegative != draft.total!.isNegative) return false;
-  if (rest == null) return amount == 0 || draft.restCategory != null;
+  if (rest == null) return amount == 0 || draft.rootCategory != null;
   draft.items[rest].amount = amount;
   if (amount != 0) {
     draft.items[rest].kind = amount > 0 ? CompositeItemKind.income : CompositeItemKind.expense;
@@ -1396,7 +1393,7 @@ class CompositeError implements Exception {
 
 // Saves a composite: the header, every item and the legs of transfer items, in one database
 // transaction with one modification time. Items the draft no longer holds are deleted with their
-// legs. A Not itemized difference becomes an unnamed item in the rest category. With fewer than two
+// legs. A Not itemized difference becomes an unnamed item in the composite's category. With fewer than two
 // items the composite dissolves into a plain transaction. Returns the composite's key, or null when
 // it dissolved. `modifiedAt` replaces the current time as the rows' modification time. With `keepEmptyRest`, a
 // rest that nothing is left for stays as an item of 0, so that a payment never takes an item off its composite. With
@@ -1411,7 +1408,7 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
   CompositeItemDraft? open = draft.openItem?.$1;
   // An emptied item with a note of its own stays at 0.
   if (difference != 0 || (open != null && open.note.trim() != "")) {
-    CategoryChoice? rest = draft.restCategory;
+    CategoryChoice? rest = draft.rootCategory;
     items.insert(
         (draft.openItem?.$2 ?? items.length).clamp(0, items.length), CompositeItemDraft(
       transactionPk: open?.transactionPk,
@@ -1857,8 +1854,8 @@ CompositeItemDraft? notItemizedItemOf(CompositeDraft draft, {required String key
         transactionPk: key,
         amount: draft.notItemized,
         kind: draft.notItemized > 0 ? CompositeItemKind.income : CompositeItemKind.expense,
-        categoryPk: draft.restCategory?.categoryPk,
-        subCategoryPk: draft.restCategory?.subCategoryPk,
+        categoryPk: draft.rootCategory?.categoryPk,
+        subCategoryPk: draft.rootCategory?.subCategoryPk,
         linkedTransactionFk: draft.restLinkedTransactionFk,
         linkedCompositeFk: draft.restLinkedCompositeFk,
         linkType: draft.restLinkType,
@@ -2766,6 +2763,37 @@ Stream<AllComposites> watchAllCompositesIndexed(FinanceDatabase db) {
       .watch()
       .asyncMap((_) => loadAllComposites(db))
       .distinct((a, b) => a.sameAs(b));
+}
+
+CategoryChoice? _categoryOfItem(Transaction t) => t.categoryFk == balanceCorrectionCategoryPk
+    ? null
+    : (categoryPk: t.categoryFk, subCategoryPk: t.subCategoryFk);
+
+// Returns the category of a stored composite as a whole: the chosen one while it `exists`, or the one that holds the most
+// of its items.
+CategoryChoice? rootCategoryOf(CompositeTransaction? header, List<Transaction> items, {bool exists = true}) =>
+    exists && header?.categoryFk != null
+        ? (categoryPk: header!.categoryFk!, subCategoryPk: header.subCategoryFk)
+        : largestCategory([
+            for (Transaction t in items)
+              if (_categoryOfItem(t) case CategoryChoice category) (category, t.amount),
+          ]);
+
+// Returns the item that holds what is not itemized in a stored composite whose category is `root`, or null.
+Transaction? openRowOf(CompositeTransaction? header, List<Transaction> items, CategoryChoice? root) {
+  double? total = header?.total;
+  if (total == null) return null;
+  int? at = openItemAt([
+    for (Transaction t in items)
+      (
+        name: t.name,
+        quantity: t.quantity,
+        amount: t.amount,
+        category: _categoryOfItem(t),
+        link: mainKeyOf(t) == null ? null : (mainKeyOf(t)!, t.linkType),
+      ),
+  ], root: root, income: total >= 0);
+  return at == null ? null : items[at];
 }
 
 Future<AllComposites> loadAllComposites(FinanceDatabase db) async {

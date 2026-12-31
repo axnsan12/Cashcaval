@@ -29,6 +29,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/memory_secret_store.dart';
 import 'helpers/category_picker.dart';
+import 'helpers/itemized_page.dart' show headerCategory;
 import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
 
@@ -361,8 +362,8 @@ void main() {
     await seed(tester);
     Transaction before = await shop(tester);
     await pumpAndOpen(tester, (context) => openSplitEditor(context, before));
-    // The category of the whole amount is the transaction's.
-    await tapAndSettle(tester, key("not-itemized"));
+    // The category of the whole amount is the transaction's, which the header picks.
+    await tapAndSettle(tester, headerCategory);
     await tapAndSettle(tester, categoryInPicker("home"));
     await tapAndSettle(tester, key("save-transaction"));
     await expectClosed(tester);

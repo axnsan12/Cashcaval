@@ -160,7 +160,7 @@ void main() {
     await dbWork(tester, () async {
       bill = await addBill(f, noon(2), total: -1850, items: [
         CompositeItemDraft(name: "Rent", amount: -1700, kind: CompositeItemKind.expense, categoryPk: "food"),
-        CompositeItemDraft(amount: -150, kind: CompositeItemKind.expense, categoryPk: "transport"),
+        CompositeItemDraft(amount: -150, kind: CompositeItemKind.expense, categoryPk: "food"),
       ]);
       await f.notify([MatchingFixture.row(daysAgo(2), -1700, "VOLTMOBILE")]);
       String row = (await f.external("VOLTMOBILE")).externalTransactionPk;

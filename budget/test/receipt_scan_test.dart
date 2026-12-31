@@ -611,8 +611,6 @@ void main() {
       expect(draft.notItemized, closeTo(-0.50, 1e-9));
       // The receipt takes the category that holds the most, and the difference follows it.
       expect(draft.categoryPk, "food");
-      expect(draft.restCategoryPk, isNull);
-      expect(draft.restCategory?.categoryPk, "food");
       expect([draft.tagPks, draft.items.expand((i) => i.tagPks)], [["shared"], isEmpty]);
       expect(saveBlocker(draft), isNull);
     });
@@ -651,7 +649,6 @@ void main() {
         expect(draft.date, DateTime(2026, 3, 3, 18, 12));
         expect(draft.source, CompositeSource.receiptScan);
         expect(draft.categoryPk, "food");
-        expect(draft.restCategoryPk, isNull);
       });
 
       test('stays through a second scan', () {
@@ -710,7 +707,7 @@ void main() {
       expect(draft.total, -85.00);
       expect(draft.source, CompositeSource.split);
       expect(draft.notItemized, closeTo(-0.80, 1e-9));
-      expect(draft.restCategoryPk, "food");
+      expect(draft.rootCategory?.categoryPk, "food");
       expect(draft.adoptPk, "shop");
     });
 
@@ -777,14 +774,13 @@ void main() {
       expect(split.total, -85);
     });
 
-    test('a scan of a split transaction leaves the money it did not read where it was', () {
-      // Most of the charge is read as household, so the receipt becomes household. The part that no
-      // line covers stays in food.
+    test('the money that a scan did not read counts for the category, and then goes with it', () {
+      // Most of the charge is read as household, so the receipt becomes household, and so does the part that no line
+      // covers.
       CompositeDraft draft = draftFromTransaction(charge(-85, "food"));
       applyReceiptToDraft(draft, [line(-60, "household")], result: r);
       expect(draft.rootCategory?.categoryPk, "household");
       expect(draft.notItemized, closeTo(-25, 1e-9));
-      expect(draft.restCategory?.categoryPk, "food");
       // A scan that read a small part does not take the transaction's category away.
       CompositeDraft partly = draftFromTransaction(charge(-85, "food"));
       applyReceiptToDraft(partly, [line(-20, "household")], result: r);

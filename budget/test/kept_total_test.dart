@@ -116,14 +116,14 @@ void main() {
     });
 
     test('adds its amount to the rest when there is one', () async {
-      String pk = await receipt([...market(), item("", -8, "home")], total: -30);
+      String pk = await receipt([...market(), item("", -8, "food")], total: -30);
       await delete("Cheese");
       expect(await totalOf(pk), -30);
       expect(await itemsIn(pk), [("Bread", -4), ("Soap", -6), ("", -20)]);
     });
 
     test('lowers the total when asked to', () async {
-      String pk = await receipt([...market(), item("", -8, "home")], total: -30);
+      String pk = await receipt([...market(), item("", -8, "food")], total: -30);
       await delete("Cheese", lowerTotal: true);
       expect(await totalOf(pk), -18);
       expect(await itemsIn(pk), [("Bread", -4), ("Soap", -6), ("", -8)]);
@@ -138,7 +138,7 @@ void main() {
     });
 
     test('leaves the not itemized amount, alone or with other items', () async {
-      String pk = await receipt([...market(), item("", -8, "home")], total: -30);
+      String pk = await receipt([...market(), item("", -8, "food")], total: -30);
       Transaction rest = (await itemsOf(db, pk)).last;
       CompositeSelection alone = await readSelection(db, [rest]);
       PartialDelete line = (await partialDeletesOf(db, alone)).single;
@@ -157,7 +157,7 @@ void main() {
     });
 
     test('of a receipt whose items are all selected deletes the receipt', () async {
-      String pk = await receipt([...market(), item("", -8, "home")], total: -30);
+      String pk = await receipt([...market(), item("", -8, "food")], total: -30);
       CompositeSelection all = await readSelection(db, await itemsOf(db, pk));
       expect(await partialDeletesOf(db, all), isEmpty);
       await deleteSelection(db, all);
@@ -166,7 +166,7 @@ void main() {
     });
 
     test('without a name is an ordinary one while the total follows the items', () async {
-      String pk = await receipt([...market(), item("", -8, "home")]);
+      String pk = await receipt([...market(), item("", -8, "food")]);
       CompositeSelection selection = await readSelection(db, [(await itemsOf(db, pk)).last]);
       expect((await partialDeletesOf(db, selection)).single.count, 1);
       await deleteSelection(db, selection);
@@ -183,7 +183,7 @@ void main() {
 
     test('takes a discount out of the rest, and drops a rest that comes to nothing', () async {
       String pk = await receipt(
-          [...market(), item("Discount", 2, "food"), item("", -5, "home")], total: -25);
+          [...market(), item("Discount", 2, "food"), item("", -5, "food")], total: -25);
       await delete("Discount");
       expect(await itemsIn(pk),
           [("Bread", -4), ("Cheese", -12), ("Soap", -6), ("", -3)]);
@@ -191,7 +191,7 @@ void main() {
         item("Rolls", -4, "food"),
         item("Cake", -6, "food"),
         item("Voucher", 5, "food"),
-        item("", -5, "home"),
+        item("", -5, "food"),
       ], total: -10);
       await delete("Voucher");
       expect(await totalOf(pk), -10);
@@ -211,7 +211,7 @@ void main() {
     });
 
     test('that leaves only the rest makes one transaction of the whole total', () async {
-      await receipt([item("Cheese", -12, "food"), item("", -8, "home")], total: -20);
+      await receipt([item("Cheese", -12, "food"), item("", -8, "food")], total: -20);
       await delete("Cheese");
       Transaction left = await db.select(db.transactions).getSingle();
       expect([left.name, left.amount, left.compositeFk], ["Market", -20, null]);
@@ -237,7 +237,7 @@ void main() {
   group('the not itemized amount', () {
     test('goes when the other items make up the total, and the activity log leaves it out',
         () async {
-      String pk = await receipt([...market(), item("", -8, "home")], total: -30);
+      String pk = await receipt([...market(), item("", -8, "food")], total: -30);
       CompositeDraft draft = (await loadCompositeDraft(db, pk))!;
       draft.items.first.amount = -12;
       applyKeepTotal(draft, 0);
@@ -267,7 +267,7 @@ void main() {
     });
 
     test('takes its amount back out of a rest that holds more', () async {
-      String pk = await receipt([...market(), item("", -8, "home")], total: -30);
+      String pk = await receipt([...market(), item("", -8, "food")], total: -30);
       var (Transaction cheese, _) = await delete("Cheese");
       await restoreDeletedTransaction(db, cheese);
       expect(await totalOf(pk), -30);
@@ -276,7 +276,7 @@ void main() {
     });
 
     test('raises a total that the deletion lowered', () async {
-      String pk = await receipt([...market(), item("", -8, "home")], total: -30);
+      String pk = await receipt([...market(), item("", -8, "food")], total: -30);
       var (Transaction cheese, _) = await delete("Cheese", lowerTotal: true);
       expect(await totalOf(pk), -18);
       await restoreDeletedTransaction(db, cheese);
@@ -350,7 +350,7 @@ void main() {
     });
 
     test('raises the lowered total although a rest is large enough', () async {
-      String pk = await receipt([...market(), item("", -20, "home")], total: -42);
+      String pk = await receipt([...market(), item("", -20, "food")], total: -42);
       var (Transaction cheese, _) = await delete("Cheese", lowerTotal: true);
       await restoreDeletedTransaction(db, cheese);
       expect(await totalOf(pk), -42);
@@ -376,7 +376,7 @@ void main() {
     });
 
     test('takes its amount out of the transaction that the receipt became', () async {
-      await receipt([item("Cheese", -12, "food"), item("", -8, "home")], total: -20);
+      await receipt([item("Cheese", -12, "food"), item("", -8, "food")], total: -20);
       var (Transaction cheese, _) = await delete("Cheese");
       await restoreDeletedTransaction(db, cheese);
       expect({for (Transaction t in await db.select(db.transactions).get()) (t.name, t.amount)},
@@ -394,7 +394,7 @@ void main() {
 
     test('deleted by an older version takes its amount out of a rest that is large enough',
         () async {
-      String pk = await receipt([...market(), item("", -8, "home")], total: -30);
+      String pk = await receipt([...market(), item("", -8, "food")], total: -30);
       var (Transaction cheese, _) = await delete("Cheese");
       deletedAmountHolders = {};
       await restoreDeletedTransaction(db, cheese);
@@ -493,7 +493,7 @@ void main() {
 
   test('a bank row stays linked to the receipt, and to the transaction it becomes', () async {
     registerExternalEntryCallbacks(() => db);
-    String pk = await receipt([...market(), item("", -8, "home")], total: -30);
+    String pk = await receipt([...market(), item("", -8, "food")], total: -30);
     await db.into(db.externalMatchDecisions).insert(ExternalMatchDecisionsCompanion.insert(
         externalTransactionFk: "e1",
         externalAccountFk: "a",

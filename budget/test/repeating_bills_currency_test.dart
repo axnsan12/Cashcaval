@@ -121,7 +121,7 @@ void main() {
   });
 
   inEuros('a rest that becomes 0 stays, and Undo brings it back', (db) async {
-    String pk = await euroBill(db, [billItem("Rent", -340, "phone"), billItem("", -30, "tv")], total: -370);
+    String pk = await euroBill(db, [billItem("Rent", -340, "phone"), billItem("", -30, "phone")], total: -370);
     await addRow(db, "back", 1, to: (await itemsOf(db, pk)).last.transactionPk, type: TransactionLinkType.refund, date: DateTime(2027, 2, 1), repeats: false);
     expect((await loadCompositeDraft(db, pk))!.total, -370);
     List<Object?> before = await content(db);

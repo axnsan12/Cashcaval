@@ -153,6 +153,10 @@ void main() {
   Finder headingText(String text) => find.descendant(
       of: find.byType(CategoryHeading), matching: find.text(text));
 
+  // Finds the category under "Not itemized".
+  Finder openCategory(String name) =>
+      find.descendant(of: find.byKey(const ValueKey("not-itemized")), matching: find.text(name));
+
   Future<void> keypad(WidgetTester tester, String digits) async {
     for (String d in digits.split("")) {
       await tester.tap(find.descendant(
@@ -201,7 +205,7 @@ void main() {
     await pumpAndOpen(tester, (context) => openSplitEditor(context, shop));
     expect(find.text("Edit Transaction"), findsWidgets);
     expect(find.text("Not itemized"), findsOneWidget);
-    expect(find.textContaining("Food · tap to change"), findsOneWidget);
+    expect(openCategory("Food"), findsOneWidget);
     expect(find.text("Save Changes"), findsOneWidget);
     // Add and Scan share a line, with a gap between them.
     Rect addItem = tester.getRect(find.byKey(const ValueKey("add-item")));
@@ -636,7 +640,6 @@ void main() {
       date: when,
       total: -20,
       categoryPk: "home",
-      restCategoryPk: "home",
       items: [
         CompositeItemDraft(
             name: "Bread", amount: -4, kind: CompositeItemKind.expense, categoryPk: "food"),
@@ -646,7 +649,7 @@ void main() {
         tester,
         (context) => openDraft(context, draft));
     expect(headerCategoryPk(tester), "home");
-    expect(find.textContaining("Home · tap to change"), findsOneWidget);
+    expect(openCategory("Home"), findsOneWidget);
     // Not awaited: the page's own queries need the test's clock to go on.
     bool deleted = false;
     db.deleteCategory("home", 2).then((_) => deleted = true);
@@ -656,7 +659,7 @@ void main() {
     expect(deleted, isTrue);
     await settle(tester);
     expect(headerCategoryPk(tester), "food");
-    expect(find.textContaining("Food · tap to change"), findsOneWidget);
+    expect(openCategory("Food"), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey("add-item")));
     await settle(tester);
     expect(headingText("Food"), findsOneWidget);

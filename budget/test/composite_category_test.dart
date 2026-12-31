@@ -183,19 +183,38 @@ void main() {
           ["groceries", "household", "groceries", null, "groceries"]);
     });
 
-    test('the Not itemized line follows the category until one is picked for it', () {
-      CompositeDraft draft = market(total: -40);
-      expect(draft.restCategory, choice("household"));
-      draft.setRootCategory(choice("travel"));
-      expect(draft.restCategory, choice("travel"));
-      draft.restCategoryPk = "groceries";
-      draft.setRootCategory(choice("household"));
-      expect(draft.restCategory, choice("groceries"));
+    test('what is not itemized is always in the category of the whole, also after a save', () async {
+      CompositeDraft draft = market(total: -40, category: choice("travel"));
+      String pk = (await saveComposite(db, draft))!;
+      Future<List<String>> restCategories() async => [
+            for (Transaction t in await itemsOf(db, pk))
+              if (t.name == "") t.categoryFk
+          ];
+      expect(await restCategories(), ["travel"]);
+      CompositeDraft edited = (await loadCompositeDraft(db, pk))!;
+      takeOpenItemOut(edited);
+      expect(edited.openItem, isNotNull);
+      edited.setRootCategory(choice("household"));
+      await saveComposite(db, edited);
+      expect(await restCategories(), ["household"]);
     });
 
-    test('a picked Not itemized category counts in the category it follows', () {
-      CompositeDraft draft = market(total: -60)..restCategoryPk = "groceries";
+    test('an item without a name in another category stays an item', () async {
+      // As an earlier version could save it.
+      CompositeDraft draft = market(total: -40, category: choice("travel"));
+      draft.items.add(item("", draft.notItemized, "groceries"));
+      String pk = (await saveComposite(db, draft))!;
+      CompositeDraft loaded = (await loadCompositeDraft(db, pk))!;
+      takeOpenItemOut(loaded);
+      expect((loaded.openItem, loaded.notItemized, loaded.items.length), (null, 0, draft.items.length));
+    });
+
+    test('the category follows the items with what was not itemized at the save', () async {
+      CompositeDraft draft = market(total: -60);
+      draft.items.add(item("", draft.notItemized, "groceries"));
       expect(draft.rootCategory, choice("groceries"));
+      takeOpenItemOut(draft);
+      expect((draft.openItem != null, draft.rootCategory), (true, choice("groceries")));
     });
 
     test('splitting a transaction gives its category to the composite', () async {
@@ -211,7 +230,6 @@ void main() {
       CompositeDraft draft = draftFromTransaction(
           (await db.tryGetTransactionFromPk("shop"))!);
       expect(draft.rootCategory, choice("groceries", "dairy"));
-      expect(draft.restCategory, choice("groceries", "dairy"));
       draft.items.add(item("Towels", -45, "household"));
       String pk = (await saveComposite(db, draft))!;
       // The larger item does not take the category away.
@@ -382,6 +400,28 @@ void main() {
           db, [...items, ...await itemsOf(db, following)], choice("travel", "flights"));
       expect(await stored(chosen), choice("travel", "flights"));
       expect(await stored(following), isNull);
+    });
+
+    test('a bulk change of the part that is not itemized moves the category of the whole', () async {
+      for (CategoryChoice? chosen in [choice("groceries"), null]) {
+        CompositeDraft draft = CompositeDraft(name: "Market", walletPk: "card", date: march3, total: -60, items: [
+          item("Towels", -18, "household"),
+          item("", -42, "groceries"),
+        ])..setRootCategory(chosen);
+        String pk = (await saveComposite(db, draft))!;
+        List<Transaction> open = [(await itemsOf(db, pk)).firstWhere((t) => t.name == "")];
+        await db.moveTransactionsToCategory(open, "travel", "flights", false);
+        await setCategoryOfWholeComposites(db, open, choice("travel", "flights"));
+        expect(await stored(pk), choice("travel", "flights"));
+        CompositeDraft loaded = (await loadCompositeDraft(db, pk))!;
+        takeOpenItemOut(loaded);
+        expect((loaded.items.single.name, loaded.notItemized), ("Towels", -42));
+        // Another item moves alone.
+        List<Transaction> named = [(await itemsOf(db, pk)).firstWhere((t) => t.name == "Towels")];
+        await db.moveTransactionsToCategory(named, "groceries", null, true);
+        await setCategoryOfWholeComposites(db, named, choice("groceries"));
+        expect(await stored(pk), choice("travel", "flights"));
+      }
     });
 
     test('a subcategory given as the main category is saved under its main one', () async {

@@ -348,7 +348,7 @@ void main() {
 
     testWidgets('a rest that nothing is left for stays, so the bill stays itemized', (tester) => payAndUndo(
           tester,
-          items: [billItem("Rent", -1700, "phone"), billItem("", -150, "tv")],
+          items: [billItem("Rent", -1700, "phone"), billItem("", -150, "phone")],
           total: -1850,
           paidTotal: -1700,
           back: {1: TransactionLinkType.refund},
@@ -357,7 +357,7 @@ void main() {
 
     testWidgets('a rest at 0 stays between other items too', (tester) => payAndUndo(
           tester,
-          items: [billItem("Rent", -1700, "phone"), billItem("", -150, "tv"), billItem("Water", -50, "tv")],
+          items: [billItem("Rent", -1700, "phone"), billItem("", -150, "phone"), billItem("Water", -50, "tv")],
           total: -1900,
           amounts: {1: 0},
           paid: [-1700, 0, -50],
@@ -365,7 +365,7 @@ void main() {
 
     testWidgets('less than the items lack empties the rest first', (tester) => payAndUndo(
           tester,
-          items: [billItem("Rent", -1700, "phone"), billItem("", -150, "tv")],
+          items: [billItem("Rent", -1700, "phone"), billItem("", -150, "phone")],
           total: -1850,
           paidTotal: 0,
           paid: [0, 0],
@@ -374,7 +374,7 @@ void main() {
     testWidgets('a rest that is scheduled at 0 is in the next bill too', (tester) async {
       FinanceDatabase db = await openScheduled(tester);
       await dbRun(tester, () async {
-        String pk = await addBill(db, items: [billItem("Rent", -1700, "phone"), billItem("", -150, "tv")], total: -1850);
+        String pk = await addBill(db, items: [billItem("Rent", -1700, "phone"), billItem("", -150, "phone")], total: -1850);
         CompositeDraft draft = (await loadCompositeDraft(db, pk))!;
         applyPaidTotal(draft, -1700);
         await saveComposite(db, draft, keepEmptyRest: true);

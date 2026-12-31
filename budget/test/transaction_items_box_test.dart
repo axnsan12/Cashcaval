@@ -96,7 +96,6 @@ void main() {
                     items: items,
                     categories: categories,
                     onEdit: calls.add,
-                    onPickRestCategory: (current) => calls.add(current?.name),
                     onScan: () => calls.add("scan"),
                     photosToAttach: photos,
                   ),
@@ -142,19 +141,21 @@ void main() {
     await pumpBox(tester, bill(total: -84.2));
     await tester.tap(find.text("Dish soap"));
     await tester.tap(find.byKey(const ValueKey("add-item")));
-    await tester.tap(find.byKey(const ValueKey("not-itemized")));
+    // What is not itemized has the category of the whole transaction, so there is nothing to pick.
+    await tester.tap(find.byKey(const ValueKey("not-itemized")), warnIfMissed: false);
     await tester.tap(find.byKey(const ValueKey("scan-receipt")));
-    expect(calls, [1, null, "Food", "scan"]);
+    expect(calls, [1, null, "scan"]);
   });
 
-  testWidgets('the open amount asks for a category only when it has none', (tester) async {
-    await pumpBox(tester, bill(total: -50, list: []), loading: true);
-    expect(find.text("Not itemized"), findsOneWidget);
-    expect(find.textContaining("Select Category"), findsNothing);
-    expect(find.text("tap to change"), findsOneWidget);
-
-    await pumpBox(tester, bill(total: -50, list: [])..categoryPk = null);
-    expect(find.text("Select Category · tap to change"), findsOneWidget);
+  testWidgets('the open amount names the category of the whole', (tester) async {
+    Finder open(String text) =>
+        find.descendant(of: find.byKey(const ValueKey("not-itemized")), matching: find.text(text));
+    TransactionItems items = await pumpBox(tester, bill(total: -84.2));
+    expect((open("Food").evaluate().length, open("Home").evaluate().length), (1, 0));
+    items.draft.setRootCategory((categoryPk: "home", subCategoryPk: null));
+    items.labelsChanged();
+    await tester.pump();
+    expect((open("Food").evaluate().length, open("Home").evaluate().length), (0, 1));
   });
 
   testWidgets('more than the total offers no category', (tester) async {

@@ -535,12 +535,11 @@ Future<ReceiptCategoryChoice?> _depositsChoice(
   return sub == null ? choice : ReceiptCategoryChoice(depositsCategoryPk, sub);
 }
 
-// The category for lines that nothing else places: the draft's Not itemized category, which follows
-// the draft's own one, or else the category that a rename rule gives the `shop`, or else the category of the newest
+// The category for lines that nothing else places: the draft's own one, or else the category that a rename rule gives the `shop`, or else the category of the newest
 // expense.
 Future<ReceiptCategoryChoice?> _fallbackCategory(CompositeDraft draft,
     ReceiptCategoryChoice? shop, List<TransactionCategory> categories) async {
-  CategoryChoice? own = draft.restCategory;
+  CategoryChoice? own = draft.rootCategory;
   if (own != null) {
     return ReceiptCategoryChoice(own.categoryPk, own.subCategoryPk);
   }
