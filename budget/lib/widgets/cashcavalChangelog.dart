@@ -27,41 +27,42 @@ class CashcavalRelease {
 /// The changes that are on their way to the next release. A pull request adds its card at the
 /// end. The commit that bumps the version moves the cards to a new [CashcavalRelease] and
 /// leaves this list empty, as `[]` on one line: the Deploy site workflow checks for that line.
-const List<CashcavalChange> nextVersionChanges = [
-  CashcavalChange(
-    "changelog-same-receipt-names",
-    "changelog-same-receipt-names-description",
-    Icons.drive_file_rename_outline_rounded,
-  ),
-  CashcavalChange(
-    "changelog-shadow-account-names",
-    "changelog-shadow-account-names-description",
-    Icons.drive_file_rename_outline_rounded,
-  ),
-  CashcavalChange(
-    "changelog-transfer-bank-links",
-    "changelog-transfer-bank-links-description",
-    Icons.link_rounded,
-  ),
-  CashcavalChange(
-    "changelog-matching-days",
-    "changelog-matching-days-description",
-    Icons.flag_rounded,
-  ),
-  CashcavalChange(
-    "changelog-notification-original",
-    "changelog-notification-original-description",
-    Icons.currency_exchange_rounded,
-  ),
-  CashcavalChange(
-    "changelog-notification-balance",
-    "changelog-notification-balance-description",
-    Icons.notifications_active_rounded,
-  ),
-];
+const List<CashcavalChange> nextVersionChanges = [];
 
 /// The releases after [cashewComparisonVersion] that have cards, newest first.
 const List<CashcavalRelease> cashcavalReleases = [
+  CashcavalRelease("7.6.2", [
+    CashcavalChange(
+      "changelog-same-receipt-names",
+      "changelog-same-receipt-names-description",
+      Icons.drive_file_rename_outline_rounded,
+    ),
+    CashcavalChange(
+      "changelog-shadow-account-names",
+      "changelog-shadow-account-names-description",
+      Icons.badge_rounded,
+    ),
+    CashcavalChange(
+      "changelog-transfer-bank-links",
+      "changelog-transfer-bank-links-description",
+      Icons.link_rounded,
+    ),
+    CashcavalChange(
+      "changelog-matching-days",
+      "changelog-matching-days-description",
+      Icons.flag_rounded,
+    ),
+    CashcavalChange(
+      "changelog-notification-original",
+      "changelog-notification-original-description",
+      Icons.currency_exchange_rounded,
+    ),
+    CashcavalChange(
+      "changelog-notification-balance",
+      "changelog-notification-balance-description",
+      Icons.notifications_active_rounded,
+    ),
+  ]),
   CashcavalRelease("7.6.1", [
     CashcavalChange(
       "changelog-group-bank-amount",

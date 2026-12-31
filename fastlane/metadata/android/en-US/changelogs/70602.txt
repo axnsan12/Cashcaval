@@ -1,0 +1,6 @@
+• Notification templates read the balance and the amount in the currency of the payment
+• A blue flag marks the days on which the bank's balance matches yours
+• Shadow accounts have the name of their account
+• Each account that paid a purchase shows its bank transaction
+• Renaming an item of a receipt renames the others with the same name
+• Linking a bank transaction of one account no longer changes the price of a purchase paid from several
