@@ -189,7 +189,7 @@ void main() {
       await book(-300, euros: -47.2);
       String row = (await f.external("CASA")).externalTransactionPk;
       expect(await sources(pk), {AccountAmountSource.dayRate});
-      expect(await useBankAmount(f.db, row), isTrue);
+      expect(await useBankAmount(f.db, [row]), isTrue);
       expect(await total(pk), -300);
       expect((await amounts(pk)).fold<double>(0, (a, b) => a + b), closeTo(-300, 1e-9));
     });

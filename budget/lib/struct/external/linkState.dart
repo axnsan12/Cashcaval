@@ -269,6 +269,13 @@ class AccountLinkState {
     return result;
   }();
 
+  // The external transactions that pay an entry, for every sum of them. One that is voided stays linked, but its payment
+  // never happened.
+  List<ExternalTransaction> paymentsOf(String entryKey) => [
+        for (String pk in externalsByEntry[entryKey] ?? const <String>[])
+          if (transactions[pk] case ExternalTransaction x when x.status != ExternalRowStatus.voided) x,
+      ];
+
   bool isAwaiting(String externalTransactionPk) =>
       posting[externalTransactionPk]?.state == PostingState.awaiting;
 

@@ -222,7 +222,7 @@ void main() {
         ExternalTransaction row = (await f.db.select(f.db.externalTransactions).get()).single;
         String leg = draftOf.items.firstWhere((item) => item.isTransfer).legPk!;
         await linkExternal(f.db, row.externalTransactionPk, CashcavalEntryRef(transactionPk: leg));
-        expect(await useBankAmount(f.db, row.externalTransactionPk), isTrue);
+        expect(await useBankAmount(f.db, [row.externalTransactionPk]), isTrue);
         CompositeDraft after = await draft(pk);
         expect((await f.db.getTransactionFromPk(leg)).amount, booked);
         expect([for (CompositeItemDraft item in after.items) item.amount], items);

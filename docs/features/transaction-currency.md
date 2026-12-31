@@ -331,7 +331,9 @@ statement rates are written today (`syncStatementRate`).
    - the original amounts agree, or the bank gives none;
    - the rate that results is at most 10 % off the day's, the test of statement rates. For 12.00 EUR at
      4.9700, that is 54.22 to 66.27 RON.
-3. Otherwise "Amounts differ" asks. Use Bank Amount takes the bank's original amount along when it gives one.
+3. Otherwise "Amounts differ" asks, or "Group doesn't add up" for several external transactions. Use Bank Amount takes the
+   bank's original amount along when it gives one. Of several, the sum of the original amounts counts, without the rows that
+   name none, such as an exchange fee. It isn't offered when they name different currencies.
 4. Several external transactions that link to one transaction, such as a payment and its exchange fee, settle it
    with their sum, once all of them have an amount.
 5. **A composite** takes the bank's amount as its total. Its exact items keep theirs, and the rest is split over the

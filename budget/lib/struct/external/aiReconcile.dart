@@ -604,11 +604,9 @@ Future<ReconcileInput> loadReconcileInput(
       await linkedSums(db, account.walletFk, linked: state.externalsByEntry.keys.toSet());
   List<ReconcileGap> gaps = [];
   for (ReconcileRow entry in entriesOf(ReconcileSide.linked)) {
-    List<ExternalTransaction> rows = [
-      for (String pk in state.externalsByEntry[entry.key]!) state.transactions[pk]!,
-    ];
+    List<ExternalTransaction> rows = state.paymentsOf(entry.key);
     // The part of a link from before the clean slate is in its balance.
-    if (rows.any((x) =>
+    if (rows.isEmpty || rows.any((x) =>
         x.amount == null || !past(x.eventDate) || beforeSlate.contains(x.externalTransactionPk))) continue;
     double sum = rows.fold(0.0, (sum, x) => sum + x.amount!);
     // A bank row can have the entry's fees and what came back in its amount.

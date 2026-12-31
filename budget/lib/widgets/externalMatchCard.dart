@@ -635,6 +635,9 @@ class ReviewMoreButton extends StatelessWidget {
 // What the ⋮ sheet of a pair returns for Not a Pair.
 const String _notAPair = "not-a-pair";
 
+// What the ⋮ sheet of a conflict returns for the action that isn't in the bar.
+const String _thirdAction = "third-action";
+
 class ExternalSuggestionCard extends StatefulWidget {
   const ExternalSuggestionCard({
     required this.card,
@@ -1095,7 +1098,9 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
   }
 
   Future<void> useBank() async {
-    bool done = await useBankAmount(database, pk);
+    bool done = await useBankAmount(database, [
+      for (ReviewRow r in card.groupRows.isEmpty ? [card.row] : card.groupRows) r.pk,
+    ]);
     reviewSnackbar(
       done ? "review-used-bank-amount".tr() : "review-composite-amount".tr(),
       icon: externalIcon(Icons.edit_outlined, Icons.edit_rounded),
@@ -1216,10 +1221,35 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
     reviewSnackbar("review-linked".tr(), description: entry.resolved.name);
   }
 
-  // The Cashcaval entry "Go to Candidate" opens: the linked one, or the newest of possible duplicates.
+  // The Cashcaval entry that ⋮ can open: the linked one, or the newest of possible duplicates.
   ReviewEntry? get candidate => card.entry ?? newestEntry(card.duplicates);
 
-  // The ⋮ sheet: Go to Transaction and Go to Candidate.
+  // The third action of a conflict, which ⋮ holds because the bar has room for two.
+  ReviewOption? thirdAction(VoidCallback onTap) => switch (card.kind) {
+        ExternalConflict.amountsDiffer => ReviewOption(
+            key: const ValueKey("review-conflict-unlink"),
+            icon: externalIcon(Icons.link_off_outlined, Icons.link_off_rounded),
+            title: "review-unlink".tr(),
+            onTap: onTap,
+          ),
+        ExternalConflict.notConfirmed => ReviewOption(
+            key: const ValueKey("review-conflict-delete"),
+            icon: externalIcon(Icons.delete_outlined, Icons.delete_rounded),
+            title: "delete".tr(),
+            onTap: onTap,
+          ),
+        _ => null,
+      };
+
+  Future<void> doThirdAction() async {
+    if (card.kind == ExternalConflict.amountsDiffer) {
+      await unlink(card.row);
+    } else {
+      await openDeleteExternals(context, [(x, account)]);
+    }
+  }
+
+  // The ⋮ sheet: Go to Transaction, Go to Linked Transaction or Go to Candidate, and the third action.
   Future<void> more() async {
     dynamic picked = await openBottomSheet(
       context,
@@ -1231,7 +1261,11 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
             children: [
               goToBankRowOption(() => popRoute(sheetContext, ReviewGoTo.bankRow)),
               if (candidate != null)
-                goToEntryOption(() => popRoute(sheetContext, ReviewGoTo.entry)),
+                goToEntryOption(
+                  () => popRoute(sheetContext, ReviewGoTo.entry),
+                  linked: card.entry != null,
+                ),
+              ?thirdAction(() => popRoute(sheetContext, _thirdAction)),
               SizedBox(height: 6),
             ],
           ),
@@ -1241,6 +1275,7 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
     if (!mounted) return;
     if (picked == ReviewGoTo.bankRow) await goToBankRow(context, x);
     if (picked == ReviewGoTo.entry && candidate != null) await goToEntry(context, candidate!);
+    if (picked == _thirdAction) await act(doThirdAction);
   }
 
   String description() {
@@ -1282,6 +1317,7 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
     }
   }
 
+  // The actions in the bar, two at most.
   List<(Key, String, VoidCallback)> buttons() {
     ValueKey<String> key(String name) => ValueKey("review-conflict-" + name);
     switch (card.kind) {
@@ -1289,16 +1325,10 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
         return [
           (key("use-bank"), "review-use-bank-amount".tr(), () => act(useBank)),
           (key("keep-mine"), "review-keep-mine".tr(), () => act(keepMine)),
-          (key("unlink"), "review-unlink".tr(), () => act(() => unlink(card.row))),
         ];
       case ExternalConflict.notConfirmed:
         return [
           (key("merge-with"), "review-merge-with".tr(), () => act(mergeWith)),
-          (
-            key("delete"),
-            "delete".tr(),
-            () => act(() => openDeleteExternals(context, [(x, account)])),
-          ),
           (key("keep"), "review-keep".tr(), () => act(() => dismiss("review-kept".tr()))),
         ];
       case ExternalConflict.sourcesDisagree:
@@ -1311,8 +1341,17 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
           (key("dismiss"), "review-dismiss".tr(), () => act(() => dismiss("review-dismissed".tr()))),
         ];
       case ExternalConflict.groupDoesntAddUp:
+        ReviewEntry? entry = card.entry;
+        bool fits = entry != null &&
+            groupAmountFits(
+              [for (ReviewRow r in card.groupRows) r.x],
+              entry.resolved,
+              account.currency.toLowerCase(),
+            );
         return [
-          (key("edit-amount"), "review-edit-amount".tr(), () => act(editEntry)),
+          fits
+              ? (key("use-bank"), "review-use-bank-amount".tr(), () => act(useBank))
+              : (key("edit-amount"), "review-edit-amount".tr(), () => act(editEntry)),
           (key("unlink-one"), "review-unlink-one".tr(), () => act(unlinkOne)),
         ];
       case ExternalConflict.duplicateInCashcaval:
@@ -1325,7 +1364,6 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
 
   @override
   Widget build(BuildContext context) {
-    List<(Key, String, VoidCallback)> actions = buttons();
     Color expense = getColor(context, "expenseAmount");
     String subject = [
       externalTransactionName(x),
@@ -1334,7 +1372,7 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
     Widget body = Container(
       key: ValueKey("review-conflict-${card.kind.name}-" + pk),
       margin: const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 4),
-      padding: const EdgeInsetsDirectional.only(start: 15, end: 15, bottom: 12),
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 15, vertical: 12),
       decoration: BoxDecoration(
         color: appStateSettings["materialYou"] == true
             ? Theme.of(context).colorScheme.secondaryContainer.withValues(alpha: 0.5)
@@ -1345,26 +1383,15 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.only(top: 12),
-                  child: TextFont(
-                    text: reviewConflictTitle(card.kind, card.row.posting) +
-                        " · " +
-                        subject +
-                        ", " +
-                        externalDateText(x.eventDate),
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    maxLines: 4,
-                  ),
-                ),
-              ),
-              ReviewMoreButton(onTap: busy ? null : more),
-            ],
+          TextFont(
+            text: reviewConflictTitle(card.kind, card.row.posting) +
+                " · " +
+                subject +
+                ", " +
+                externalDateText(x.eventDate),
+            fontSize: 14,
+            fontWeight: FontWeight.bold,
+            maxLines: 4,
           ),
           SizedBox(height: 3),
           if (card.kind == ExternalConflict.duplicateInCashcaval)
@@ -1381,34 +1408,11 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
             textColor: externalSecondaryText(context),
           ),
           SizedBox(height: 8),
-          actions.length > 2
-              ? ExternalButtonRow(
-                  children: [
-                    for ((Key, String, VoidCallback) b in actions)
-                      _conflictButton(context, b, primary: b == actions.first),
-                  ],
-                )
-              : ReviewCardButtons(buttons: actions, busy: busy),
+          ReviewCardButtons(buttons: buttons(), onMore: more, busy: busy),
         ],
       ),
     );
     Widget scoped = _ReviewCardScope(account: account, child: body);
     return ReviewColumns.of(context) == null ? ReviewColumns(child: scoped) : scoped;
   }
-
-  Widget _conflictButton(
-    BuildContext context,
-    (Key, String, VoidCallback) b, {
-    required bool primary,
-  }) => Button(
-    key: b.$1,
-    label: b.$2,
-    fontSize: 14,
-    expandedLayout: true,
-    disabled: busy,
-    padding: const EdgeInsetsDirectional.symmetric(horizontal: 8, vertical: 10),
-    color: primary ? null : getColor(context, "lightDarkAccentHeavyLight"),
-    textColor: primary ? null : getColor(context, "black"),
-    onTap: b.$3,
-  );
 }

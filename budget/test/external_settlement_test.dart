@@ -429,7 +429,7 @@ void main() {
     expect((await f.matchOf("TAVERNA"))!.kind, ExternalMatchKind.autoLinked);
     expect(await amounts(), [-12, "eur", -61, AccountAmountSource.userAmount]);
     expect((await queue()).conflicts.single.kind, ExternalConflict.amountsDiffer);
-    expect(await useBankAmount(f.db, await pkOf("TAVERNA")), isTrue);
+    expect(await useBankAmount(f.db, [await pkOf("TAVERNA")]), isTrue);
     expect(await amounts(), [-12, "eur", -61.18, AccountAmountSource.bankBooked]);
     expect((await queue()).conflicts, isEmpty);
   });
@@ -441,7 +441,7 @@ void main() {
     expect(await linkOf(f.db, pk), isNull);
     await linkExternal(f.db, pk, dinnerRef);
     expect((await amounts()).sublist(2), [-59.64, AccountAmountSource.dayRate]);
-    expect(await useBankAmount(f.db, pk), isTrue);
+    expect(await useBankAmount(f.db, [pk]), isTrue);
     expect(await amounts(), [-13.5, "eur", -68.83, AccountAmountSource.bankBooked]);
     expect((await f.run()).writes, 0);
   });
@@ -458,7 +458,7 @@ void main() {
     await dinner(edit: (c) => c.withAccountAmount(-61));
     await book([bank(-61.18, euros: -61.18, currency: "RON")]);
     await linkExternal(f.db, await pkOf("TAVERNA"), dinnerRef);
-    expect(await useBankAmount(f.db, await pkOf("TAVERNA")), isTrue);
+    expect(await useBankAmount(f.db, [await pkOf("TAVERNA")]), isTrue);
     expect(await amounts(), [-12, "eur", -61.18, AccountAmountSource.bankBooked]);
   });
 

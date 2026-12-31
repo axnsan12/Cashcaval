@@ -183,7 +183,7 @@ void main() {
       await book(-601.44, euros: -120);
       String pk = (await f.external("CASH MACHINE")).externalTransactionPk;
       await linkRowsToLeg(f, pk, (await leg("card")).transactionPk);
-      expect(await useBankAmount(f.db, pk), isTrue);
+      expect(await useBankAmount(f.db, [pk]), isTrue);
       expect(((await leg("card")).amount, (await leg("card")).originalAmount), (-601.44, -120));
       expect((await leg("euro")).amount, 120);
     });
@@ -194,7 +194,7 @@ void main() {
         await book(-601.44, euros: named.$1, currency: named.$2);
         String pk = (await f.external("CASH MACHINE")).externalTransactionPk;
         await linkRowsToLeg(f, pk, (await leg("card")).transactionPk);
-        expect(await useBankAmount(f.db, pk), isTrue);
+        expect(await useBankAmount(f.db, [pk]), isTrue);
         Transaction lei = await leg("card");
         expect((lei.amount, lei.originalAmount, lei.originalCurrency), (-601.44, -100, "eur"));
         expect((await leg("euro")).amount, 100);

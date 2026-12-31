@@ -99,8 +99,8 @@ Future<MatchingFixture> openReviewFixture(
   return f;
 }
 
-// Shows a page with an "open" button that runs `open`, and taps it. The app has Cashcaval's English
-// strings, the fixture's accounts or `wallets`, and a snackbar host, at `textScale`. `observers` watch its navigator.
+// Shows a page with an "open" button that runs `open`, and taps it. The app has Cashcaval's strings in `locale`,
+// the fixture's accounts or `wallets`, and a snackbar host, at `textScale`. `observers` watch its navigator.
 Future<void> pumpAndRun(
   WidgetTester tester,
   Future<void> Function(BuildContext context) open, {
@@ -108,18 +108,19 @@ Future<void> pumpAndRun(
   Size size = const Size(400, 2000),
   List<NavigatorObserver> observers = const [],
   AllWallets? wallets,
+  Locale locale = const Locale("en"),
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
     EasyLocalization(
-      supportedLocales: const [Locale("en")],
-      startLocale: const Locale("en"),
+      supportedLocales: {const Locale("en"), locale}.toList(),
+      startLocale: locale,
       fallbackLocale: const Locale("en"),
       saveLocale: false,
       path: "unused",
-      assetLoader: const EnglishTranslations(),
+      assetLoader: const AppTranslations(),
       child: Builder(
         builder: (context) => MultiProvider(
           providers: [
@@ -165,6 +166,7 @@ Future<void> pumpAndPush(
   Widget page, {
   double textScale = 1,
   Size size = const Size(400, 2000),
+  Locale locale = const Locale("en"),
 }) =>
     pumpAndRun(
       tester,
@@ -173,6 +175,7 @@ Future<void> pumpAndPush(
       },
       textScale: textScale,
       size: size,
+      locale: locale,
     );
 
 // Taps the first widget with `key` after scrolling it into view, and lets the result settle.

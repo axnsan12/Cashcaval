@@ -430,7 +430,7 @@ void main() {
       expect((await linkOf(f.db, pk))?.key, "t:t1");
       ReviewQueue queue = await loadReviewQueue(f.db, f.account, now: dec(4));
       expect([for (ConflictCard c in queue.conflicts) c.kind], [ExternalConflict.amountsDiffer]);
-      expect(await useBankAmount(f.db, pk), isTrue);
+      expect(await useBankAmount(f.db, [pk]), isTrue);
       Transaction t = (await f.db.tryGetTransactionFromPk("t1"))!;
       expect((t.amount, t.income), (50, true));
       expect((await loadReviewQueue(f.db, f.account, now: dec(4))).conflicts, isEmpty);

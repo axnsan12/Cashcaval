@@ -270,20 +270,20 @@ void main() {
       ReviewQueue queue = await loadReviewQueue(f.db, f.account);
       expect(queue.unmatched, isEmpty);
       expect(queue.conflicts.single.kind, ExternalConflict.amountsDiffer);
-      await useBankAmount(f.db, pk);
+      await useBankAmount(f.db, [pk]);
       expect(await legs(), [("card", -62.70)]);
     });
 
     test("Use Bank Amount takes both legs of a transfer along", () async {
       String pk = await withdraw("cash");
       expect(await legs(), [("card", -60), ("cash", 60)]);
-      await useBankAmount(f.db, pk);
+      await useBankAmount(f.db, [pk]);
       expect(await legs(), [("card", -60.48), ("cash", 60.48)]);
       expect((await loadReviewQueue(f.db, f.account)).conflicts, isEmpty);
     });
 
     test("a leg in another currency, or with a bank row of its own, keeps its amount", () async {
-      await useBankAmount(f.db, await withdraw("euro", otherAmount: 12));
+      await useBankAmount(f.db, [await withdraw("euro", otherAmount: 12)]);
       expect(await legs(), [("card", -60.48), ("euro", 12)]);
 
       await f.tearDown();
@@ -310,7 +310,7 @@ void main() {
           .singleWhere((x) => x.externalAccountFk == cash.externalAccountPk);
       await linkExternal(f.db, deposit.externalTransactionPk,
           CashcavalEntryRef(transactionPk: leg.transactionPk));
-      await useBankAmount(f.db, pk);
+      await useBankAmount(f.db, [pk]);
       expect(await legs(), [("card", -60.48), ("cash", 60)]);
     });
   });

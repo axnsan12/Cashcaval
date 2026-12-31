@@ -487,11 +487,11 @@ Future<MatchInput?> loadMatchInput(
 Set<String> _inNetRows(List<MatchEntry> entries, AccountLinkState links) {
   Set<String> found = {};
   for (MatchEntry e in entries) {
-    List<String>? rows = links.externalsByEntry[e.key];
-    if (e.linked.isEmpty || rows == null) continue;
+    List<ExternalTransaction> rows = links.paymentsOf(e.key);
+    if (e.linked.isEmpty || rows.isEmpty) continue;
     double sum = 0;
     double net = e.total;
-    for (String pk in rows) sum += links.transactions[pk]?.amount ?? double.nan;
+    for (ExternalTransaction x in rows) sum += x.amount ?? double.nan;
     for ((String, double) part in e.linked) {
       if (!links.externalsByEntry.containsKey(part.$1)) net += part.$2;
     }

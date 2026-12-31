@@ -566,9 +566,8 @@ Future<List<ReviewEntryChoice>> cashcavalEntriesNear(
     }
     // The rows that look for an entry don't count against the one that they are linked to now.
     List<ExternalTransaction> linked = [
-      for (String pk in state.externalsByEntry[entryKey(ref)] ?? const <String>[])
-        if (!picked.contains(pk) && state.transactions[pk]!.status != ExternalRowStatus.voided)
-          state.transactions[pk]!,
+      for (ExternalTransaction x in state.paymentsOf(entryKey(ref)))
+        if (!picked.contains(x.externalTransactionPk)) x,
     ];
     double? sum = first.paid ? sums[entryKey(ref)] : null;
     double? net = sum == null ? null : resolved.total + sum;

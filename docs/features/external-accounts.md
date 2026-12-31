@@ -1243,12 +1243,13 @@ primary one, and a row without an amount in its account's currency counts in the
 around it. The option is in the sheet of the row, or under ⋮ on a card:
 
 - **Go to Transaction** opens the external account's list (EA-22) at the bank row.
-- **Go to Candidate**, under Suggested and Conflicts, opens Search at the Cashcaval entry, over all time and
-  all accounts, because what the other accounts have on those days helps to recognize it. For possible
+- **Go to Candidate**, under Suggested and for a possible duplicate, opens Search at the Cashcaval entry, over all time
+  and all accounts, because what the other accounts have on those days helps to recognize it. For possible
   duplicates and for the parts of a split, it goes to the newest one. The candidate of a transfer between
   linked accounts is the other account's bank row, so it opens that account's list. A conflict without a
   Cashcaval entry has no such option.
-- **Go to Linked Transaction**, under Matched, opens Search at the entry the row is linked to, in the same way.
+- **Go to Linked Transaction**, under Matched and Conflicts, opens Search at the entry the row is linked to, in the same
+  way.
 
 Both lists build their rows only near the screen, so the page moves down by the dates of the day dividers
 until the row is built (`scrollToRow.dart`), puts it in the upper third of the screen and flashes it. A list
@@ -1287,8 +1288,25 @@ the transfer's title and note.
 | Amounts differ | A linked pair whose amounts no longer agree: FX settlement, a tip, an edit | Use bank amount, which takes along the other leg of a transfer in the same currency, unless a bank row of its own accounts for that leg; Keep mine (stored as an accepted difference); Unlink |
 | Not confirmed by the bank, or Not on the statements | A transaction that only notifications, scans or the user reported, which no complete source confirmed, although complete sources now cover its whole posting window: the payment day plus the account's posting delay (§7.7). The title names the source that covers it | Merge with… a booked row, through the sheet of EA-71 (§5.11); Delete (§5.11); Keep |
 | Sources disagree | Two source rows of one external transaction differ beyond rounding. Booked data wins | Dismiss; Split sources |
-| Group doesn't add up | Several external transactions link to one Cashcaval entry, all have an amount in the account's currency, and their sum differs from its total | Edit the amount; Unlink one |
+| Group doesn't add up | Several external transactions link to one Cashcaval entry, all have an amount in the account's currency, and their sum differs from its total | Use bank amount, which sets the entry to that sum, or Edit amount when the sum can't be its amount; Unlink one |
 | Possible duplicate in Cashcaval | More Cashcaval entries with one name fit exactly on a day than there are bank rows for them. Only the entries left over count, each on the bank row closest in time. As many equal entries as bank rows are no conflict. The card lists the bank row and the entries as a suggestion does | Delete one; Link one and keep both |
+
+A card has two actions beside ⋮ in one bar, as a suggestion does. ⋮ also holds the third action of a conflict that has
+three: Unlink for "Amounts differ", and Delete for a transaction that the bank didn't confirm.
+
+**Use bank amount for a group** gives the entry the sum that the card shows, by the same rules as for one bank row
+(`useBankAmount`). The links that the matching made become the user's own, so the next run keeps them.
+
+- A receipt gets the sum as its total, and its Rest takes the difference. A payment in another currency also takes the sum of
+  the original amounts that the rows name. The other leg of a transfer follows. Of a purchase that several accounts paid,
+  only what this account paid changes ([composite-transactions.md](composite-transactions.md)).
+- Fees and money that came back beside the entry stay as they are, because the total on the card is the entry's alone. When
+  one of the rows is such a fee, Unlink one is the right answer: the row can then link to the fee itself.
+- The card has Edit amount in its place when the sum can't be what the entry cost (`groupAmountFits`): it is 0 or goes the
+  other way, such as that of a payment and its refund, or the entry is in another currency and the rows name several.
+- A row that the bank voided stays linked but doesn't count in the sum, and an entry with one other row left is "Amounts
+  differ". The same goes for every other sum of an entry's rows, such as in what AI is asked about
+  (`AccountLinkState.paymentsOf`).
 
 **A deleted Cashcaval transaction** is no conflict: the bank row that was linked to it is open again. It shows under
 Unmatched, or under Suggested when the engine finds another candidate.
@@ -3207,7 +3225,7 @@ into `dismissedConflicts`.
 | 1 | Not confirmed by the bank, or Not on the statements | No booked PSD2 row and no statement row, and complete imports cover the whole posting window [event day, event day + D] (§7.7). The title names the covering source |
 | 2 | Sources disagree | `sourcesDisagree` is set |
 | 3 | None | Stays free: stored decisions can have it set |
-| 4 | Group doesn't add up | Several external transactions link to one Cashcaval entry, all have an amount in the account's currency, and their sum differs from its total |
+| 4 | Group doesn't add up | Several external transactions that aren't voided link to one Cashcaval entry, all have an amount in the account's currency, and their sum differs from its total |
 | 5 | Possible duplicate in Cashcaval | Cashcaval entries with the same name and the exact amount, on the external transaction's day, that no external transaction accounts for: none links them, and the engine proposes them to none whose name partly agrees, or agrees as well. The conflict shows once per entry left over, on the external transaction closest in time that is unlinked or linked automatically |
 | 6 | Possible duplicate from the bank | §7.3, PSD2 booked |
 

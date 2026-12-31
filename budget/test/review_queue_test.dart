@@ -370,7 +370,7 @@ void main() {
       await f.cashcaval("taxi", "Taxi home from the airport after the conference", -1523.40, daysAgo(4));
       await f.cashcaval("cash-fresh", "FreshMart", -84.00, daysAgo(6), wallet: "cash");
       await f.notify([MatchingFixture.row(daysAgo(6), -84.00, "FRESHMART 0423")]);
-      // A linked pair whose amounts differ, for a conflict card with three buttons.
+      // A linked pair whose amounts differ, for a conflict card.
       await f.notify([MatchingFixture.row(daysAgo(8), -61.18, "BOOKNOOK")]);
       await f.cashcaval("books", "Books for the reading club", -59.64, daysAgo(8));
       await f.run();

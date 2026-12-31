@@ -331,7 +331,7 @@ void main() {
       await bankRow("cash", -40.5);
       String row = (await db.select(db.externalTransactions).getSingle()).externalTransactionPk;
       await linkExternal(db, row, CashcavalEntryRef(transactionPk: (await part("cash")).transactionPk));
-      expect(await useBankAmount(db, row), isTrue);
+      expect(await useBankAmount(db, [row]), isTrue);
       expect(await balances(), {"card": -300, "cash": -40.5});
       CompositeDraft draft = (await loadCompositeDraft(db, pk))!;
       expect(draft.total, -60);

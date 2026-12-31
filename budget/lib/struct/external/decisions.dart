@@ -2,7 +2,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/labelNotes.dart';
 import 'package:budget/struct/balanceTransfer.dart' show roundToDecimals;
 import 'package:budget/struct/compositeCategory.dart' show existingCategory;
-import 'package:budget/struct/compositePayments.dart' show applyPaidTotal;
+import 'package:budget/struct/compositePayments.dart' show applyPaidTotal, roundToNine;
 import 'package:budget/struct/compositeTransactions.dart'
     show
         CashcavalEntryRef,
@@ -541,55 +541,86 @@ Future<void> dismissConflict(
 bool conflictDismissed(ExternalMatchDecision? decision, ExternalConflict conflict) =>
     ((decision?.dismissedConflicts ?? 0) & (1 << conflict.bit)) != 0;
 
-// Sets the linked transaction's amount to the bank's ("Use bank amount"), and the other leg of a transfer with it.
+// Whether Use Bank Amount can give an entry what several external transactions add up to. A sum of 0, or one that goes
+// the other way than the entry, such as that of a payment and its refund, isn't what the entry cost. An entry in another
+// currency also needs one original amount, so rows that name several currencies don't fit it.
+bool groupAmountFits(List<ExternalTransaction> rows, ResolvedEntry entry, String? accountCurrency) {
+  double? sum = totalOfRows(rows);
+  if (sum == null || sum == 0 || sum > 0 != (entry.total == 0 ? entry.income : entry.total > 0)) return false;
+  if (entry.originalAmount == null) return true;
+  BankPayment? bank = bankPaymentOf(rows, accountCurrency);
+  return bank != null && (bank.originalAmount == null || bank.originalAmount!.sign == sum.sign);
+}
+
+// Sets an entry's amount to what the bank says ("Use bank amount"), and the other leg of a transfer with it.
+// `externalTransactionPks` has every external transaction that is linked to the entry, and their sum counts.
 // A composite gets it as its total, and its rest takes the difference. One in another currency keeps its items
-// while they add up to what the bank says was paid, and what the account pays for them changes.
-Future<bool> useBankAmount(FinanceDatabase db, String externalTransactionPk) async {
-  ExternalTransaction x = await _externalOf(db, externalTransactionPk);
-  EffectiveLink? link = await linkOf(db, externalTransactionPk);
-  if (x.amount == null || link == null) return false;
-  if (link.ref.compositePk != null) {
-    if (!await _payCompositeAsBank(db, link.ref, x)) return false;
-    await _confirmLink(db, x, link);
-    return true;
+// while they add up to what the bank says was paid, and what the account pays for them changes. Automatic links become
+// the user's own. Returns false, and changes nothing, when the entry can't have that amount.
+Future<bool> useBankAmount(FinanceDatabase db, List<String> externalTransactionPks) => db.transaction(() async {
+      List<(ExternalTransaction, EffectiveLink)> linked = [];
+      for (String pk in externalTransactionPks) {
+        ExternalTransaction x = await _externalOf(db, pk);
+        EffectiveLink? link = await linkOf(db, pk);
+        if (x.amount == null || link == null || (linked.isNotEmpty && linked.first.$2.key != link.key)) return false;
+        linked.add((x, link));
+      }
+      if (linked.isEmpty) return false;
+      List<ExternalTransaction> rows = [for ((ExternalTransaction, EffectiveLink) l in linked) l.$1];
+      if (!await _payAsBank(db, linked.first.$2.ref, rows)) return false;
+      for ((ExternalTransaction, EffectiveLink) l in linked) {
+        await _confirmLink(db, l.$1, l.$2);
+      }
+      return true;
+    });
+
+// Writes the sum of the external transactions `rows` as the amount of the entry `ref` that they are linked to. Returns
+// false when it can't be that.
+Future<bool> _payAsBank(FinanceDatabase db, CashcavalEntryRef ref, List<ExternalTransaction> rows) async {
+  double total = totalOfRows(rows)!;
+  if (rows.length > 1) {
+    ResolvedEntry? entry = await resolveEntry(db, ref);
+    if (entry == null) return false;
+    String? currency = (await db.getWalletInstanceOrNull(entry.walletPk))?.currency;
+    if (!groupAmountFits(rows, entry, currency)) return false;
   }
-  Transaction? t = await db.tryGetTransactionFromPk(link.ref.transactionPk!);
+  if (ref.compositePk != null) return _payCompositeAsBank(db, ref, rows);
+  Transaction? t = await db.tryGetTransactionFromPk(ref.transactionPk!);
   if (t == null) return false;
   // The part of an account that paid a purchase, or a friend's share: only what the bank reports for changes.
   if (t.categoryFk == "0" && await itemOfLeg(db, t.transactionPk) != null) {
-    if (!await setLegAmount(db, t.transactionPk, x.amount!)) return false;
-    await _confirmLink(db, x, link);
-    return true;
+    return setLegAmount(db, t.transactionPk, total);
   }
   Transaction? leg = await _mirroredLeg(db, t);
-  Transaction changed = await _withBankAmount(db, t, x);
+  Transaction? changed = await _withBankAmount(db, t, rows);
+  if (changed == null) return false;
   await db.createOrUpdateTransaction(
     changed.copyWith(dateTimeModified: Value(DateTime.now())),
     originalTransaction: t,
   );
   if (leg != null) {
     // The leg in the original currency holds what the bank says was paid there.
-    double amount = t.originalAmount != null ? -changed.originalAmount! : -x.amount!;
+    double amount = t.originalAmount != null ? -changed.originalAmount! : -total;
     await db.createOrUpdateTransaction(
       leg.copyWith(amount: amount, income: amount > 0, dateTimeModified: Value(DateTime.now())),
       originalTransaction: leg,
     );
   }
-  await _confirmLink(db, x, link);
   return true;
 }
 
-// Gives a composite the amount of a bank row. Returns false when the row says nothing that fits it.
-Future<bool> _payCompositeAsBank(FinanceDatabase db, CashcavalEntryRef ref, ExternalTransaction x) async {
+// Gives a composite the amount of its bank rows. Returns false when they say nothing that fits it.
+Future<bool> _payCompositeAsBank(
+    FinanceDatabase db, CashcavalEntryRef ref, List<ExternalTransaction> rows) async {
   CompositeDraft? draft = await loadCompositeDraft(db, ref.compositePk!);
   if (draft == null) return false;
   ForeignPayment? entry = await foreignPaymentOf(db, ref);
   if (entry == null) {
-    applyPaidTotal(draft, x.amount!);
+    applyPaidTotal(draft, totalOfRows(rows)!);
     await saveComposite(db, draft, keepEmptyRest: true);
     return true;
   }
-  BankPayment? bank = bankPaymentOf([x], entry.accountCurrency)?.without(entry.exact);
+  BankPayment? bank = bankPaymentOf(rows, entry.accountCurrency)?.without(entry.exact);
   if (bank == null) return false;
   TransactionCurrency payment = entry.currency;
   if (!sameOriginalAmounts(payment, bank)) {
@@ -621,27 +652,31 @@ Future<void> _confirmLink(FinanceDatabase db, ExternalTransaction x, EffectiveLi
   await _writeDecision(db, x, kind: ExternalDecisionKind.confirmed, entryRef: Value(link.ref));
 }
 
-// Returns the transaction with the bank's amount. A payment in another currency also takes the bank's original amount
-// when it gives one, such as a dinner with a tip.
-Future<Transaction> _withBankAmount(FinanceDatabase db, Transaction t, ExternalTransaction x) async {
+// Returns the transaction with the sum of its bank rows. A payment in another currency also takes the bank's original
+// amount when it gives one, such as a dinner with a tip. Null when the rows name several other currencies.
+Future<Transaction?> _withBankAmount(
+    FinanceDatabase db, Transaction t, List<ExternalTransaction> rows) async {
   TransactionWallet? account = await db.getWalletInstanceOrNull(t.walletFk);
   int decimals = account?.decimals ?? 2;
+  double total = totalOfRows(rows)!;
   TransactionCurrency? payment = currencyOfTransaction(t, decimals: decimals);
-  if (payment == null) return t.copyWith(amount: x.amount!, income: x.amount! > 0);
-  var named = namedOriginal(x, account?.currency);
+  if (payment == null) return t.copyWith(amount: total, income: total > 0);
+  BankPayment? bank = bankPaymentOf(rows, account?.currency);
+  if (bank == null) return null;
   // A side of a transfer stays in the currency of the other side.
-  if (t.categoryFk == "0" && named?.currency != payment.originalCurrency) named = null;
+  bool named = bank.originalAmount != null &&
+      (t.categoryFk != "0" || bank.originalCurrency == payment.originalCurrency);
   return withTransactionCurrency(
     t,
     TransactionCurrency.withAmounts(
-      originalAmount: named != null
-          ? named.amount
-          : x.amount!.isNegative == payment.originalAmount.isNegative
+      originalAmount: named
+          ? bank.originalAmount!
+          : total.isNegative == payment.originalAmount.isNegative
               ? payment.originalAmount
               : -payment.originalAmount,
-      originalCurrency: named?.currency ?? payment.originalCurrency,
-      accountAmount: roundAmount(x.amount!, decimals),
-      source: reportsBookedAmount(x) ? AccountAmountSource.bankBooked : AccountAmountSource.bankPending,
+      originalCurrency: named ? bank.originalCurrency! : payment.originalCurrency,
+      accountAmount: roundAmount(total, decimals),
+      source: bank.booked ? AccountAmountSource.bankBooked : AccountAmountSource.bankPending,
       decimals: decimals,
     ),
   );
@@ -1017,7 +1052,7 @@ DateTime paymentTimeOf(ExternalTransaction x) => x.eventTimeKnown
 // in it.
 double? totalOfRows(List<ExternalTransaction> rows) => rows.any((x) => x.amount == null)
     ? null
-    : rows.fold<double>(0, (sum, x) => sum + x.amount!);
+    : roundToNine(rows.fold<double>(0, (sum, x) => sum + x.amount!));
 
 // Returns how far the amounts of two external transactions of one account are apart: those in its currency,
 // else the original ones when both are in the same. Null when nothing compares.

@@ -293,8 +293,9 @@ is the *main account*, which has the composite. Cash *pays a part*.
 
 **Bank rows.** The bank of the card has 300, and never the price. A bank row of the main account matches the composite's
 total, and one of another account matches its paired leg, by the name of the purchase. Use Bank Amount on the latter
-leaves the price and the part as they are. The balance check of each account counts what that account paid. When the main
-account's part is the charge of a bank row, it stays: another account that pays a part makes the price higher.
+leaves the price and the part as they are, also when several bank rows add up to what the account paid. The balance check of
+each account counts what that account paid. When the main account's part is the charge of a bank row, it stays: another
+account that pays a part makes the price higher.
 
 A part stays with its purchase. The review never combines it with other payments, and offers it only to an account that
 has no part in the purchase. When the bank of an account takes a fee together with its part, the row links to the part by

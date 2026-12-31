@@ -4314,6 +4314,8 @@
   "changelog-transfer-other-account-description": "Un transfer din lista unui singur cont arată și contul de la celălalt capăt, de exemplu „→ Economii”.",
   "changelog-not-itemized": "Sume nedetaliate",
   "changelog-not-itemized-description": "Ce nu este detaliat are mereu categoria tranzacției, iar listele nu îl mai arată ca articol.",
+  "changelog-group-bank-amount": "Suma băncii pentru grupuri",
+  "changelog-group-bank-amount-description": "Când mai multe tranzacții bancare însumează altă sumă decât tranzacția lor, revizuirea o poate seta la suma lor.",
   "combine-part-of-purchase": "O parte dintr-o cumpărătură nu poate fi combinată",
   "other-account": "Alt cont",
   "part-delete-line": "{}: prețul scade de la {} la {}, sau {} plătește {}",

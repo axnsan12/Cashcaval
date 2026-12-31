@@ -560,7 +560,7 @@ Future<ReviewQueue> _queueOf(
     if (linked != null &&
         x.amount != null &&
         !(d?.acceptedDifference ?? false) &&
-        (state.externalsByEntry[linked.key]?.length ?? 0) <= 1 &&
+        state.paymentsOf(linked.key).length <= 1 &&
         (linked.resolved.total - x.amount!).abs() >= unit &&
         !isNet(linked, x.amount!)) {
       raise(ConflictCard(kind: ExternalConflict.amountsDiffer, row: row, entry: linked));
@@ -587,12 +587,13 @@ Future<ReviewQueue> _queueOf(
   }
   // Group doesn't add up: several external transactions link one entry and their sum differs. Without an
   // amount of each, there is no sum to compare.
-  for (MapEntry<String, List<String>> e in state.externalsByEntry.entries) {
-    if (e.value.length < 2 || !e.value.any(covers)) continue;
-    ReviewEntry? entry = entries.of(entryRefOfKey(e.key));
+  for (String key in state.externalsByEntry.keys) {
+    List<ExternalTransaction> payments = state.paymentsOf(key);
+    if (payments.length < 2 || !payments.any((x) => covers(x.externalTransactionPk))) continue;
+    ReviewEntry? entry = entries.of(entryRefOfKey(key));
     if (entry == null) continue;
-    List<ReviewRow> rows = [for (String pk in e.value) rowOf(state.transactions[pk]!)];
-    double? sum = totalOfRows([for (ReviewRow r in rows) r.x]);
+    List<ReviewRow> rows = [for (ExternalTransaction x in payments) rowOf(x)];
+    double? sum = totalOfRows(payments);
     if (sum == null || (sum - entry.resolved.total).abs() < unit || isNet(entry, sum)) continue;
     raise(ConflictCard(
         kind: ExternalConflict.groupDoesntAddUp, row: rows.first, entry: entry, groupRows: rows));

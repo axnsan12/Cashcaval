@@ -110,7 +110,7 @@ Future<List<AiSuggestion>> applicableSuggestions(
       (relinks(s) &&
           gaps.contains(key) &&
           !items.contains(key) &&
-          state.externalsByEntry[key]!.every(s.externalPks.contains));
+          state.paymentsOf(key).every((x) => s.externalPks.contains(x.externalTransactionPk)));
   Map<CashcavalEntryRef, ResolvedEntry> entries = await resolveEntries(db, {
     for (AiSuggestion s in suggestions)
       for (String key in [?s.linkedKey, ...s.entryKeys, ...s.otherKeys]) entryRefOfKey(key),
@@ -194,13 +194,13 @@ Future<Set<String>> _openGaps(
   AccountLinkState state,
   Iterable<String> keys,
 ) async {
-  Map<CashcavalEntryRef, List<String>> linked = {
+  Map<CashcavalEntryRef, List<ExternalTransaction>> linked = {
     for (String key in keys)
-      if (state.externalsByEntry[key] case List<String> pks) entryRefOfKey(key): pks,
+      if (state.paymentsOf(key) case List<ExternalTransaction> rows when rows.isNotEmpty) entryRefOfKey(key): rows,
   };
   if (linked.isEmpty) return {};
-  bool accepted(String pk) {
-    ExternalMatchDecision? d = state.decisions[pk];
+  bool accepted(ExternalTransaction x) {
+    ExternalMatchDecision? d = state.decisions[x.externalTransactionPk];
     return (d?.acceptedDifference ?? false) ||
         conflictDismissed(d, ExternalConflict.amountsDiffer) ||
         conflictDismissed(d, ExternalConflict.groupDoesntAddUp);
@@ -210,7 +210,7 @@ Future<Set<String>> _openGaps(
   Map<String, double> sums = await linkedSums(db, account.walletFk, linked: state.externalsByEntry.keys.toSet());
   return {
     for (MapEntry<CashcavalEntryRef, ResolvedEntry> e in entries.entries)
-      if (totalOfRows([for (String pk in linked[e.key]!) state.transactions[pk]!]) case double sum
+      if (totalOfRows(linked[e.key]!) case double sum
           when _isOff(sum, e.value.total, sums[entryKey(e.key)]) && !linked[e.key]!.any(accepted))
         entryKey(e.key),
   };
@@ -277,7 +277,7 @@ Future<void> confirmLinkSuggestion(FinanceDatabase db, AiSuggestion s) async {
     ResolvedEntry? linked = await resolveEntry(db, entry);
     if (bank?.amount == null || linked == null) return;
     if (_isOff(bank!.amount!, linked.total, await linkedSumOf(db, bank, entry))) {
-      await useBankAmount(db, s.externalPks.single);
+      await useBankAmount(db, s.externalPks);
     }
   }
 }

@@ -149,7 +149,7 @@ void main() {
       await f.notify([MatchingFixture.row(daysAgo(2), -66.2, "VOLTMOBILE")]);
       String row = (await f.external("VOLTMOBILE")).externalTransactionPk;
       await linkExternal(f.db, row, CashcavalEntryRef(compositePk: bill));
-      expect(await useBankAmount(f.db, row), isTrue);
+      expect(await useBankAmount(f.db, [row]), isTrue);
     });
     expect(await amounts(tester, f, bill), [-45, -20, -1.2]);
   });
@@ -165,7 +165,7 @@ void main() {
       await f.notify([MatchingFixture.row(daysAgo(2), -1700, "VOLTMOBILE")]);
       String row = (await f.external("VOLTMOBILE")).externalTransactionPk;
       await linkExternal(f.db, row, CashcavalEntryRef(compositePk: bill));
-      expect(await useBankAmount(f.db, row), isTrue);
+      expect(await useBankAmount(f.db, [row]), isTrue);
     });
     expect(await amounts(tester, f, bill), [-1700, 0]);
     expect(await linkedTo(tester, f, "VOLTMOBILE"), "c:$bill");
@@ -229,7 +229,7 @@ void main() {
     });
     // The bank says another amount in euros, so it doesn't settle the bill by itself.
     expect(await amounts(tester, f, bill), [-50, -20]);
-    expect(await dbWork(tester, () => useBankAmount(f.db, row)), isTrue);
+    expect(await dbWork(tester, () => useBankAmount(f.db, [row])), isTrue);
     expect(await euros(tester, f, bill), [-10, -4, -1]);
     expect(await amounts(tester, f, bill), [-51, -20.4, -5.1]);
     await dbWork(tester, () async {

@@ -1,5 +1,6 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeCurrency.dart' show currencyOfItems;
+import 'package:budget/struct/compositePayments.dart' show roundToNine;
 import 'package:budget/struct/compositeTransactions.dart'
     show CashcavalEntryRef, entryRefOf, itemsOf, setCompositeCurrency, sumOf;
 import 'package:budget/struct/datedRates.dart';
@@ -64,9 +65,11 @@ BankPayment? bankPaymentOf(List<ExternalTransaction> rows, String? accountCurren
   Set<String> currencies = {for (var original in named) original.currency};
   if (currencies.length > 1) return null;
   return BankPayment(
-    amount: rows.fold(0.0, (sum, x) => sum + x.amount!),
+    amount: roundToNine(rows.fold(0.0, (sum, x) => sum + x.amount!)),
     booked: rows.every(reportsBookedAmount),
-    originalAmount: named.isEmpty ? null : named.fold<double>(0.0, (sum, original) => sum + original.amount),
+    originalAmount: named.isEmpty
+        ? null
+        : roundToNine(named.fold(0.0, (sum, original) => sum + original.amount)),
     originalCurrency: currencies.firstOrNull,
   );
 }
@@ -119,15 +122,12 @@ Future<int> settlePayments(FinanceDatabase db, AccountLinkState state, {DatedRat
       entryRefOf(t),
   };
   for (CashcavalEntryRef ref in entries) {
-    List<String>? linked = state.externalsByEntry[entryKey(ref)];
-    if (linked == null) continue;
+    List<ExternalTransaction> payments = state.paymentsOf(entryKey(ref));
+    if (payments.isEmpty) continue;
     ForeignPayment? entry = await foreignPaymentOf(db, ref);
     if (entry == null) continue;
     TransactionCurrency payment = entry.currency;
-    BankPayment? bank = bankPaymentOf([
-      for (String pk in linked)
-        if (state.transactions[pk] case ExternalTransaction x when x.status != ExternalRowStatus.voided) x,
-    ], account!.currency);
+    BankPayment? bank = bankPaymentOf(payments, account!.currency);
     if (bank == null) continue;
     TransactionCurrency? changed = settledBy(
       payment,
