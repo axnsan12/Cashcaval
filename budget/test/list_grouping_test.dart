@@ -187,4 +187,25 @@ void main() {
           ["out-fee:single", "in:single"]);
     });
   });
+
+  test('what was bought stands for a purchase without items, and not the money of an account that paid for it', () {
+    Transaction paid = row("paid", amount: 40, category: "0", composite: "p", order: 0, paired: "cash");
+    Transaction shop = row("shop", amount: -340, composite: "p", order: 1);
+    Transaction cash = row("cash", amount: -40, category: "0", wallet: "cash");
+    List<ListGroupedEntry<Transaction>> grouped = groupListEntries(
+        [cash, paid, shop],
+        (t) => t,
+        AllComposites(
+          byPk: const {},
+          totals: const {"p": -300},
+          itemCounts: const {"p": 2},
+          categoryByComposite: const {},
+          itemByLegPk: {"cash": paid},
+          openItemOf: const {"p": "shop"},
+          prices: const {"p": -340},
+        ));
+    expect(describe(grouped), ["shop:compositeHeader!"]);
+    expect(grouped.single.shownItems, isEmpty);
+    expect(grouped.single.payers, [cash]);
+  });
 }

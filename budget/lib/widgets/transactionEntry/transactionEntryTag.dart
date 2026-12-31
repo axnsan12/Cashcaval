@@ -7,6 +7,7 @@ import 'package:budget/struct/defaultPreferences.dart' show labelLineLayoutType;
 import 'package:budget/struct/hashtags.dart' show tagSigil, personSigil;
 import 'package:budget/struct/labels.dart';
 import 'package:budget/struct/transactionLinks.dart';
+import 'package:budget/widgets/transactionEntry/compositeRows.dart' show accountAcrossLabel;
 import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
@@ -47,7 +48,6 @@ class TransactionEntryTag extends StatelessWidget {
     this.showExcludedBudgetTag,
     this.shrinkWrap = false,
     this.receiptChip,
-    this.otherSideChip,
     this.nestedUnderTarget = false,
     this.namesItem = false,
     this.linkedPks = const [],
@@ -71,8 +71,6 @@ class TransactionEntryTag extends StatelessWidget {
   final TransactionCategory? categoryChip;
   // Labels a chip with a receipt icon, ahead of the other tags.
   final String? receiptChip;
-  // Labels a chip with the other account of a transfer, ahead of the other tags.
-  final String? otherSideChip;
   final bool showObjectivePercentage;
   final TransactionCategory? subCategory;
   final Budget? budget;
@@ -93,6 +91,12 @@ class TransactionEntryTag extends StatelessWidget {
   MoneyBack? _back(BuildContext context) =>
       allLinksOf(context).backWithout(transaction.transactionPk, linkedPks);
 
+  // Returns the account at the other end of a transfer whose other side is not beside this row.
+  TransactionWallet? _accountAcross(BuildContext context) => shrinkWrap || transaction.categoryFk != "0"
+      ? null
+      : Provider.of<AllWallets>(context)
+          .indexedByPk[allCompositesOf(context).accountAcross[transaction.transactionPk]];
+
   // Returns which of the chips the row shows, in the order in which build makes them.
   List<bool> _shownTags(BuildContext context) => [
         appStateSettings["showAccountLabelTagInTransactionEntry"] == true, //0
@@ -107,7 +111,7 @@ class TransactionEntryTag extends StatelessWidget {
         _linkTarget(context) != null, //7
         _back(context) != null, //8
         categoryChip != null && transaction.subCategoryFk == null, //9
-        otherSideChip != null, //10
+        _accountAcross(context) != null, //10
       ];
 
   bool get _showsSharedBudget =>
@@ -277,10 +281,13 @@ class TransactionEntryTag extends StatelessWidget {
           // 10
           tags.add(TransactionTag(
             color: Theme.of(context).colorScheme.secondary,
-            name: otherSideChip ?? "",
+            name: tagsToShow[10]
+                ? accountAcrossLabel(_accountAcross(context)!.name, incoming: transaction.income)
+                : "",
           ));
-          // The receipt and link chips lead the row.
-          List<int> order = [6, 10, 7, 8, 0, 9, 1, 2, 3, 4, 5];
+          // The receipt and link chips lead the row, but for a side of a transfer, whose two accounts come first.
+          List<int> order =
+              tagsToShow[10] ? [0, 10, 6, 7, 8, 9, 1, 2, 3, 4, 5] : [6, 7, 8, 0, 9, 1, 2, 3, 4, 5];
           List<Widget> chips = [
             for (int i in order)
               if (tagsToShow[i]) tags[i]

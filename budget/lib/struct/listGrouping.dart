@@ -18,7 +18,7 @@ enum ListEntryRole {
   /// A fee of a grouped transfer, or money that came back for it, under the leg that it is linked to.
   transferLinked,
 
-  /// The first listed item of a composite: the composite's header, then this item's row.
+  /// The first shown item of a composite: the composite's header, then this item's row.
   compositeHeader,
 
   /// A later item of a composite, under its header.
@@ -39,6 +39,8 @@ class ListGroupedEntry<T> {
     this.partner,
     this.compositePk,
     this.listedItems = const [],
+    this.shownItems = const [],
+    this.payers = const [],
     this.lastItem = false,
     this.linkedPks = const [],
     this.namesItem = false,
@@ -53,8 +55,16 @@ class ListGroupedEntry<T> {
   /// of it that the list shows.
   final String? compositePk;
 
-  /// For a composite's entries, the items of it that the list shows, in the composite's order.
+  /// For a composite's entries, the items of it that the list holds, in the composite's order.
   final List<T> listedItems;
+
+  /// The ones of them that have a row under the header. What is not itemized has none, and neither has the money that
+  /// other accounts brought in for a purchase. Without any, the header stands alone.
+  final List<T> shownItems;
+
+  /// For the header of a purchase, what the other accounts paid, as the rows of those accounts in the order of the
+  /// composite. The header shows them.
+  final List<T> payers;
 
   /// Whether this is the last listed item of its composite, the last row of its transfer, or the last linked
   /// row under its main transaction.
@@ -74,6 +84,8 @@ class ListGroupedEntry<T> {
       other.partner == partner &&
       other.compositePk == compositePk &&
       listEquals(other.listedItems, listedItems) &&
+      listEquals(other.shownItems, shownItems) &&
+      listEquals(other.payers, payers) &&
       other.lastItem == lastItem &&
       listEquals(other.linkedPks, linkedPks) &&
       other.namesItem == namesItem;
@@ -95,6 +107,8 @@ class ListGroupedEntry<T> {
         partner: partner,
         compositePk: compositePk,
         listedItems: listedItems,
+        shownItems: shownItems,
+        payers: payers,
         lastItem: lastItem ?? this.lastItem,
         linkedPks: linkedPks ?? this.linkedPks,
         namesItem: namesItem ?? this.namesItem,
@@ -112,7 +126,9 @@ class ListGroupedEntry<T> {
 /// Groups a list, one day or a whole flat list, for display:
 /// - the items of a composite gather under one header at the place of the item that comes first,
 ///   in the composite's order, when the list shows at least two of them; the legs of its transfer
-///   items follow them;
+///   items follow them. What is not itemized has no row of its own;
+/// - the header of a purchase that several accounts paid takes over what each of them paid, when the list has all of its
+///   items;
 /// - a composite with only one item in the list shows it as a single row, as is a leg whose
 ///   composite is not grouped;
 /// - with [groupTransfers], the remaining transfer legs pair up as `groupTransferPairs` pairs them.
@@ -196,20 +212,38 @@ List<ListGroupedEntry<T>> groupListEntries<T>(
         return order != 0 ? order : a.compareTo(b);
       });
     List<T> listed = [for (int index in items) entries[index]];
-    for (int k = 0; k < items.length; k++) {
+    bool purchase = composites.prices.containsKey(compositePk) &&
+        items.length == composites.itemCounts[compositePk];
+    bool isPaidPart(T item) => purchase && isMoneyFromAccount(transactionOf(item));
+    List<T> shown = [
+      for (T item in listed)
+        if (!isPaidPart(item) && !composites.isNotItemized(transactionOf(item))) item,
+    ];
+    List<T> payers = [];
+    List<T> legs = [];
+    for (int j = 0; j < n; j++) {
+      if (!isLeg[j] || compositeOf[j] != compositePk) continue;
+      bool pays = purchase && !transactionOf(entries[j]).income;
+      (pays ? payers : legs).add(entries[j]);
+    }
+    int orderOf(T leg) => composites.itemByLegPk[transactionOf(leg).transactionPk]?.compositeOrder ?? 0;
+    payers.sort((a, b) => orderOf(a).compareTo(orderOf(b)));
+    // A header without items stands for what was bought. The row fades out alone when the list leaves the purchase out.
+    T bought = listed.firstWhere((item) => !isPaidPart(item), orElse: () => listed.first);
+    for (int k = 0; k == 0 || k < shown.length; k++) {
       out.add(ListGroupedEntry(
-        entries[items[k]],
+        shown.isEmpty ? bought : shown[k],
         k == 0 ? ListEntryRole.compositeHeader : ListEntryRole.compositeItem,
         compositePk: compositePk,
         listedItems: listed,
-        lastItem: k == items.length - 1,
+        shownItems: shown,
+        payers: k == 0 ? payers : const [],
+        lastItem: k >= shown.length - 1,
       ));
     }
-    for (int j = 0; j < n; j++) {
-      if (isLeg[j] && compositeOf[j] == compositePk) {
-        out.add(ListGroupedEntry(entries[j], ListEntryRole.compositeLeg,
-            compositePk: compositePk, listedItems: listed));
-      }
+    for (T leg in legs) {
+      out.add(ListGroupedEntry(leg, ListEntryRole.compositeLeg,
+          compositePk: compositePk, listedItems: listed));
     }
   }
   return _nestLinkedRows(out, transactionOf);
@@ -228,7 +262,7 @@ List<ListGroupedEntry<T>> _nestLinkedRows<T>(
     if (e.isCompositeRow) {
       String whole = wholeCompositeKey(e.compositePk!);
       places[whole] = whole;
-      places[t.transactionPk] = whole;
+      for (T item in e.listedItems) places[transactionOf(item).transactionPk] = whole;
     } else if (e.isTransferRow) {
       places[t.transactionPk] = t.transactionPk;
       legs.add(t.transactionPk);

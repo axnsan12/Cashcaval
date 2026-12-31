@@ -260,7 +260,6 @@ class _TransactionEntriesState extends State<TransactionEntries> {
       receiptChip: grouped == null
           ? null
           : receiptChipLabel(context, grouped, composites, item.transaction),
-      otherSideChip: grouped == null ? null : otherSideChipLabel(context, composites, item.transaction),
       onOpen: compositePk == null
           ? null
           : () => openCompositeEditor(context, compositePk, itemPk: itemPk),

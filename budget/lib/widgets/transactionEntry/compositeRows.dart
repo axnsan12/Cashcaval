@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
@@ -21,6 +23,7 @@ import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryAmount.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTypeButton.dart';
+import 'package:budget/widgets/transactionEntry/transferPairHeader.dart' show transferLegContentHeight;
 import 'package:budget/widgets/watchAllWallets.dart' show allLinksOf;
 import 'package:drift/drift.dart' show Value;
 import 'package:easy_localization/easy_localization.dart';
@@ -102,33 +105,31 @@ String formatQuantity(double quantity, String? unit) {
 }
 
 // The label of the receipt chip that a lone item or a leg of a composite carries: the composite's
-// name, and for a leg also the account the composite paid from. A leg that is titled with the composite's name has
-// the chip of `otherSideChipLabel` instead.
+// name. A row that is titled with that name has none. The part of a composite that is not itemized names its total
+// instead, when it is only a part of it.
 String? receiptChipLabel(
   BuildContext context,
   ListGroupedEntry entry,
   AllComposites composites,
   Transaction transaction,
 ) {
-  if (!entry.showsReceiptChip || otherSideChipLabel(context, composites, transaction) != null) return null;
-  CompositeTransaction? composite = composites.byPk[entry.compositePk];
+  CompositeTransaction? composite = entry.showsReceiptChip ? composites.byPk[entry.compositePk] : null;
   if (composite == null) return null;
-  String name = composite.name.trim() == "" ? "receipt".tr() : composite.name;
-  if (transaction.compositeFk != null) return name;
-  String? account = _purchaseAccount(context, composites, transaction)?.name;
-  return account == null ? name : "$name · $account";
+  if (composites.nameFor(transaction) == null) {
+    return composite.name.trim() == "" ? "receipt".tr() : composite.name;
+  }
+  double whole = composites.prices[composite.compositePk] ?? composites.totalOf(composite.compositePk);
+  if (transaction.categoryFk == balanceCorrectionCategoryPk || transaction.amount == whole) return null;
+  AllWallets wallets = Provider.of<AllWallets>(context);
+  TransactionWallet? account = wallets.indexedByPk[transaction.walletFk];
+  return "receipt-total".tr(args: [
+    convertToMoney(wallets, whole, currencyKey: account?.currency, decimals: account?.decimals),
+  ]);
 }
 
-// The label of the chip on a leg that is titled with the composite's name: the account at the other end of the
-// transfer, as in "→ Card" for money that went to it.
-String? otherSideChipLabel(BuildContext context, AllComposites composites, Transaction transaction) {
-  if (transaction.name.trim() != "" || composites.purchaseNameOfLeg(transaction.transactionPk) == null) return null;
-  String? account = _purchaseAccount(context, composites, transaction)?.name;
-  return account == null ? null : (transaction.income ? "← " : "→ ") + account;
-}
-
-TransactionWallet? _purchaseAccount(BuildContext context, AllComposites composites, Transaction leg) =>
-    Provider.of<AllWallets>(context).indexedByPk[composites.itemByLegPk[leg.transactionPk]?.walletFk];
+// The name of the account at the other end of a transfer, with an arrow in the direction of the money: "→ Card" for
+// money that went to it.
+String accountAcrossLabel(String account, {required bool incoming}) => (incoming ? "← " : "→ ") + account;
 
 // Selects every listed item of a composite, or deselects them all when all are selected already.
 // Calls `onSelected` for each item that changes, with whether it was selected before.
@@ -232,9 +233,7 @@ class CompositeListEntry extends StatelessWidget {
                 linkedPks: entry.linkedPks,
                 sharedMainKey: _sharedMainKey(entry.listedItems),
                 transferAccountName: Provider.of<AllWallets>(context)
-                    .indexedByPk[composites.legAccountByItemPk[item
-                        .transaction
-                        .transactionPk]]
+                    .indexedByPk[composites.accountAcross[item.transaction.transactionPk]]
                     ?.name,
                 selected: selected,
                 background: containerColor,
@@ -250,21 +249,24 @@ class CompositeListEntry extends StatelessWidget {
           ),
         );
         if (entry.role != ListEntryRole.compositeHeader) return itemRow;
-        List<Transaction> listed = entry.listedItems
-            .map((e) => e.transaction)
-            .toList();
+        // What the other accounts paid belongs to the header, so it is selected with the items.
+        List<Transaction> listed = [
+          for (TransactionWithCategory e in [...entry.listedItems, ...entry.payers]) e.transaction,
+        ];
         return Column(
           children: [
             _selectionBuilder(
               listed,
               (selected) => CompositeHeaderRow(
                 compositePk: compositePk,
-                name: composites.byPk[compositePk]?.name ?? "",
+                name: composites.titleOf(compositePk) ?? "",
                 category: composites.categoryByComposite[compositePk],
                 listedItems: entry.listedItems,
-                itemCount: composites.itemCounts[compositePk] ?? listed.length,
-                fullTotal: composites.totalOf(compositePk),
-                expanded: expanded,
+                shownItems: entry.shownItems,
+                payers: [for (TransactionWithCategory e in entry.payers) e.transaction],
+                itemCount: composites.itemCounts[compositePk] ?? entry.listedItems.length,
+                composites: composites,
+                expanded: expanded && entry.shownItems.isNotEmpty,
                 linkedPks: entry.linkedPks,
                 aboveWidget: aboveHeader,
                 selected: selected,
@@ -293,7 +295,7 @@ class CompositeListEntry extends StatelessWidget {
                     : null,
               ),
             ),
-            itemRow,
+            if (entry.shownItems.isNotEmpty) itemRow,
           ],
         );
       },
@@ -398,20 +400,26 @@ class _RowFrame extends StatelessWidget {
 }
 
 // The list row that heads a composite: the icon of its category, the composite's name, its account
-// and item count, the categories of its items, and the total of the listed items, which lines up with
+// and item count, the categories of its items unless they repeat the icon, and the total of the listed items, which lines up with
 // the amounts of plain rows. The item count chip carries a chevron and expands or collapses the
-// items. When the list shows only some items, the count reads "2 of 7 items" and a chip adds the
+// items. When the list holds only some items, the count reads "2 of 7 items" and a chip adds the
 // receipt's full total.
+//
+// A purchase that several accounts paid shows its price, and a line for each account with what it paid, as a grouped
+// transfer does. An account that the list leaves out has a chip, and its part is not in the amount. The list of the main
+// account alone so shows what that account paid.
 class CompositeHeaderRow extends StatelessWidget {
   const CompositeHeaderRow({
     required this.compositePk,
     required this.name,
     required this.category,
     required this.listedItems,
+    required this.shownItems,
     required this.itemCount,
-    required this.fullTotal,
+    required this.composites,
     required this.expanded,
     required this.onToggle,
+    this.payers = const [],
     this.linkedPks = const [],
     this.aboveWidget,
     this.onTap,
@@ -427,9 +435,13 @@ class CompositeHeaderRow extends StatelessWidget {
   // The category of the whole composite. Without one, a receipt icon stands in.
   final TransactionCategory? category;
   final List<TransactionWithCategory> listedItems;
+  // The ones of them that have a row of their own.
+  final List<TransactionWithCategory> shownItems;
+  // What the other accounts paid for a purchase, as the rows of those accounts.
+  final List<Transaction> payers;
   // How many items the composite has in all.
   final int itemCount;
-  final double fullTotal;
+  final AllComposites composites;
   final bool expanded;
   // The keys of the linked rows that hang under the composite. The connector then starts at the icon without the items
   // too, and the chip of what came back leaves these rows out.
@@ -446,29 +458,30 @@ class CompositeHeaderRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Transaction first = listedItems.first.transaction;
+    List<Transaction> listed = [for (TransactionWithCategory e in listedItems) e.transaction];
+    bool partial = listedItems.length < itemCount;
+    // What the purchase cost, when several accounts paid it and the list has all of its items.
+    double? price = partial ? null : composites.prices[compositePk];
+    // What the accounts paid that have no line here, because the list leaves them out.
+    Set<String?> withLine = {for (Transaction payer in payers) composites.itemByLegPk[payer.transactionPk]?.transactionPk};
+    List<Transaction> paidElsewhere = price == null
+        ? const []
+        : [for (Transaction t in listed) if (isMoneyFromAccount(t) && !withLine.contains(t.transactionPk)) t];
     List<TransactionCategory> categories = compositeCategories(listedItems);
-    int transfers = listedItems
+    TransactionCategory? transferCategory = shownItems
+        .where((e) => e.transaction.categoryFk == balanceCorrectionCategoryPk)
+        .firstOrNull
+        ?.category;
+    int transfers = shownItems
         .where((e) => e.transaction.categoryFk == balanceCorrectionCategoryPk)
         .length;
-    double listedTotal = sumOf(listedItems.map((e) => e.transaction.amount));
-    bool partial = listedItems.length < itemCount;
     AllWallets wallets = Provider.of<AllWallets>(context);
     TransactionWallet? account = wallets.indexedByPk[first.walletFk];
     // The amount widget formats and colours a transaction, so the header shows its total as one.
-    Transaction totalRow = first.copyWith(
-      amount: listedTotal,
-      income: isIncomeAsWhole(listedTotal, [for (var e in listedItems) e.transaction]),
-      categoryFk: categories.firstOrNull?.categoryPk ?? first.categoryFk,
+    Transaction totalRow = _asOne(
+      first.copyWith(categoryFk: categories.firstOrNull?.categoryPk ?? first.categoryFk),
+      [for (Transaction t in listed) if (!withLine.contains(t.transactionPk)) t],
     );
-    // What the listed items paid in another currency shows below their total.
-    TransactionCurrency? currency = currencyOfItems([for (TransactionWithCategory e in listedItems) e.transaction]);
-    if (currency != null) {
-      totalRow = totalRow.copyWith(
-        originalAmount: Value(currency.originalAmount),
-        originalCurrency: Value(currency.originalCurrency),
-        amountSource: Value(currency.source),
-      );
-    }
     TransactionCategory icon = category ?? receiptWithoutCategory();
     AllLinks links = allLinksOf(context);
     MoneyBack? back = links.backWithout(wholeCompositeKey(compositePk), linkedPks);
@@ -495,6 +508,7 @@ class CompositeHeaderRow extends StatelessWidget {
           );
     double fontSize = getIsFullScreen(context) == false ? 15.5 : 16.5;
     Color light = getColor(context, "textLight");
+    int shownCount = math.max(shownItems.length, partial ? composites.shownCounts[compositePk] ?? itemCount : 0);
     // The count chip is the toggle. Its padding makes the tap target taller than the chip, and the
     // gaps above and below the chips shrink by as much, so the row keeps its height.
     Widget countChip = Semantics(
@@ -511,9 +525,11 @@ class CompositeHeaderRow extends StatelessWidget {
             color: Theme.of(context).colorScheme.secondary,
             name: partial
                 ? "n-of-m-items".tr(
-                    args: [listedItems.length.toString(), itemCount.toString()],
+                    args: [shownItems.length.toString(), shownCount.toString()],
                   )
-                : "n-items".tr(args: [itemCount.toString()]),
+                : shownCount == 1
+                    ? "one-item".tr()
+                    : "n-items".tr(args: [shownCount.toString()]),
             trailing: AnimatedRotation(
               turns: expanded ? 0.5 : 0,
               duration: const Duration(milliseconds: 250),
@@ -530,53 +546,55 @@ class CompositeHeaderRow extends StatelessWidget {
         ),
       ),
     );
-    Widget chips = Wrap(
-      runSpacing: 0,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        if (account != null)
-          AccountTag(
-            account: account,
-            name: account.name,
-            entry: CashcavalEntryRef(compositePk: compositePk),
-          ),
-        countChip,
-        if (linkTarget != null)
-          KeyedSubtree(
-            key: const ValueKey("composite-link-chip"),
-            child: TransactionTag(
-              color: getColor(context, "incomeAmount"),
-              name: linkChipName(linkTarget, fee: isFee(first)),
-            ),
-          ),
-        if (back != null && back.amount != 0)
-          KeyedSubtree(
-            key: const ValueKey("composite-back-chip"),
-            child: TransactionTag(
-              color: getColor(context, "incomeAmount"),
-              name: backChipName(wallets, back, account),
-            ),
-          ),
-        if (partial)
+    List<Widget> chips = [
+      if (account != null && payers.isEmpty)
+        AccountTag(
+          account: account,
+          name: account.name,
+          entry: CashcavalEntryRef(compositePk: compositePk),
+        ),
+      for (Transaction t in paidElsewhere)
+        if (wallets.indexedByPk[composites.accountAcross[t.transactionPk]] case TransactionWallet other)
           TransactionTag(
-            color: Colors.grey,
-            name: "receipt-total".tr(
-              args: [
-                convertToMoney(
-                  wallets,
-                  fullTotal,
-                  currencyKey: account?.currency,
-                  decimals: account?.decimals,
-                ),
-              ],
-            ),
+            color: Theme.of(context).colorScheme.secondary,
+            name: accountAcrossLabel(other.name, incoming: true),
           ),
-      ],
-    );
-    TransactionCategory? transferCategory = listedItems
-        .where((e) => e.transaction.categoryFk == balanceCorrectionCategoryPk)
-        .firstOrNull
-        ?.category;
+      if (shownItems.isNotEmpty) countChip,
+      if (linkTarget != null)
+        KeyedSubtree(
+          key: const ValueKey("composite-link-chip"),
+          child: TransactionTag(
+            color: getColor(context, "incomeAmount"),
+            name: linkChipName(linkTarget, fee: isFee(first)),
+          ),
+        ),
+      if (back != null && back.amount != 0)
+        KeyedSubtree(
+          key: const ValueKey("composite-back-chip"),
+          child: TransactionTag(
+            color: getColor(context, "incomeAmount"),
+            name: backChipName(wallets, back, account),
+          ),
+        ),
+      if (partial)
+        TransactionTag(
+          color: Colors.grey,
+          name: "receipt-total".tr(
+            args: [
+              convertToMoney(
+                wallets,
+                composites.prices[compositePk] ?? composites.totalOf(compositePk),
+                currencyKey: account?.currency,
+                decimals: account?.decimals,
+              ),
+            ],
+          ),
+        ),
+    ];
+    // The line of categories says nothing new when everything is in the category that the icon shows.
+    bool repeatsIcon = transfers == 0 &&
+        category != null &&
+        categories.every((c) => c.categoryPk == category!.categoryPk);
     List<TransactionCategory> dots = [
       ...categories.take(transferCategory == null ? 3 : 2),
       if (transferCategory != null) transferCategory,
@@ -613,6 +631,71 @@ class CompositeHeaderRow extends StatelessWidget {
         ],
       ),
     );
+    Widget texts = Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.only(start: 3),
+          child: TextFont(
+            text: name.trim() == "" ? "receipt".tr() : name,
+            fontSize: fontSize,
+            maxLines: 1,
+          ),
+        ),
+        if (chips.isNotEmpty)
+          Wrap(
+            runSpacing: 0,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: chips,
+          ),
+        if (!repeatsIcon) ...[SizedBox(height: 1), categoryLine],
+      ],
+    );
+    Widget amounts = Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      mainAxisSize: payers.isEmpty ? MainAxisSize.max : MainAxisSize.min,
+      children: [
+        if (appStateSettings["transactionEntryShowTime"] != false)
+          TextFont(
+            text: getWordedTime(null, first.dateCreated),
+            fontSize: 10.5,
+            textColor: light,
+          ),
+        TransactionEntryAmount(
+          transaction: totalRow,
+          showOtherCurrency: showMainCurrency && showsOtherCurrency(context, first),
+          unsetCustomCurrency: false,
+        ),
+      ],
+    );
+    Widget leadingIcon = ExcludeSemantics(
+      child: CategoryIcon(
+        cacheImage: true,
+        category: icon,
+        categoryPk: icon.categoryPk,
+        size: 27,
+        sizePadding: 20,
+        margin: EdgeInsetsDirectional.zero,
+        borderRadius: 100,
+        canEditByLongPress: false,
+        onTap: onTap ?? onToggle,
+      ),
+    );
+    _ConnectorPainter connector = _ConnectorPainter(
+      color: connectorColor(context),
+      part: expanded || linkedPks.isNotEmpty ? _ConnectorPart.start : _ConnectorPart.none,
+    );
+    // The circle is level with the icon, which stands at the top.
+    List<Widget> beforeTexts = [
+      SizedBox(width: action == null ? 10 : 5),
+      if (action != null) ...[
+        Align(alignment: AlignmentDirectional.topCenter, heightFactor: 1, child: action),
+        SizedBox(width: 5),
+      ],
+    ];
     return _RowFrame(
       selected: selected,
       background: background,
@@ -625,86 +708,146 @@ class CompositeHeaderRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (aboveWidget != null) aboveWidget!,
-          IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              width: compositeLeadingWidth,
-              child: CustomPaint(
-                painter: _ConnectorPainter(
-                  color: connectorColor(context),
-                  part: expanded || linkedPks.isNotEmpty
-                      ? _ConnectorPart.start
-                      : _ConnectorPart.none,
-                ),
-                child: Center(
-                  child: ExcludeSemantics(
-                    child: CategoryIcon(
-                      cacheImage: true,
-                      category: icon,
-                      categoryPk: icon.categoryPk,
-                      size: 27,
-                      sizePadding: 20,
-                      margin: EdgeInsetsDirectional.zero,
-                      borderRadius: 100,
-                      canEditByLongPress: false,
-                      onTap: onTap ?? onToggle,
+          if (payers.isEmpty)
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    width: compositeLeadingWidth,
+                    child: CustomPaint(painter: connector, child: Center(child: leadingIcon)),
+                  ),
+                  ...beforeTexts,
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.symmetric(vertical: 6),
+                      child: texts,
                     ),
                   ),
-                ),
+                  SizedBox(width: 7),
+                  amounts,
+                ],
               ),
-            ),
-            SizedBox(width: action == null ? 10 : 5),
-            // The circle is level with the icon, which stands at the top.
-            if (action != null) ...[
-              Align(alignment: AlignmentDirectional.topCenter, child: action),
-              SizedBox(width: 5),
-            ],
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(vertical: 6),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(start: 3),
-                      child: TextFont(
-                        text: name.trim() == "" ? "receipt".tr() : name,
-                        fontSize: fontSize,
-                        maxLines: 1,
-                      ),
-                    ),
-                    chips,
-                    SizedBox(height: 1),
-                    categoryLine,
-                  ],
-                ),
-              ),
-            ),
-            SizedBox(width: 7),
-            Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.end,
+            )
+          else
+            Stack(
               children: [
-                if (appStateSettings["transactionEntryShowTime"] != false)
-                  TextFont(
-                    text: getWordedTime(null, first.dateCreated),
-                    fontSize: 10.5,
-                    textColor: light,
+                // The line passes the accounts on its way to the items.
+                PositionedDirectional(
+                  start: 0,
+                  top: _payersTopPadding,
+                  bottom: 0,
+                  width: compositeLeadingWidth,
+                  child: CustomPaint(painter: connector),
+                ),
+                Padding(
+                  padding: const EdgeInsetsDirectional.symmetric(vertical: _payersTopPadding),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      leadingIcon,
+                      ...beforeTexts,
+                      Expanded(
+                        child: Column(
+                          children: [
+                            Row(children: [Expanded(child: texts), SizedBox(width: 7), amounts]),
+                            if (_paidByMain(listed) case Transaction main)
+                              _PayerLine(
+                                payer: main,
+                                entry: CashcavalEntryRef(compositePk: compositePk),
+                              ),
+                            for (Transaction payer in payers)
+                              _PayerLine(
+                                payer: payer,
+                                entry: CashcavalEntryRef(transactionPk: payer.transactionPk),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                TransactionEntryAmount(
-                  transaction: totalRow,
-                  showOtherCurrency: showMainCurrency && showsOtherCurrency(context, first),
-                  unsetCustomCurrency: false,
                 ),
               ],
             ),
-          ],
-        ),
+        ],
       ),
+    );
+  }
+}
+
+// The room above and below a header with the lines of the accounts, as much as a plain row has.
+const double _payersTopPadding = 5;
+
+// Returns `rows` as one transaction like `like`, with their sum in both currencies.
+Transaction _asOne(Transaction like, List<Transaction> rows) {
+  double amount = sumOf(rows.map((t) => t.amount));
+  // What the rows paid in another currency shows below their total.
+  TransactionCurrency? currency = currencyOfItems(rows);
+  return like.copyWith(
+    amount: amount,
+    income: isIncomeAsWhole(amount, rows),
+    originalAmount: currency == null ? const Value.absent() : Value(currency.originalAmount),
+    originalCurrency: currency == null ? const Value.absent() : Value(currency.originalCurrency),
+    amountSource: currency == null ? const Value.absent() : Value(currency.source),
+  );
+}
+
+// What the account of `items` paid for them, or null when the others paid it all.
+Transaction? _paidByMain(List<Transaction> items) {
+  Transaction paid = _asOne(items.first, items);
+  return paid.amount == 0 ? null : paid;
+}
+
+// What one account paid for a purchase: its chip, a line, and the amount in its currency, like one side of a grouped
+// transfer.
+class _PayerLine extends StatelessWidget {
+  const _PayerLine({required this.payer, required this.entry});
+  final Transaction payer;
+  // What a bank row of the account links.
+  final CashcavalEntryRef entry;
+
+  @override
+  Widget build(BuildContext context) {
+    TransactionWallet? account = Provider.of<AllWallets>(context).indexedByPk[payer.walletFk];
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: transferLegContentHeight),
+      child: Row(
+        children: [
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) => Row(
+                children: [
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: math.max(0, constraints.maxWidth - 10 - 24)),
+                    child: ChipLine(chips: [
+                      AccountTag(account: account, name: account?.name ?? "", entry: entry),
+                    ]),
+                  ),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.only(start: 10),
+                      child: Container(
+                        height: 1.5,
+                        decoration: BoxDecoration(
+                          color: getColor(context, "lightDarkAccentHeavy"),
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          SizedBox(width: 10),
+          TransactionEntryAmount(
+            // In the paler tone of a transfer, so that the price stands out.
+            transaction: payer.copyWith(categoryFk: balanceCorrectionCategoryPk),
+            showOtherCurrency: false,
+            showOriginalAmount: false,
+            unsetCustomCurrency: false,
+            fontSize: 15,
+          ),
         ],
       ),
     );
@@ -842,7 +985,7 @@ class CompositeItemRow extends StatelessWidget {
       if (transfer && transferAccountName != null && !unnamed)
         TransactionTag(
           color: Theme.of(context).colorScheme.secondary,
-          name: (outgoing ? "→ " : "← ") + transferAccountName!,
+          name: accountAcrossLabel(transferAccountName!, incoming: !outgoing),
         ),
       if (!transfer &&
           category != null &&

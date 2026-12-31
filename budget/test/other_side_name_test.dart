@@ -73,10 +73,10 @@ void main() {
   }
 
   for (int layout in [0, 1]) {
-    for (var (String what, String item, double amount, String title, String chip) in [
-      ("money from the account", "", 20, "FreshMart", "→ Card"),
-      ("money to the account", "", -20, "FreshMart", "← Card"),
-      ("an item with a name", "Friends' share", -20, "Friends' share", "FreshMart · Card"),
+    for (var (String what, String item, double amount, String title, List<String> chips) in [
+      ("money from the account", "", 20, "FreshMart", ["Cash", "→ Card"]),
+      ("money to the account", "", -20, "FreshMart", ["Cash", "← Card"]),
+      ("an item with a name", "Friends' share", -20, "Friends' share", ["Cash", "← Card", "FreshMart"]),
     ]) {
       testWidgets("the page of the other account names the purchase in layout $layout: $what", (tester) async {
         MatchingFixture f = await openReviewFixture(tester);
@@ -88,7 +88,13 @@ void main() {
         expect(find.byType(CompositeHeaderRow), findsNothing);
         Finder row = find.byType(TransactionEntry);
         expect(find.descendant(of: row, matching: find.text(title)), findsOneWidget);
-        expect(find.descendant(of: row, matching: find.text(chip)), findsOneWidget);
+        // The account of the row comes first, then the one at the other end. Larger text leaves room for these two.
+        bool fits = layout == 1 || chips.length < 3;
+        List<double> places = [
+          for (String chip in fits ? chips : [...chips.take(2), "+1"])
+            tester.getTopLeft(find.descendant(of: row, matching: find.text(chip))).dx,
+        ];
+        expect(places, orderedEquals([...places]..sort()));
         expect(tester.takeException(), isNull);
       });
     }

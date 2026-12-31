@@ -3,6 +3,7 @@ import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/openTransaction.dart' show openCompositeEditor;
 import 'package:budget/pages/subscriptionsPage.dart'
     show SelectedSubscriptionsType, UpcomingTransactionDateHeader;
+import 'package:budget/struct/compositeTransactions.dart' show AllComposites;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/listGrouping.dart';
 import 'package:budget/struct/scheduledEntries.dart';
@@ -34,7 +35,6 @@ class ScheduledEntryRow extends StatelessWidget {
           routesToPopAfterDelete: RoutesToPopAfterDelete.One,
         ),
         transaction: transaction,
-        otherSideChip: otherSideChipLabel(context, allCompositesOf(context), transaction),
         listID: listID,
       );
 
@@ -51,8 +51,8 @@ class ScheduledEntryRow extends StatelessWidget {
       builder: (context, snapshot) {
         Map<String, TransactionCategory>? categories = snapshot.data;
         if (categories == null) return const SizedBox.shrink();
-        List<TransactionWithCategory> items = [
-          for (Transaction t in entry.rows)
+        List<TransactionWithCategory> rows = [
+          for (Transaction t in [...entry.rows, ...entry.legs])
             if (categories[t.categoryFk] != null)
               TransactionWithCategory(
                   category: categories[t.categoryFk]!,
@@ -60,26 +60,24 @@ class ScheduledEntryRow extends StatelessWidget {
                   transaction: t,
                   objectiveLoan: null)
         ];
+        AllComposites composites = allCompositesOf(context);
         return Column(
           children: [
-            for (int i = 0; i < items.length; i++)
-              CompositeListEntry(
-                key: ValueKey(items[i].transaction.transactionPk),
-                entry: ListGroupedEntry(
-                  items[i],
-                  i == 0 ? ListEntryRole.compositeHeader : ListEntryRole.compositeItem,
-                  compositePk: compositePk,
-                  listedItems: items,
-                  lastItem: i == items.length - 1,
-                ),
-                composites: allCompositesOf(context),
-                aboveHeader: i == 0 ? heading : null,
-                listID: listID,
-                onHeaderTap: () => openCompositeEditor(context, compositePk),
-                openItem: (item) => openCompositeEditor(context, compositePk,
-                    itemPk: item.transaction.transactionPk),
-              ),
-            for (Transaction leg in entry.legs) plainRow(context, leg),
+            for (var (int i, ListGroupedEntry<TransactionWithCategory> row)
+                in groupListEntries(rows, (e) => e.transaction, composites, groupTransfers: false).indexed)
+              if (row.isCompositeRow)
+                CompositeListEntry(
+                  key: ValueKey(row.item.transaction.transactionPk),
+                  entry: row,
+                  composites: composites,
+                  aboveHeader: i == 0 ? heading : null,
+                  listID: listID,
+                  onHeaderTap: () => openCompositeEditor(context, compositePk),
+                  openItem: (item) => openCompositeEditor(context, compositePk,
+                      itemPk: item.transaction.transactionPk),
+                )
+              else
+                plainRow(context, row.item.transaction, aboveWidget: i == 0 ? heading : null),
           ],
         );
       },

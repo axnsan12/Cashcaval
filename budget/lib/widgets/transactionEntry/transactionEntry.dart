@@ -191,7 +191,6 @@ class TransactionEntry extends StatelessWidget {
     this.onTap,
     this.onLongPress,
     this.receiptChip,
-    this.otherSideChip,
     this.onOpen,
     this.nestedUnderTarget = false,
     this.namesItem = false,
@@ -262,8 +261,6 @@ class TransactionEntry extends StatelessWidget {
   // Labels a chip with a receipt icon, ahead of the row's tags. A lone item of a composite, or a
   // leg of one, names its composite this way.
   final String? receiptChip;
-  // Labels a chip that names the account at the other end of a transfer, ahead of the row's tags.
-  final String? otherSideChip;
   // Opens the row in place of openPage, as the composite editor does for an item or a leg of a
   // composite. A tap during selection still selects.
   final VoidCallback? onOpen;
@@ -565,7 +562,6 @@ class TransactionEntry extends StatelessWidget {
         showExcludedBudgetTag: showExcludedBudgetTag,
         shrinkWrap: transferLegRow,
         receiptChip: receiptChip,
-        otherSideChip: otherSideChip,
         nestedUnderTarget: (nestedUnderTarget && !namesItem) || transferLinkedRow || !showLinkChip,
         namesItem: nestedUnderTarget && namesItem,
         linkedPks: linkedPks,

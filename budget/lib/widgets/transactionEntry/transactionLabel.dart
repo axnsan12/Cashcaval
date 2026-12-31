@@ -7,12 +7,13 @@ import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:flutter/material.dart';
 
-// Returns `transaction` with the title that a row shows: its own name, or for the other side of an unnamed transfer item
-// the name of the purchase that has the item. A row without either shows its category.
+// Returns `transaction` with the title that a row shows: its own name, or for what is not itemized and for the sides of a
+// transfer item the name of the purchase. A row without either shows its category.
 Transaction withShownName(BuildContext context, Transaction transaction) {
-  if (transaction.name.trim() != "" || transaction.categoryFk != balanceCorrectionCategoryPk) return transaction;
-  String? purchase = allCompositesOf(context).purchaseNameOfLeg(transaction.transactionPk);
-  return purchase == null ? transaction : transaction.copyWith(name: purchase);
+  if (transaction.name.trim() != "" ||
+      transaction.compositeFk == null && transaction.categoryFk != balanceCorrectionCategoryPk) return transaction;
+  String? name = allCompositesOf(context).nameFor(transaction);
+  return name == null ? transaction : transaction.copyWith(name: name);
 }
 
 class TransactionLabel extends StatelessWidget {

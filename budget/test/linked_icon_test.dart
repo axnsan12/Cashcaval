@@ -102,6 +102,9 @@ void main() {
       items = await itemsOf(f.db, compositePk);
       food = await f.db.getCategoryInstance("food");
     });
+    List<TransactionWithCategory> listed = [
+      for (Transaction t in items) TransactionWithCategory(category: food, transaction: t, objectiveLoan: null),
+    ];
     await show(
       tester,
       Column(children: [
@@ -109,11 +112,10 @@ void main() {
           compositePk: compositePk,
           name: "Pizzeria",
           category: food,
-          listedItems: [
-            for (Transaction t in items) TransactionWithCategory(category: food, transaction: t, objectiveLoan: null),
-          ],
+          listedItems: listed,
+          shownItems: listed,
           itemCount: 2,
-          fullTotal: -90,
+          composites: const AllComposites.empty(),
           expanded: true,
           onToggle: () {},
         ),

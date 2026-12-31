@@ -2711,7 +2711,10 @@ class AllComposites {
     required this.itemCounts,
     required this.categoryByComposite,
     required this.itemByLegPk,
-    this.legAccountByItemPk = const {},
+    this.accountAcross = const {},
+    this.openItemOf = const {},
+    this.prices = const {},
+    this.shownCounts = const {},
   });
   const AllComposites.empty()
       : byPk = const {},
@@ -2719,7 +2722,10 @@ class AllComposites {
         itemCounts = const {},
         categoryByComposite = const {},
         itemByLegPk = const {},
-        legAccountByItemPk = const {};
+        accountAcross = const {},
+        openItemOf = const {},
+        prices = const {},
+        shownCounts = const {};
 
   final Map<String, CompositeTransaction> byPk;
   final Map<String, double> totals;
@@ -2727,18 +2733,43 @@ class AllComposites {
   // Has no entry for a composite of only transfer items without a chosen category.
   final Map<String, TransactionCategory> categoryByComposite;
   final Map<String, Transaction> itemByLegPk;
-  // The account of each transfer item's leg, by the item's key.
-  final Map<String, String> legAccountByItemPk;
+  // The account at the other end of each side of a transfer, by the key of the side. It holds every transfer, with items
+  // or without.
+  final Map<String, String> accountAcross;
+  // The key of the row that holds what is not itemized (openItemAt), by the composite's key. Lists show no item for it.
+  final Map<String, String> openItemOf;
+  // What each purchase cost that several accounts paid, signed (purchasePrice), by the composite's key.
+  final Map<String, double> prices;
+
+  // How many of the items of each composite lists show: neither what is not itemized, nor what other accounts paid.
+  final Map<String, int> shownCounts;
 
   // The amount a composite stands for: its kept total, or the sum of its items.
   double totalOf(String compositePk) =>
       byPk[compositePk]?.total ?? totals[compositePk] ?? 0;
 
-  // The name of the composite whose transfer item has its other side in the row `transactionPk`. Null for other rows,
-  // and when the composite has no name.
-  String? purchaseNameOfLeg(String transactionPk) {
-    String name = byPk[itemByLegPk[transactionPk]?.compositeFk]?.name.trim() ?? "";
-    return name == "" ? null : name;
+  bool isNotItemized(Transaction t) => t.compositeFk != null && openItemOf[t.compositeFk] == t.transactionPk;
+
+  // What lists call a composite: its name, or null without one. A purchase that several accounts paid and that has no
+  // items is called after its category then, like a plain transaction.
+  String? titleOf(String? compositePk) {
+    String name = byPk[compositePk]?.name.trim() ?? "";
+    if (name != "") return name;
+    return prices.containsKey(compositePk) && shownCounts[compositePk] == 0
+        ? categoryByComposite[compositePk]?.name
+        : null;
+  }
+
+  // The name that a row without one of its own shows, or null for the name of its category. What is not itemized, and
+  // both sides of a transfer item, are called after their composite.
+  String? nameFor(Transaction t) {
+    if (t.name.trim() != "") return null;
+    String? compositePk = isNotItemized(t)
+        ? t.compositeFk
+        : t.categoryFk == balanceCorrectionCategoryPk
+            ? t.compositeFk ?? itemByLegPk[t.transactionPk]?.compositeFk
+            : null;
+    return titleOf(compositePk);
   }
 
   // Whether both hold the same, so that lists can stay as they are.
@@ -2748,7 +2779,23 @@ class AllComposites {
       mapEquals(itemCounts, other.itemCounts) &&
       mapEquals(categoryByComposite, other.categoryByComposite) &&
       mapEquals(itemByLegPk, other.itemByLegPk) &&
-      mapEquals(legAccountByItemPk, other.legAccountByItemPk);
+      mapEquals(accountAcross, other.accountAcross) &&
+      mapEquals(openItemOf, other.openItemOf) &&
+      mapEquals(prices, other.prices) &&
+      mapEquals(shownCounts, other.shownCounts);
+}
+
+// Whether `t`, an item of a composite, is money that another account brings in. In a purchase it is what that account
+// paid of the price.
+bool isMoneyFromAccount(Transaction t) => t.categoryFk == balanceCorrectionCategoryPk && t.income;
+
+// Returns what a purchase cost that several accounts paid, signed: its items without the money that the other accounts
+// brought in. Null for every other composite: an income, one that no other account paid for, and one that left its own
+// account with more money.
+double? purchasePrice(List<Transaction> items) {
+  if (!items.any(isMoneyFromAccount) || sumOf(items.map((t) => t.amount)) > 0) return null;
+  double price = sumOf([for (Transaction t in items) if (!isMoneyFromAccount(t)) t.amount]);
+  return price < 0 ? price : null;
 }
 
 // Emits the composites, and again when one of them changes. Every write to the transactions runs the queries, and every
@@ -2792,7 +2839,7 @@ Transaction? openRowOf(CompositeTransaction? header, List<Transaction> items, Ca
         category: _categoryOfItem(t),
         link: mainKeyOf(t) == null ? null : (mainKeyOf(t)!, t.linkType),
       ),
-  ], root: root, income: total >= 0);
+  ], root: root, income: total - sumOf(items.where(isMoneyFromAccount).map((t) => t.amount)) >= 0);
   return at == null ? null : items[at];
 }
 
@@ -2813,45 +2860,55 @@ Future<AllComposites> loadAllComposites(FinanceDatabase db) async {
       for (TransactionCategory c in await db.select(db.categories).get())
         c.categoryPk: c
   };
-  Map<String, double> totals = {};
-  Map<String, int> counts = {};
-  Map<String, String> legAccountByItemPk = {};
-  Map<String, List<(CategoryChoice, double)>> parts = {};
-  Map<String, Transaction> itemByLegPk = {};
+  Map<String, List<Transaction>> itemsOfComposite = {};
   for (Transaction t in items) {
-    String c = t.compositeFk!;
-    totals[c] = sumOf([totals[c] ?? 0, t.amount]);
-    counts[c] = (counts[c] ?? 0) + 1;
-    if (t.categoryFk == balanceCorrectionCategoryPk) {
-      if (t.pairedTransactionFk != null) itemByLegPk[t.pairedTransactionFk!] = t;
-    } else {
-      parts.putIfAbsent(c, () => []).add((
-        (categoryPk: t.categoryFk, subCategoryPk: t.subCategoryFk),
-        t.amount
-      ));
-    }
+    itemsOfComposite.putIfAbsent(t.compositeFk!, () => []).add(t);
   }
-  if (itemByLegPk.isNotEmpty) {
-    List<Transaction> legs = await (db.select(db.transactions)
-          ..where((t) => t.transactionPk.isIn(itemByLegPk.keys)))
-        .get();
-    for (Transaction leg in legs) {
-      legAccountByItemPk[itemByLegPk[leg.transactionPk]!.transactionPk] = leg.walletFk;
+  Map<String, double> totals = {};
+  Map<String, TransactionCategory> categoryByComposite = {};
+  Map<String, String> openItemOf = {};
+  Map<String, double> prices = {};
+  Map<String, int> shownCounts = {};
+  for (MapEntry<String, List<Transaction>> entry in itemsOfComposite.entries) {
+    CompositeTransaction? header = byPk[entry.key];
+    totals[entry.key] = sumOf(entry.value.map((t) => t.amount));
+    CategoryChoice? root =
+        rootCategoryOf(header, entry.value, exists: categories.containsKey(header?.categoryFk));
+    if (categories[root?.categoryPk] case TransactionCategory category) {
+      categoryByComposite[entry.key] = category;
     }
+    if (openRowOf(header, entry.value, root) case Transaction open) {
+      openItemOf[entry.key] = open.transactionPk;
+    }
+    double? price = purchasePrice(entry.value);
+    if (price != null) prices[entry.key] = price;
+    shownCounts[entry.key] = entry.value
+        .where((t) => t.transactionPk != openItemOf[entry.key] && (price == null || !isMoneyFromAccount(t)))
+        .length;
   }
   return AllComposites(
     byPk: byPk,
     totals: totals,
-    itemCounts: counts,
-    categoryByComposite: {
-      for (CompositeTransaction header in byPk.values)
-        if ((categories[header.categoryFk] ??
-                categories[largestCategory(parts[header.compositePk] ?? const [])
-                    ?.categoryPk])
-            case TransactionCategory category)
-          header.compositePk: category,
+    itemCounts: {
+      for (MapEntry<String, List<Transaction>> entry in itemsOfComposite.entries) entry.key: entry.value.length,
     },
-    itemByLegPk: itemByLegPk,
-    legAccountByItemPk: legAccountByItemPk,
+    categoryByComposite: categoryByComposite,
+    itemByLegPk: {
+      for (Transaction t in items)
+        if (t.categoryFk == balanceCorrectionCategoryPk && t.pairedTransactionFk != null) t.pairedTransactionFk!: t,
+    },
+    accountAcross: {
+      for (QueryRow row in await db.customSelect(
+        "SELECT a.transaction_pk AS a, a.wallet_fk AS a_wallet, b.transaction_pk AS b, b.wallet_fk AS b_wallet "
+        "FROM transactions a JOIN transactions b ON b.transaction_pk = a.paired_transaction_fk "
+        "WHERE a.category_fk = '0' AND a.paired_transaction_fk IS NOT NULL",
+      ).get()) ...{
+        row.read<String>("a"): row.read<String>("b_wallet"),
+        row.read<String>("b"): row.read<String>("a_wallet"),
+      },
+    },
+    openItemOf: openItemOf,
+    prices: prices,
+    shownCounts: shownCounts,
   );
 }
