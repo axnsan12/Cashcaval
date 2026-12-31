@@ -36,6 +36,7 @@ import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/compositeRows.dart' show formatQuantity;
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
+import 'package:budget/widgets/transactionItems/itemRows.dart' show transferChip, unnamedTransferTitle;
 import 'package:budget/widgets/util/showDatePicker.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -794,7 +795,7 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
                 key: ValueKey("receipt-line-${row.sourceIndex}"),
                 row: row,
                 suggestion: shownSuggestion(row),
-                category: categories[row.item.categoryPk],
+                category: categories[row.item.isTransfer ? balanceCorrectionCategoryPk : row.item.categoryPk],
                 subCategory: categories[row.item.subCategoryPk],
                 folded: detail == ReceiptDetail.categories,
                 foldedLines: row.item.categoryPk == null
@@ -1218,7 +1219,7 @@ class _Dot extends StatelessWidget {
 }
 
 // One line of the review: the category icon, the line text, its category, quantity or discount, and
-// the amount. An amber dot marks a line to check.
+// the amount. A transfer has the account at its other end in place of a category. An amber dot marks a line to check.
 class _ReviewRow extends StatelessWidget {
   const _ReviewRow({
     required this.row,
@@ -1255,6 +1256,13 @@ class _ReviewRow extends StatelessWidget {
         : subCategory == null
             ? category!.name
             : category!.name + " · " + subCategory!.name;
+    String? transferAccount = wallets.indexedByPk[item.transferWalletPk]?.name;
+    bool unnamed = item.name.trim().isEmpty;
+    String title = !unnamed
+        ? item.name
+        : item.isTransfer
+            ? unnamedTransferTitle(item, transferAccount)
+            : categoryLabel;
     // Everything under the name starts 3 in, as the margin of a chip has it, and so does the name.
     List<Widget> meta = [
       if (row.flagged) ...[
@@ -1277,8 +1285,10 @@ class _ReviewRow extends StatelessWidget {
             fontSize: 12,
             textColor: getColor(context, "textLight"),
           ),
-        )
-      else ...[
+        ),
+      if (item.isTransfer) ...[
+        if (!unnamed && transferAccount != null) transferChip(context, item, transferAccount),
+      ] else if (!folded)
         TransactionTag(
           color: category == null
               ? getColor(context, "warningOrange")
@@ -1289,6 +1299,7 @@ class _ReviewRow extends StatelessWidget {
                   ? "?"
                   : ""),
         ),
+      if (!folded) ...[
         if (item.quantity != null && item.unitPrice != null)
           TransactionTag(
             color: Colors.grey,
@@ -1315,7 +1326,7 @@ class _ReviewRow extends StatelessWidget {
       ],
     ];
     Widget icon = CategoryIcon(
-      categoryPk: item.categoryPk ?? "-1",
+      categoryPk: item.isTransfer ? balanceCorrectionCategoryPk : item.categoryPk ?? "-1",
       category: category,
       size: 22,
       sizePadding: 14,
@@ -1346,7 +1357,7 @@ class _ReviewRow extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsetsDirectional.only(start: 3),
                     child: TextFont(
-                      text: item.name.trim().isEmpty ? categoryLabel : item.name,
+                      text: title,
                       fontSize: 15,
                       maxLines: 2,
                     ),
@@ -1354,8 +1365,8 @@ class _ReviewRow extends StatelessWidget {
                   // The printed name under the user's own, to compare the line with the receipt.
                   if (!folded &&
                       row.sourceIndex >= 0 &&
-                      item.name.trim().isNotEmpty &&
-                      item.name.trim() != row.sourceText.trim())
+                      (!unnamed || item.isTransfer) &&
+                      title.trim() != row.sourceText.trim())
                     Padding(
                       padding: const EdgeInsetsDirectional.only(start: 3, top: 1),
                       child: TextFont(

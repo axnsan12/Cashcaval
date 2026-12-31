@@ -626,7 +626,8 @@ Flow:
      of one piece is stored as no quantity. Lines whose category came from a weak guess, or whose
      amount was hard to read, get an amber dot; so does a line whose printed amount differs from
      quantity × unit price by more than one cent, in which case the printed amount wins. Tap a line
-     to edit it in the item sheet.
+     to edit it in the item sheet. A line that the user makes a transfer has the Balance Correction icon and a chip with
+     the other account ("→ Friends") in place of a category, as in the items box.
    - Discount lines merge into the line above by default, with the discount shown under it
      ("Cheese 14.90, discount −2.00"). The saved item keeps the net amount, and its note keeps the
      printed amount and the discount ("14.90 RON, discount −2.00 RON"); a share of a receipt

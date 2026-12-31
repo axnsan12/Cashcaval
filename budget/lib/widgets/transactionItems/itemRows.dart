@@ -38,6 +38,17 @@ Widget mainChip(BuildContext context, Transaction main, TransactionLinkType? typ
       ),
     );
 
+// The title of a transfer without a name of its own. `account` is the name of the other account.
+String unnamedTransferTitle(CompositeItemDraft item, String? account) => account == null
+    ? "transfer".tr()
+    : (item.income ? "from-account" : "to-account").tr(args: [account]);
+
+// The chip that says which account the money of a transfer goes to or comes from.
+Widget transferChip(BuildContext context, CompositeItemDraft item, String account) => TransactionTag(
+      color: Theme.of(context).colorScheme.secondary,
+      name: (item.income ? "← " : "→ ") + account,
+    );
+
 List<Widget> labelChips(List<Label> labels) => [
       for (Label label in labels)
         label is PersonLabel
@@ -86,21 +97,14 @@ class TransactionItemRow extends StatelessWidget {
     AllWallets wallets = Provider.of<AllWallets>(context);
     bool unnamed = item.name.trim() == "";
     String? transferAccount = wallets.indexedByPk[item.transferWalletPk]?.name;
-    bool outgoing = !item.income;
     String title = !unnamed
         ? item.name
         : item.isTransfer
-            ? (transferAccount == null
-                ? "transfer".tr()
-                : (outgoing ? "to-account" : "from-account")
-                    .tr(args: [transferAccount]))
+            ? unnamedTransferTitle(item, transferAccount)
             : category?.name ?? "";
     List<Widget> chips = [
       if (item.isTransfer && transferAccount != null && !unnamed)
-        TransactionTag(
-          color: Theme.of(context).colorScheme.secondary,
-          name: (outgoing ? "→ " : "← ") + transferAccount,
-        ),
+        transferChip(context, item, transferAccount),
       if (!item.isTransfer &&
           category != null &&
           !unnamed &&

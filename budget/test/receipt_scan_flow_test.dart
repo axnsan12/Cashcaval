@@ -1684,6 +1684,62 @@ void main() {
       expect(result.items!.firstWhere((i) => i.name == "MILK 1.5% 1L").categoryPk, "food");
     });
 
+    for (double scale in [1.0, 1.5]) {
+      testWidgets('a line that is a transfer shows its account and no category, at text scale $scale', (tester) async {
+        await seed(tester);
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await review(
+          tester,
+          CompositeDraft(walletPk: "card", date: when),
+          receiptAnswer(),
+          settings: {"receiptScanDetail": "lines", "cachedCurrencyExchange": {"usd": 1, "eur": 0.9}},
+          act: () async {
+            tester.view.physicalSize = const Size(360, 2400);
+            await settle(tester);
+            Finder row = find.byKey(const ValueKey("receipt-line-5"));
+            Finder inRow(String text) => find.descendant(of: row, matching: find.text(text));
+            Finder inSheet(Finder finder) => find.descendant(of: find.byType(CompositeItemSheet), matching: finder);
+            void expectTransferIcon() => expect(
+                tester.widget<CategoryIcon>(find.descendant(of: row, matching: find.byType(CategoryIcon))).category?.name,
+                "Balance Correction");
+
+            await tester.tap(row);
+            await settle(tester);
+            await tester.tap(inSheet(find.text("Transfer")).last);
+            await settle(tester);
+            await tester.tap(inSheet(find.text("Euro card")).first);
+            await settle(tester);
+            await tester.tap(inSheet(find.text("Done")));
+            await settle(tester);
+            expect(inRow("BREAD AND BUTTER"), findsOneWidget);
+            expect(inRow("→ Euro card"), findsOneWidget);
+            expect(inRow("Select Category"), findsNothing);
+            expectTransferIcon();
+
+            // Without a name, the account is the title, over the printed name.
+            await tester.tap(row);
+            await settle(tester);
+            await tester.enterText(inSheet(find.byType(TextField)).first, "");
+            await settle(tester);
+            await tester.tap(inSheet(find.text("Done")));
+            await settle(tester);
+            expect(inRow("To Euro card"), findsOneWidget);
+            expect(inRow("BREAD AND BUTTER"), findsOneWidget);
+            expect(inRow("→ Euro card"), findsNothing);
+
+            await tester.tap(find.text("By Category"));
+            await settle(tester);
+            expect(inRow("To Euro card"), findsOneWidget);
+            expect(inRow("1 line"), findsOneWidget);
+            expectTransferIcon();
+            expect(find.text("Select Category"), findsNothing);
+            expect(tester.takeException(), isNull);
+          },
+        );
+      });
+    }
+
     testWidgets('a receipt in euros on a dollar charge stays in euros beside the charge',
         (tester) async {
       await seed(tester, charge: -96.00);
