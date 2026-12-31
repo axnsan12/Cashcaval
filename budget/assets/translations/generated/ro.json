@@ -4251,7 +4251,7 @@
   "balance-correct-by": "Corectează {} cu {}",
   "slate-account-now": "{} acum",
   "changelog-balance-form": "Același formular pentru solduri și start curat",
-  "changelog-balance-form-description": "Notează Soldul și Start Curat cer acum aceleași lucruri, în aceeași ordine, iar un sold care diferă poate corecta contul pe loc.",
+  "changelog-balance-form-description": "Notează soldul și Start curat cer acum aceleași lucruri, în aceeași ordine, iar un sold care diferă poate corecta contul pe loc.",
   "slate-entries-before": "{} tranzacții înainte",
   "slate-entries-before-one": "o tranzacție înainte",
   "balance-line-start": "Înainte de {}",

@@ -1,0 +1,8 @@
+• Pay a purchase from several accounts
+• Shadow accounts kept by hand: balances are checked against your own transactions
+• Reminders to check balances, and one page that goes through all of them
+• The shadow accounts that need you come first on Home
+• Link a bank row that holds a payment and its fee
+• Clear matches from before a clean slate are linked for you
+• Choose the folder of every exported or downloaded file
+• AI errors and pauses in the settings
