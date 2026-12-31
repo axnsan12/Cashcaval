@@ -176,6 +176,18 @@ void main() {
     });
   }
 
+  // Nobody told of the kiosk, so the bank's transactions don't explain the balance, and Cashcaval's do.
+  test("one that the user typed for the bank isn't among the transactions of a line that waits for it", () {
+    BalanceReconciler r = check(
+      balances: [balance("start", -5000, dec(26, 12)), balance("night", -5012, dec(29, 0, 35))],
+      cashcaval: [k("opening", -5000, dec(20)), k("one", 2500, dec(28, 12)), k("kiosk", -12, dec(28, 9))],
+      externals: [x("x-one", 2500, dec(28), link: "one", byHand: true)],
+    );
+    BalanceLine line = r.lines.lines.last;
+    expect((line.status, line.byCashcaval, line.notBookedSum), (matches, true, 2500.0));
+    expect([for (CashcavalLineEntry e in line.entries) e.entryKey], ["t:kiosk"]);
+  });
+
   test("a payment that the bank reported has its day", () {
     BalanceReconciler r = check(
       balances: balances.take(2).toList(),

@@ -49,6 +49,8 @@ BalanceLine settleLatePayments(
   List<CashcavalLineEntry>? late = _find(candidates, waited, gap, minor);
   // Without an answer they all count as booked, and the line says how far it is off.
   Set<String> left = {for (CashcavalLineEntry e in late ?? const <CashcavalLineEntry>[]) _keyOf(e)};
+  // The line knows the ones that the user typed for the bank only by their entries.
+  Set<String?> leftEntries = {for (CashcavalLineEntry e in late ?? const <CashcavalLineEntry>[]) ?e.entryKey};
   List<CashcavalLineEntry> booked = [
     for (CashcavalLineEntry e in waited)
       if (!left.contains(_keyOf(e))) e,
@@ -66,7 +68,7 @@ BalanceLine settleLatePayments(
         ? line.entries
         : ([
             for (CashcavalLineEntry e in line.entries)
-              if (!left.contains(_keyOf(e))) e,
+              if (!left.contains(_keyOf(e)) && !leftEntries.contains(e.entryKey)) e,
             ...booked,
           ]..sort((a, b) => a.date.compareTo(b.date))),
     notBooked: late ?? const [],
