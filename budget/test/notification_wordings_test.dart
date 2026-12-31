@@ -7,15 +7,18 @@ import 'package:flutter_test/flutter_test.dart';
 // marks the words of one sample, as a user taps them, and says what the template reads from other notifications. All of
 // them are invented.
 
-// What a template reads: "−12.50 ron · MERCHANT · card", with the parts that it found. Null when the notification is
+// What a template reads: "−12.50 ron · −2.40 eur · MERCHANT · card · balance", with the parts that it found. Null when the notification is
 // left out, and the problem in brackets when it can't be read.
 String? readOf(NotificationParse parse) {
   if (parse.problem == NotificationParseProblem.filtered) return null;
   if (!parse.ok) return "[${parse.problem!.name}]";
   return [
     [parse.signedAmount!.toStringAsFixed(2), if (parse.currency != null) parse.currency!].join(" "),
+    if (parse.originalAmount != null) "${parse.signedOriginal!.toStringAsFixed(2)} ${parse.originalCurrency}",
     if (parse.merchant != null) parse.merchant!,
     if (parse.card != null) "card ${parse.card}",
+    if (parse.balance != null)
+      ["balance", parse.balance!.toStringAsFixed(2), if (parse.balanceCurrency != null) parse.balanceCurrency!].join(" "),
   ].join(" · ");
 }
 
@@ -37,6 +40,8 @@ void main() {
     String sample, {
     required String amount,
     String? currency,
+    String? original,
+    String? balance,
     String? merchant,
     String? card,
     List<String> require = const [],
@@ -66,6 +71,13 @@ void main() {
 
     tap(NotificationMark.amount, amount);
     tap(NotificationMark.amount, currency);
+    // A tap on the number takes the currency beside it along.
+    for (var (mode, text) in [(NotificationMark.original, original), (NotificationMark.balance, balance)]) {
+      if (text == null) continue;
+      var (first, last) = run(text);
+      marks = marks.tapped(mode, [for (int i = first; i <= last; i++) i].firstWhere((i) => tokens[i].isAmount), tokens);
+      expect(mode == NotificationMark.original ? marks.original : marks.balance, (first, last), reason: text);
+    }
     tap(NotificationMark.merchant, merchant);
     tap(NotificationMark.card, card);
     for (String word in [...require, ...free]) {
@@ -84,6 +96,8 @@ void main() {
     String name, {
     required String amount,
     String? currency,
+    String? original,
+    String? balance,
     String? merchant,
     String? card,
     List<String> require = const [],
@@ -96,6 +110,8 @@ void main() {
       NotificationMarks marks = marked(sample,
           amount: amount,
           currency: currency,
+          original: original,
+          balance: balance,
           merchant: merchant,
           card: card,
           require: require,
@@ -689,5 +705,248 @@ void main() {
     String more = "\n" + "RON 5 at " * 400;
     expect(readOf(template.parse(notificationOf("$sample$more"))), "-24.50 ron · COOP");
     expect(readOf(template.parse(notificationOf("Paid RON 24.50 at ${"COOP " * 400}"))), "[noMatch]");
+  });
+
+  group('the original amount and the balance', () {
+    wording(
+      'a payment abroad with the balance of a pot',
+      amount: "RON116.40",
+      original: "€21.70",
+      balance: "lei1,840.20",
+      card: "Spending pot RON",
+      reads: const {
+        "Booknook\n💸 RON116.40 (€21.70) paid. Spending pot RON balance: lei1,840.20":
+            "-116.40 ron · -21.70 eur · card Spending pot RON · balance 1840.20 ron",
+        "Booknook\n💸 RON116.40 paid. Spending pot RON balance: lei1,840.20":
+            "-116.40 ron · card Spending pot RON · balance 1840.20 ron",
+        "Booknook\n💸 RON116.40 (€21.70) paid. Spending pot RON": "-116.40 ron · -21.70 eur · card Spending pot RON",
+        "Booknook\n💸 RON116.40 paid. Spending pot RON": "-116.40 ron · card Spending pot RON",
+        "Booknook\n💸 RON116.40 paid. Travel balance: lei-40.20": "-116.40 ron · card Travel · balance -40.20 ron",
+        "Booknook\n💸 €9.00 paid. Trip EUR balance: €12.50": "-9.00 eur · card Trip EUR · balance 12.50 eur",
+        "Booknook\nNew offers for you": null,
+      },
+    );
+    wording(
+      'the original amount before the amount',
+      amount: "RON116.40",
+      original: "€21.70",
+      merchant: "BOOKNOOK",
+      reads: const {
+        "Northbank\nYou paid €21.70 (RON116.40) at BOOKNOOK": "-116.40 ron · -21.70 eur · BOOKNOOK",
+        "Northbank\nYou paid RON 80.00 at CAFE LUNA": "-80.00 ron · CAFE LUNA",
+        "Northbank\nYou paid \$8.00 (RON36.40) at DINER": "-36.40 ron · -8.00 usd · DINER",
+      },
+    );
+    wording(
+      'the original amount at the start',
+      amount: "116.40 RON",
+      original: "21.70 EUR",
+      merchant: "BOOKNOOK",
+      reads: const {
+        "BOOKNOOK\n21.70 EUR (116.40 RON)": "-116.40 ron · -21.70 eur · BOOKNOOK",
+        "CAFE LUNA\n80.00 RON": "-80.00 ron · CAFE LUNA",
+        "CAFE LUNA\nOffer, 10 EUR cashback": "[noMatch]",
+      },
+    );
+    wording(
+      'the original amount after the merchant',
+      amount: "116.40 RON",
+      original: "21.70 EUR",
+      merchant: "BOOKNOOK",
+      reads: const {
+        "Northbank\nPaid 116.40 RON at BOOKNOOK (21.70 EUR)": "-116.40 ron · -21.70 eur · BOOKNOOK",
+        "Northbank\nPaid 80.00 RON at CAFE LUNA": "-80.00 ron · CAFE LUNA",
+        "Northbank\nPaid 80.00 RON at CAFE 24 LUNA (5 USD)": "-80.00 ron · -5.00 usd · CAFE 24 LUNA",
+      },
+    );
+    wording(
+      'the original amount in words',
+      amount: "116.40 RON",
+      original: "21.70 EUR",
+      merchant: "BOOKNOOK",
+      reads: const {
+        "Northbank\nPaid 116.40 RON at BOOKNOOK. Original amount: 21.70 EUR. Rate 5.3641":
+            "-116.40 ron · -21.70 eur · BOOKNOOK",
+        "Northbank\nPaid 80.00 RON at CAFE LUNA. Rate 1": "-80.00 ron · CAFE LUNA",
+      },
+    );
+    wording(
+      'a balance in a sentence of its own',
+      amount: "20.00 RON",
+      balance: "500.00 RON",
+      merchant: "CAFE LUNA",
+      reads: const {
+        "Northbank\nPaid 20.00 RON at CAFE LUNA. Your new balance is 500.00 RON.":
+            "-20.00 ron · CAFE LUNA · balance 500.00 ron",
+        "Northbank\nPaid 1,250.00 RON at BOOKNOOK. Your new balance is -750.00 RON.":
+            "-1250.00 ron · BOOKNOOK · balance -750.00 ron",
+        "Northbank\nPaid 20.00 RON at CAFE LUNA.": "-20.00 ron · CAFE LUNA",
+        "Northbank\nPaid 20.00 RON at CAFE LUNA": "-20.00 ron · CAFE LUNA",
+      },
+    );
+    wording(
+      'a balance between two other statements',
+      amount: "20.00 RON",
+      balance: "500.00 RON",
+      merchant: "CAFE LUNA",
+      card: "4821",
+      reads: const {
+        "Northbank\nPaid 20.00 RON · CAFE LUNA · Available: 500.00 RON · Card 4821":
+            "-20.00 ron · CAFE LUNA · card 4821 · balance 500.00 ron",
+        "Northbank\nPaid 20.00 RON · CAFE LUNA · Card 4821": "-20.00 ron · CAFE LUNA · card 4821",
+      },
+    );
+    wording(
+      'a balance before the payment',
+      amount: "20.00 RON",
+      balance: "500.00 RON",
+      reads: const {
+        "Northbank\nBalance: 500.00 RON. 20.00 RON paid at CAFE": "-20.00 ron · balance 500.00 ron",
+        "Northbank\n20.00 RON paid at CAFE": "-20.00 ron",
+      },
+    );
+    wording(
+      'a balance without a currency',
+      amount: "20.00",
+      balance: "1.500,25",
+      reads: const {
+        "Northbank\nPurchase 20.00 CAFE LUNA. Avail. balance 1.500,25": "-20.00 · balance 1500.25",
+        "Northbank\nPurchase 20.00 CAFE LUNA": "-20.00",
+        "Northbank\nPurchase 20.00 CAFE LUNA. Avail. balance: 80": "-20.00 · balance 80.00",
+      },
+    );
+    wording(
+      'a balance told by the word after it',
+      amount: "20.00 RON",
+      balance: "500.00 RON",
+      reads: const {
+        "Northbank\nSpent 20.00 RON, 500.00 RON left": "-20.00 ron · balance 500.00 ron",
+        "Northbank\nSpent 20.00 RON": "-20.00 ron",
+        "Northbank\nSpent 20.00 RON, 5.00 RON cashback": "-20.00 ron",
+      },
+    );
+    wording(
+      'a balance on a line of its own',
+      amount: "RON 20.00",
+      balance: "RON 500.00",
+      merchant: "CAFE LUNA",
+      reads: const {
+        "CAFE LUNA\nRON 20.00\nRON 500.00": "-20.00 ron · CAFE LUNA · balance 500.00 ron",
+        "BOOKNOOK\nRON 35.00": "-35.00 ron · BOOKNOOK",
+      },
+    );
+    wording(
+      'a balance after a time',
+      amount: "RON 20.00",
+      balance: "RON 500.00",
+      reads: const {
+        "Northbank\nPaid RON 20.00. Balance at 14:05: RON 500.00": "-20.00 ron · balance 500.00 ron",
+        "Northbank\nPaid RON 21.00. Balance at 9:15: RON 479.00": "-21.00 ron · balance 479.00 ron",
+      },
+    );
+    wording(
+      'a balance after a short word and a date',
+      amount: "20.00 RON",
+      balance: "500.00 RON",
+      card: "4821",
+      reads: const {
+        "Northbank\nCard 4821 debited 20.00 RON on 12 May 14:05, bal. 500.00 RON":
+            "-20.00 ron · card 4821 · balance 500.00 ron",
+        "Northbank\nCard 4821 debited 21.00 RON on 3 June 9:05, bal. 479.00 RON":
+            "-21.00 ron · card 4821 · balance 479.00 ron",
+        "Northbank\nCard 4821 debited 21.00 RON on 3 June 9:05": "-21.00 ron · card 4821",
+      },
+    );
+    wording(
+      'an amount alone with the balance on its line',
+      amount: "RON 20.00",
+      balance: "RON 500.00",
+      merchant: "CAFE LUNA",
+      reads: const {
+        "CAFE LUNA\nRON 20.00 balance RON 500.00": "-20.00 ron · CAFE LUNA · balance 500.00 ron",
+        "BOOKNOOK\nRON 35.00": "-35.00 ron · BOOKNOOK",
+        "BOOKNOOK\nRON 35.00 cashback for you": "[noMatch]",
+      },
+    );
+
+    // The wordings that a payment can have, with a place for the original amount and one for the balance.
+    const Map<String, List<String>> layouts = {
+      "💸 {A}{O} paid. {C}{B}": [" ({O})", " balance: {B}"],
+      "You paid {A}{O} at {M}{B}": [" ({O})", ". Balance: {B}"],
+      "You paid {O}{A} at {M}. {B}Card {C}": ["{O} = ", "Available balance {B}. "],
+      "Card {C}: {A} at {M}{O}{B}": [" [{O}]", ", balance {B}"],
+      "{M} {A}{O}{B}": [" / {O}", "\nAvailable: {B}"],
+      "Purchase at {M}{O} for {A} with card {C}.{B}": [" ({O})", " You have {B} left."],
+      "{B}Paid: {A}{O} · {M}": [" · {O}", "Balance {B}. "],
+      "{A}{O} with {C}{B}": [" ≈ {O}", "\n{B}"],
+    };
+    for (var MapEntry(key: layout, value: [String originalPart, String balancePart]) in layouts.entries) {
+      test('reads the same with and without them: ${layout.replaceAll("\n", "|")}', () {
+        String text(
+          ({String a, String o, String b, String m, String c}) of, {
+          required bool original,
+          required bool balance,
+        }) =>
+            "Northbank\n$layout"
+                .replaceFirst("{O}", original ? originalPart : "")
+                .replaceFirst("{B}", balance ? balancePart : "")
+                .replaceFirst("{A}", of.a)
+                .replaceFirst("{O}", of.o)
+                .replaceFirst("{B}", of.b)
+                .replaceFirst("{M}", of.m)
+                .replaceFirst("{C}", of.c);
+        const sampled = (a: "RON 116.40", o: "€21.70", b: "RON 1,840.20", m: "BOOKNOOK", c: "4821");
+        const others = [
+          (a: "RON 9.00", o: "\$2.10", b: "RON 12.00", m: "CAFE LUNA", c: "7730"),
+          (a: "1.250,00 RON", o: "230,50 EUR", b: "-80,00 RON", m: "MARKET 24", c: "0012"),
+        ];
+        for (var (bool marksOriginal, bool marksBalance) in [(true, true), (true, false), (false, true)]) {
+          String sample = text(sampled, original: marksOriginal, balance: marksBalance);
+          NotificationMarks plain = marked(
+            sample,
+            amount: sampled.a,
+            merchant: layout.contains("{M}") ? sampled.m : null,
+            card: layout.contains("{C}") ? sampled.c : null,
+          );
+          NotificationMarks full = marked(
+            sample,
+            amount: sampled.a,
+            original: marksOriginal ? sampled.o : null,
+            balance: marksBalance ? sampled.b : null,
+            merchant: layout.contains("{M}") ? sampled.m : null,
+            card: layout.contains("{C}") ? sampled.c : null,
+          );
+          MarkedNotificationTemplate template = buildMarkedTemplate(sample, full);
+          expect(readMarkedSample(template, notificationOf(sample), full).asMarked, isTrue,
+              reason: "${readOf(template.parse(notificationOf(sample)))} from ${template.pattern}");
+          for (var of in [sampled, ...others]) {
+            for (var (bool original, bool balance) in [(true, true), (true, false), (false, true), (false, false)]) {
+              if (original && !marksOriginal || balance && !marksBalance) continue;
+              CapturedNotification n = notificationOf(text(of, original: original, balance: balance));
+              NotificationParse parse = template.parse(n);
+              String reason = "${n.message}: ${readOf(parse)} from ${template.pattern}";
+              expect(parse.ok, isTrue, reason: reason);
+              expect(parse.printedAmount, of.a.replaceAll("RON", "").trim(), reason: reason);
+              expect(parse.printedOriginal?.text, original ? of.o : null, reason: reason);
+              expect(parse.printedBalance?.text, balance ? of.b : null, reason: reason);
+              if (layout.contains("{M}")) expect(parse.merchant, of.m, reason: reason);
+              if (layout.contains("{C}")) expect(parse.card, of.c, reason: reason);
+              // Versions up to 7.4.0 read "pattern". It has to find the same amount.
+              RegExpMatch? earlier =
+                  RegExp(template.earlierPattern!, caseSensitive: false, unicode: true).firstMatch(n.message);
+              if (of.a.startsWith("RON")) {
+                expect(earlier?.namedGroup("amount"), of.a.replaceAll("RON", "").trim(), reason: "earlier $reason");
+              }
+              // What the same template reads without the two marks, it reads with them.
+              NotificationParse before = buildMarkedTemplate(sample, plain).parse(n);
+              if (before.ok) {
+                expect([parse.amount, parse.currency, parse.merchant, parse.card],
+                    [before.amount, before.currency, before.merchant, before.card], reason: reason);
+              }
+            }
+          }
+        }
+      });
+    }
   });
 }

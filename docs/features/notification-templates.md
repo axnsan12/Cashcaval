@@ -19,6 +19,10 @@ User stories:
 - One app writes "You owe" and "You get back". One account reads both, with two templates.
 - A user moves an account to another template, or a template to another app, and keeps every bank row.
 - A user sees all templates in one list, and which accounts each one fills.
+- A user pays €21.70 abroad with a card in lei. The app writes "RON116.40 (€21.70) paid", and the transaction has both
+  amounts.
+- A bank's notifications end with the balance of the account. The user marks it once, and the balance is checked on every
+  day with a payment, without typing it.
 
 **Without it:** an account would have one app, one template and one card number, and changing the app would mean
 removing the source, with the bank rows that only notifications reported.
@@ -43,6 +47,29 @@ removing the source, with the bank rows that only notifications reported.
   - **A currency between two numbers** belongs to the one that it is joined to, and never to the last digits of a card,
     as in "••4821 RON 24.50". In "Card 4821 RON 24.50", the words can't tell, so the currency is a word of its own, and
     a tap on either number takes it along.
+- **Original amount** is a second amount: the one in the currency of the payment, as in "RON116.40 (€21.70)". The bank row
+  and a transaction made from it then have both, as when a statement or the bank connection reports both. Only a number
+  with a currency can be marked.
+  - It counts when its currency isn't the account's. A shared sign is then another currency: beside an amount in Canadian
+    dollars, "$" is the US dollar.
+  - When Amount is in another currency than the account and the original amount is in the account's, the two trade places.
+  - The printed currency that picks an account (§3) is that of Amount.
+- **Balance** is the account's balance after the payment, as in "Spending pot RON balance: lei1,840.20". The account that
+  takes the payment gets it as a balance (external-accounts.md §7.1.4). One without a currency is in the account's. One in
+  another currency isn't recorded, and the result says so: "Balance €80.00 (not recorded)".
+- **Optional parts.** Many payments print neither, so a notification without an original amount or a balance is read as if
+  the sample had none. This is why each has a pattern of its own (`notificationOptionalParts.dart`):
+  - The template's pattern finds the amount, the merchant and the card first. The two others then look at a text in which
+    these are covered, so they never take a number that has a mark already. When one finds nothing, only its part is
+    missing.
+  - The original amount is found by the amount or the name right beside it with the punctuation between them, else by the
+    words before or after it. The balance is found by the words before it on its line, else after it. One word is enough
+    when it has four letters or a colon or a stop follows it: "bal. 500". A number alone on its line needs no word.
+  - The words that come and go with a part aren't required from the start: the brackets of "(€21.70)", and the statement
+    that holds the balance, "Your new balance is RON 500.00." Where that runs into a marked word, only the words up to the
+    nearest one belong to it. What stands on the other side of such a part counts as beside the mark.
+  - A merchant that such a part follows never takes in an amount. When the app changes the words of the balance, the
+    payment is listed under "couldn't be read" and gets no wrong name.
 - **Merchant** is one or more words. A sample without one is fine: the bank row then has no name, and takes the
   bank's when the bank books the payment. "Add directly" asks about such a payment, unless the template has a
   default category.
@@ -72,6 +99,8 @@ The chip that is on explains itself below the chips, each with one short text:
 | Chip | Text |
 |---|---|
 | Amount | Tap the amount. Its currency is part of it. When the currency stands elsewhere, tap it too. Without one, the account's currency counts. |
+| Original amount | Tap the amount in the currency of the payment. Notifications without it are read too. |
+| Balance | Tap the account's balance after the payment. Notifications without it are read too. |
 | Merchant | Tap the name of the shop or person, word by word. Leave it out when there is none. |
 | Card | Tap the card's number or name. It decides which account gets the payment. |
 | Required | These words have to be in every notification. Other words can differ or be missing. Tap a word to change it. |
@@ -88,8 +117,8 @@ What else the words of a sample do:
 
 - A pattern gets the first 1,000 characters of a text. A name that goes on there counts as unread.
 
-The sample's box shows what the template reads from it, or why it can't, and Save waits until the amount, the merchant
-and the card come out as marked. When others come out, it says which: "Reads other words: −lei18.10 · P".
+The sample's box shows what the template reads from it, or why it can't, and Save waits until every marked word comes out
+as marked. When others come out, it says which: "Reads other words: −lei18.10 · P".
 
 **Why required words and not ignored ones.** A payment's text holds more words that change than words that matter, and
 a user sees the changing ones only with the second notification. With every unmarked word fixed, a template fails on
@@ -105,6 +134,10 @@ pattern can't read its own sample, or its filter is part of a word, it opens unm
 
 A tap on another sample takes all marks along to the same words there. A sample that the template can't read has no
 marks, and Save waits until its amount is marked or the user goes back.
+
+A sample without the original amount or the balance shows the other marks. The template stays made from the sample that has
+them, also when the user changes a required or an income word on the one that is shown. A tap that moves the amount, the
+merchant or the card there makes the template from the shown sample, which has no words for the missing part.
 
 ## 3. Links
 
@@ -225,7 +258,8 @@ no such setting.
 
 ## 5. Data
 
-No new table and no schema change.
+No new table and no new column. The balances of notifications have a type of their own, which came with schema 1020
+([storage-format.md §2.5](../storage-format.md#25-cashcavals-schema-versions)).
 
 - **Links** are in the template's definition, in the order of its accounts, so they go with the template:
 
@@ -254,6 +288,9 @@ No new table and no schema change.
   `wording` is the pattern that they make. `pattern` is one for versions up to 7.4.0, with the groups that they know. It
   reads an amount and its currency in the sample's order only. These versions need a merchant and list a payment that
   they can't read. It is offered under Earlier Notifications after the update.
+- A template with an original amount or a balance has a pattern for each, `original` and `balance`, and their places in
+  `marks` under the same names. A template without them stores nothing new. Versions up to 7.6.1 don't know the two, and
+  would drop them when they save the template. They don't read data of schema 1020, so none of them gets such a template.
 - **Older versions** (up to 7.4.0) know only `package`, `templatePk` and `number` of a source. Cashcaval keeps writing the
   account's first link there, so a phone that isn't updated yet goes on with that one. `named` repeats these values. When
   they differ from it, an older version has changed the account's card or template, and that change takes the place of
@@ -276,6 +313,8 @@ No new table and no schema change.
   currency.
 - Sending payments of one card to two accounts, such as by merchant.
 - Templates written by AI.
+- Notifications that only tell a balance, without a payment. A template needs an amount, and the balance of a day is worked
+  out from the bank rows of its payments.
 
 ## 7. Code and tests
 
@@ -286,6 +325,8 @@ Code paths are relative to `budget/lib/`, tests to `budget/test/`.
 | The words of a text: amounts, currencies, dates | `struct/external/notificationText.dart` | `notification_template_test.dart` |
 | Marks and the pattern that they make | `struct/external/notificationMarks.dart` | `notification_template_test.dart`; `notification_wordings_test.dart` holds the wordings that are easy to read wrong |
 | Reading a notification | `struct/external/notificationTemplate.dart` | `notification_template_test.dart` |
+| The original amount and the balance in a text | `struct/external/notificationOptionalParts.dart` | `notification_wordings_test.dart`, `notification_template_test.dart` |
+| The balance of a day | `struct/external/notificationBalances.dart` | `notification_balances_test.dart` |
 | Links, the order and which account takes a payment | `struct/external/notificationLinks.dart` | `notification_source_test.dart` |
 | Several devices and versions, Pause, payments without a row | `struct/external/notificationLinks.dart`, `notificationSource.dart`, `notificationFailures.dart` | `notification_devices_test.dart` |
 | NT-01, NT-02 | `pages/external/notificationTemplatePage.dart` | `notification_pages_test.dart` |

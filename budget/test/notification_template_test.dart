@@ -459,5 +459,94 @@ void main() {
       expect(local.amount, -9.50);
       expect(local.originalAmount, isNull);
     });
+
+    group('an original amount and a balance', () {
+      const String sample = "Northbank\nPaid RON 116.40 (€21.70) at BOOKNOOK. Balance: RON 1,840.20";
+      List<NotificationToken> tokens = notificationTokens(sample);
+      int of(String text) => tokens.indexWhere((t) => t.text == text);
+      MarkedNotificationTemplate template = buildMarkedTemplate(
+        sample,
+        NotificationMarks(
+          amount: of("RON 116.40"),
+          original: (of("€21.70"), of("€21.70")),
+          balance: (of("RON 1,840.20"), of("RON 1,840.20")),
+          merchant: (of("BOOKNOOK"), of("BOOKNOOK")),
+        ),
+      );
+      // The amount, the original amount with its currency, and the balance of the row in an account.
+      (double?, double?, String?, double?) row(String text, String currency) {
+        CapturedNotification n = note(text);
+        NotificationParse parse = template.parse(n).inAccount(currency);
+        expect(parse.ok, isTrue, reason: text);
+        ParsedRow row = notificationRow(n, parse, accountCurrency: currency, parserVersion: "notification:t1");
+        return (row.amount, row.originalAmount, row.originalCurrency, row.balanceAfter);
+      }
+
+      test('are on the row of an account in the currency of the amount', () {
+        expect(row("Paid RON 116.40 (€21.70) at BOOKNOOK. Balance: RON 1,840.20", "RON"),
+            (-116.40, -21.70, "eur", 1840.20));
+        expect(row("Paid RON 116.40 at BOOKNOOK", "ron"), (-116.40, null, null, null));
+      });
+
+      test('trade places when the account has the other currency', () {
+        expect(row("Paid RON 116.40 (€21.70) at BOOKNOOK. Balance: €340.00", "eur"), (-21.70, -116.40, "ron", 340.0));
+        // Neither is the account's: the amount is in another currency, as without the mark.
+        expect(row("Paid RON 116.40 (€21.70) at BOOKNOOK", "gbp"), (null, -116.40, "ron", null));
+      });
+
+      test('say nothing in the currency that the account already has, or that nobody can tell', () {
+        expect(row("Paid RON 116.40 (RON 21.70) at BOOKNOOK", "ron"), (-116.40, null, null, null));
+        expect(row("Paid RON 116.40 (kr 21.70) at BOOKNOOK", "ron"), (-116.40, null, null, null));
+        expect(row("Paid RON 116.40 at BOOKNOOK. Balance: €340.00", "ron"), (-116.40, null, null, null));
+        expect(row("Paid RON 116.40 at BOOKNOOK. Balance: kr 340.00", "ron"), (-116.40, null, null, null));
+      });
+
+      test('read a shared sign as the account does', () {
+        expect(row(r"Paid $116.40 (US$84.00) at BOOKNOOK. Balance: $1,840.20", "cad"),
+            (-116.40, -84.0, "usd", 1840.20));
+        expect(row(r"Paid CAD 116.40 ($84.00) at BOOKNOOK. Balance: -$40.20", "cad"), (-116.40, -84.0, "usd", -40.20));
+      });
+
+      test('are in the definition beside what earlier versions read', () {
+        Map<String, Object?> d = template.toDefinition();
+        expect(d.keys, containsAll(["pattern", "wording", "original", "balance"]));
+        // Without the two marks, the definition has nothing new.
+        Map<String, Object?> plain =
+            buildMarkedTemplate(sample, NotificationMarks(amount: of("RON 116.40"))).toDefinition();
+        expect(plain.keys.toSet().intersection({"original", "balance"}), isEmpty);
+        expect((plain["marks"] as Map).keys, unorderedEquals(["amount", "required"]));
+        var opened = marksOfTemplate(NotificationTemplate.fromDefinition(d)!, const [])!;
+        expect((opened.marks.original, opened.marks.balance),
+            ((of("€21.70"), of("€21.70")), (of("RON 1,840.20"), of("RON 1,840.20"))));
+      });
+
+      test('taps mark them, one mark a number', () {
+        NotificationMarks marks = NotificationMarks(amount: of("RON 116.40"));
+        marks = marks.tapped(NotificationMark.balance, of("RON 1,840.20"), tokens);
+        expect(marks.balance, (of("RON 1,840.20"), of("RON 1,840.20")));
+        // A word is no balance.
+        expect(marks.tapped(NotificationMark.balance, of("Balance"), tokens), same(marks));
+        marks = marks.tapped(NotificationMark.original, of("€21.70"), tokens);
+        expect(marks.tapped(NotificationMark.original, of("€21.70"), tokens).original, isNull);
+        // The amount takes it over, and the balance takes it from the amount.
+        NotificationMarks amount = marks.tapped(NotificationMark.amount, of("€21.70"), tokens);
+        expect((amount.amount, amount.original), (of("€21.70"), null));
+        NotificationMarks balance = amount.tapped(NotificationMark.balance, of("€21.70"), tokens);
+        expect((balance.amount, balance.balance), (null, (of("€21.70"), of("€21.70"))));
+      });
+
+      test('the marks move to a sample with them, and one without them has the others', () {
+        NotificationMarks marks = marksOfTemplate(template, const [])!.marks;
+        const String without = "Northbank\nPaid RON 9.00 at KIOSK 24";
+        NotificationMarks moved = marksMovedTo(without, sample: sample, marks: marks)!;
+        List<NotificationToken> there = notificationTokens(without);
+        expect((moved.original, moved.balance, there[moved.amount!].text), (null, null, "RON 9.00"));
+        expect((marks.hasMoreThan(moved), moved.hasMoreThan(marks)), (true, false));
+        const String other = "Northbank\nPaid RON 9.00 (€1.80) at KIOSK 24. Balance: RON 1,831.20";
+        moved = marksMovedTo(other, sample: sample, marks: marks)!;
+        there = notificationTokens(other);
+        expect((there[moved.original!.$1].text, there[moved.balance!.$1].text), ("€1.80", "RON 1,831.20"));
+      });
+    });
   });
 }

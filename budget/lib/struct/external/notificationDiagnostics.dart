@@ -109,6 +109,10 @@ Map<String, Object?> parseDiagnostics(String templatePk, NotificationParse parse
   if (parse.problem != null) "problem": parse.problem!.name,
   if (parse.amount != null) "amount": parse.signedAmount,
   if (parse.currency != null) "currency": parse.currency,
+  if (parse.originalAmount != null) "originalAmount": parse.signedOriginal,
+  if (parse.originalAmount != null) "originalCurrency": parse.originalCurrency,
+  if (parse.balance != null) "balance": parse.balance,
+  if (parse.balanceCurrency != null) "balanceCurrency": parse.balanceCurrency,
   if (parse.merchant != null) "merchant": parse.merchant,
   if (parse.card != null) "card": parse.card,
 };

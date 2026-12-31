@@ -118,6 +118,9 @@ class _NotificationTemplatePageState extends State<NotificationTemplatePage> {
   NotificationMarks marks = const NotificationMarks();
   // The sample and the marks that the stored template opened with. Null when it opened without marks.
   ({String sample, NotificationMarks marks})? made;
+  // The sample with an original amount or a balance that the shown one doesn't print, and its marks. The template stays
+  // made from it, so that looking at another sample loses no mark. Null when the shown one has every mark.
+  ({String sample, NotificationMarks marks})? fuller;
   // Whether the user tapped a word.
   bool edited = false;
   // The marks of the samples that the user left, by their text.
@@ -178,11 +181,16 @@ class _NotificationTemplatePageState extends State<NotificationTemplatePage> {
   List<NotificationToken> get tokens => sample == null ? const [] : notificationTokens(sample!.message);
   bool get marked => sample != null && marks.amount != null;
 
+  // The sample and the marks that the template is made from.
+  ({String sample, NotificationMarks marks}) get base => fuller ?? (sample: sample!.message, marks: marks);
+
   // Whether the stored template is as it was opened: no word was tapped, or every tap was taken back.
   bool get untouched =>
       stored != null &&
       (!edited ||
-          (made == null ? marks.isEmpty && left.isEmpty : sample?.message == made!.sample && marks.sameAs(made!.marks)));
+          (made == null
+              ? marks.isEmpty && left.isEmpty
+              : sample != null && base.sample == made!.sample && base.marks.sameAs(made!.marks)));
 
   // Whether leaving the page would lose something: a mark, an account, the app or the name.
   bool get unsaved =>
@@ -197,7 +205,7 @@ class _NotificationTemplatePageState extends State<NotificationTemplatePage> {
   NotificationTemplate? get current => untouched
       ? stored
       : marked
-          ? buildMarkedTemplate(sample!.message, marks, defaultCategoryFk: stored?.defaultCategoryFk)
+          ? buildMarkedTemplate(base.sample, base.marks, defaultCategoryFk: stored?.defaultCategoryFk)
           : null;
 
   bool get canSave =>
@@ -267,16 +275,45 @@ class _NotificationTemplatePageState extends State<NotificationTemplatePage> {
   void pickSample(int index) {
     String next = samples[index].message;
     setState(() {
+      var from = base;
       if (!marks.isEmpty) left[sample!.message] = marks;
-      marks = marksMovedTo(next, sample: sample!.message, marks: marks) ?? left[next] ?? const NotificationMarks();
+      NotificationMarks? moved = marksMovedTo(next, sample: from.sample, marks: from.marks);
+      fuller = moved != null && from.marks.hasMoreThan(moved) ? from : null;
+      if (left[next] case NotificationMarks before when fuller == null) moved = moved?.withOptionalOf(before);
+      marks = moved ?? left[next] ?? const NotificationMarks();
       sampleIndex = index;
     });
   }
 
   void tapWord(int i) => setState(() {
-        marks = marks.tapped(mode, i, tokens);
+        NotificationMarks tapped = marks.tapped(mode, i, tokens);
+        if (fuller case var from?) {
+          fuller = tappedInFuller(from, i, tapped);
+          if (fuller == null) left[from.sample] = from.marks;
+        }
+        marks = tapped;
         edited = true;
       });
+
+  // Returns the sample with more marks after the same tap on its word, or null when that doesn't lead to `tapped` on the
+  // shown one.
+  ({String sample, NotificationMarks marks})? tappedInFuller(
+    ({String sample, NotificationMarks marks}) from,
+    int i,
+    NotificationMarks tapped,
+  ) {
+    if (mode != NotificationMark.required && mode != NotificationMark.income) return null;
+    List<NotificationToken> there = notificationTokens(from.sample);
+    String word = tokens[i].text.toLowerCase();
+    for (int j = 0; j < there.length; j++) {
+      if (there[j].text.toLowerCase() != word) continue;
+      NotificationMarks marks = from.marks.tapped(mode, j, there);
+      if (marksMovedTo(sample!.message, sample: from.sample, marks: marks)?.sameAs(tapped) ?? false) {
+        return (sample: from.sample, marks: marks);
+      }
+    }
+    return null;
+  }
 
   Future<void> changeApp() async {
     CapturedApp? app = await pickNotificationApp(
@@ -298,6 +335,7 @@ class _NotificationTemplatePageState extends State<NotificationTemplatePage> {
       CapturedNotification? shown = marked ? sample : null;
       // The marks are on the words of a sample, and go with it.
       if (shown == null) marks = const NotificationMarks();
+      if (shown == null) fuller = null;
       left.clear();
       samples = _distinct([?shown, ...found]);
       sampleIndex = shown == null ? _bestSample(samples) : 0;
@@ -351,7 +389,7 @@ class _NotificationTemplatePageState extends State<NotificationTemplatePage> {
       links: links,
       deviceId: _listeningDevice,
       sourceLabel: "external-source-notifications".tr(),
-      samples: [if (!untouched) sample!.message],
+      samples: [if (!untouched) base.sample],
     );
     await _templatesChanged();
     if (mounted) popRoute(context, true);
@@ -626,6 +664,8 @@ Future<void> _templatesChanged() async {
 
 Color _markColor(BuildContext context, NotificationMark mark) => switch (mark) {
       NotificationMark.amount => getColor(context, "expenseAmount").withValues(alpha: 0.35),
+      NotificationMark.original => const Color(0xFFE620C8).withValues(alpha: 0.3),
+      NotificationMark.balance => Colors.lightGreen.withValues(alpha: 0.45),
       NotificationMark.merchant => Theme.of(context).colorScheme.primary.withValues(alpha: 0.35),
       NotificationMark.card => Colors.amber.withValues(alpha: 0.35),
       NotificationMark.required => Colors.teal.withValues(alpha: 0.35),
@@ -727,7 +767,7 @@ class _SampleCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _ResultMark(result: result!),
-                  Expanded(child: TextFont(text: result!.detail!, fontSize: 15, maxLines: 3)),
+                  Expanded(child: TextFont(text: result!.detail!, fontSize: 15, maxLines: 5)),
                 ],
               ),
             ),
@@ -764,14 +804,18 @@ class _Result {
         },
       );
     }
+    AllWallets allWallets = Provider.of<AllWallets>(context, listen: false);
+    bool balanceCounts = currency == null || parse.balanceIn(currency) != null;
     String read = [
-      signedMoneyText(
-        Provider.of<AllWallets>(context, listen: false),
-        parse.signedAmount!,
-        currency: parse.currency ?? currency,
-      ),
+      signedMoneyText(allWallets, parse.signedAmount!, currency: parse.currency ?? currency),
+      if (parse.originalAmount != null)
+        signedMoneyText(allWallets, parse.originalAmount!, currency: parse.originalCurrency, plus: false),
       if (parse.merchant != null) parse.merchant!,
       if (parse.card != null) notificationCardText(parse.card!),
+      if (parse.balance != null)
+        (balanceCounts ? "notification-result-balance" : "notification-result-balance-other-currency").tr(args: [
+          signedMoneyText(allWallets, parse.balance!, currency: parse.balanceCurrency ?? currency, plus: false),
+        ]),
     ].join(" · ");
     return otherWords
         ? _Result(
@@ -838,7 +882,7 @@ class _SampleResult extends StatelessWidget {
                     TextFont(
                       text: result!.detail!,
                       fontSize: 13,
-                      maxLines: 2,
+                      maxLines: 4,
                       textColor: externalSecondaryText(context),
                     ),
                   if (destination case (String text, bool known))

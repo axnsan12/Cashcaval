@@ -1,3 +1,4 @@
+import 'package:budget/struct/external/notificationOptionalParts.dart';
 import 'package:budget/struct/external/notificationTemplate.dart';
 import 'package:budget/struct/external/notificationText.dart';
 import 'package:flutter/foundation.dart' show setEquals;
@@ -6,10 +7,11 @@ import 'package:flutter/foundation.dart' show setEquals;
 // (docs/features/notification-templates.md §2).
 //
 // The amount, the merchant and the card are read. Required words have to be in every notification, in the
-// sample's order. All other words are free: they can differ, be missing, or have others between them.
+// sample's order. All other words are free: they can differ, be missing, or have others between them. The original amount
+// and the balance are read where they are printed (notificationOptionalParts.dart).
 
 // What the chips of the template page mark.
-enum NotificationMark { amount, merchant, card, required, income }
+enum NotificationMark { amount, original, balance, merchant, card, required, income }
 
 // The marked words of a sample, by their index in `notificationTokens`. The merchant and the card are runs of words, from
 // the first to the last.
@@ -17,6 +19,8 @@ class NotificationMarks {
   const NotificationMarks({
     this.amount,
     this.currency,
+    this.original,
+    this.balance,
     this.merchant,
     this.card,
     this.added = const {},
@@ -29,6 +33,10 @@ class NotificationMarks {
   final int? amount;
   // A currency that is a word of its own.
   final int? currency;
+  // The amount in the currency that the payment was made in, and the account's balance: a number, with its currency when
+  // that is a word of its own.
+  final (int, int)? original;
+  final (int, int)? balance;
   final (int, int)? merchant;
   final (int, int)? card;
   // The words that the user made required, and those that the user freed, against `defaultRequired`.
@@ -52,6 +60,8 @@ class NotificationMarks {
   bool get isEmpty =>
       amount == null &&
       currency == null &&
+      original == null &&
+      balance == null &&
       merchant == null &&
       card == null &&
       added.isEmpty &&
@@ -61,6 +71,8 @@ class NotificationMarks {
   bool sameAs(NotificationMarks other) =>
       amount == other.amount &&
       currency == other.currency &&
+      original == other.original &&
+      balance == other.balance &&
       merchant == other.merchant &&
       card == other.card &&
       setEquals(added, other.added) &&
@@ -71,6 +83,8 @@ class NotificationMarks {
   NotificationMark? markOf(int i) {
     bool within((int, int)? run) => run != null && i >= run.$1 && i <= run.$2;
     if (i == amount || i == currency) return NotificationMark.amount;
+    if (within(original)) return NotificationMark.original;
+    if (within(balance)) return NotificationMark.balance;
     if (within(merchant)) return NotificationMark.merchant;
     if (within(card)) return NotificationMark.card;
     return null;
@@ -87,6 +101,8 @@ class NotificationMarks {
     NotificationToken token = tokens[i];
     int? amount = this.amount;
     int? currency = this.currency;
+    (int, int)? original = this.original;
+    (int, int)? balance = this.balance;
     (int, int)? merchant = this.merchant;
     (int, int)? card = this.card;
     Set<int> added = {...this.added};
@@ -99,6 +115,8 @@ class NotificationMarks {
       if (at > run.$1) return (run.$1, at - 1);
       return at < run.$2 ? (at + 1, run.$2) : null;
     }
+
+    bool overlap((int, int)? a, (int, int)? b) => a != null && b != null && a.$1 <= b.$2 && b.$1 <= a.$2;
 
     switch (mode) {
       case NotificationMark.amount:
@@ -125,6 +143,30 @@ class NotificationMarks {
         }
         merchant = without(merchant);
         card = without(card);
+      case NotificationMark.original || NotificationMark.balance:
+        bool isBalance = mode == NotificationMark.balance;
+        (int, int)? run = markOf(i) == mode ? null : _numberAt(i, tokens);
+        if (run == null && markOf(i) != mode) return this;
+        // An amount without a currency can't be one in another currency.
+        if (run != null && !isBalance && run.$1 == run.$2 && token.currency == null) return this;
+        if (run case (int first, int last)) {
+          for (int j = first; j <= last; j++) {
+            if (j == amount) {
+              if (currency != null && (currency - j).abs() == 1) currency = null;
+              amount = null;
+            }
+            if (j == currency) currency = null;
+            merchant = without(merchant, j);
+            card = without(card, j);
+          }
+        }
+        if (isBalance) {
+          balance = run;
+          if (overlap(original, run)) original = null;
+        } else {
+          original = run;
+          if (overlap(balance, run)) balance = null;
+        }
       case NotificationMark.merchant || NotificationMark.card:
         (int, int)? run = _tappedRun(mode == NotificationMark.merchant ? merchant : card, i);
         if (i == amount) {
@@ -152,9 +194,19 @@ class NotificationMarks {
         String word = token.text.toLowerCase();
         if (!income.remove(word)) income.add(word);
     }
+    // A number has one mark. The last tap says which.
+    if (mode == NotificationMark.amount || mode == NotificationMark.merchant || mode == NotificationMark.card) {
+      for (int? j in [i, amount, currency]) {
+        if (j == null) continue;
+        if (overlap(original, (j, j))) original = null;
+        if (overlap(balance, (j, j))) balance = null;
+      }
+    }
     return NotificationMarks(
       amount: amount,
       currency: currency,
+      original: original,
+      balance: balance,
       merchant: merchant,
       card: card,
       added: added,
@@ -170,6 +222,8 @@ class NotificationMarks {
     return {
       if (amount != null) "amount": span(amount!, amount!),
       if (currency != null) "currency": span(currency!, currency!),
+      if (original != null) "original": span(original!.$1, original!.$2),
+      if (balance != null) "balance": span(balance!.$1, balance!.$2),
       if (merchant != null) "merchant": span(merchant!.$1, merchant!.$2),
       if (card != null) "card": span(card!.$1, card!.$2),
       "required": [for (int i in requiredIn(tokens).toList()..sort()) span(i, i)],
@@ -198,6 +252,8 @@ class NotificationMarks {
       amount: amount.where((i) => tokens[i].isAmount).firstOrNull ?? amount.firstOrNull,
       currency: run(json["currency"])?.$1 ??
           amount.where((i) => tokens[i].kind == NotificationTokenKind.currency).firstOrNull,
+      original: run(json["original"]),
+      balance: run(json["balance"]),
       merchant: run(json["merchant"]),
       card: run(json["card"]),
       income: {for (String word in income) word.toLowerCase()},
@@ -211,12 +267,36 @@ class NotificationMarks {
     );
   }
 
+  // Whether these marks have an optional amount that `other` lacks.
+  bool hasMoreThan(NotificationMarks other) =>
+      original != null && other.original == null || balance != null && other.balance == null;
+
+  // Returns the same marks with the optional amounts that `other` has on words without a mark.
+  NotificationMarks withOptionalOf(NotificationMarks other) {
+    (int, int)? unmarked((int, int)? run) =>
+        run == null || [for (int i = run.$1; i <= run.$2; i++) i].any((i) => markOf(i) != null) ? null : run;
+    return NotificationMarks(
+      amount: amount,
+      currency: currency,
+      original: original ?? unmarked(other.original),
+      balance: balance ?? unmarked(other.balance),
+      merchant: merchant,
+      card: card,
+      added: added,
+      freed: freed,
+      income: income,
+      filter: filter,
+    );
+  }
+
   // Returns the same marks with exactly these required words.
   NotificationMarks withRequired(Set<int> required, List<NotificationToken> tokens) {
     Set<int> usual = defaultRequired(tokens, this);
     return NotificationMarks(
       amount: amount,
       currency: currency,
+      original: original,
+      balance: balance,
       merchant: merchant,
       card: card,
       added: required.difference(usual),
@@ -225,6 +305,30 @@ class NotificationMarks {
       filter: filter,
     );
   }
+}
+
+// Returns the number at `i` with a currency beside it that is a word of its own, or null when the word is no part of an
+// amount.
+(int, int)? _numberAt(int i, List<NotificationToken> tokens) {
+  bool isCurrency(int j) =>
+      j >= 0 &&
+      j < tokens.length &&
+      tokens[j].line == tokens[i].line &&
+      tokens[j].kind == NotificationTokenKind.currency;
+  if (isCurrency(i)) {
+    int? number = [i - 1, i + 1]
+        .where((j) =>
+            j >= 0 &&
+            j < tokens.length &&
+            tokens[j].line == tokens[i].line &&
+            tokens[j].isAmount &&
+            tokens[j].currency == null)
+        .firstOrNull;
+    return number == null ? null : (number < i ? (number, i) : (i, number));
+  }
+  if (!tokens[i].isAmount) return null;
+  if (tokens[i].currency != null) return (i, i);
+  return isCurrency(i - 1) ? (i - 1, i) : (isCurrency(i + 1) ? (i, i + 1) : (i, i));
 }
 
 // Returns a run of words after a tap on the word at `i`: a tap beside it makes it longer, a tap on its end makes it
@@ -247,17 +351,33 @@ class NotificationMarks {
 // - the word before the card, else the punctuation before it;
 // - what stands right beside the merchant, a card's name and a currency that stands apart. After punctuation, the next
 //   word counts too, because a name can hold a stop or a bracket of its own.
+//
+// A payment without an original amount or a balance has to be read as well, so the words of these parts aren't among them,
+// and what stands on the other side of such a part is beside the mark.
 Set<int> defaultRequired(List<NotificationToken> tokens, NotificationMarks marks) {
   Set<int> found = {};
   // Returns whether the word at `j` is on the line of the one at `i` and has no mark.
   bool beside(int i, int j) =>
       j >= 0 && j < tokens.length && tokens[j].line == tokens[i].line && marks.markOf(j) == null;
+  List<OptionalPart> parts = optionalParts(tokens, marks);
+  bool isOptional(int j, {bool? balance}) =>
+      parts.any((p) => p.contains(j) && (balance == null || p.isBalance == balance));
+  // Returns the next word in a direction that belongs to no optional part.
+  int next(int j, int step) {
+    j += step;
+    while (isOptional(j)) {
+      j += step;
+    }
+    return j;
+  }
 
   if (marks.amountRun(tokens) case (int amount, int end)) {
     int words = 0;
     bool amountBefore = false;
     Set<int> before = {};
-    for (int j = amount - 1; words < 2 && beside(amount, j); j--) {
+    for (int j = amount - 1; words < 2; j--) {
+      if (isOptional(j, balance: false)) continue;
+      if (isOptional(j) || !beside(amount, j)) break;
       // Another amount right before the marked one tells which of the two counts: "12.00 EUR (61.20 RON)".
       if (tokens[j].isAmount ? words > 0 : tokens[j].isSign ? words > 0 : !tokens[j].isWord) break;
       before.add(j);
@@ -268,20 +388,20 @@ Set<int> defaultRequired(List<NotificationToken> tokens, NotificationMarks marks
       found.addAll(before);
     } else {
       int j = end + 1;
-      while (beside(end, j) && tokens[j].isSign) {
+      while (isOptional(j, balance: false) || !isOptional(j) && beside(end, j) && tokens[j].isSign) {
         j++;
       }
-      if (beside(end, j) && tokens[j].kind != NotificationTokenKind.currency) {
-        found.addAll([for (int k = end + 1; k <= j; k++) k]);
+      if (!isOptional(j) && beside(end, j) && tokens[j].kind != NotificationTokenKind.currency) {
+        found.addAll([for (int k = end + 1; k <= j; k++) if (!isOptional(k)) k]);
       }
     }
   }
   void neighbours(int first, int last) {
     for (var (int at, int step) in [(first, -1), (last, 1)]) {
-      int j = at + step;
+      int j = next(at, step);
       if (!beside(at, j)) continue;
       found.add(j);
-      if (tokens[j].isSign && beside(at, j + step)) found.add(j + step);
+      if (tokens[j].isSign && beside(at, next(j, step))) found.add(next(j, step));
     }
   }
 
@@ -291,14 +411,14 @@ Set<int> defaultRequired(List<NotificationToken> tokens, NotificationMarks marks
   }
   if (marks.card case (int first, int last)) {
     if (first == last && tokens[first].isDigits) {
-      int j = first - 1;
+      int j = next(first, -1);
       while (beside(first, j) && tokens[j].isSign) {
-        j--;
+        j = next(j, -1);
       }
       if (beside(first, j) && tokens[j].isWord) {
         found.add(j);
       } else {
-        found.addAll([for (int k = j + 1; k < first; k++) k]);
+        found.addAll([for (int k = j + 1; k < first; k++) if (beside(first, k) && !isOptional(k)) k]);
       }
     } else {
       neighbours(first, last);
@@ -316,10 +436,13 @@ List<String> _paymentWords(
   Set<int> required,
 ) {
   var (int start, int end) = marks.amountRun(tokens)!;
+  List<OptionalPart> parts = optionalParts(tokens, marks);
   String? run(int step) {
     int? first;
     int? last;
-    for (int j = (step < 0 ? start : end) + step; j >= 0 && j < tokens.length && required.contains(j); j += step) {
+    for (int j = (step < 0 ? start : end) + step; j >= 0 && j < tokens.length; j += step) {
+      if (last == null && !required.contains(j) && parts.any((p) => p.contains(j) && !p.isBalance)) continue;
+      if (!required.contains(j)) break;
       if (tokens[j].line != tokens[marks.amount!].line) break;
       if ((tokens[j].isSign || tokens[j].isAmount) && last == null) continue;
       if (!tokens[j].isWord) break;
@@ -365,7 +488,7 @@ List<int>? _wordsOf(String text, String sample, List<NotificationToken> tokens, 
 const String _alphanumeric = r'[\p{L}\p{N}]';
 
 // Returns the pattern of a required word. Inside another word, it is none.
-String _requiredPattern(NotificationToken token) {
+String requiredWordPattern(NotificationToken token) {
   switch (token.kind) {
     case NotificationTokenKind.amount:
       return amountPattern(needsCurrency: false, beforeNumber: true);
@@ -402,6 +525,8 @@ MarkedNotificationTemplate buildMarkedTemplate(
     defaultCategoryFk: defaultCategoryFk,
     sample: sample,
     marks: marks.toJson(tokens),
+    originalPattern: optionalNumberPattern(sample, tokens, marks, balance: false),
+    balancePattern: optionalNumberPattern(sample, tokens, marks, balance: true),
   );
 }
 
@@ -414,28 +539,78 @@ String _patternOf(
 }) {
   int amount = marks.amount!;
   Set<int> required = marks.requiredIn(tokens);
-  bool startsLine(int i) => i == 0 || tokens[i - 1].line < tokens[i].line;
-  bool endsLine(int i) => i == tokens.length - 1 || tokens[i + 1].line > tokens[i].line;
+  // A part with a word that the user made required isn't optional.
+  List<OptionalPart> parts = [
+    for (OptionalPart part in optionalParts(tokens, marks))
+      if (!required.any(part.contains)) part,
+  ];
+  bool isOptional(int i) => parts.any((p) => p.contains(i));
+  // Whether a word is the first or the last of its line when the optional parts are missing.
+  bool isAtEnd(int i, int step) {
+    int j = i + step;
+    while (isOptional(j)) {
+      j += step;
+    }
+    return j < 0 || j >= tokens.length || tokens[j].line != tokens[i].line;
+  }
 
-  // Returns the pattern of a name. A name that ends its line in the sample, such as a title, ends it in every
-  // notification, so a number in it is never taken for the amount.
-  String name(String group, (int, int) run) =>
-      "(?<$group>[^\\n]+?)" + (endsLine(run.$2) ? r'[^\S\n]*(?=\n|$)' : "");
+  bool startsLine(int i) => isAtEnd(i, -1);
+  bool endsLine(int i) => isAtEnd(i, 1);
+  String optional(OptionalPart part) => "(?:${optionalPartPattern(part, tokens)}\\s*)?";
+
+  // Returns the end of a line behind the word at `i`, with the optional parts before it, and the last word of those.
+  (String, int) lineEnd(int i) {
+    StringBuffer pattern = StringBuffer();
+    int last = i;
+    for (OptionalPart part in parts) {
+      if (part.first != last + 1 || tokens[part.first].line != tokens[i].line) continue;
+      pattern.write("(?:\\s*${optionalPartPattern(part, tokens)})?");
+      last = part.last;
+    }
+    return ("$pattern[^\\S\\n]*(?=\\n|\$)", last);
+  }
+
+  // Returns the pattern of a name, and the last word that it holds. A name that ends its line in the sample, such as a
+  // title, ends it in every notification, so a number in it is never taken for the amount. Where an optional part follows
+  // it, no amount is in the name: one that is printed in other words isn't read as part of it.
+  (String, int) name(String group, (int, int) run) {
+    if (!endsLine(run.$2)) return ("(?<$group>[^\\n]+?)", run.$2);
+    var (String ending, int last) = lineEnd(run.$2);
+    String letter = last == run.$2 ? r'[^\n]' : "(?:(?![\\s(\\[]${amountPattern(needsCurrency: true)})[^\\n])";
+    return ("(?<$group>$letter+?)$ending", last);
+  }
 
   StringBuffer pattern = StringBuffer();
   // The last word that the pattern holds so far.
   int? last;
-  void write(int first, int end, String part, {bool isName = false}) {
-    bool free = last == null ? first > 0 : first > last! + 1;
+  void write(int first, int end, String part, {bool isName = false, String lineStart = ""}) {
+    // The optional parts right before the word.
+    List<OptionalPart> before = [];
+    int from = first;
+    for (OptionalPart part in parts.reversed) {
+      if (part.last != from - 1 || part.first <= (last ?? -1)) continue;
+      before.insert(0, part);
+      from = part.first;
+    }
+    bool free = last == null ? from > 0 : from > last! + 1;
+    // Behind words that can differ, they matter only where the pattern could take them for the amount.
+    if (free && !isName && first != marks.amountRun(tokens)!.$1) before.clear();
+    String gap = free ? r'[\s\S]*?' : r'\s*';
     if (isName && startsLine(first)) {
+      bool onLine(OptionalPart part) => tokens[part.last].line == tokens[first].line;
       // The first line is the notification's title, which nothing comes before.
       if (tokens[first].line == 0) {
         pattern.write(r'^\s*');
       } else {
-        pattern.write((last != null && free ? r'[\s\S]*?' : r'\s*') + r'\n\s*');
+        pattern.write(last == null ? r'\s*' : gap);
+        if (last != null) pattern.writeAll(before.where((p) => !onLine(p)).map(optional));
+        pattern.write(r'\n\s*');
       }
-    } else if (last != null) {
-      pattern.write(free ? r'[\s\S]*?' : r'\s*');
+      pattern.writeAll(before.where(onLine).map(optional));
+    } else {
+      if (last != null) pattern.write(gap);
+      pattern.write(lineStart);
+      if (last != null || lineStart.isNotEmpty || !isName) pattern.writeAll(before.map(optional));
     }
     pattern.write(part);
     last = end;
@@ -466,12 +641,12 @@ String _patternOf(
               spaces: !afterName || RegExp(r'\d \d').hasMatch(tokens[amount].text),
               groups: true,
             );
+      var (String ending, int written) = alone && endsLine(end) ? lineEnd(end) : ("", end);
       write(
         start,
-        end,
-        (alone && startsLine(start) ? r'(?<=(?:^|\n)[^\S\n]*)' : "") +
-            part +
-            (alone && endsLine(end) ? r'[^\S\n]*(?=\n|$)' : ""),
+        written,
+        part + ending,
+        lineStart: alone && startsLine(start) ? r'(?<=(?:^|\n)[^\S\n]*)' : "",
       );
       i = end;
     } else if (i == marks.currency) {
@@ -480,17 +655,19 @@ String _patternOf(
           : (tokens[amount].currency == null ? "?<currency>" : "?:");
       write(i, i, "($group$currencyNamePattern)");
     } else if (marks.merchant case (int first, int end) when i == first) {
-      write(first, end, name("merchant", (first, end)), isName: true);
+      var (String part, int written) = name("merchant", (first, end));
+      write(first, written, part, isName: true);
       i = end;
     } else if (marks.card case (int first, int end) when i == first) {
       if (first == end && tokens[first].isDigits) {
         write(first, end, r'(?<![\d.,:/])(?<number>\d+)(?!\d|[.,:/]\d)');
       } else {
-        write(first, end, name("number", (first, end)), isName: true);
+        var (String part, int written) = name("number", (first, end));
+        write(first, written, part, isName: true);
       }
       i = end;
     } else if (required.contains(i)) {
-      write(i, i, named ? "(?<word$i>${_requiredPattern(tokens[i])})" : _requiredPattern(tokens[i]));
+      write(i, i, named ? "(?<word$i>${requiredWordPattern(tokens[i])})" : requiredWordPattern(tokens[i]));
     }
   }
   return pattern.toString();
@@ -529,11 +706,16 @@ MarkedSampleParse readMarkedSample(
     );
   }
   NotificationParse parse = template.parse(sample);
+  // Returns whether an optional amount is read where it is marked, and only there.
+  bool sameNumber(PrintedAmount? read, (int, int)? run) =>
+      read?.text == (run == null ? null : sample.message.substring(tokens[run.$1].start, tokens[run.$2].end));
   return MarkedSampleParse(
     parse,
     asMarked: parse.ok &&
         parse.amount == amount &&
         parse.currency == currency &&
+        sameNumber(parse.printedOriginal, marks.original) &&
+        sameNumber(parse.printedBalance, marks.balance) &&
         parse.merchant == text(marks.merchant) &&
         parse.card == text(marks.card),
   );
@@ -581,10 +763,11 @@ NotificationMarks? _marksFoundIn(MarkedNotificationTemplate template, String sam
     ),
   );
   if (!parse.ok) return null;
-  Map<String, (int, int)> places = _placesOf(
+  Map<String, (int, int)> places = groupPlaces(
     template.regExp,
     sample.length > NotificationTemplate.maxText ? sample.substring(0, NotificationTemplate.maxText) : sample,
   );
+  var (:original, :balance) = template.optionalPlaces(sample);
   List<int> wordsAt((int, int)? place) => [
         if (place != null)
           for (int i = 0; i < tokens.length; i++)
@@ -615,12 +798,21 @@ NotificationMarks? _marksFoundIn(MarkedNotificationTemplate template, String sam
   bool reads((int, int)? run, String? name) =>
       (run == null ? null : cleanNotificationName(sample.substring(tokens[run.$1].start, tokens[run.$2].end))) == name;
   if (!reads(merchant, parse.merchant) || !reads(card, parse.card)) return null;
+  // Returns the words of an optional amount, unless they are a part of another mark.
+  (int, int)? number(OptionalPlace? found) {
+    if (found == null) return null;
+    List<int> within = wordsAt((found.start, found.end));
+    return within.isEmpty || !within.any((i) => tokens[i].isAmount) ? null : (within.first, within.last);
+  }
+
   bool isCurrency(NotificationToken t) => t.kind == NotificationTokenKind.currency;
   NotificationMarks marks = NotificationMarks(
     amount: amount,
     currency: tokens[amount].currency != null
         ? null
         : word("currency", isCurrency) ?? word("currencyAfter", isCurrency) ?? word("currencyApart", isCurrency),
+    original: number(original),
+    balance: number(balance),
     merchant: merchant,
     card: card,
     income: {for (String word in template.creditWords) word.toLowerCase()},
@@ -643,27 +835,4 @@ NotificationMarks? _marksFoundIn(MarkedNotificationTemplate template, String sam
     required.addAll(found);
   }
   return marks.withRequired(required, tokens);
-}
-
-// Returns where the named groups of a pattern are in a text that it matches, from the first character to after the last.
-// Each group gets a look at everything before it, whose length is the group's place.
-Map<String, (int, int)> _placesOf(RegExp pattern, String text) {
-  RegExpMatch? match = RegExp(
-    pattern.pattern.replaceAllMapped(
-      RegExp(r'\(\?<([A-Za-z]\w*)>'),
-      (m) => "(?<=(?<before_${m[1]}>[\\s\\S]*))${m[0]}",
-    ),
-    caseSensitive: false,
-    unicode: true,
-  ).firstMatch(text);
-  if (match == null) return const {};
-  Map<String, (int, int)> places = {};
-  for (String name in match.groupNames) {
-    if (name.startsWith("before_")) continue;
-    String? found = match.namedGroup(name);
-    if (found == null || found.trim().isEmpty) continue;
-    int start = match.namedGroup("before_$name")!.length + found.length - found.trimLeft().length;
-    places[name] = (start, start + found.trim().length);
-  }
-  return places;
 }

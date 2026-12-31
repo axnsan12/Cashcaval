@@ -468,6 +468,64 @@ void main() {
     expect((stored.parse(second).ok, stored.parse(declined).ok), (true, false));
   });
 
+  for (double textScale in [1.0, 1.5]) {
+    testWidgets('the original amount and the balance stay marked when a sample lacks them, at text scale $textScale',
+        (tester) async {
+      phoneScreen(tester, width: 360, height: 5000);
+      FinanceDatabase db = await openTestDatabase(tester);
+      ExternalAccount pot = await account(tester, db, name: "Spending pot");
+      CapturedNotification full = note("💸 RON116.40 (€21.70) paid. Balance: lei1,840.20", 50, title: "Booknook");
+      CapturedNotification plain = note("💸 RON9.00 paid", 45, title: "Kiosk 24");
+      CapturedNotification euros = note("💸 RON12.00 paid. Balance: €80.00", 44, title: "Cafe Luna");
+      await pumpExternalApp(
+        tester,
+        NotificationTemplatePage(
+          package: app,
+          appLabel: "Northbank",
+          accounts: [pot],
+          links: [NotificationLink(accountPk: pot.externalAccountPk)],
+          samples: [full, plain, euros],
+        ),
+        textScale: textScale,
+      );
+      await tapWord(tester, full.message, "RON116.40");
+      await pickMode(tester, "Original amount");
+      expect(find.textContaining("Notifications without it are read too"), findsOneWidget);
+      await tapWord(tester, full.message, "€21.70");
+      await pickMode(tester, "Balance");
+      await tapWord(tester, full.message, "lei1,840.20");
+      await pickMode(tester, "Merchant");
+      await tapWord(tester, full.message, "Booknook");
+      expect(bold(tester, full.message), ["Booknook", "RON116.40", "€21.70", "paid", "lei1,840.20"]);
+      expect(
+        find.descendant(of: result, matching: find.text("−116.40 RON · 21.70 EUR · Booknook · Balance 1,840.20 RON")),
+        findsOneWidget,
+      );
+      expect(find.text("−9.00 RON · Kiosk 24"), findsOneWidget);
+      expect(find.text("−12.00 RON · Cafe Luna · Balance 80.00 EUR (not recorded)"), findsOneWidget);
+
+      // The template keeps both marks while the shown sample has neither, also after a tap on one of its words.
+      await tester.tap(find.textContaining(plain.text));
+      await settle(tester);
+      expect(bold(tester, plain.message), ["Kiosk", "24", "RON9.00", "paid"]);
+      expect(find.text("−116.40 RON · 21.70 EUR · Booknook · Balance 1,840.20 RON"), findsOneWidget);
+      await pickMode(tester, "Required");
+      await tapWord(tester, plain.message, "💸");
+      expect(bold(tester, plain.message), ["Kiosk", "24", "💸", "RON9.00", "paid"]);
+      expect(find.text("−116.40 RON · 21.70 EUR · Booknook · Balance 1,840.20 RON"), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byKey(const ValueKey("notification-template-save")));
+      await settle(tester);
+      MarkedNotificationTemplate stored =
+          (await dbRun(tester, () => loadNotificationTemplates(db))).single.template! as MarkedNotificationTemplate;
+      expect(stored.sample, full.message);
+      NotificationParse parse = stored.parse(full);
+      expect((parse.originalAmount, parse.balance), (21.70, 1840.20));
+      expect(stored.parse(plain).ok, isTrue);
+    });
+  }
+
   testWidgets('a stored template reads what it read before when only its name or an account changes', (tester) async {
     phoneScreen(tester, width: 360, height: 2600);
     FinanceDatabase db = await openTestDatabase(tester);

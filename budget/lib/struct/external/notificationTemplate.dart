@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:budget/database/externalEnums.dart';
 import 'package:budget/struct/external/notificationText.dart';
@@ -70,6 +71,11 @@ class CapturedNotification {
   }
 }
 
+// An amount that a payment can also print, such as the one in the currency it was paid in: its text with the sign and the
+// currency, and the currency alone.
+typedef PrintedAmount = ({String text, String? currency});
+typedef OptionalPlace = ({int start, int end, PrintedAmount printed});
+
 // What a template read from one notification.
 class NotificationParse {
   const NotificationParse({
@@ -82,6 +88,12 @@ class NotificationParse {
     this.printedAmount,
     this.printedCurrency,
     this.decimalSeparator = "auto",
+    this.originalAmount,
+    this.originalCurrency,
+    this.printedOriginal,
+    this.balance,
+    this.balanceCurrency,
+    this.printedBalance,
   });
 
   // The unsigned amount, as printed.
@@ -103,11 +115,25 @@ class NotificationParse {
   final String? printedCurrency;
   final String decimalSeparator;
 
+  // The unsigned amount in the currency that the payment was made in, when the text prints it beside the amount and it can
+  // be read.
+  final double? originalAmount;
+  final String? originalCurrency;
+  final PrintedAmount? printedOriginal;
+
+  // The account's balance after the payment, with its sign, when the text prints it and it can be read. The currency is
+  // null where the text names none.
+  final double? balance;
+  final String? balanceCurrency;
+  final PrintedAmount? printedBalance;
+
   bool get ok => problem == null;
   bool get isTransaction => problem != NotificationParseProblem.filtered;
 
   // The amount with its sign: money out is negative.
-  double? get signedAmount => amount == null ? null : (credit ? amount!.abs() : -amount!.abs());
+  double? get signedAmount => _signed(amount);
+  double? get signedOriginal => _signed(originalAmount);
+  double? _signed(double? amount) => amount == null ? null : (credit ? amount.abs() : -amount.abs());
 
   // Whether it names a currency, also when nobody can tell which one, as with "kr".
   bool get namesCurrency => currency != null || isUnclearCurrency(printedCurrency);
@@ -129,6 +155,31 @@ class NotificationParse {
             decimalSeparator: decimalSeparator,
             currency: own ?? accountCurrency.toLowerCase(),
           )?.abs();
+    String account = accountCurrency.toLowerCase();
+    double? originalAmount;
+    String? originalCurrency;
+    if (printedOriginal case PrintedAmount original) {
+      double? as(String currency) =>
+          parseNotificationAmount(original.text, decimalSeparator: decimalSeparator, currency: currency)?.abs();
+      if (own == null || own == account) {
+        // It is in another currency than the account's. So "$" beside an amount in Canadian dollars is the US dollar.
+        String? other = notificationCurrency(original.currency);
+        if (other != null && other != account) (originalAmount, originalCurrency) = (as(other), other);
+      } else if (notificationCurrency(original.currency, account: accountCurrency) == account && as(account) != null) {
+        // The text prints both, and this one is the account's.
+        (originalAmount, originalCurrency) = (read, own);
+        (read, own) = (as(account), account);
+      }
+      if (originalAmount == null || originalAmount == 0) (originalAmount, originalCurrency) = (null, null);
+    }
+    String? balanceCurrency = notificationCurrency(printedBalance?.currency, account: accountCurrency);
+    double? balance = printedBalance == null || isUnclearCurrency(printedBalance!.currency, account: accountCurrency)
+        ? null
+        : parseNotificationAmount(
+            printedBalance!.text,
+            decimalSeparator: decimalSeparator,
+            currency: balanceCurrency ?? account,
+          );
     return NotificationParse(
       amount: read,
       currency: own,
@@ -141,8 +192,18 @@ class NotificationParse {
       printedAmount: printedAmount,
       printedCurrency: printedCurrency,
       decimalSeparator: decimalSeparator,
+      originalAmount: originalAmount,
+      originalCurrency: originalCurrency,
+      printedOriginal: printedOriginal,
+      balance: balance,
+      balanceCurrency: balance == null ? null : balanceCurrency,
+      printedBalance: printedBalance,
     );
   }
+
+  // Returns the balance when it is in the currency of the account, which it is where the text names none.
+  double? balanceIn(String accountCurrency) =>
+      balanceCurrency == null || balanceCurrency == accountCurrency.toLowerCase() ? balance : null;
 }
 
 enum NotificationParseProblem {
@@ -213,6 +274,9 @@ abstract class NotificationTemplate {
 // A template that was written from marked words: a pattern with named groups. "amount" is the amount after its currency,
 // or alone, with "currency" and "sign" before it. "amountFirst" is one before its currency, which is in "currencyAfter".
 // "currencyApart" is a currency elsewhere in the text, and "merchant" and "number" are the merchant and the card.
+//
+// What only some notifications print has a pattern of its own (`optionalPlace`), so that a payment without it is read just
+// the same.
 class MarkedNotificationTemplate extends NotificationTemplate {
   const MarkedNotificationTemplate({
     required this.pattern,
@@ -223,6 +287,8 @@ class MarkedNotificationTemplate extends NotificationTemplate {
     this.sample,
     this.marks,
     this.earlierPattern,
+    this.originalPattern,
+    this.balancePattern,
   });
 
   factory MarkedNotificationTemplate.fromDefinition(Map<String, Object?> d) =>
@@ -235,6 +301,8 @@ class MarkedNotificationTemplate extends NotificationTemplate {
         decimalSeparator: (d["decimalSeparator"] ?? "auto").toString(),
         sample: d["sample"]?.toString(),
         marks: d["marks"] is Map ? Map<String, Object?>.from(d["marks"] as Map) : null,
+        originalPattern: d["original"]?.toString(),
+        balancePattern: d["balance"]?.toString(),
       );
 
   final String pattern;
@@ -247,6 +315,10 @@ class MarkedNotificationTemplate extends NotificationTemplate {
   // "merchant" only. It reads the sample's order of an amount and its currency. The definition holds the other one as
   // "wording" then.
   final String? earlierPattern;
+  // The patterns of the amount in the currency that the payment was made in, and of the balance. Each is null when the
+  // sample marks none.
+  final String? originalPattern;
+  final String? balancePattern;
 
   @override
   Map<String, Object?> toDefinition() => {
@@ -259,6 +331,8 @@ class MarkedNotificationTemplate extends NotificationTemplate {
         "defaultCategoryFk": defaultCategoryFk,
         if (sample != null) "sample": sample,
         if (marks != null) "marks": marks,
+        if (originalPattern != null) "original": originalPattern,
+        if (balancePattern != null) "balance": balancePattern,
       };
 
   @override
@@ -270,6 +344,72 @@ class MarkedNotificationTemplate extends NotificationTemplate {
 
   @override
   bool get readsCards => pattern.contains("(?<number>");
+
+  // Returns the text with a placeholder in every character of the amount, the merchant and the card that the template reads
+  // in it, so that the pattern of an optional amount can name them and never finds them.
+  String _withPlaceholders(String text) {
+    Map<String, (int, int)> places = groupPlaces(regExp, text);
+    // A currency on the other side counts only where `currencyRead` takes it.
+    if ((places["gap"], places["currencyBeside"]) case ((int from, int to), _) when from == to) {
+      places.remove("currencyBeside");
+    }
+    String masked = text;
+    void hide(Iterable<String> groups, String placeholder) {
+      List<(int, int)> found = [for (String group in groups) ?places[group]];
+      if (found.isEmpty) return;
+      int start = found.map((p) => p.$1).reduce(min);
+      int end = found.map((p) => p.$2).reduce(max);
+      masked = masked.replaceRange(start, end, placeholder * (end - start));
+    }
+
+    hide(const ["sign", "currency", "amount", "amountFirst", "currencyAfter", "currencyBeside"], amountPlaceholder);
+    hide(const ["merchant"], namePlaceholder);
+    hide(const ["number"], namePlaceholder);
+    return masked;
+  }
+
+  // Returns where the pattern of an optional amount finds it in a text with placeholders, and what it prints.
+  static OptionalPlace? optionalPlace(String? pattern, String text) {
+    if (pattern == null) return null;
+    RegExpMatch? match;
+    try {
+      match = RegExp(pattern, caseSensitive: false, unicode: true).firstMatch(text);
+    } on FormatException {
+      match = null;
+    }
+    if (match == null) return null;
+    return (
+      start: match.start,
+      end: match.end,
+      printed: (text: match[0]!, currency: currencyRead((name) => match!.groupNames.contains(name) ? match.namedGroup(name) : null)),
+    );
+  }
+
+  // Returns where the text prints the amount in the currency that the payment was made in, and the balance.
+  ({OptionalPlace? original, OptionalPlace? balance}) optionalPlaces(String text) {
+    if (originalPattern == null && balancePattern == null) return (original: null, balance: null);
+    String read = _readable(text);
+    // What a cut text ends with may go on.
+    OptionalPlace? whole(OptionalPlace? found) =>
+        found != null && read.length < text.length && found.end == read.length ? null : found;
+    String covered = _withPlaceholders(read);
+    OptionalPlace? original = whole(optionalPlace(originalPattern, covered));
+    if (original != null) {
+      covered = covered.replaceRange(
+        original.start,
+        original.end,
+        namePlaceholder * (original.end - original.start),
+      );
+    }
+    return (original: original, balance: whole(optionalPlace(balancePattern, covered)));
+  }
+
+  // Returns the part of a text that a pattern gets, cut between two words.
+  static String _readable(String text) {
+    if (text.length <= NotificationTemplate.maxText) return text;
+    int cut = text.lastIndexOf(RegExp(r'\s'), NotificationTemplate.maxText);
+    return text.substring(0, cut <= 0 ? NotificationTemplate.maxText : cut);
+  }
 
   // The words come from the sample, so they have to be whole words: "at" isn't in "update".
   @override
@@ -317,11 +457,7 @@ class MarkedNotificationTemplate extends NotificationTemplate {
   NotificationParse parse(CapturedNotification n) {
     if (!passesFilter(n)) return const NotificationParse(problem: NotificationParseProblem.filtered);
     String text = textOf(n);
-    String read = text;
-    if (text.length > NotificationTemplate.maxText) {
-      int cut = text.lastIndexOf(RegExp(r'\s'), NotificationTemplate.maxText);
-      read = text.substring(0, cut <= 0 ? NotificationTemplate.maxText : cut);
-    }
+    String read = _readable(text);
     RegExpMatch? match;
     try {
       match = regExp.firstMatch(read);
@@ -346,6 +482,11 @@ class MarkedNotificationTemplate extends NotificationTemplate {
         amountText == null ? null : amountBeforeAccount(amountText, decimalSeparator: decimalSeparator, currency: currency);
     String? merchant = cleanNotificationName(group("merchant"));
     bool marksMerchant = match.groupNames.contains("merchant");
+    var optional = optionalPlaces(text);
+    PrintedAmount? original = optional.original?.printed;
+    PrintedAmount? balance = optional.balance?.printed;
+    String? originalCurrency = notificationCurrency(original?.currency);
+    String? balanceCurrency = notificationCurrency(balance?.currency);
     return NotificationParse(
       amount: amount?.abs(),
       currency: currency,
@@ -359,8 +500,45 @@ class MarkedNotificationTemplate extends NotificationTemplate {
       printedAmount: amountText,
       printedCurrency: currencyText,
       decimalSeparator: decimalSeparator,
+      originalAmount: original == null
+          ? null
+          : amountBeforeAccount(original.text, decimalSeparator: decimalSeparator, currency: originalCurrency)?.abs(),
+      originalCurrency: originalCurrency,
+      printedOriginal: original,
+      balance: balance == null
+          ? null
+          : amountBeforeAccount(balance.text, decimalSeparator: decimalSeparator, currency: balanceCurrency),
+      balanceCurrency: balanceCurrency,
+      printedBalance: balance,
     );
   }
+}
+
+// What stands for the amount, and for the merchant and the card, in the texts that the patterns of optional amounts read.
+const String amountPlaceholder = "\uE000";
+const String namePlaceholder = "\uE001";
+
+// Returns where the named groups of a pattern are in a text that it matches, from the first character to after the last.
+// Each group gets a look at everything before it, whose length is the group's place.
+Map<String, (int, int)> groupPlaces(RegExp pattern, String text) {
+  RegExpMatch? match = RegExp(
+    pattern.pattern.replaceAllMapped(
+      RegExp(r'\(\?<([A-Za-z]\w*)>'),
+      (m) => "(?<=(?<before_${m[1]}>[\\s\\S]*))${m[0]}",
+    ),
+    caseSensitive: false,
+    unicode: true,
+  ).firstMatch(text);
+  if (match == null) return const {};
+  Map<String, (int, int)> places = {};
+  for (String name in match.groupNames) {
+    if (name.startsWith("before_")) continue;
+    String? found = match.namedGroup(name);
+    if (found == null || found.trim().isEmpty) continue;
+    int start = match.namedGroup("before_$name")!.length + found.length - found.trimLeft().length;
+    places[name] = (start, start + found.trim().length);
+  }
+  return places;
 }
 
 // A configuration converted from Cashew (§6.7): the title and the amount are the text between two
@@ -459,7 +637,8 @@ String? cleanNotificationName(String? text) {
 }
 
 // Returns the row a parsed notification makes for an account in `accountCurrency`: the post time is
-// the event time; an amount in another currency is kept as the original amount only.
+// the event time; an amount in another currency is kept as the original amount only, unless the notification prints the
+// account's as well.
 ParsedRow notificationRow(
   CapturedNotification n,
   NotificationParse parse, {
@@ -473,8 +652,9 @@ ParsedRow notificationRow(
     eventTimeKnown: true,
     status: ExternalRowStatus.pending,
     amount: foreign ? null : signed,
-    originalAmount: foreign ? signed : null,
-    originalCurrency: foreign ? parse.currency : null,
+    originalAmount: foreign ? signed : parse.signedOriginal,
+    originalCurrency: foreign ? parse.currency : (parse.originalAmount == null ? null : parse.originalCurrency),
+    balanceAfter: parse.balanceIn(accountCurrency),
     counterparty: parse.merchant,
     sourceId: n.sourceRef,
     raw: {"notification": n.toMap(), if (parse.card != null) "number": parse.card},
