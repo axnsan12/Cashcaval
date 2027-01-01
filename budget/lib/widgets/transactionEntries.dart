@@ -180,7 +180,11 @@ class _TransactionEntriesState extends State<TransactionEntries> {
   // row at its old place once more before they move it, so its place doesn't tell its neighbours.
   Map<String, (Transaction?, Transaction?)> _neighbours = {};
 
-  bool get groupsByDay => widget.sort?.groupsByDay ?? true;
+  // The order of the data on the screen. It follows the widget once the data in the new order is there: rows by amount that
+  // are split into days would have the same day many times.
+  late TransactionSort? _sort = widget.sort;
+
+  bool get groupsByDay => _sort?.groupsByDay ?? true;
 
   // How the future rows of the data on the screen start. It follows the widget once the data of the new filters is there,
   // so that the old rows don't open or collapse right before they go.
@@ -370,8 +374,9 @@ class _TransactionEntriesState extends State<TransactionEntries> {
       ),
       builder: (context, snapshot) {
         if (snapshot.data != null && snapshot.hasData) {
-          if (_futureRowsStart != widget.futureRowsStart &&
-              snapshot.connectionState != ConnectionState.waiting) {
+          bool followsWidget = snapshot.connectionState != ConnectionState.waiting;
+          if (followsWidget) _sort = widget.sort;
+          if (_futureRowsStart != widget.futureRowsStart && followsWidget) {
             _futureRowsStart = widget.futureRowsStart;
             FutureRows.forget(context, _futureRowsKey);
           }
@@ -397,7 +402,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
               : budgetCurrency(Provider.of<AllWallets>(context), widget.budget!);
           // Oldest-first date order walks the days forwards, so the running
           // net starts before the first day and each banner adds its day.
-          bool oldestFirst = groupsByDay && widget.sort?.descending == false;
+          bool oldestFirst = groupsByDay && _sort?.descending == false;
           if (oldestFirst) {
             for (TransactionWithCategory entry in snapshot.data ?? []) {
               if (entry.transaction.paid == false) continue;
@@ -423,7 +428,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
           // order collapses future transactions under it.
           bool enableFutureTransactionsDivider =
               widget.enableFutureTransactionsCollapse &&
-                  (widget.sort?.newestFirst ?? true) &&
+                  (_sort?.newestFirst ?? true) &&
                   _futureRowsStart.showsHeader(
                       future: futureTransactionPks.length,
                       past: totalNumberTransactions - futureTransactionPks.length);
@@ -955,7 +960,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
   Widget build(BuildContext context) {
     _keptRows.clear();
     if (appStateSettings["netSpendingDayTotal"] == false ||
-        groupsByDay == false) return transactionEntryListBuilder(null);
+        widget.sort?.groupsByDay == false) return transactionEntryListBuilder(null);
     return TabStreamBuilder<double?>(
       // Use a reference point and subtract the totals of the transactions from this reference point to
       // get the net at that point in time
