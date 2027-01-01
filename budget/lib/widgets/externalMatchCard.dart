@@ -91,12 +91,18 @@ String matchReasonWords(
   return original == null ? null : (original, entry.resolved.total < 0);
 }
 
-// "Nov 1 – Nov 2", or one day when every date falls on it.
+// "Nov 1 – Nov 2", or one day when every date falls on it. Two days less than 12 months apart name a year that isn't this
+// one only once: "Nov 20 – Dec 25, 2026", and in 2027 "Dec 25, 2026 – Jan 1". Any further apart, both have their year.
 String reviewDateRange(Iterable<DateTime> dates) {
   List<DateTime> days = [for (DateTime d in dates) d.justDay()]..sort();
   if (days.isEmpty) return "";
   if (days.first == days.last) return externalDateText(days.first);
-  return externalDateText(days.first) + " – " + externalDateText(days.last);
+  DateTime first = days.first;
+  DateTime last = days.last;
+  String text(DateTime day, bool year) => getWordedDateShort(day, includeYear: year, showTodayTomorrow: false);
+  bool apart = !last.isBefore(DateTime(first.year + 1, first.month, first.day));
+  bool endHasYear = apart || last.year != DateTime.now().year;
+  return text(first, apart || !endHasYear && first.year != last.year) + " – " + text(last, endHasYear);
 }
 
 // The badge of the source a bank row shows on a card: the first kind that saw it.
