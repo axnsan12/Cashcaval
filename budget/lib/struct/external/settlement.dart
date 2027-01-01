@@ -88,6 +88,12 @@ bool sameOriginalAmounts(TransactionCurrency payment, BankPayment bank) =>
 // contradicts it and "Amounts differ" asks. `dayRate` is the rate of the payment's day. While none is known, the rate of
 // the payment stands in for it.
 TransactionCurrency? settledBy(TransactionCurrency payment, BankPayment bank, {required double? dayRate}) {
+  // The bank books what was pending.
+  if (payment.source == AccountAmountSource.bankPending &&
+      bank.booked &&
+      roundAmount(bank.amount, payment.decimals) == payment.accountAmount) {
+    return payment.withAccountAmount(payment.accountAmount, source: AccountAmountSource.bankBooked);
+  }
   if (!sameOriginalAmounts(payment, bank)) return null;
   switch (payment.source) {
     // An amount that the user typed is asked about, unless the bank booked the same.

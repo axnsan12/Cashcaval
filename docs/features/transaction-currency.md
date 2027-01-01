@@ -347,7 +347,23 @@ statement rates are written today (`syncStatementRate`).
 7. **Unlink, Change and Undo** turn a settled amount back into an estimate at the day's rate, so that the right
    bank row can settle it. Unlinking the whole external account, or removing a source, leaves the amounts.
 
-A transaction with `userAmount` that agrees with the bank to the cent becomes `bankBooked` and asks nothing.
+A transaction with `userAmount` that agrees with the bank to the cent becomes `bankBooked` and asks nothing. So does one
+with `bankPending` when the bank books the same amount, whatever rate that gives.
+
+**A payment that is due** and that a bank row pays (Mark Paid on a suggestion, Link to Existing, or the bank box on its
+page) takes what the bank says at once, as Use Bank Amount would, because the user has just said that the two are the same
+payment. Rule 2 has no say in it:
+
+- It gets the bank's amount, or the sum of several rows, as `bankBooked` or `bankPending`. The rate may be more than
+  10 % off. The rate line is amber then.
+- It gets the original amount that the bank names, also one in a third currency. A composite takes a difference as its
+  Rest, as in rule 5. The other side of a transfer, when it is paid along with this one, follows.
+- It keeps its own original amount when the bank names none, when several rows name different currencies, and when a
+  composite or a transfer would need another currency.
+- The next occurrence has the scheduled original amount at the rate of its day. Undo makes the payment due again with the
+  amounts that it had.
+
+An entry that was paid before the link follows rules 1 to 7.
 
 ### 5.4 Matching and merging
 
@@ -412,7 +428,7 @@ often, and the soft rules less. It comes before the text parsers.
   refund compares with its purchase in the same way. The difference in RON stays in the
   totals: it is money that the user lost or won.
 - **Repeating payments.** Each occurrence is worked out when it is added, and again when it is paid. Matching a
-  bank row to a pending entry uses rule 1 of §5.4 first. Mark Paid settles it.
+  bank row to a pending entry uses rule 1 of §5.4 first. Paying it with the bank row gives it the bank's amounts (§5.3).
 - **Receipt scan.** The AI scan already returns the receipt's currency. When it isn't the account's, the composite takes
   it as its original currency, and the card "Receipt in EUR, account in RON" goes, with its option to scale the
   items. An amount in RON that the user typed becomes the amount charged.

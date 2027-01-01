@@ -609,8 +609,9 @@ Future<bool> useBankAmount(FinanceDatabase db, List<String> externalTransactionP
     });
 
 // Writes the sum of the external transactions `rows` as the amount of the entry `ref` that they are linked to. Returns
-// false when it can't be that.
-Future<bool> _payAsBank(FinanceDatabase db, CashcavalEntryRef ref, List<ExternalTransaction> rows) async {
+// false when it can't be that. The other side of a transfer follows, unless `withOtherSide` is false.
+Future<bool> _payAsBank(FinanceDatabase db, CashcavalEntryRef ref, List<ExternalTransaction> rows,
+    {bool withOtherSide = true}) async {
   double total = totalOfRows(rows)!;
   if (rows.length > 1) {
     ResolvedEntry? entry = await resolveEntry(db, ref);
@@ -625,7 +626,7 @@ Future<bool> _payAsBank(FinanceDatabase db, CashcavalEntryRef ref, List<External
   if (t.categoryFk == "0" && await itemOfLeg(db, t.transactionPk) != null) {
     return setLegAmount(db, t.transactionPk, total);
   }
-  Transaction? leg = await _mirroredLeg(db, t);
+  Transaction? leg = withOtherSide ? await _mirroredLeg(db, t) : null;
   Transaction? changed = await _withBankAmount(db, t, rows);
   if (changed == null) return false;
   await db.createOrUpdateTransaction(
@@ -641,6 +642,27 @@ Future<bool> _payAsBank(FinanceDatabase db, CashcavalEntryRef ref, List<External
     );
   }
   return true;
+}
+
+// Gives a payment in another currency, which was due until now, what its bank rows say that was paid: their sum, and
+// their original amount where Use Bank Amount would take it. Where their original amounts don't fit, such as those of
+// two currencies, it keeps its own and takes the sum alone. Without an amount of each row it stays an estimate.
+Future<void> _payDueAsBank(FinanceDatabase db, CashcavalEntryRef ref, List<ExternalTransaction> rows,
+    {required bool withOtherSide}) async {
+  double? total = totalOfRows(rows);
+  if (total == null || await _payAsBank(db, ref, rows, withOtherSide: withOtherSide)) return;
+  ForeignPayment? entry = await foreignPaymentOf(db, ref);
+  if (entry == null) return;
+  double amount = roundAmount(total - entry.exact, entry.currency.decimals);
+  if (amount == 0 || amount.isNegative != entry.currency.originalAmount.isNegative) return;
+  await setForeignPayment(
+    db,
+    ref,
+    entry.currency.withAccountAmount(
+      amount,
+      source: rows.every(reportsBookedAmount) ? AccountAmountSource.bankBooked : AccountAmountSource.bankPending,
+    ),
+  );
 }
 
 // Gives a composite the amount of its bank rows. Returns false when they say nothing that fits it.
@@ -1126,7 +1148,8 @@ Future<PaymentMisfit?> _misfitOf(
 // entry (links.dart) is marked paid first: with their sum, at the time of the last one. `markPaid` is the
 // app's mark-as-paid, which also schedules the next occurrence and pays the other leg of a transfer. It
 // gets no amount when an external transaction has none in the account's currency, and for the other side of a transfer
-// item, so the scheduled amounts stay.
+// item, so the scheduled amounts stay. It gets none for a payment in another currency either, which takes both amounts of
+// the bank once it is paid.
 //
 // Returns why the external transactions can't pay the entry, and then changes nothing. The entry may have
 // changed since the user picked it. `asPayment` also checks an entry that isn't pending anymore.
@@ -1156,12 +1179,17 @@ Future<PaymentMisfit?> linkRowsToEntry(
   if (pending) {
     // The other side of a transfer item is paid with the whole composite, whose total its bank rows don't have.
     bool ofItem = ref.compositePk == null && await itemOfLeg(db, t.transactionPk) != null;
+    bool foreign = await foreignPaymentOf(db, ref) != null;
+    // A side of a transfer that was paid before keeps its amount.
+    bool otherSidePaid = ref.compositePk == null &&
+        t.categoryFk == "0" &&
+        (await db.getCloselyRelatedBalanceCorrectionTransaction(t))?.paid == true;
     await markPaid(
       t,
-      // A payment in another currency is paid at the rate of its day. The link then gives it the bank's amount.
-      await foreignPaymentOf(db, ref) == null && !ofItem ? totalOfRows(rows) : null,
+      foreign || ofItem ? null : totalOfRows(rows),
       rows.map(paymentTimeOf).reduce((a, b) => b.isAfter(a) ? b : a),
     );
+    if (foreign && !ofItem) await _payDueAsBank(db, ref, rows, withOtherSide: !otherSidePaid);
   }
   if (externalTransactionPks.length == 1) {
     await linkExternal(db, externalTransactionPks.single, ref);

@@ -1255,7 +1255,8 @@ by itself (§7.4.3).
 - The entry takes the bank's amount and the day of the payment, whatever the setting "Paid Date" says. Several
   rows pay it with their sum, on the day of the last one. When a row has no amount in the account's currency, the
   entry keeps its scheduled amount. The row's original amount then tells which way the money went. An entry in
-  another currency is paid at the rate of the day, and the link then gives it the bank's amount.
+  another currency also takes the original amount that the bank names
+  ([transaction-currency.md](transaction-currency.md#53-settlement) §5.3).
 - The app's own mark-as-paid does the rest: it adds the next occurrence with the scheduled amount, counted
   from the due date, unless the end date or the goal ends the series. The other leg of a repeating
   transfer is paid with it, on the same day, unless it was paid before: then it keeps its amount and its day.
