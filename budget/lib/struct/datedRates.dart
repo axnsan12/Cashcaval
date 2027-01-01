@@ -1,5 +1,8 @@
 import 'dart:collection';
 
+// Whether two rates are the same one. Storing a rate as its inverse moves its last digits.
+bool sameRate(double a, double b) => (a - b).abs() <= 1e-9 * a.abs();
+
 // A custom rate in force from `from`, a YYYY-MM-DD day, on. A null value removes the custom rate: the
 // days from `from` on use dated rates again.
 class CustomRateChange {
@@ -125,6 +128,28 @@ class DatedRates {
   // Returns whether converting from `from` to `to` on `day` used a rate of another day.
   bool isApproximate(String day, String from, String to) =>
       from != to && (!isExact(from, day) || !isExact(to, day));
+
+  // Returns whether `rate` is what one unit of `from` was worth in `to` on a day before `day` that has a snapshot, as
+  // when that day stood in for it. Leaves out the days before the last change of a custom rate, because a change of
+  // rate by the user is no missing rate.
+  bool isRateOfEarlierDay(double rate, String day, String from, String to) {
+    String start = "";
+    for (String currency in [from, to]) {
+      for (CustomRateChange change in customChangesOf(currency)) {
+        if (change.from.compareTo(day) > 0) continue;
+        if (change.from.compareTo(start) > 0) start = change.from;
+        break;
+      }
+    }
+    for (String currency in [from, to]) {
+      SplayTreeMap<String, double>? days = _snapshots[currency];
+      if (days == null) continue;
+      for (String? d = days.lastKeyBefore(day); d != null && d.compareTo(start) >= 0; d = days.lastKeyBefore(d)) {
+        if (sameRate(rateOn(d, from, to), rate)) return true;
+      }
+    }
+    return false;
+  }
 
   // Returns the day whose snapshot `datedUnitsPerUsd` uses, or null when it falls back to today's
   // rate.

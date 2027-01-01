@@ -4,6 +4,8 @@ import 'dart:math';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/datedRates.dart' show currentDatedRates;
+import 'package:budget/struct/dayRateFollow.dart';
 import 'package:budget/struct/exchangeRateHistory.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/settingsTables.dart' show dayOf;
@@ -161,6 +163,8 @@ class ExchangeRateUpdates extends ChangeNotifier with WidgetsBindingObserver {
       }
       progress.value = null;
       if (_stopped) return;
+      await _followDayRates();
+      if (_stopped) return;
       _showNewRates();
       lastCheckFailed = !succeeded;
       _scheduleNextCheck(succeeded);
@@ -232,6 +236,22 @@ class ExchangeRateUpdates extends ChangeNotifier with WidgetsBindingObserver {
     await updateSettings("cachedCurrencyExchange", rates, updateGlobalState: false);
     notifyListeners();
     return true;
+  }
+
+  // Brings payments at the rate of their day to the rates that arrived. A check follows each change of the
+  // transactions, so this also covers what was added or synced since.
+  Future<void> _followDayRates() async {
+    try {
+      bool newRates = _newRows;
+      int followed = await followDayRates(
+        db,
+        loadRates: () async => newRates ? await loadDatedRates(db) : currentDatedRates,
+        now: now(),
+      );
+      if (followed > 0) print("Brought " + followed.toString() + " payments to the rate of their day");
+    } catch (e) {
+      print("Error bringing payments to the rate of their day: " + e.toString());
+    }
   }
 
   // Refreshes what is on screen, once per check. Totals of past days follow the rows. Balances

@@ -4354,5 +4354,7 @@
   "changelog-matching-days": "Steaguri pe zilele care se potrivesc",
   "changelog-matching-days-description": "Un steag albastru lângă o dată, în tranzacțiile unui cont oglindă, marchează o zi încheiată cu același sold în Cashcaval și oferă un start curat de acolo",
   "changelog-rate-difference": "Compară un curs cu cel al zilei",
-  "changelog-rate-difference-description": "Fereastra „Curs de schimb” arată cu câte procente diferă de cursul zilei cursul tău, suma debitată sau cursul băncii."
+  "changelog-rate-difference-description": "Fereastra „Curs de schimb” arată cu câte procente diferă de cursul zilei cursul tău, suma debitată sau cursul băncii.",
+  "changelog-day-rate-follows": "Cursul zilei sosește mai târziu",
+  "changelog-day-rate-follows-description": "O plată programată în altă monedă preia cursul zilei sale când acesta este cunoscut. Una plătită înainte de asta se corectează o singură dată."
 }

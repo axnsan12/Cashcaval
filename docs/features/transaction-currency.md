@@ -115,10 +115,11 @@ transaction that the user typed, and the transaction takes the amount in the sam
 
 ### Why the account amount is stored
 
-Every balance, budget and total sums `amount` in SQL, and a balance must not move because a rate was
-downloaded. An estimate is therefore worked out once, when it is saved or paid, and stays until one of the edits
-in §5.1 or the bank changes it. People who used apps that converted old records again at today's rate complain
-about it.
+Every balance, budget and total sums `amount` in SQL, and an old balance must not move because a rate was
+downloaded. An estimate is therefore worked out when it is saved or paid, and stays until one of the edits
+in §5.1 or the bank changes it. The only exception is an estimate that had to do with another day's rate, which takes
+the rate of its own day once that arrives (§5.7). People who used apps that converted old records again at today's rate
+complain about it.
 
 ### How it fits the fixed rates
 
@@ -431,7 +432,8 @@ often, and the soft rules less. It comes before the text parsers.
   counted in the original currency when both have the same one, else in the account's. A bank row that is suggested as a
   refund compares with its purchase in the same way. The difference in RON stays in the
   totals: it is money that the user lost or won.
-- **Repeating payments.** Each occurrence is worked out when it is added, and again when it is paid. Matching a
+- **Repeating payments.** Each occurrence is worked out when it is added, when the rate of its day arrives (§5.7), and
+  again when it is paid. Matching a
   bank row to a pending entry uses rule 1 of §5.4 first. Paying it with the bank row gives it the bank's amounts (§5.3).
 - **Receipt scan.** The AI scan already returns the receipt's currency. When it isn't the account's, the composite takes
   it as its original currency, and the card "Receipt in EUR, account in RON" goes, with its option to scale the
@@ -439,6 +441,27 @@ often, and the soft rules less. It comes before the text parsers.
 - **Goals and loans** in the original currency count what was paid (§5.2), on their cards, on the total of the Loans page
   and when a payment decides whether they are reached. A one-time loan of 50.00 EUR is entered and shown like any other
   payment in EUR.
+
+### 5.7 When the rate of the day arrives
+
+A payment for a later day, or one that is paid before the rates of the day are downloaded, is worked out at the rate of
+the nearest earlier day. That rate stands in for its own. `followDayRates` (`struct/dayRateFollow.dart`) runs after each
+check of the exchange rates, and brings payments with `dayRate` to the rate of their day once it is known:
+
+1. **One that waits to be paid** always follows, from its day on, also when the app was closed on that day. Until then it
+   keeps the rate that it was added with.
+2. **A paid one** follows once, and only when another rate stood in for its own: it has the rate of an earlier day, or the
+   device saw it while the rate of its day wasn't known. A newer rate for the same day changes nothing.
+3. **Old payments stay.** A paid one doesn't follow when its day is more than 31 days ago, or before the day on which the
+   device ran this for the first time. So rates of past months, an update of the app and a restored backup move no
+   balance. A change of a custom rate moves only what waits to be paid.
+4. **Several devices.** Each one keeps in SharedPreferences which rate it gave to which payment, and never gives the same
+   one again. Devices that know different rates for today therefore agree after a few syncs. The rows keep their
+   modification time.
+
+Receipts, the side of a transfer that the rate worked out, and linked fees follow by the same rules. A typed rate, a typed
+amount and an amount of the bank never do. For 9.99 USD due on December 10 and added on November 10 at 4.5000, ≈ 44.96 RON
+stands until December 10, and ≈ 45.45 RON at that day's 4.5500 after it.
 
 ## 6. Worked examples
 
@@ -539,7 +562,7 @@ Decided within the design, because they follow from what exists:
 - Nothing is written for transactions that exist. Those with a statement rate show their original amount from it.
 - Totals carry no "≈". On a trip every total would have one.
 - The pad always starts in the account's currency.
-- An estimate isn't worked out again when rates are downloaded later.
+- An estimate takes the rate of its own day when that arrives later, and a paid one only once (§5.7).
 
 ## 9. Out of scope
 
@@ -555,7 +578,7 @@ Decided within the design, because they follow from what exists:
 | Part | Code | Tests |
 |---|---|---|
 | TC1 Columns and showing | `struct/transactionCurrency.dart` (the writer and the repair), `database/datedRatesSql.dart`, `struct/currencyFunctions.dart`, `struct/syncRegistry.dart`, `widgets/transactionEntry/transactionEntryAmount.dart`, `widgets/totalConversionSheet.dart` | `test/transaction_currency_test.dart`, `test/dated_rates_sql_test.dart`, `test/shared_sync_test.dart`, `test/migration_test.dart` |
-| TC2 Entering | `pages/addTransactionPage.dart`, `widgets/selectAmount.dart`, `widgets/selectCurrencySheet.dart`, `widgets/paymentRateSheet.dart`, `widgets/rateDifference.dart`, `struct/bulkEdit.dart`, `struct/upcomingTransactionsFunctions.dart`, `struct/appLinkRoutes.dart` | `test/payment_currency_page_test.dart`, `test/payment_currency_edits_test.dart`, `test/rate_difference_test.dart` |
+| TC2 Entering | `pages/addTransactionPage.dart`, `widgets/selectAmount.dart`, `widgets/selectCurrencySheet.dart`, `widgets/paymentRateSheet.dart`, `widgets/rateDifference.dart`, `struct/bulkEdit.dart`, `struct/upcomingTransactionsFunctions.dart`, `struct/dayRateFollow.dart` (§5.7), `struct/appLinkRoutes.dart` | `test/payment_currency_page_test.dart`, `test/payment_currency_edits_test.dart`, `test/rate_difference_test.dart`, `test/day_rate_follow_test.dart` |
 | TC3 The bank | `struct/external/settlement.dart` (§5.3), `matching.dart`, `matchRunner.dart`, `merge.dart`, `decisions.dart` and `enableBanking/psd2Rows.dart` beside it, `widgets/externalMatchCard.dart`, `pages/external/reviewQueuePage.dart` | `test/external_settlement_test.dart`, `test/foreign_due_payment_test.dart`, `test/external_settlement_page_test.dart`, `test/external_settlement_sync_test.dart`, `test/cancelled_pairs_currency_test.dart`, `test/psd2_rows_test.dart` |
 | TC4 Receipts | `struct/compositeCurrency.dart` (the split), `struct/compositeTransactions.dart`, `pages/addTransactionPage.dart`, `struct/receiptScan.dart`, `pages/receiptReviewPage.dart` | `test/composite_currency_test.dart`, `test/composite_currency_page_test.dart`, `test/receipt_scan_flow_test.dart` |
 | TC5 Transfers, refunds, goals and loans | `struct/balanceTransfer.dart` (`TransferAmounts`, `followingLeg`), `pages/transferBalancePage.dart`, `struct/transactionLinks.dart` (`MoneyBack`), `widgets/transactionLinksSection.dart`, `database/datedRatesSql.dart` (`amountTowardObjective`), `struct/loansPage.dart` | `test/transfer_currency_test.dart`, `test/refund_currency_test.dart` |
