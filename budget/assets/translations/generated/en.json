@@ -4363,5 +4363,7 @@
   "changelog-reminder-lists": "Shorter Notifications Page",
   "changelog-reminder-lists-description": "The reminders of scheduled transactions and balance checks are in lists that start closed, with how many of them are on.",
   "changelog-scan-on-title-sheet": "Scan Receipt While Adding a Transaction",
-  "changelog-scan-on-title-sheet-description": "The Enter Title step has a button that scans a receipt, beside the calendar. A date that you picked stays when the receipt has another one."
+  "changelog-scan-on-title-sheet-description": "The Enter Title step has a button that scans a receipt, beside the calendar. A date that you picked stays when the receipt has another one.",
+  "changelog-history-periods": "Longer Summary History",
+  "changelog-history-periods-description": "The History tab starts with the periods since your first transactions, up to 24 instead of the last 5"
 }

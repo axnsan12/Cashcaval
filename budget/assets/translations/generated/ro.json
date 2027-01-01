@@ -4363,5 +4363,7 @@
   "changelog-reminder-lists": "Pagină de notificări mai scurtă",
   "changelog-reminder-lists-description": "Mementourile pentru tranzacții programate și verificarea soldurilor sunt în liste care pornesc închise, cu numărul celor active.",
   "changelog-scan-on-title-sheet": "Scanarea bonului la adăugarea unei tranzacții",
-  "changelog-scan-on-title-sheet-description": "Pasul „Introduceți titlul” are un buton care scanează un bon, lângă calendar. Data pe care ai ales-o rămâne și când bonul are alta."
+  "changelog-scan-on-title-sheet-description": "Pasul „Introduceți titlul” are un buton care scanează un bon, lângă calendar. Data pe care ai ales-o rămâne și când bonul are alta.",
+  "changelog-history-periods": "Istoric mai lung în Rezumat",
+  "changelog-history-periods-description": "Fila Istorie începe cu perioadele de la primele tale tranzacții, cel mult 24 în loc de ultimele 5"
 }

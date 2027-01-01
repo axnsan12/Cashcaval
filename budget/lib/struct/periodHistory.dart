@@ -7,14 +7,34 @@ import 'package:flutter/material.dart';
 // Period math for the History tab of the Summary page. Every list of periods
 // runs newest first: index 0 is the period that contains today.
 
-/// Number of periods the History tab loads when the page opens.
-const int defaultHistoryPeriodsLoaded = 5;
+/// Most periods the History tab shows before the user asks for more.
+const int maxDefaultHistoryPeriods = 24;
 
 /// Fewest periods the History tab shows; the chart needs two points.
 const int minHistoryPeriodsLoaded = 2;
 
 /// Returns [value], raised to [minHistoryPeriodsLoaded] when it is lower.
 int clampHistoryPeriodsLoaded(int value) => max(minHistoryPeriodsLoaded, value);
+
+/// Returns how many periods the History tab shows before the user picks a
+/// number: every period after the one that holds [firstTransaction], up to
+/// [maxDefaultHistoryPeriods]. The first period is left out because it usually
+/// covers only the days since the user started.
+int defaultHistoryPeriods(
+  DateTime? firstTransaction, {
+  String cycleSettingsExtension = "",
+}) {
+  if (firstTransaction == null) return minHistoryPeriodsLoaded;
+  List<DateTimeRange> periods = historyPeriodRanges(
+    maxDefaultHistoryPeriods,
+    cycleSettingsExtension: cycleSettingsExtension,
+  );
+  return clampHistoryPeriodsLoaded(
+    periods
+        .where((period) => period.start.justDay().isAfter(firstTransaction))
+        .length,
+  );
+}
 
 /// Returns how many periods the load more buttons add.
 int historyPeriodsLoadStep({required bool fullScreen}) => fullScreen ? 5 : 3;

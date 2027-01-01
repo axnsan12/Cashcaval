@@ -166,15 +166,38 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
   bool appStateSettingsNetAllSpendingTotal =
       appStateSettings["netAllSpendingTotal"] == true;
 
-  // Keeps the History tab's number of periods while the page stays open; no
-  // setting stores it.
-  int historyPeriodsLoaded = defaultHistoryPeriodsLoaded;
+  // The History tab's number of periods that the user picked, kept while the
+  // page stays open. No setting stores it.
+  int? pickedHistoryPeriods;
+  // The date of the first transaction that the History tab counts. The number
+  // of periods follows it until the user picks one.
+  DateTime? firstHistoryTransaction;
+  bool firstHistoryTransactionLoaded = false;
+  int get historyPeriodsLoaded =>
+      pickedHistoryPeriods ?? defaultHistoryPeriods(firstHistoryTransaction);
+  Stream<EarliestLatestDateTime?>? historyDates;
+  String? historyDatesFilters;
   bool showHistoryAverageStats =
       appStateSettings["allSpendingAverageHistoryStats"] != false;
 
+  // Returns the dates of the first and last transaction that the filters match.
+  // The stream stays the same until the filters change, because each new one
+  // makes the History tab read all of its totals again.
+  Stream<EarliestLatestDateTime?> watchHistoryDates() {
+    SearchFilters? filters = searchFilters?.copyWith(
+        forceSetDateTimeRange: true, dateTimeRange: null);
+    String? filterString = filters?.getFilterString();
+    if (historyDates == null || filterString != historyDatesFilters) {
+      historyDatesFilters = filterString;
+      historyDates = database.watchEarliestLatestTransactionDateTime(
+          searchFilters: filters);
+    }
+    return historyDates!;
+  }
+
   void setHistoryPeriodsLoaded(int periodsLoaded) {
     setState(() {
-      historyPeriodsLoaded = clampHistoryPeriodsLoaded(periodsLoaded);
+      pickedHistoryPeriods = clampHistoryPeriodsLoaded(periodsLoaded);
     });
   }
 
@@ -374,31 +397,45 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
     // }
 
     List<Widget> historyTabPage = [
-      AllSpendingPastSpendingGraph(
-        appStateSettingsNetAllSpendingTotal:
-            appStateSettingsNetAllSpendingTotal,
-        periodsLoaded: historyPeriodsLoaded,
-        onPeriodsLoadedChanged: setHistoryPeriodsLoaded,
-        showAverageStats: showHistoryAverageStats,
-        searchFilters: searchFilters,
-        onEntryTapped: (DateTimeRange tappedRange, int tappedRangeIndex) {
-          setState(() {
-            // Clear selection is tapped again when full split screen
-            if (enableDoubleColumn(context) &&
-                tappedRange == selectedDateTimeRange) {
-              selectedDateTimeRange = null;
-              selectedDateTimeRangeIndex = null;
-            } else {
-              selectedDateTimeRange = tappedRange;
-              selectedDateTimeRangeIndex = tappedRangeIndex;
+      if (widget.wallet == null)
+        TabStreamBuilder<EarliestLatestDateTime?>(
+          stream: watchHistoryDates(),
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.active) {
+              firstHistoryTransaction = snapshot.data?.earliest;
+              firstHistoryTransactionLoaded = true;
             }
-          });
-          Future.delayed(Duration(milliseconds: 100), () {
-            _tabController.animateTo(0);
-          });
-        },
-        selectedDateTimeRange: selectedDateTimeRange,
-      ),
+            // Waits for the date, so that the chart doesn't change its number
+            // of periods right after it appears.
+            if (!firstHistoryTransactionLoaded)
+              return SliverToBoxAdapter(child: SizedBox.shrink());
+            return AllSpendingPastSpendingGraph(
+              appStateSettingsNetAllSpendingTotal:
+                  appStateSettingsNetAllSpendingTotal,
+              periodsLoaded: historyPeriodsLoaded,
+              onPeriodsLoadedChanged: setHistoryPeriodsLoaded,
+              showAverageStats: showHistoryAverageStats,
+              searchFilters: searchFilters,
+              onEntryTapped: (DateTimeRange tappedRange, int tappedRangeIndex) {
+                setState(() {
+                  // Clear selection is tapped again when full split screen
+                  if (enableDoubleColumn(context) &&
+                      tappedRange == selectedDateTimeRange) {
+                    selectedDateTimeRange = null;
+                    selectedDateTimeRangeIndex = null;
+                  } else {
+                    selectedDateTimeRange = tappedRange;
+                    selectedDateTimeRangeIndex = tappedRangeIndex;
+                  }
+                });
+                Future.delayed(Duration(milliseconds: 100), () {
+                  _tabController.animateTo(0);
+                });
+              },
+              selectedDateTimeRange: selectedDateTimeRange,
+            );
+          },
+        ),
       SliverToBoxAdapter(
         // Ends above the action button.
         child: PageBottomPadding(space: 90),

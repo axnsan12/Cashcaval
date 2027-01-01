@@ -4,6 +4,7 @@ import 'package:budget/pages/transactionFilters.dart';
 import 'package:budget/pages/walletDetailsPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/periodHistory.dart';
+import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/periodHistoryCard.dart';
 import 'package:budget/widgets/pieChart.dart';
 import 'package:budget/widgets/stackedBarGraph.dart';
@@ -16,7 +17,9 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'helpers/external_pages_harness.dart' show phoneScreen, pumpExternalApp;
+import 'helpers/external_pages_harness.dart'
+    show dbRun, openTestDatabase, phoneScreen, pumpExternalApp;
+import 'helpers/settle_io.dart' show appears, settle, settleIo;
 import 'helpers/widget_harness.dart';
 
 TransactionWallet wallet(String pk) {
@@ -167,6 +170,34 @@ void main() {
       expect(loadedPeriodsRange([]), isNull);
     });
 
+    test('starts with every period after the one of the first transaction', () {
+      DateTime today = DateTime.now();
+      DateTime monthsAgo(int months, int day) =>
+          DateTime(today.year, today.month - months, day, 12);
+      expect(defaultHistoryPeriods(monthsAgo(13, 25)), 13);
+      expect(defaultHistoryPeriods(DateTime(today.year, today.month - 13)), 13);
+      expect(defaultHistoryPeriods(monthsAgo(24, 1)), 24);
+      expect(defaultHistoryPeriods(monthsAgo(60, 1)), maxDefaultHistoryPeriods);
+    });
+
+    test('starts with the fewest periods for a short history', () {
+      DateTime today = DateTime.now();
+      for (DateTime? first in [
+        null,
+        today,
+        DateTime(today.year, today.month - 1, 3),
+        DateTime(today.year, today.month + 2, 3),
+      ])
+        expect(defaultHistoryPeriods(first), minHistoryPeriodsLoaded);
+    });
+
+    test('counts periods of the chosen cycle', () {
+      appStateSettings["cyclePeriodLength"] = 3;
+      DateTime oldest = historyPeriodRanges(5).last.start;
+      expect(defaultHistoryPeriods(oldest), 4);
+      expect(defaultHistoryPeriods(oldest.subtract(Duration(days: 1))), 5);
+    });
+
     test('labels the span with short dates', () {
       int year = DateTime.now().year;
       expect(
@@ -189,7 +220,6 @@ void main() {
       expect(clampHistoryPeriodsLoaded(0), minHistoryPeriodsLoaded);
       expect(clampHistoryPeriodsLoaded(1), 2);
       expect(clampHistoryPeriodsLoaded(9), 9);
-      expect(defaultHistoryPeriodsLoaded, 5);
     });
 
     test('load more adds three periods, or five on a wide screen', () {
@@ -616,6 +646,53 @@ void main() {
   });
 
   group('Summary History tab', () {
+    testWidgets('opens with the periods since the first transaction', (
+      tester,
+    ) async {
+      await loadTestSettings({
+        "selectedWalletPk": "card",
+        "allSpendingLastPage": 1,
+        "cyclePeriodLength": 1,
+        "cycleReoccurrence": BudgetReoccurence.monthly.index,
+        "cycleStartDate": DateTime(2026, 1, 1).toString(),
+      });
+      phoneScreen(tester, height: 1200);
+      FinanceDatabase db = await openTestDatabase(tester);
+      DateTime now = DateTime.now();
+      Future<void> add(String pk, int monthsAgo, {bool paid = true}) => dbRun(
+        tester,
+        () => insertTransaction(
+          db,
+          pk,
+          categoryFk: "food",
+          walletFk: "card",
+          amount: -10,
+          date: DateTime(now.year, now.month - monthsAgo, 1, 12),
+          paid: paid,
+        ),
+      );
+      await add("now", 0);
+      await add("first", 13);
+      // The totals leave out what isn't paid.
+      await add("unpaid", 20, paid: false);
+      await pumpExternalApp(tester, WalletDetailsPage(wallet: null));
+      Finder count(int periods) => find.descendant(
+        of: find.byType(PeriodHistoryStatsCard),
+        matching: find.text(periods.toString()),
+      );
+      await settleIo(tester, until: appears(count(13)));
+
+      // An older transaction raises the number until the user picks one.
+      await add("older", 15);
+      await settleIo(tester, until: appears(count(15)));
+      await tester.tap(find.byKey(ValueKey("period-stepper-minus")));
+      await settleIo(tester, until: appears(count(14)));
+      await add("oldest", 17);
+      await settle(tester);
+      expect(count(14), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('totals the loaded periods and loads more on request', (
       tester,
     ) async {
@@ -649,7 +726,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
 
-      int periodsLoaded = defaultHistoryPeriodsLoaded;
+      int periodsLoaded = 5;
       await tester.runAsync(() => EasyLocalization.ensureInitialized());
       await tester.runAsync(() => initializeDateFormatting("en"));
       // The chart reads the app locale for its month labels.
@@ -817,6 +894,8 @@ Future<void> insertTransaction(
   String categoryFk = "1",
   required double amount,
   required DateTime date,
+  String walletFk = "0",
+  bool paid = true,
 }) async {
   await db
       .into(db.transactions)
@@ -827,9 +906,9 @@ Future<void> insertTransaction(
           amount: amount,
           note: "",
           categoryFk: categoryFk,
-          walletFk: Value("0"),
+          walletFk: Value(walletFk),
           income: Value(amount > 0),
-          paid: Value(true),
+          paid: Value(paid),
           dateCreated: Value(date),
           dateTimeModified: Value(date),
         ),
