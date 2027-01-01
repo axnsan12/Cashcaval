@@ -1119,6 +1119,7 @@ class ResolvedEntry {
     this.originalAmount,
     this.originalCurrency,
     this.source,
+    this.fromStatement = false,
   }) : income = income ?? total > 0;
   final DateTime date;
   final String walletPk;
@@ -1138,6 +1139,8 @@ class ResolvedEntry {
   final double? originalAmount;
   final String? originalCurrency;
   final AccountAmountSource? source;
+  // Whether the original amount came with the link from the bank, to a payment that never was an estimate.
+  final bool fromStatement;
 
   bool get estimated => isEstimateSource(source);
 }
@@ -1254,7 +1257,8 @@ class EntryRow {
         originalCurrency = row.data["original_currency"] as String?,
         source = row.data["amount_source"] == null
             ? null
-            : AccountAmountSource.values[row.data["amount_source"] as int];
+            : AccountAmountSource.values[row.data["amount_source"] as int],
+        fromStatement = row.data["exchange_rate_origin"] == FixedRateOrigin.statement.index;
 
   final String transactionPk;
   final String? compositePk;
@@ -1267,6 +1271,7 @@ class EntryRow {
   final double? originalAmount;
   final String? originalCurrency;
   final AccountAmountSource? source;
+  final bool fromStatement;
 
   CashcavalEntryRef get ref => compositePk != null
       ? CashcavalEntryRef(compositePk: compositePk)
@@ -1282,6 +1287,7 @@ class EntryRow {
         originalAmount: originalAmount,
         originalCurrency: originalCurrency,
         source: source,
+        fromStatement: fromStatement,
       );
 }
 
@@ -1292,7 +1298,8 @@ Future<List<EntryRow>> readEntryRows(
       for (QueryRow row in await db
           .customSelect(
               "SELECT transaction_pk, composite_fk, date_created, wallet_fk, amount, name, category_fk, "
-              "sub_category_fk, original_amount, original_currency, amount_source FROM transactions WHERE $where",
+              "sub_category_fk, original_amount, original_currency, amount_source, exchange_rate_origin "
+              "FROM transactions WHERE $where",
               variables: variables)
           .get())
         EntryRow._(row),
@@ -1308,6 +1315,7 @@ ResolvedEntry resolvedTransaction(Transaction t, {String? categoryName}) => Reso
       originalAmount: t.originalAmount,
       originalCurrency: t.originalCurrency,
       source: t.amountSource,
+      fromStatement: t.exchangeRateOrigin == FixedRateOrigin.statement,
     );
 
 // Hooks for features that keep references to entries; external accounts move their mappings here.

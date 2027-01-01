@@ -194,6 +194,7 @@ void foldFixedRatesIntoNotes(
     "FROM transactions t LEFT JOIN wallets w ON w.wallet_pk = t.wallet_fk "
     "WHERE t.exchange_rate IS NOT NULL AND t.exchange_rate_currency IS NOT NULL",
   );
+  // An original amount from a statement reads as the statement's rate that gave it.
   for (Row row in rows) {
     int? originIndex = row["exchange_rate_origin"] as int?;
     FixedRateOrigin origin = originIndex == FixedRateOrigin.statement.index
@@ -209,7 +210,10 @@ void foldFixedRatesIntoNotes(
     double? originalAmount = (row["original_amount"] as num?)?.toDouble();
     String? originalCurrency = row["original_currency"] as String?;
     int? source = row["amount_source"] as int?;
-    String added = originalAmount == null || originalCurrency == null || source == null
+    String added = originalAmount == null ||
+            originalCurrency == null ||
+            source == null ||
+            origin == FixedRateOrigin.statement
         ? line(origin, label)
         : originalLine(
             originalAmount,
@@ -642,6 +646,8 @@ enum StatementRateResult {
   notApplicable,
   // More than 10 % from the rate of the day; nothing written.
   implausible,
+  // An ordinary payment takes the original amount itself, from all its bank rows (settlePayments); nothing written.
+  asOriginalAmount,
 }
 
 // Returns whether the user owns a transaction's rate: origin `user`, or a rate with no origin.
@@ -649,7 +655,7 @@ bool hasUserRate(Transaction transaction) =>
     transaction.exchangeRateOrigin == FixedRateOrigin.user ||
     (transaction.exchangeRate != null && transaction.exchangeRateOrigin == null);
 
-// Writes the rate of `amounts` on the transaction as a fixed rate from a statement.
+// Writes the rate of `amounts` on a receipt or a side of a transfer as a fixed rate from a statement.
 Future<StatementRateResult> applyStatementRate(
   FinanceDatabase db,
   String transactionPk,
@@ -689,6 +695,7 @@ Future<StatementRateResult> applyStatementRate(
   if (dayRate > 0 && (rate - dayRate).abs() / dayRate > 0.10) {
     return StatementRateResult.implausible;
   }
+  if (await takesStatementOriginal(db, transaction, amounts.originalCurrency)) return StatementRateResult.asOriginalAmount;
   if (transaction.exchangeRateOrigin == FixedRateOrigin.statement &&
       transaction.exchangeRate == rate &&
       transaction.exchangeRateCurrency == amounts.originalCurrency) {

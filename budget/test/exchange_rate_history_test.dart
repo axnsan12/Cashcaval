@@ -182,6 +182,16 @@ void main() {
           exchangeRate: 20 / 101.8,
           exchangeRateCurrency: "eur",
           origin: FixedRateOrigin.statement);
+      // The same payment with the original amount that the rate stands for reads the same.
+      await addTransaction(db, "statement with its amount",
+          walletFk: "0",
+          amount: -101.8,
+          exchangeRate: 20 / 101.8,
+          exchangeRateCurrency: "eur",
+          origin: FixedRateOrigin.statement,
+          originalAmount: -20,
+          originalCurrency: "eur",
+          amountSource: AccountAmountSource.bankBooked);
       await addTransaction(db, "day-rate", origin: FixedRateOrigin.user);
       for ((String, double, AccountAmountSource) dinner in [
         ("settled", -61.18, AccountAmountSource.bankBooked),
@@ -214,6 +224,7 @@ void main() {
       };
       expect(notes["user"], "museum\nFixed rate: 1 EUR = 4.9730 RON");
       expect(notes["statement"], "Statement rate: 1 EUR = 5.0900 RON");
+      expect(notes["statement with its amount"], notes["statement"]);
       expect(notes["day-rate"], "");
       expect(notes["settled"], "dinner\n-12.0 eur at 1 EUR = 5.0983 RON");
       expect(notes["estimate"], "dinner\n-12.0 eur at 1 EUR = 4.9700 RON (estimate)");

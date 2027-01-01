@@ -713,7 +713,7 @@ DateTime? _matchedAt(ReviewRow row, ReviewEntry entry) {
   if (row.link!.origin == LinkOrigin.automatic) return row.match?.dateTimeModified;
   DateTime? decided = row.decision?.dateTimeModified;
   DateTime? changed = row.x.dateTimeModified;
-  if (!isBankSource(entry.resolved.source) || decided == null || changed == null) return null;
+  if (entry.resolved.fromStatement || !isBankSource(entry.resolved.source) || decided == null || changed == null) return null;
   // Linking merges bank rows at once, which is still the user's doing.
   return changed.difference(decided) < const Duration(minutes: 1) ? null : changed;
 }

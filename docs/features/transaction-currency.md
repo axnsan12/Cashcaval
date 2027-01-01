@@ -127,9 +127,9 @@ The three rate columns of [historical-exchange-rates.md](historical-exchange-rat
 read. A transaction with an original amount also fills them: 1 RON = 12.00 ÷ 61.18 EUR. Budgets in EUR, "How
 This Total Is Converted" and the CSV therefore keep working from the same columns.
 
-A transaction that was entered in RON, and that a statement says was 20.00 EUR, stays as it is today: a RON
-transaction with a statement rate. Its rows show "€20" as well, worked out as amount × rate. Nothing is
-written for the transactions that exist.
+A payment that was entered in RON, and that a linked statement says was 20.00 EUR, gets those 20.00 EUR as its original
+amount (§5.8). Only receipts and transfers keep the statement's rate without one. Their rows show "€20" as
+well, worked out as amount × rate.
 
 ## 3. Screens
 
@@ -241,8 +241,9 @@ composite with it. They keep these invariants:
 
 1. The three columns are all null or all set. The original currency is never the account's.
 2. `original_amount` and `amount` have the same sign.
-3. `exchange_rate_currency` is the original currency, with origin `user`. `exchange_rate` is
-   `original_amount / amount`, unrounded. With `userRate` it is 1 ÷ the rate that the user typed.
+3. `exchange_rate_currency` is the original currency. `exchange_rate` is `original_amount / amount`, unrounded. With
+   `userRate` it is 1 ÷ the rate that the user typed. The origin is `user`, or `statement` when the original amount came
+   from the bank and goes with the link (§5.8).
 4. The items of a composite that have an original amount share `original_currency` and `amount_source`. An item
    without one is exact, in the account's currency, such as the fee of a transfer. The rate columns stay shared by
    all items.
@@ -350,7 +351,7 @@ statement rates are written today (`syncStatementRate`).
    original amount and never move.
 6. **A typed rate** is replaced and not kept. It was the user's best guess until the bank decided.
 7. **Unlink, Change and Undo** turn a settled amount back into an estimate at the day's rate, so that the right
-   bank row can settle it. Unlinking the whole external account, or removing a source, leaves the amounts.
+   bank row can settle it. A payment that has its original amount from the bank is in the account's currency again (§5.8). Unlinking the whole external account, or removing a source, leaves the amounts.
 
 A transaction with `userAmount` that agrees with the bank to the cent becomes `bankBooked` and asks nothing. So does one
 with `bankPending` when the bank books the same amount, whatever rate that gives.
@@ -463,6 +464,31 @@ Receipts, the side of a transfer that the rate worked out, and linked fees follo
 amount and an amount of the bank never do. For 9.99 USD due on December 10 and added on November 10 at 4.5000, ≈ 44.96 RON
 stands until December 10, and ≈ 45.45 RON at that day's 4.5500 after it.
 
+### 5.8 An original amount from a statement
+
+A payment that the user entered in RON can be linked to bank rows that name what was paid in another currency. It then
+gets that amount as its original one, so it opens as "€20" with "lei101.80" and not only shows that in lists:
+
+1. All its rows have to be booked, and their rate has to be at most 10 % off the day's. Several rows count with their sum.
+2. What the account paid stays as it is. It counts as `bankBooked` when it is the bank's amount, else as `userAmount`, and
+   "Amounts differ" asks as for any final amount. A payment of less than 90 % or more than 110 % of the bank's amount,
+   such as the user's share, gets the same share of the original amount.
+3. The original amount goes with the link: Unlink, Change and Undo bring back the payment in RON, with its amount. The
+   origin `statement` of its rate marks it. An edit of its amounts makes it the user's own.
+4. A rate that the user set stays, and so does the currency of a payment that the user took the other one off.
+5. Receipts, whose items the user typed in RON, and the sides of transfers get only the statement's rate. So does what
+   counts toward a goal or a loan in the other currency: such a goal counts original amounts in place of the account's, so
+   the link would change how far it is.
+6. A scheduled payment that exists already stays as it is. A copy of the payment repeats its original amount.
+
+Cashcaval up to 7.6.2 stored only that rate for such payments. `convertStatementRates` gives them their original amount
+once after the update, after each merge and in a restored backup: the one that their bank rows name, or without those the
+one that their rows showed, which is the amount × rate to the cent. No account amount and no modification time changes, and
+neither do balances, budgets, goals, loans and net worth. Only when the account paid another amount than the bank booked
+does a total in the other currency change, to what the bank says was paid. Export to Cashew writes the same note as for
+the rate alone. 7.6.2 keeps these payments too, but takes their original amount for the user's: in a sync with such a
+device, unlinking one turns it into an estimate, by rule 7 of §5.3.
+
 ## 6. Worked examples
 
 Account "Current" in RON, primary currency RON. 1 EUR = 4.9600 on Nov 11 and 4.9700 on Nov 12.
@@ -559,7 +585,8 @@ The part in brackets is the first one that depends on the answer.
 
 Decided within the design, because they follow from what exists:
 
-- Nothing is written for transactions that exist. Those with a statement rate show their original amount from it.
+- A payment with a statement rate has the original amount that the rate stands for (§5.8). A rate in a currency that the
+  payment doesn't name was confusing: lists showed "€20", and the page opened in RON.
 - Totals carry no "≈". On a trip every total would have one.
 - The pad always starts in the account's currency.
 - An estimate takes the rate of its own day when that arrives later, and a paid one only once (§5.7).
@@ -579,6 +606,6 @@ Decided within the design, because they follow from what exists:
 |---|---|---|
 | TC1 Columns and showing | `struct/transactionCurrency.dart` (the writer and the repair), `database/datedRatesSql.dart`, `struct/currencyFunctions.dart`, `struct/syncRegistry.dart`, `widgets/transactionEntry/transactionEntryAmount.dart`, `widgets/totalConversionSheet.dart` | `test/transaction_currency_test.dart`, `test/dated_rates_sql_test.dart`, `test/shared_sync_test.dart`, `test/migration_test.dart` |
 | TC2 Entering | `pages/addTransactionPage.dart`, `widgets/selectAmount.dart`, `widgets/selectCurrencySheet.dart`, `widgets/paymentRateSheet.dart`, `widgets/rateDifference.dart`, `struct/bulkEdit.dart`, `struct/upcomingTransactionsFunctions.dart`, `struct/dayRateFollow.dart` (§5.7), `struct/appLinkRoutes.dart` | `test/payment_currency_page_test.dart`, `test/payment_currency_edits_test.dart`, `test/rate_difference_test.dart`, `test/day_rate_follow_test.dart` |
-| TC3 The bank | `struct/external/settlement.dart` (§5.3), `matching.dart`, `matchRunner.dart`, `merge.dart`, `decisions.dart` and `enableBanking/psd2Rows.dart` beside it, `widgets/externalMatchCard.dart`, `pages/external/reviewQueuePage.dart` | `test/external_settlement_test.dart`, `test/foreign_due_payment_test.dart`, `test/external_settlement_page_test.dart`, `test/external_settlement_sync_test.dart`, `test/cancelled_pairs_currency_test.dart`, `test/psd2_rows_test.dart` |
+| TC3 The bank | `struct/external/settlement.dart` (§5.3), `matching.dart`, `matchRunner.dart`, `merge.dart`, `decisions.dart` and `enableBanking/psd2Rows.dart` beside it, `widgets/externalMatchCard.dart`, `pages/external/reviewQueuePage.dart` | `test/external_settlement_test.dart`, `test/foreign_due_payment_test.dart`, `test/statement_rates_test.dart` (§5.8), `test/external_settlement_page_test.dart`, `test/external_settlement_sync_test.dart`, `test/cancelled_pairs_currency_test.dart`, `test/psd2_rows_test.dart` |
 | TC4 Receipts | `struct/compositeCurrency.dart` (the split), `struct/compositeTransactions.dart`, `pages/addTransactionPage.dart`, `struct/receiptScan.dart`, `pages/receiptReviewPage.dart` | `test/composite_currency_test.dart`, `test/composite_currency_page_test.dart`, `test/receipt_scan_flow_test.dart` |
 | TC5 Transfers, refunds, goals and loans | `struct/balanceTransfer.dart` (`TransferAmounts`, `followingLeg`), `pages/transferBalancePage.dart`, `struct/transactionLinks.dart` (`MoneyBack`), `widgets/transactionLinksSection.dart`, `database/datedRatesSql.dart` (`amountTowardObjective`), `struct/loansPage.dart` | `test/transfer_currency_test.dart`, `test/refund_currency_test.dart` |

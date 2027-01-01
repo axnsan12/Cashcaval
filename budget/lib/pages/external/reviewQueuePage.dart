@@ -788,7 +788,7 @@ class _ReviewMatchedRowState extends State<ReviewMatchedRow> {
     ResolvedEntry entry = widget.entry.resolved;
     String? original = entryOriginalText(context, entry);
     if (original == null) return null;
-    double? rate = !isBankSource(entry.source)
+    double? rate = entry.fromStatement || !isBankSource(entry.source)
         ? null
         : accountRateOn(entry.date,
             currency: entry.originalCurrency!, accountCurrency: widget.account.currency);

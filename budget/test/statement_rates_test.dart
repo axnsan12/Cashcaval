@@ -6,6 +6,7 @@ import 'package:budget/struct/exchangeRateHistory.dart';
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/external/statementRates.dart';
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -46,7 +47,11 @@ void main() {
 
   Future<Transaction> t(String pk) async => (await f.db.tryGetTransactionFromPk(pk))!;
 
-  test("an automatic link writes the rate, and the same amounts again change nothing", () async {
+  List<Object?> amounts(Transaction t) => [t.amount, t.originalAmount, t.originalCurrency, t.amountSource, t.exchangeRateOrigin];
+  const AccountAmountSource booked = AccountAmountSource.bankBooked, typed = AccountAmountSource.userAmount;
+  const FixedRateOrigin fromBank = FixedRateOrigin.statement;
+
+  test("an automatic link writes the original amount, and the same amounts again change nothing", () async {
     await f.cashcaval("book", "Booknook", -61.18, dec(12));
     await statement([fx(-61.18, -12)]);
     await f.run();
@@ -55,7 +60,90 @@ void main() {
     expect(book.exchangeRateCurrency, "eur");
     expect(book.exchangeRateOrigin, FixedRateOrigin.statement);
     ExternalTransaction x = await f.external("BOOKNOOK");
-    expect(await syncStatementRate(f.db, x.externalTransactionPk), StatementRateResult.unchanged);
+    expect(amounts(book), [-61.18, -12, "eur", booked, fromBank]);
+    expect(await syncStatementRate(f.db, x.externalTransactionPk), StatementRateResult.asOriginalAmount);
+    expect((await f.run()).writes, 0);
+    expect(await t("book"), book);
+    expect(await repairTransactionCurrencies(f.db), isFalse);
+  });
+
+  test("the original amount goes with the link, and what the account paid stays", () async {
+    for (double amount in [-61.18, -61]) {
+      await f.cashcaval("book", "Booknook", amount, dec(12));
+      Transaction before = await t("book");
+      await statement([fx(-61.18, -12)]);
+      ExternalTransaction x = await f.external("BOOKNOOK");
+      await linkExternal(f.db, x.externalTransactionPk, const CashcavalEntryRef(transactionPk: "book"));
+      expect(amounts(await t("book")), [amount, -12, "eur", amount == -61 ? typed : booked, fromBank]);
+      await unlinkExternal(f.db, x.externalTransactionPk);
+      expect(await t("book"), before);
+      await f.db.deleteTransaction("book");
+    }
+  });
+
+  test("two rows give their sum, and a share of a payment its share", () async {
+    await f.cashcaval("both", "Booknook", -61.18, dec(12));
+    await f.cashcaval("half", "Gallery", -50, dec(12));
+    await statement([
+      fx(-30.59, -6, name: "FIRST PART"),
+      fx(-30.59, -6.1, name: "SECOND PART"),
+      fx(-100, -20, name: "GALLERY SHOP"),
+    ]);
+    Future<String> pk(String name) async => (await f.external(name)).externalTransactionPk;
+    await linkGroup(f.db, [await pk("FIRST"), await pk("SECOND")], const CashcavalEntryRef(transactionPk: "both"));
+    await linkExternal(f.db, await pk("GALLERY"), const CashcavalEntryRef(transactionPk: "half"));
+    expect(amounts(await t("both")), [-61.18, -12.1, "eur", booked, fromBank]);
+    expect(amounts(await t("half")), [-50, -10, "eur", typed, fromBank]);
+    expect((await f.run()).writes, 0);
+  });
+
+  test("a currency that the user took off a linked payment stays off", () async {
+    await f.cashcaval("book", "Booknook", -61.18, dec(12));
+    await statement([fx(-61.18, -12)]);
+    await f.run();
+    // What the edit page saves then.
+    await f.db.createOrUpdateTransaction(withoutTransactionCurrency(await t("book"))
+        .copyWith(exchangeRateOrigin: const Value(FixedRateOrigin.user)));
+    await f.run();
+    expect(amounts(await t("book")), [-61.18, null, null, null, FixedRateOrigin.user]);
+  });
+
+  test("payments with only a statement's rate get their original amount, and no amount moves", () async {
+    DateTime saved = DateTime(2026, 12, 20, 8);
+    Future<void> old(String pk, double amount, double rate, {String category = "food"}) async {
+      await f.cashcaval(pk, pk, amount, dec(12), category: category);
+      await setFixedRate(f.db, pk, rate: rate, currency: "eur", origin: fromBank);
+    }
+
+    await old("exact", -61.18, bankRate);
+    await old("income", 61.18, bankRate);
+    await old("another amount", -61, bankRate);
+    await old("transfer", -61.18, bankRate, category: "0");
+    await f.cashcaval("a", "Book", -41.18, dec(12));
+    await f.cashcaval("b", "Bookmark", -20, dec(12));
+    await combineIntoComposite(f.db, ["a", "b"], name: "Booknook");
+    await setFixedRate(f.db, "a", rate: bankRate, currency: "eur", origin: fromBank);
+    await f.cashcaval("own", "Own rate", -61.18, dec(12));
+    await setFixedRate(f.db, "own", rate: bankRate, currency: "eur", origin: FixedRateOrigin.user);
+    await f.db.update(f.db.transactions).write(TransactionsCompanion(dateTimeModified: Value(saved)));
+    Map<String, Transaction> before = {
+      for (Transaction row in await f.db.select(f.db.transactions).get()) row.transactionPk: row,
+    };
+
+    expect(await convertStatementRates(f.db), isTrue);
+    expect(amounts(await t("exact")), [-61.18, -12, "eur", booked, fromBank]);
+    expect(amounts(await t("income")), [61.18, 12, "eur", booked, fromBank]);
+    expect(amounts(await t("another amount")), [-61, -11.96, "eur", typed, fromBank]);
+    for (String pk in ["transfer", "a", "b", "own"]) {
+      expect(await t(pk), before[pk], reason: pk);
+    }
+    for (Transaction row in await f.db.select(f.db.transactions).get()) {
+      expect((row.amount, row.dateTimeModified), (before[row.transactionPk]!.amount, saved));
+      expect(shownOriginalAmount(row, accountCurrency: "ron"),
+          shownOriginalAmount(before[row.transactionPk]!, accountCurrency: "ron"));
+    }
+    expect(await convertStatementRates(f.db), isFalse);
+    expect(await repairTransactionCurrencies(f.db), isFalse);
   });
 
   test("a confirmed and a created link write the rate", () async {

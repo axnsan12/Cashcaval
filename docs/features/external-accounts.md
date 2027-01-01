@@ -4570,6 +4570,9 @@ external accounts use from them.
    - `implausible` shows as a note on the match's card in the review queue and under In Cashcaval in
      EA-23: "The bank's rate is more than 10 % from the day's rate, so Cashcaval didn't store it." Both
      compute it on read with the same check, so nothing is stored for it.
+   - That holds for receipts and transfers. An ordinary payment gets the original amount instead of the rate alone
+     ([transaction-currency.md §5.8](transaction-currency.md#58-an-original-amount-from-a-statement)), and the call returns
+     `asOriginalAmount`.
    - A transaction in another currency has no statement rate. It takes the bank's amount, and its rate follows
      ([transaction-currency.md](transaction-currency.md#53-settlement)).
    - `clearStatementRate(transactionPk)` runs when a mapping is removed (Undo, Change, Unlink,

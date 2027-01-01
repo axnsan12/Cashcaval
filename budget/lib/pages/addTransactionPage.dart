@@ -480,7 +480,15 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   void setSelectedOriginalCurrency(String? currency) {
     TransactionWallet? account = getSelectedWallet(listen: false);
     if (currency == null || currency == account?.currency) {
-      setState(() => selectedCurrency = null);
+      setState(() {
+        selectedCurrency = null;
+        // The choice of the user, which a linked bank transaction that names the other currency then leaves alone.
+        if (widget.transaction?.originalAmount != null) {
+          selectedExchangeRate = null;
+          selectedExchangeRateCurrency = null;
+          selectedExchangeRateOrigin = FixedRateOrigin.user;
+        }
+      });
       return;
     }
     double rate = accountRateOn(selectedDate,
@@ -2184,9 +2192,11 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     selectedAmount = currency.originalAmount;
     selectedCurrency = currency;
     selectedCurrencyDay = dayOf(selectedDate);
-    selectedExchangeRate = null;
-    selectedExchangeRateCurrency = null;
-    selectedExchangeRateOrigin = null;
+    // One that has its original amount from a statement keeps saying so while nothing changes (withTransactionCurrency).
+    bool statement = !copy && transaction.exchangeRateOrigin == FixedRateOrigin.statement;
+    selectedExchangeRate = statement ? transaction.exchangeRate : null;
+    selectedExchangeRateCurrency = statement ? transaction.exchangeRateCurrency : null;
+    selectedExchangeRateOrigin = statement ? FixedRateOrigin.statement : null;
   }
 
   // Fills the fields from a transaction to copy, the way edit mode does, and

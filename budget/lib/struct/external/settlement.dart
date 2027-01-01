@@ -4,9 +4,10 @@ import 'package:budget/struct/compositePayments.dart' show roundToNine;
 import 'package:budget/struct/compositeTransactions.dart'
     show CashcavalEntryRef, entryRefOf, itemsOf, setCompositeCurrency, sumOf;
 import 'package:budget/struct/datedRates.dart';
+import 'package:budget/struct/exchangeRateHistory.dart' show StatementAmounts, hasUserRate;
 import 'package:budget/struct/external/linkState.dart';
-import 'package:budget/struct/external/links.dart' show entryKey;
-import 'package:budget/struct/external/statementRates.dart' show reportsBookedAmount;
+import 'package:budget/struct/external/links.dart' show entryKey, entryRefOfKey;
+import 'package:budget/struct/external/statementRates.dart' show reportsBookedAmount, statementAmountsImplausible;
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:drift/drift.dart';
 
@@ -116,7 +117,7 @@ TransactionCurrency? settledBy(TransactionCurrency payment, BankPayment bank, {r
 }
 
 // Settles the payments in another currency of a Cashcaval account with the external transactions that are linked to
-// them. Returns how many it changed.
+// them, and gives ordinary payments the original amount that theirs name. Returns how many it changed.
 Future<int> settlePayments(FinanceDatabase db, AccountLinkState state, {DatedRates? rates}) async {
   TransactionWallet? account = await db.getWalletInstanceOrNull(state.account.walletFk);
   if (account?.currency == null) return 0;
@@ -145,12 +146,76 @@ Future<int> settlePayments(FinanceDatabase db, AccountLinkState state, {DatedRat
     await setForeignPayment(db, ref, changed);
     settled++;
   }
-  return settled;
+  return settled + await _takeStatementOriginals(db, state, account!, rates: rates);
+}
+
+// Does that for the links of every external account, without settling anything. Returns whether it changed a payment.
+Future<bool> takeAllStatementOriginals(FinanceDatabase db) async {
+  int changed = 0;
+  for (ExternalAccount account in await db.externalAccountsDao.getAccounts()) {
+    TransactionWallet? wallet = await db.getWalletInstanceOrNull(account.walletFk);
+    if (wallet?.currency == null) continue;
+    changed += await _takeStatementOriginals(db, await loadLinkState(db, account), wallet!);
+  }
+  return changed > 0;
+}
+
+// Gives ordinary payments that the user entered in the account's currency the original amount that their bank rows name,
+// and follows a corrected one. All rows have to be booked, and their rate has to be within 10 % of the day's. A rate that
+// the user set, or a currency that they took off, stays.
+Future<int> _takeStatementOriginals(FinanceDatabase db, AccountLinkState state, TransactionWallet account,
+    {DatedRates? rates}) async {
+  Map<String, BankPayment> payments = {};
+  for (String key in state.externalsByEntry.keys) {
+    String? pk = entryRefOfKey(key).transactionPk;
+    if (pk == null) continue;
+    BankPayment? bank = bankPaymentOf(state.paymentsOf(key), account.currency);
+    if (bank != null && bank.booked && bank.originalAmount != null) payments[pk] = bank;
+  }
+  if (payments.isEmpty) return 0;
+  int changed = 0;
+  for (Transaction t in await (db.select(db.transactions)
+        ..where((t) => t.walletFk.equals(account.walletPk) & t.transactionPk.isIn(payments.keys)))
+      .get()) {
+    BankPayment bank = payments[t.transactionPk]!;
+    if (!t.paid || hasUserRate(t) || t.amount == 0 || t.amount.isNegative != bank.amount.isNegative) continue;
+    if (!await takesStatementOriginal(db, t, bank.originalCurrency!)) continue;
+    StatementAmounts amounts = StatementAmounts(
+      bookedAmount: bank.amount,
+      originalAmount: bank.originalAmount!,
+      originalCurrency: bank.originalCurrency!,
+    );
+    if (bank.originalAmount!.isNegative != bank.amount.isNegative ||
+        statementAmountsImplausible(amounts, t.dateCreated, account.currency!, rates: rates)) continue;
+    // A payment of about the bank's amount is the whole one. Of another amount, such as the user's share, the original
+    // one is a share as well.
+    bool whole = (t.amount - bank.amount).abs() <= settlementRateShare * bank.amount.abs();
+    Transaction taken = withStatementOriginal(
+      t,
+      original: whole ? bank.originalAmount! : roundAmount(bank.originalAmount! * t.amount / bank.amount, 2),
+      currency: bank.originalCurrency!,
+      booked: bank.amount,
+    );
+    // A device on an older version can have worked the rate out with other last digits.
+    if (t.exchangeRate != null &&
+        sameRate(t.exchangeRate!, taken.exchangeRate!) &&
+        taken.copyWith(exchangeRate: Value(t.exchangeRate)) == t) continue;
+    await db.update(db.transactions).replace(taken);
+    changed++;
+  }
+  return changed;
 }
 
 // Turns an amount that came from the bank back into an estimate, for a payment that lost its link, so that the right
-// bank row can settle it. Returns whether it changed the transaction.
+// bank row can settle it. One that has only its original amount from the bank is in the account's currency again, and
+// keeps what its account paid. Returns whether it changed the transaction.
 Future<bool> unsettlePayment(FinanceDatabase db, CashcavalEntryRef ref, {DatedRates? rates}) async {
+  Transaction? single =
+      ref.transactionPk == null ? null : await db.tryGetTransactionFromPk(ref.transactionPk!);
+  if (single != null && single.originalAmount != null && single.exchangeRateOrigin == FixedRateOrigin.statement) {
+    await db.update(db.transactions).replace(withoutTransactionCurrency(single));
+    return true;
+  }
   ForeignPayment? entry = await foreignPaymentOf(db, ref);
   if (entry == null || !isBankSource(entry.currency.source)) return false;
   TransactionCurrency payment = entry.currency;

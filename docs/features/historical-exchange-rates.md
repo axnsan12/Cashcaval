@@ -590,12 +590,12 @@ used: the amount is already in EUR (rule 7). At the rate of the day, the boat tr
 250.30 / 5.1000 = 49.08 EUR, and the budget would read 199.08 of 300.00, drifting every day.
 
 **4. A statement rate.** The boat trip was 20.00 EUR, paid abroad with the Current account's card. The
-bank's row gives booked −101.80 RON and original −20.00 EUR. External-account matching calls
-`applyStatementRate`, which stores `exchange_rate = 20.00 / 101.80 = 0.196464…` (unrounded),
+bank's row gives booked −101.80 RON and original −20.00 EUR. External-account matching
+stores the original amount and `exchange_rate = 20.00 / 101.80 = 0.196464…` (unrounded),
 `exchange_rate_currency = "eur"`, origin `statement`. RON totals count −101.80, as before the call. The
 EUR budget counts −101.80 × 0.196464… = −20.00 EUR. The sheet shows 1 EUR = 101.80 / 20.00 = 5.0900
 RON, 0.8 % from the day's 5.0500, well inside the plausibility bound. Had the user set a rate on the
-boat trip, or chosen the rate of the day, the call would return `keptUserRate` and write nothing.
+boat trip, or chosen the rate of the day, nothing would be written.
 
 **5. A balance and the net worth graph.** Today the EUR card holds 1,000.00 EUR and Current 12,000.00
 RON. Net worth counts 12,000.00 + 1,000.00 × 5.1000 = 17,100.00 RON. On 2025-12-31 the card held 800.00
@@ -624,7 +624,9 @@ November days keep 5.4000.
 
 When a statement or a bank row gives both the original and the booked amount of a payment, external
 account matching ([external-accounts.md](external-accounts.md)) writes the bank's exact rate onto the
-mapped Cashcaval transaction as a fixed rate with origin `statement`. It stays editable in the sheet.
+mapped Cashcaval transaction as a fixed rate with origin `statement`. It stays editable in the sheet. An ordinary payment
+gets the original amount along with it ([transaction-currency.md §5.8](transaction-currency.md#58-an-original-amount-from-a-statement)),
+which counts in totals as amount × rate did. `applyStatementRate` writes the rate of receipts and transfers alone.
 
 Interface, in `struct/exchangeRateHistory.dart`:
 
@@ -656,6 +658,8 @@ enum StatementRateResult {
   notApplicable,
   // More than 10 % from the rate of the day; nothing written.
   implausible,
+  // An ordinary payment takes the original amount itself, from all its bank rows; nothing written.
+  asOriginalAmount,
 }
 
 // Writes the rate of `amounts` on the transaction as a fixed rate from a statement. For a

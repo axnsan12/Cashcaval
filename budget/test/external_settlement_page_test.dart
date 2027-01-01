@@ -167,6 +167,27 @@ void main() {
     }
   }
 
+  testWidgets("a payment that was typed in lei never was an estimate, and Undo brings it back", (tester) async {
+    MatchingFixture f = await open(tester);
+    String pk = await dbWork(tester, () async {
+      await f.cashcaval("dinner", "Taverna Lisboa", -61.18, daysAgo(2));
+      await book(f, -61.18, euros: -12);
+      return (await f.external("TAVERNA")).externalTransactionPk;
+    });
+    await pumpAndPush(tester,
+        ReviewQueuePage(externalAccountPk: f.accountPk, initialSegment: ReviewSegment.matched),
+        size: const Size(360, 1600));
+    expect(tester.widget<TextFont>(find.byKey(ValueKey("review-matched-original-" + pk))).text, "−12.00 EUR");
+    Future<List<Object?>> amounts() => dbWork(tester, () async {
+          Transaction t = await f.db.getTransactionFromPk("dinner");
+          return [t.amount, t.originalAmount, t.amountSource, t.exchangeRate];
+        });
+    expect(await amounts(), [-61.18, -12, AccountAmountSource.bankBooked, closeTo(12 / 61.18, 1e-12)]);
+    await tapKey(tester, "review-undo-" + pk);
+    expect(await amounts(), [-61.18, null, null, null]);
+    await dismissSnackbars(tester);
+  });
+
   testWidgets("a payment that the user added from a booked row isn't in Matched", (tester) async {
     MatchingFixture f = await open(tester);
     await dbWork(tester, () async {

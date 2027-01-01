@@ -4355,5 +4355,7 @@
   "changelog-rate-difference": "Compară un curs cu cel al zilei",
   "changelog-rate-difference-description": "Fereastra „Curs de schimb” arată cu câte procente diferă de cursul zilei cursul tău, suma debitată sau cursul băncii.",
   "changelog-day-rate-follows": "Cursul zilei sosește mai târziu",
-  "changelog-day-rate-follows-description": "O plată programată în altă monedă preia cursul zilei sale când acesta este cunoscut. Una plătită înainte de asta se corectează o singură dată."
+  "changelog-day-rate-follows-description": "O plată programată în altă monedă preia cursul zilei sale când acesta este cunoscut. Una plătită înainte de asta se corectează o singură dată.",
+  "changelog-statement-original": "Plățile mai vechi, în moneda lor",
+  "changelog-statement-original-description": "O plată pe care banca a făcut-o în altă monedă se deschide cu suma în acea monedă, așa cum o arată listele. Sumele din conturi nu se schimbă."
 }

@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeCurrency.dart' show repairedItemsCurrency;
 import 'package:budget/struct/datedRates.dart';
+import 'package:budget/struct/external/settlement.dart' show takeAllStatementOriginals;
 import 'package:budget/struct/settingsTables.dart' show dayOf;
 import 'package:drift/drift.dart';
 
@@ -16,8 +17,9 @@ import 'package:drift/drift.dart';
 // transaction that has them. It keeps these rules:
 // 1. The three columns are all null or all set, and the original currency is never the account's.
 // 2. The two amounts have the same sign.
-// 3. The fixed rate is in the original currency, with origin `user`: 1 unit of the account's currency is worth
-//    originalAmount / amount units of it, unrounded. With a rate that the user typed, it is 1 / that rate.
+// 3. The fixed rate is in the original currency: 1 unit of the account's currency is worth originalAmount / amount units
+//    of it, unrounded. With a rate that the user typed, it is 1 / that rate. Its origin is `user`, or `statement` when a
+//    bank row gave an ordinary payment its original amount, which then goes with the link (withStatementOriginal).
 
 // Whether an account amount from `source` is an estimate. The bank's amount replaces an estimate by itself, and
 // screens mark one with "≈".
@@ -269,6 +271,16 @@ TransactionCurrency? currencyOfTransaction(Transaction t, {int decimals = 2}) {
   );
 }
 
+// Whether the original amount that `t` has from a statement is still the statement's with the two amounts of `currency`:
+// nothing changed, or the bank corrected what it booked.
+bool _staysFromStatement(Transaction t, TransactionCurrency currency) =>
+    t.exchangeRateOrigin == FixedRateOrigin.statement &&
+    t.exchangeRateCurrency == currency.originalCurrency &&
+    !currency.isEstimate &&
+    currency.fixedRate != null &&
+    (sameRate(t.exchangeRate ?? 0, currency.fixedRate!) ||
+        (isBankSource(currency.source) && t.originalAmount?.abs() == currency.originalAmount.abs()));
+
 // Returns the transaction with the two amounts of `currency`, and the rate columns that follow from them. The
 // account's amount becomes `amount`.
 Transaction withTransactionCurrency(Transaction t, TransactionCurrency currency) => t.copyWith(
@@ -280,8 +292,83 @@ Transaction withTransactionCurrency(Transaction t, TransactionCurrency currency)
       exchangeRate: Value(currency.fixedRate),
       exchangeRateCurrency:
           Value(currency.fixedRate == null ? null : currency.originalCurrency),
-      exchangeRateOrigin: const Value(FixedRateOrigin.user),
+      exchangeRateOrigin:
+          Value(_staysFromStatement(t, currency) ? FixedRateOrigin.statement : FixedRateOrigin.user),
     );
+
+// Whether `t` is an ordinary payment whose original amount in `currency` a statement gives. The others keep the rate alone:
+// - an item of a composite, which the user typed in the account's currency;
+// - a side of a transfer, which has its currencies already;
+// - what counts toward a goal or a loan in `currency`. It counts an original amount in its own currency in place of the
+//   account's, so a link would change how far it is.
+Future<bool> takesStatementOriginal(FinanceDatabase db, Transaction t, String currency) async {
+  if (t.compositeFk != null || t.categoryFk == "0") return false;
+  for (String? pk in [t.objectiveFk, t.objectiveLoanFk]) {
+    Objective? objective = pk == null ? null : await db.getObjectiveInstanceOrNull(pk);
+    if (objective == null) continue;
+    if ((await db.getWalletInstanceOrNull(objective.walletFk))?.currency == currency) return false;
+  }
+  return true;
+}
+
+// Returns an ordinary payment with the original amount that a statement says for it. What its account pays stays as it
+// is, as booked by the bank or, when that is another amount than `booked`, as typed by the user.
+Transaction withStatementOriginal(
+  Transaction t, {
+  required double original,
+  required String currency,
+  required double booked,
+}) {
+  TransactionCurrency payment = TransactionCurrency.withAmounts(
+    originalAmount: t.amount.isNegative ? -original.abs() : original.abs(),
+    originalCurrency: currency,
+    accountAmount: t.amount,
+    source: (t.amount - booked).abs() < 0.005 ? AccountAmountSource.bankBooked : AccountAmountSource.userAmount,
+  );
+  // The quotient of the two amounts, to the last digit as applyStatementRate works it out. A device on 7.6.2 compares its
+  // own one with it, and would write another one again.
+  return withTransactionCurrency(t, payment).copyWith(
+    exchangeRate: Value(payment.originalAmount / t.amount),
+    exchangeRateOrigin: const Value(FixedRateOrigin.statement),
+  );
+}
+
+// SharedPreferences flag, outside the settings: this device ran convertStatementRates for the payments that it had.
+const String statementRatesConvertedPreference = "statementRatesConverted";
+
+// Gives the ordinary payments that have only the rate of a statement their original amount: the one that their bank rows
+// name, and for a payment without them the one that lists show (shownOriginalAmount). Cashcaval up to 7.6.2 stored no
+// more than that rate. Returns whether it changed anything. The rows keep their modification time and what the account
+// paid. All of it is one database transaction, so one that is cut off starts over.
+Future<bool> convertStatementRates(FinanceDatabase db) => db.transaction(() async {
+      Future<List<Transaction>> withRateAlone() => (db.select(db.transactions)
+            ..where((t) =>
+                t.exchangeRateOrigin.equalsValue(FixedRateOrigin.statement) &
+                t.originalAmount.isNull() &
+                t.exchangeRate.isNotNull() &
+                t.compositeFk.isNull() &
+                t.categoryFk.equals("0").not()))
+          .get();
+      if ((await withRateAlone()).isEmpty) return false;
+      bool linked = await takeAllStatementOriginals(db);
+      List<Transaction> rows = await withRateAlone();
+      Map<String, String?> currencies = {
+        for (TransactionWallet w in await db.select(db.wallets).get()) w.walletPk: w.currency,
+      };
+      bool changed = linked;
+      for (Transaction t in rows) {
+        var original = shownOriginalAmount(t, accountCurrency: currencies[t.walletFk]);
+        if (original == null || original.amount == 0 || !await takesStatementOriginal(db, t, original.currency)) continue;
+        // The rate is that of the booked amount, so the original amount of another one isn't a whole cent.
+        bool booked = (t.amount * t.exchangeRate! - original.amount).abs() < 1e-6;
+        await db.update(db.transactions).replace(withStatementOriginal(t,
+            original: original.amount,
+            currency: original.currency,
+            booked: booked ? t.amount : 0));
+        changed = true;
+      }
+      return changed;
+    });
 
 // Returns the transaction in its account's currency, with `amount`, or the amount that it has. The rate came from the
 // original amount, so it goes too.
@@ -345,8 +432,8 @@ Transaction? movedToAccountCurrency(
   return rate == null ? null : withTransactionCurrency(t, currency.atDayRate(rate));
 }
 
-// The original amount that a row shows below the account's: the stored one, or what the statement's rate of a
-// transaction in its account's currency says that was paid. Null when neither is known.
+// The original amount that a row shows below the account's: the stored one, or what the statement's rate of a receipt or
+// a transfer in its account's currency says that was paid. Null when neither is known.
 ({double amount, String currency})? shownOriginalAmount(Transaction t, {required String? accountCurrency}) {
   if (t.originalAmount != null && t.originalCurrency != null) {
     return (amount: t.originalAmount!, currency: t.originalCurrency!);
@@ -409,7 +496,7 @@ Transaction repairedTransactionCurrency(
   double exact = (currency.originalAmount * currency.rate).abs();
   bool agrees = t.exchangeRate != null &&
       isRounded(t.amount.abs(), exact, decimals: decimals, units: 0.5);
-  if (sameSign && agrees && t.exchangeRateOrigin == FixedRateOrigin.user) return t;
+  if (sameSign && agrees && t.exchangeRateOrigin != null) return t;
   double original =
       t.amount.isNegative ? -currency.originalAmount.abs() : currency.originalAmount.abs();
   return withTransactionCurrency(
@@ -433,10 +520,11 @@ Transaction repairedTransactionCurrency(
   );
 }
 
-// Restores the rules above after a sync merge or a restored backup. Returns whether it changed anything. The rows keep
+// Restores the rules above after a sync merge or a restored backup, which can also bring payments that have only the rate
+// of a statement. Returns whether it changed anything. The rows keep
 // their modification time, because every device makes these changes by itself.
 Future<bool> repairTransactionCurrencies(FinanceDatabase db) async {
-  bool changed = false;
+  bool changed = await convertStatementRates(db);
   await db.transaction(() async {
     List<Transaction> rows = await (db.select(db.transactions)
           ..where((t) =>

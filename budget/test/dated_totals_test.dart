@@ -2,6 +2,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/exchangeRateHistory.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/transactionCurrency.dart' show convertStatementRates;
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -101,18 +102,17 @@ void main() {
     await addRow("boat", "0", -101.8, DateTime(2025, 6, 10, 12));
     await setFixedRate(db, "museum",
         rate: 4.973, currency: "ron", origin: FixedRateOrigin.user);
-    expect(
-        await applyStatementRate(
-            db,
-            "boat",
-            const StatementAmounts(
-                bookedAmount: -101.8, originalAmount: -20, originalCurrency: "eur"),
-            rates: await loadDatedRates(db)),
-        StatementRateResult.written);
-    expect(await spending2025(toCurrency: "eur"), closeTo(-200, 1e-6));
-    // With the setting off, the RON rows convert at today's rate: 250.30 / 5.10 = 49.08.
-    appStateSettings["exchangeRatesByDate"] = false;
-    expect(await spending2025(toCurrency: "eur"), closeTo(-150 - 250.3 / 5.1, 1e-6));
+    await setFixedRate(db, "boat",
+        rate: 20 / 101.8, currency: "eur", origin: FixedRateOrigin.statement);
+    // The original amount that the rate stands for changes no total.
+    for (bool converted in [false, true]) {
+      if (converted) expect(await convertStatementRates(db), isTrue);
+      appStateSettings["exchangeRatesByDate"] = true;
+      expect(await spending2025(toCurrency: "eur"), closeTo(-200, 1e-6));
+      // With the setting off, the RON rows convert at today's rate: 250.30 / 5.10 = 49.08.
+      appStateSettings["exchangeRatesByDate"] = false;
+      expect(await spending2025(toCurrency: "eur"), closeTo(-150 - 250.3 / 5.1, 1e-6));
+    }
   });
 
   test('a RON account sums as it is', () async {

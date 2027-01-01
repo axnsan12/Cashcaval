@@ -4355,5 +4355,7 @@
   "changelog-rate-difference": "Compare a Rate with the Day's",
   "changelog-rate-difference-description": "The Exchange Rate sheet shows by how many percent your rate, the amount charged or the bank's rate differs from the rate of the day.",
   "changelog-day-rate-follows": "The Rate of the Day Arrives Later",
-  "changelog-day-rate-follows-description": "A scheduled payment in another currency takes the rate of its day once it is known. One that was paid before that is corrected once."
+  "changelog-day-rate-follows-description": "A scheduled payment in another currency takes the rate of its day once it is known. One that was paid before that is corrected once.",
+  "changelog-statement-original": "Older Payments in Their Own Currency",
+  "changelog-statement-original-description": "A payment that your bank made in another currency opens with the amount in that currency, as lists show it. Amounts of accounts don't change."
 }

@@ -258,6 +258,46 @@ void main() {
     expect([saved.amount, saved.originalAmount, saved.amountSource], [-60, -12, AccountAmountSource.userAmount]);
   });
 
+  for (bool takenOff in [false, true]) {
+    testWidgets("an older payment with a statement's rate opens in its currency${takenOff ? ", which goes for good" : ""}",
+        (tester) async {
+      phoneScreen(tester, height: 2600);
+      FinanceDatabase db = await openDatabase(tester);
+      Transaction stored = await dbRun(tester, () async {
+        await db.into(db.transactions).insert(TransactionsCompanion.insert(
+              transactionPk: const Value("dinner"),
+              name: "Dinner",
+              amount: -61.18,
+              note: "",
+              categoryFk: "food",
+              walletFk: const Value("card"),
+              dateCreated: Value(nov12),
+              exchangeRate: const Value(12 / 61.18),
+              exchangeRateCurrency: const Value("eur"),
+              exchangeRateOrigin: const Value(FixedRateOrigin.statement),
+            ));
+        await convertStatementRates(db);
+        return db.getTransactionFromPk("dinner");
+      });
+      await openPage(tester, db, transaction: stored);
+      expect(find.text("12 EUR"), findsOneWidget);
+      expect(find.text("61.18 RON"), findsOneWidget);
+      expect(find.text("1 EUR = 5.0983 RON · bank's rate"), findsOneWidget);
+      if (takenOff) {
+        await tapAndSettle(tester, find.text("12 EUR"));
+        await tapAndSettle(tester, find.byKey(const ValueKey("amount-currency")));
+        Navigator.of(tester.element(find.byType(SelectCurrencySheet))).pop("ron");
+        await settle(tester);
+        await tapAndSettle(tester, find.text("Set Amount"));
+      }
+      Transaction saved = await save(tester, db, button: "Save Changes");
+      expect([saved.amount, saved.originalAmount, saved.exchangeRate, saved.exchangeRateOrigin],
+          takenOff
+              ? [-12, null, null, FixedRateOrigin.user]
+              : [-61.18, -12, stored.exchangeRate, FixedRateOrigin.statement]);
+    });
+  }
+
   testWidgets("saving without a change keeps every value", (tester) async {
     phoneScreen(tester);
     FinanceDatabase db = await openDatabase(tester);

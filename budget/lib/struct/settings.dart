@@ -160,6 +160,16 @@ Future<bool> initializeSettings() async {
   } catch (e) {
     print("Error loading the exchange rates: " + e.toString());
   }
+  // Payments from before this version can have only the rate of a statement. A merge and a restored backup convert
+  // theirs on their own.
+  try {
+    if (sharedPreferences.getBool(statementRatesConvertedPreference) != true) {
+      await convertStatementRates(database);
+      await sharedPreferences.setBool(statementRatesConvertedPreference, true);
+    }
+  } catch (e) {
+    print("Error converting the payments with a statement rate: " + e.toString());
+  }
   try {
     currentBudgetHistories = await loadBudgetHistories(database);
   } catch (e) {
