@@ -13,6 +13,7 @@ import 'package:budget/struct/merchantNames.dart';
 import 'package:budget/struct/renameRuleService.dart';
 import 'package:budget/struct/renameRuleTester.dart';
 import 'package:budget/struct/renameRules.dart';
+import 'package:budget/widgets/balanceCheckCard.dart' show balanceDayText;
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -462,6 +463,9 @@ void main() {
       },
     );
 
+    // With its year once that is over.
+    String day(int month, int day) => balanceDayText(DateTime(2026, month, day));
+
     Finder row(String pk) => find.byKey(ValueKey("rename-past-row-" + pk));
 
     RenameRule zip({String? category}) => rule("r1", "ZIPRIDE*", "ZipRide", category: category);
@@ -493,10 +497,13 @@ void main() {
       expect(row("t3"), findsNothing);
       expect(tester.getTopLeft(row("t1")).dy, lessThan(tester.getTopLeft(row("t2")).dy));
       List<String> first = textsUnder(tester, row("t1"));
-      expect(first.sublist(0, 2), ["Zipride*trip", "Nov 1 · Card · Other → Transport"]);
+      expect(first.sublist(0, 2), [
+        "Zipride*trip",
+        "${day(11, 1)} · Card · Other → Transport",
+      ]);
       expect(first.last, allOf(startsWith("−"), contains("19.80")));
-      expect(textsUnder(tester, row("t2"))[1], "Oct 27 · Card");
-      expect(textsUnder(tester, row("t4"))[1], "Oct 19 · Cash · Other → Transport");
+      expect(textsUnder(tester, row("t2"))[1], "${day(10, 27)} · Card");
+      expect(textsUnder(tester, row("t4"))[1], "${day(10, 19)} · Cash · Other → Transport");
       expect(
         find.text('Titles you wrote yourself, such as "ZipRide to the airport", are never listed.'),
         findsOneWidget,
@@ -541,7 +548,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(textsUnder(tester, row("t1"))[1], "Nov 1 · Card");
+      expect(textsUnder(tester, row("t1"))[1], "${day(11, 1)} · Card");
       await tester.tap(find.text("Rename 3"));
       await settle(tester);
       Map<String, Transaction> after = await stored(tester);

@@ -279,10 +279,11 @@ void main() {
 
         Finder label = find.text("Expected balance");
         Finder date = byKey("balance-card-date");
-        // A recent balance shows its time, and an old one its date after a clock, which needs a wider screen.
+        // A recent balance shows its time, and an old one its date after a clock, which needs a wider
+        // screen, all the more with the year of a date in the last year.
         for ((DateTime, double) state in [
           (daysAgo(0, 0, 1), scale == 1 ? 360 : 600),
-          (daysAgo(9, 18, 20), 600),
+          (daysAgo(9, 18, 20), 800),
         ]) {
           await show(state.$2, state.$1);
           expect(tester.getTopLeft(date).dx, greaterThan(tester.getTopRight(label).dx));
