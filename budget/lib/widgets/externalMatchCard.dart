@@ -750,6 +750,8 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
   // Links the payment and the refund that cancels it out to each other.
   Future<void> linkBoth() => reviewLinkPair(context, card.payment, card.refund, account);
 
+  Future<void> notARefund() => rejectRefundByAmount(database, pk);
+
   Future<void> notAPair() => rejectPair(
     database,
     card.payment.externalTransactionPk,
@@ -815,6 +817,21 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
                   title: "review-not-a-pair".tr(),
                   onTap: () => popRoute(sheetContext, _notAPair),
                 ),
+              if (card.refundByAmount) ...[
+                ReviewOption(
+                  key: const ValueKey("review-more-refund"),
+                  icon: externalIcon(Icons.undo_outlined, Icons.undo_rounded),
+                  title: "review-action-refund".tr(),
+                  description: "review-action-refund-description".tr(),
+                  onTap: () => popRoute(sheetContext, ReviewRowAction.refund),
+                ),
+                ReviewOption(
+                  key: const ValueKey("review-more-link"),
+                  icon: externalLinkIcon(),
+                  title: "review-action-link".tr(),
+                  onTap: () => popRoute(sheetContext, ReviewRowAction.link),
+                ),
+              ],
               ReviewOption(
                 key: const ValueKey("review-more-add"),
                 icon: externalIcon(Icons.add_circle_outline, Icons.add_circle_rounded),
@@ -858,7 +875,8 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
       _entryLine(context, entry, account, due: due);
 
   // Why the engine proposes the card's entry.
-  String reasonWords() => matchReasonWords(
+  String reasonWords({bool capitalize = true}) => matchReasonWords(
+    capitalize: capitalize,
     MatchReason.decode(card.row.match?.reason),
     money: money,
     estimate: comparedEstimate(context, card.row.match, card.entry),
@@ -966,8 +984,25 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
         ];
       case ExternalMatchKind.refundSuggested:
         bool cashback = refundType == TransactionLinkType.cashback;
-        header += " · " + (cashback ? "review-cashback-header" : "review-refund-header").tr();
         pairs = [bankLine(x), entryLine(entry!)];
+        if (card.refundByAmount) {
+          String? receipt = entry.resolved.receiptName;
+          header += " · " + "review-refund-by-amount-header".tr();
+          reasonText = [
+            if (receipt != null) "review-reason-item-of".tr(args: [receipt == "" ? "receipt".tr() : receipt]),
+            reasonWords(capitalize: receipt == null),
+          ].join(" · ");
+          buttons = [
+            (
+              primary,
+              "review-add-as-refund".tr(),
+              () => act(() => reviewRefundOf(context, x, account, entry.ref, refundType, whole: true)),
+            ),
+            (const ValueKey("review-card-not-a-refund"), "review-not-a-refund".tr(), () => act(notARefund)),
+          ];
+          break;
+        }
+        header += " · " + (cashback ? "review-cashback-header" : "review-refund-header").tr();
         reasonText = (cashback ? "review-cashback-reason" : "review-refund-reason").tr(
           namedArgs: {
             "amount": externalAmountText(context, entry.resolved.total, account: account),

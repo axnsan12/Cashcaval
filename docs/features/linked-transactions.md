@@ -209,6 +209,7 @@ The **link picker** sheet is built like "Link to Existing" of a bank row (`trans
     match goes to the top with "same amount". The amount is what the candidate comes to with everything that is linked
     to it: its amount less what came back, plus the fees. What the row being edited gives back doesn't count. So a
     purchase of 120.00 with 40.00 back fits a refund of 80.00, and one that came back in full is no best match.
+  - for a row without a category, such as one of the bank, best match: exactly the same amount, within 60 days.
   - for a fee, and for a side of a transfer, best match: the same account and day.
   - Each candidate shows its category icon, title, account, date and category, the amount, how much
     already came back for it, and what it comes to ("40.00 back · net −80.00"). The net has the sign and the colour of the

@@ -8,7 +8,8 @@ import 'package:budget/struct/external/cancelledPairs.dart' show cancelOut;
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/links.dart';
-import 'package:budget/struct/external/matching.dart' show MatchReason, autoLinkSimilarity;
+import 'package:budget/struct/external/matching.dart'
+    show MatchReason, autoLinkSimilarity, refundByAmountPass;
 import 'package:budget/struct/external/matchRunner.dart' show proposalsFor;
 import 'package:budget/struct/external/postingDelay.dart';
 import 'package:budget/struct/external/reconcile.dart';
@@ -88,6 +89,9 @@ class SuggestionCard {
 
   ReviewRow get row => rows.first;
 
+  // Whether only the amount says that the row gives `entry` back (pass 13).
+  bool get refundByAmount => row.match?.pass == refundByAmountPass;
+
   // Tells the cards apart. A row can have a proposal of its own and also be a side of a transfer that the other account
   // proposes. The two cards of a transfer, in the queues of its two accounts, have the same ID.
   String get id => kind == ExternalMatchKind.transferSuggested
@@ -98,6 +102,11 @@ class SuggestionCard {
   ExternalTransaction get payment => otherExternal ?? rows.first.x;
   ExternalTransaction get refund => rows.last.x;
 }
+
+// The order of Suggested: newest first, and the refunds that only an amount speaks for after all others.
+int compareSuggestions(SuggestionCard a, SuggestionCard b) => a.refundByAmount != b.refundByAmount
+    ? (a.refundByAmount ? 1 : -1)
+    : b.row.x.eventDate.compareTo(a.row.x.eventDate);
 
 // A conflict of one external transaction.
 class ConflictCard {
@@ -257,7 +266,8 @@ Map<String, List<ReviewEntry>> _possibleDuplicates(
   ExternalMatch? proposalOf(String pk) {
     ExternalMatch? m = state.matches[pk];
     if (m == null || !m.kind.isSuggestion || decisionSettles(state.decisions[pk])) return null;
-    return m;
+    // An amount alone says nothing about which payment a purchase belongs to.
+    return m.pass == refundByAmountPass ? null : m;
   }
 
   // For each entry, how well the external transactions that take it fit it. A link always counts.
@@ -635,6 +645,8 @@ Future<ReviewQueue> _queueOf(
       groups.putIfAbsent(m.groupId!, () => []).add(row);
       continue;
     }
+    // The other account proposes a transfer, which comes first.
+    if (m.pass == refundByAmountPass && transfers.containsKey(row.pk)) continue;
     ReviewEntry? entry = entries.of(m.entryRef);
     List<ReviewEntry> parts = [
       for (String key in m.entryRefs ?? const [])
@@ -664,7 +676,7 @@ Future<ReviewQueue> _queueOf(
     rows.sort((a, b) => b.amount.compareTo(a.amount));
     suggested.add(SuggestionCard(kind: ExternalMatchKind.groupSuggested, rows: rows, entry: entry));
   }
-  suggested.sort((a, b) => b.row.x.eventDate.compareTo(a.row.x.eventDate));
+  suggested.sort(compareSuggestions);
 
   // Matched: automatic links made since `matchedSince`, and payments in another currency that the bank's amount
   // settled since then, by the day of the payment, newest first.

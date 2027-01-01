@@ -19,6 +19,7 @@ import 'package:budget/struct/external/matching.dart';
 import 'package:budget/struct/external/postingDelay.dart' show longestPostingDelay;
 import 'package:budget/struct/external/recordedReads.dart';
 import 'package:budget/struct/external/reconcile.dart';
+import 'package:budget/struct/external/refundPurchases.dart';
 import 'package:budget/struct/external/settlement.dart';
 import 'package:budget/struct/external/slateKeys.dart';
 import 'package:budget/struct/external/slateLinks.dart';
@@ -476,6 +477,7 @@ Future<MatchInput?> loadMatchInput(
     dues: dues,
     otherExternals: otherExternals,
     pastDebits: pastDebits,
+    purchases: await purchasesToGiveBack(db, matchAccount, externals, currencies: currencyOfWallet),
     linkedPayments: linkedPayments,
     pairableEntries: pairable,
     previous: previous,

@@ -25,6 +25,8 @@ const int openEntryPass = 10;
 const int otherCurrencyPass = 11;
 // The pass for a row that has the amount of an entry together with its fees and what came back.
 const int netPass = 12;
+// The pass for money in that is exactly what an older purchase comes to. It goes after every other one.
+const int refundByAmountPass = 13;
 // Whether a suggestion of a pass has another amount than the external transaction.
 bool proposesAnotherAmount(int? pass) =>
     pass == amountDiffersPass || pass == estimatePass || pass == openEntryPass || pass == otherCurrencyPass;
@@ -41,6 +43,8 @@ const int transferPairDays = 3;
 const int markPaidDays = 7;
 const int markPaidWordDays = 3;
 const int refundDays = 90;
+// How many days after a purchase its refund may come when only the amount says that it is one.
+const int refundByAmountDays = 60;
 // How many days after its payment a refund that cancels it out may come (cancelledPairs.dart).
 const int pairDays = 3;
 const int pairPass = 8;
@@ -56,6 +60,8 @@ const Set<String> _notCancellable = {
   "cashback",
   "settleUp",
 };
+// The kind hints of money in that gives no purchase back. A transfer can: a shop may send the money back by one.
+final Set<String> _noRefund = _notCancellable.difference({"transfer"});
 // The automatic rule's gap window and margin.
 const int autoLinkEarliestGap = -3;
 const int autoLinkLatestGap = 2;
@@ -129,6 +135,10 @@ class MatchExternal {
   // Money from friends is a settle-up, never a refund.
   bool get fromPerson =>
       looksLikePerson(merchantKey ?? counterparty ?? "", counterparty: counterparty, kindHint: kindHint);
+
+  // Whether pass 13 looks for the purchase that this money gives back.
+  bool get mayGiveBack =>
+      (amount ?? originalAmount ?? 0) > 0 && !_noRefund.contains(kindHint) && !fromPerson && !rejected.contains(notARefundKey);
 }
 
 // A Cashcaval entry: a plain transaction ("t:<pk>") or a composite ("c:<pk>") with its total.
@@ -253,6 +263,36 @@ class MatchPastDebit {
   }
 }
 
+// Something that was bought and hasn't come back yet, for pass 13: a transaction, an item of a composite ("t:<pk>"), or a
+// whole composite ("c:<pk>").
+class MatchPurchase {
+  const MatchPurchase({
+    required this.key,
+    this.compositePk,
+    required this.date,
+    required this.walletPk,
+    required this.names,
+    required this.nets,
+    this.originalCurrency,
+    this.partly = false,
+  });
+  final String key;
+  // The composite that it is, or is an item of.
+  final String? compositePk;
+  final DateTime date;
+  final String walletPk;
+  // Its name, and for an item also the one of the composite.
+  final List<String> names;
+  // What it comes to with its fees and what came back (netOf in transactionLinks.dart), unsigned, by lower-case currency.
+  final Map<String, double> nets;
+  // The one of those currencies that it was paid in, when it isn't the account's.
+  final String? originalCurrency;
+  // Whether a fee or money that came back is part of `nets`.
+  final bool partly;
+
+  bool get whole => key.startsWith("c:");
+}
+
 // A payment that the user's decision links to a transaction which it can let go of, for the pairs of a
 // payment and its refund.
 class MatchLinkedPayment {
@@ -278,6 +318,7 @@ class MatchInput {
     this.dues = const [],
     this.otherExternals = const [],
     this.pastDebits = const [],
+    this.purchases = const [],
     this.linkedPayments = const [],
     this.pairableEntries = const {},
     this.previous = const {},
@@ -297,6 +338,7 @@ class MatchInput {
   final List<MatchDue> dues;
   final List<MatchOtherExternal> otherExternals;
   final List<MatchPastDebit> pastDebits;
+  final List<MatchPurchase> purchases;
   // For the pairs of a payment and its refund: the payments that a decision links, and the entries which
   // an automatically linked payment can let go of.
   final List<MatchLinkedPayment> linkedPayments;
@@ -497,6 +539,66 @@ Iterable<String> wholeParts(MatchEntry e) => [
 // Returns how `rejected` names an external transaction that isn't the other half of a pair.
 String pairRejectionKey(String externalTransactionPk) => "x:" + externalTransactionPk;
 
+// How `rejected` says that money in gives no purchase back, whatever its amount.
+const String notARefundKey = "refund:none";
+
+// Returns the amounts that the refund of a purchase has in each currency: what the account got, and what a source says
+// was given back.
+Map<String, double> refundAmounts(MatchExternal x, String accountCurrency) => {
+      if (x.amount != null) accountCurrency: x.amount!,
+      if (x.originalAmount != null && x.originalCurrency != null) x.originalCurrency!: x.originalAmount!.abs(),
+    };
+
+// Returns an amount as pass 13 compares it. Two amounts are the same when this is. An account can show fewer decimals than
+// its amounts have.
+String refundAmountKey(MatchAccount account, String currency, double amount) =>
+    currency + " " + amount.toStringAsFixed(currency == account.currency ? max(2, account.decimals) : 2);
+
+// Whether many unrelated payments have this amount: one without decimals, and in an account without decimals a multiple
+// of 100.
+bool isCommonAmount(MatchAccount account, double amount) {
+  double unit = account.decimals == 0 ? 100 : 1;
+  return (amount - (amount / unit).round() * unit).abs() < 0.005;
+}
+
+// A purchase of exactly the amount of money in.
+class _Refund {
+  _Refund(
+    this.x,
+    this.purchase, {
+    required this.gap,
+    required this.similarity,
+    required this.namesEqual,
+    required this.sameWallet,
+    this.net,
+  });
+  final MatchExternal x;
+  final MatchPurchase purchase;
+  final int gap;
+  final double similarity;
+  final bool namesEqual;
+  final bool sameWallet;
+  // What is left of the purchase, signed, when that isn't its amount.
+  final double? net;
+
+  bool get namesAgree => namesEqual || similarity >= autoLinkSimilarity;
+}
+
+// The likelier purchase first: one whose name agrees, then one of the account that the money reached, then the newest. Of a
+// composite and its item of the same amount, the item goes first.
+int _compareRefunds(_Refund a, _Refund b) {
+  if (a.namesAgree != b.namesAgree) return a.namesAgree ? -1 : 1;
+  if (a.sameWallet != b.sameWallet) return a.sameWallet ? -1 : 1;
+  int byGap = a.gap.compareTo(b.gap);
+  if (byGap != 0) return byGap;
+  int byDate = a.x.eventDate.compareTo(b.x.eventDate);
+  if (byDate != 0) return byDate;
+  int byRow = a.x.pk.compareTo(b.x.pk);
+  if (byRow != 0) return byRow;
+  if (a.purchase.whole != b.purchase.whole) return a.purchase.whole ? 1 : -1;
+  return a.purchase.key.compareTo(b.purchase.key);
+}
+
 bool _sameName(MatchEntry a, MatchEntry b) =>
     a.name.trim().toLowerCase() == b.name.trim().toLowerCase();
 
@@ -645,6 +747,7 @@ class _Engine {
         .forEach(recordDue);
     refundPass();
     otherCurrencyPassOf();
+    refundByAmount();
 
     return {
       for (MatchExternal x in externals) x.pk: results[x.pk] ?? MatchOutcome.none,
@@ -1158,6 +1261,69 @@ class _Engine {
         entryKey: debit.entryKey,
         pass: 7,
         reason: MatchReason(gap: dayGap(debit.eventDate, x.eventDate)).encode(),
+      );
+    }
+  }
+
+  // Pass 13: money in of exactly the amount that a purchase of the last 60 days comes to, whatever the names say. For
+  // a common amount, such as 100.00, they have to agree. It only looks at rows that no other pass has anything for, and
+  // takes nothing from them. Each purchase goes to one row, and a composite and its items don't go to two.
+  void refundByAmount() {
+    if (!input.refundsEnabled || input.purchases.isEmpty) return;
+    String accountCurrency = input.account.currency;
+    Map<String, List<MatchPurchase>> byAmount = {};
+    for (MatchPurchase p in input.purchases) {
+      for (MapEntry<String, double> net in p.nets.entries) {
+        byAmount.putIfAbsent(refundAmountKey(input.account, net.key, net.value), () => []).add(p);
+      }
+    }
+    // The purchases that pass 7 proposes already.
+    Set<String> taken = {
+      for (MatchOutcome o in results.values)
+        if (o.kind == ExternalMatchKind.refundSuggested) o.entryKey!,
+    };
+
+    _Refund? refundOf(MatchExternal x, MatchPurchase p, String currency) {
+      int gap = dayGap(p.date, x.eventDate);
+      if (gap < 0 || gap > refundByAmountDays || x.rejected.contains(p.key)) return null;
+      // Two payments in one original currency compare in it alone.
+      if (p.originalCurrency != null && p.originalCurrency == x.originalCurrency && currency != p.originalCurrency) return null;
+      String display = (x.displayName ?? "").trim().toLowerCase();
+      _Refund refund = _Refund(
+        x,
+        p,
+        gap: gap,
+        similarity: p.names.map((name) => textSimilarity(name, x.text)).fold(0, max),
+        namesEqual: display.isNotEmpty && p.names.any((name) => name.trim().toLowerCase() == display),
+        sameWallet: p.walletPk == input.account.walletPk,
+        net: p.partly && currency == accountCurrency ? -p.nets[currency]! : null,
+      );
+      return refund.namesAgree || !isCommonAmount(input.account, p.nets[currency]!) ? refund : null;
+    }
+
+    List<_Refund> refunds = [
+      for (MatchExternal x in externals)
+        if (!done(x) && x.mayGiveBack)
+          for (MapEntry<String, double> amount in refundAmounts(x, accountCurrency).entries)
+            for (MatchPurchase p in byAmount[refundAmountKey(input.account, amount.key, amount.value)] ?? const [])
+              ?refundOf(x, p, amount.key),
+    ]..sort(_compareRefunds);
+    Set<String> itemsTaken = {
+      for (MatchPurchase p in input.purchases)
+        if (!p.whole && p.compositePk != null && taken.contains(p.key)) p.compositePk!,
+    };
+    for (_Refund r in refunds) {
+      MatchPurchase p = r.purchase;
+      String? compositePk = p.compositePk;
+      if (done(r.x) || taken.contains(p.key)) continue;
+      if (compositePk != null && (p.whole ? itemsTaken.contains(compositePk) : taken.contains("c:" + compositePk))) continue;
+      taken.add(p.key);
+      if (!p.whole && compositePk != null) itemsTaken.add(compositePk);
+      results[r.x.pk] = MatchOutcome(
+        kind: ExternalMatchKind.refundSuggested,
+        entryKey: p.key,
+        pass: refundByAmountPass,
+        reason: MatchReason(gap: r.gap, similarity: r.similarity, namesEqual: r.namesEqual, net: r.net).encode(),
       );
     }
   }

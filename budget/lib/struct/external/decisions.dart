@@ -25,7 +25,7 @@ import 'package:budget/struct/external/linkState.dart' show AccountLinkState, lo
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matchRunner.dart';
 import 'package:budget/struct/external/matching.dart'
-    show autoLinkSimilarity, estimateShare, exactNearDays, otherCurrencyShare, pairRejectionKey;
+    show autoLinkSimilarity, estimateShare, exactNearDays, notARefundKey, otherCurrencyShare, pairRejectionKey;
 import 'package:budget/struct/external/merge.dart' show dayGap;
 import 'package:budget/struct/external/reconcile.dart' show estimateOf;
 import 'package:budget/struct/external/settlement.dart';
@@ -522,6 +522,19 @@ Future<void> rejectPair(FinanceDatabase db, String paymentPk, String refundPk) a
     rejected: {...?current?.rejectedEntryRefs, pairRejectionKey(paymentPk)}.toList(),
   );
   await _rerun(db, refund.externalAccountFk);
+}
+
+// Turns down for good that money in gives back a purchase of exactly its amount ("Not a Refund").
+Future<void> rejectRefundByAmount(FinanceDatabase db, String externalTransactionPk) async {
+  ExternalTransaction x = await _externalOf(db, externalTransactionPk);
+  ExternalMatchDecision? current = await db.externalAccountsDao.decisionOf(externalTransactionPk);
+  await _writeDecision(
+    db,
+    x,
+    kind: current?.kind ?? ExternalDecisionKind.rejected,
+    rejected: {...?current?.rejectedEntryRefs, notARefundKey}.toList(),
+  );
+  await _rerun(db, x.externalAccountFk);
 }
 
 // Keeps a linked pair whose amounts differ ("Keep mine").
@@ -1042,8 +1055,9 @@ Future<CashcavalEntryRef> combineAndLink(
 }
 
 // Adds a credit row as money back for a purchase (refund suggestions and "Add as refund, cashback
-// or reimbursement…") and records the new row as created. `targetPk` is a plain transaction or one
-// item of a composite. Money back for a transfer goes in `category` (addAsRefund). Returns the new row's key.
+// or reimbursement…") and records the new row as created. `targetPk` is a transaction, an item of a
+// composite, or a whole composite (wholeCompositeKey). Money back for a transfer goes in `category`
+// (addAsRefund). Returns the new row's key.
 Future<String?> addRefundAndLink(FinanceDatabase db, String externalTransactionPk, String targetPk,
     {TransactionLinkType type = TransactionLinkType.refund, (String, String?)? category}) async {
   ExternalTransaction x = await _externalOf(db, externalTransactionPk);

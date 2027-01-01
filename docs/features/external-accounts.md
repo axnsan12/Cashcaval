@@ -1120,8 +1120,8 @@ A card has two buttons: the action of its kind in the table, and Others, which l
 an entry from the picker of Link to existing. Others leaves out only the entry that the first button links the rows to,
 as in Link, Link all, Move and link, and Mark paid. The entries of a split are all in it, because Combine links the row
 to a new receipt. So is the purchase of a refund, whose amount in Cashcaval can have the refund in it already. A transfer
-has Link to existing instead, and a payment with its refund has buttons of its own. ⋮ has Add instead, Go to Transaction,
-Go to Candidate and Ignore. A wrong suggestion goes away once the user links the row to another entry, adds it or ignores
+has Link to existing instead, and a payment with its refund and a refund found by its amount have buttons of their own.
+⋮ has Add instead, Go to Transaction, Go to Candidate and Ignore. A wrong suggestion goes away once the user links the row to another entry, adds it or ignores
 it. Kinds:
 
 | Kind | Example | Action |
@@ -1135,7 +1135,24 @@ it. Kinds:
 | Transfer with the pending reimbursements account | "+60.00 from Tudor Sava, 'pizza friday' ↔ the transfer +60.00 from Pending reimbursements into Card on Dec 8" | Link |
 | Split (needs composite transactions, §9) | "−90.00 Pizzeria = 'Pizza' −30.00 + friends' share −60.00, a transfer to Pending reimbursements" | Combine: one composite with an expense item and a transfer item, whose paired leg stays in Pending reimbursements |
 | Refund or cashback (needs linked transactions, §9) | "+49.00 GadgetHub looks like a refund of −249.00 on Nov 20" | Add as refund (Add as cashback when the row's kind hint says cashback) |
+| Refund found by its amount | "+87.35 PayHub ↔ Kettle −87.35. Item of Home store · same amount · 39 days apart · names differ" | Add as refund, or Not a refund (below) |
 | Payment and refund that cancel each other out ([cancelled-pairs.md](cancelled-pairs.md)) | "−14.12 ZipRide and +14.12 ZipRide on Dec 3" | Link both. Neither needs a transaction |
+
+**A refund found by its amount** (pass 13 of §7.4.2) is income of exactly the amount that an older purchase comes to. The
+purchase is a transaction, an item of a receipt or a whole receipt.
+
+- These cards come after all other suggestions, in the queue and on the home page, whatever their day. Within both groups, the
+  newest comes first.
+- The card is headed "may be a refund", because often only the amount says so. It names an item with its receipt. When a
+  part came back already, or the purchase has a fee, it names the net: "net −57.35".
+- Add as refund adds the income as a refund of that item, transaction or whole receipt. Undo deletes it again.
+- Not a refund moves the row to Unmatched for good: no other purchase of the same amount is suggested for it either.
+- ⋮ also has "Add as refund, cashback or reimbursement…", which picks another purchase, and Link to existing…. For a row
+  whose category isn't known, the picker has the purchases of its exact amount at the top.
+- A row that the other account proposes a transfer for has only the card of the transfer. A conflict of the row (§7.4.6)
+  comes first too, and the suggested purchase doesn't count as the row's own entry there.
+- "Add directly" asks about such a row, as about any row with a suggestion (§5.4).
+- "Ask AI" doesn't get these suggestions, since it finds purchases by amount itself.
 
 **A transfer between linked accounts** stands in the queues of both its accounts, with the same button and the same
 result.
@@ -3176,6 +3193,7 @@ then 0. A row without an amount in the account's currency matches only like this
 | 7 | Leftover rules: opposite amounts in two linked accounts within 3 days, or exchange pairs on the same day; a pending entry (below); a credit whose merchant key matches an earlier debit of at least that amount within 90 days, unless the row is from a person: the debit of exactly that amount, else the newest one | As stated | `transferSuggested`, `markPaidSuggested`, `refundSuggested` (the last only once linked transactions exist) |
 | 10 | An entry that only rows without an amount in the account's currency are linked to: the same original amount, or within 10 % of its estimate | −4 to +4 | `suggested`. Linking merges the rows |
 | 11 | Only one side states another currency, the names agree (similarity ≥ 0.5), and the amounts in the account's currency are within 25 %. A row without such an amount counts with the rate of its day. Takes the entries of pass 10 too, for a row that names no original amount. Runs last, after the pending entries and the refunds of pass 7 | −4 to +4 | `suggested`, "amount differs" |
+| 13 | Money in of exactly the net amount of a purchase of the last 60 days, from any account (below). Runs last, for rows without any other result, and takes nothing from them | 0 to 60 days after the purchase | `refundSuggested`, never linked by itself |
 | — | Nothing found | | `none` |
 
 Pass 5 runs after the group passes: run earlier, it takes rows that belong to an exact group. Pass 12 runs before them:
@@ -3187,6 +3205,26 @@ link, pair or decision settles them and its clean slate doesn't hold them. The r
 it reached, so both runs pair the same rows of several equal transfers. A run gives a transfer only to the rows that no
 other pass took, so one account can store it without the other. The queue of an account therefore reads the transfers
 that the other accounts' runs stored for its rows as well, in one query however many accounts there are.
+
+**A refund found by its amount** (pass 13) doesn't need the merchant to agree:
+
+- Purchases are paid transactions, items of receipts and whole receipts that can have a refund. Transfers, loans and
+  debts aren't purchases. They count from before the clean slate too, because the refund has its own day.
+- The amount is the net of [linked-transactions.md](linked-transactions.md): what is left after the fees and the money
+  that came back (`netOf`). A purchase that came back in full has nothing left. Neither do the items of a receipt that came back as
+  a whole.
+- When both sides name the same original currency, the amounts in it have to be equal. Otherwise an amount in any
+  currency that both have counts. An estimate never does.
+- A common amount, one without decimals such as 100.00, needs a name that agrees: a similarity of at least 0.5 with the
+  name of the purchase or of its receipt. In an account without decimals, the common amounts are the multiples of 100.
+  Most money between friends and accounts has such an amount, and so does some purchase of the last 60 days.
+- Money from a person is left out, as in pass 7, and so are the kind hints of cash, exchange, top-ups, interest, tax,
+  cashback and settle-ups. A transfer counts, because a shop can send the money back by one.
+- Of several purchases, one whose name agrees goes first, then one of the account that the money reached, then the newest.
+  An item goes before a receipt that comes to as much. Each purchase goes to one row, and a receipt and its items don't
+  go to two.
+- "Not a Refund" is stored in the rejected entries of the decision, as `refund:none`.
+- The purchases are read only when a row may be a refund, and the engine looks them up by amount.
 
 **Pending entries** fit an external transaction of the same direction in two ways:
 
@@ -4502,7 +4540,7 @@ external accounts use from them.
    directly (`t:<legPk>`). The legs of a plain transfer map the same way, each in its own account.
 4. **From linked transactions:** `addAsRefund(targetPk, {amount, date, walletPk, type})`, with `type`
    one of the linked plan's `TransactionLinkType` values: `refund`, `cashback` or `reimbursement`.
-   - Refund suggestions (pass 7) call it with `refund`, or `cashback` when the row's kind hint says
+   - Refund suggestions (passes 7 and 13) call it with `refund`, or `cashback` when the row's kind hint says
      so. "Add as refund, cashback or reimbursement…" in Unmatched lets the user choose;
      `reimbursement` is only for third parties such as an employer or an insurer.
    - `targetPk` is one row: a plain transaction or one item of a composite, never the composite

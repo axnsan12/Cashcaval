@@ -1114,6 +1114,7 @@ class ResolvedEntry {
     required this.total,
     required this.name,
     this.categoryName,
+    this.receiptName,
     bool? income,
     this.originalAmount,
     this.originalCurrency,
@@ -1127,6 +1128,8 @@ class ResolvedEntry {
   final String name;
   // The name of the category of a transaction without a name of its own.
   final String? categoryName;
+  // The name of the composite that a transaction is an item of, which can be empty. Null for any other entry.
+  final String? receiptName;
 
   // What cards and lists call the entry: its name, or else its category, or a receipt.
   String get title => name.trim() != "" ? name.trim() : categoryName ?? "receipt".tr();
@@ -1144,7 +1147,7 @@ Future<ResolvedEntry?> resolveEntry(FinanceDatabase db, CashcavalEntryRef ref) a
     (await resolveEntries(db, {ref}))[ref];
 
 // Resolves many entries as resolveEntry does, and leaves out the ones that no longer exist. Runs at
-// most five queries, however many entries there are.
+// most six queries, however many entries there are.
 Future<Map<CashcavalEntryRef, ResolvedEntry>> resolveEntries(
     FinanceDatabase db, Set<CashcavalEntryRef> refs,
     {Map<String, EntryRow> known = const {}}) async {
@@ -1211,9 +1214,18 @@ Future<Map<CashcavalEntryRef, ResolvedEntry>> resolveEntries(
           .get())
         c.categoryPk: c.name
   };
+  Set<String> receiptPks = {for (EntryRow row in plain.values) ?row.compositePk};
+  Map<String, String> receiptNames = {
+    if (receiptPks.isNotEmpty)
+      for (CompositeTransaction c in await (db.select(db.compositeTransactions)
+            ..where((c) => c.compositePk.isIn(receiptPks)))
+          .get())
+        c.compositePk: c.name.trim()
+  };
   Map<String, ResolvedEntry> transactions = {
     for (EntryRow row in plain.values)
       row.transactionPk: row.resolved(
+          receiptName: receiptNames[row.compositePk],
           purchaseName: row.name.trim() == "" ? purchases[row.transactionPk] : null,
           categoryName: row.name.trim() == "" ? categoryNames[row.shownCategoryPk] : null),
   };
@@ -1260,12 +1272,13 @@ class EntryRow {
       ? CashcavalEntryRef(compositePk: compositePk)
       : CashcavalEntryRef(transactionPk: transactionPk);
 
-  ResolvedEntry resolved({String? purchaseName, String? categoryName}) => ResolvedEntry(
+  ResolvedEntry resolved({String? purchaseName, String? categoryName, String? receiptName}) => ResolvedEntry(
         date: date,
         walletPk: walletPk,
         total: amount,
         name: purchaseName ?? name,
         categoryName: categoryName,
+        receiptName: receiptName,
         originalAmount: originalAmount,
         originalCurrency: originalCurrency,
         source: source,

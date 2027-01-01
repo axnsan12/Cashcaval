@@ -55,7 +55,15 @@ import 'package:budget/struct/purchaseParts.dart' show deleteRow;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionLinks.dart'
-    show LinkCandidate, isTransferSide, isWholeComposite, lastBackOfTransferCategory, refundItemsDraft, refundableItemsOf;
+    show
+        LinkCandidate,
+        isTransferSide,
+        isWholeComposite,
+        lastBackOfTransferCategory,
+        noCategoryPk,
+        refundItemsDraft,
+        refundableItemsOf,
+        wholeCompositeKey;
 import 'package:budget/struct/upcomingTransactionsFunctions.dart'
     show OccurrencePayment, markAsPaid, undoPayment;
 import 'package:budget/widgets/button.dart';
@@ -352,14 +360,18 @@ Future<bool> addRowInCategory(
     "review-added".tr(),
     description: draft.title,
     icon: externalIcon(Icons.add_circle_outline, Icons.add_circle_rounded),
-    // Undo deletes the added transaction and puts the row back in the queue.
-    undo: () => runReviewAction(() async {
-      await deleteRow(database, pk);
-      await restoreDecision(database, x.externalTransactionPk, before);
-    }),
+    undo: () => _undoAdded(x, pk, before),
   );
   return true;
 }
+
+// Deletes the transaction that an action added for a bank row, and puts the row back in the queue. `before` is the row's
+// decision from before.
+Future<void> _undoAdded(ExternalTransaction x, String pk, ExternalMatchDecision? before) =>
+    runReviewAction(() async {
+      await deleteRow(database, pk);
+      await restoreDecision(database, x.externalTransactionPk, before);
+    });
 
 // Adds several bank rows: those whose category is known at once, then the others through the sheet of
 // EA-47, one by one, with its "1 of 2". A row the user skips stays under Unmatched. Returns how many
@@ -1295,7 +1307,7 @@ Future<bool> reviewRefund(
     name: draft.title,
     amount: draft.amount.abs(),
     note: "",
-    categoryFk: draft.categoryPk ?? "-1",
+    categoryFk: draft.categoryPk ?? noCategoryPk,
     walletFk: account.walletFk,
     dateCreated: draft.date,
     income: true,
@@ -1334,11 +1346,13 @@ Future<bool> reviewRefundOf(
   ExternalTransaction x,
   ExternalAccount account,
   CashcavalEntryRef purchase,
-  TransactionLinkType type,
-) async {
+  TransactionLinkType type, {
+  bool whole = false,
+}) async {
   if (purchase.transactionPk != null) {
     return _addRefund(x, purchase.transactionPk!, type);
   }
+  if (whole) return _addRefund(x, wholeCompositeKey(purchase.compositePk!), type);
   List<LinkCandidate> refundable = await refundableItemsOf(database, purchase.compositePk!);
   if (!context.mounted) return false;
   List<Transaction>? items = await openRefundItemsSheet(context, refundable);
@@ -1353,6 +1367,8 @@ Future<bool> _addRefund(
   TransactionLinkType type, {
   (String, String?)? category,
 }) async {
+  ExternalMatchDecision? before =
+      await database.externalAccountsDao.decisionOf(x.externalTransactionPk);
   String? pk = await addRefundAndLink(
     database,
     x.externalTransactionPk,
@@ -1365,6 +1381,7 @@ Future<bool> _addRefund(
     "review-refund-added".tr(),
     description: linkTypeName(type),
     icon: linkTypeIcon(type),
+    undo: () => _undoAdded(x, pk, before),
   );
   return true;
 }

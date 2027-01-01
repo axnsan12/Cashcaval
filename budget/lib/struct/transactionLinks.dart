@@ -46,6 +46,8 @@ import 'package:sqlite3/common.dart' as sqlite show Row;
 const int linkCandidateDays = 120;
 // The window, in days, in which a purchase in the same category counts as a best match.
 const int linkBestMatchDays = 60;
+// The category of an unsaved row, such as one of the bank, that has none yet.
+const String noCategoryPk = "-1";
 
 // A whole composite as a main transaction is one `Transaction` that stands for it: wholeComposite makes it
 // from the header and the items. Its key names no row, so it is never written or looked up as one.
@@ -488,6 +490,16 @@ MoneyBack netOf(Transaction target, MoneyBack? linked) {
   );
 }
 
+// Returns what each of `targets` with a linked transaction comes to (netOf), by key. The others come to their amount.
+Future<Map<String, MoneyBack>> netsOfLinked(FinanceDatabase db, Iterable<Transaction> targets) async {
+  Map<String, MoneyBack> linked =
+      await _signedSums(db, keys: targets.map((t) => t.transactionPk), fees: true);
+  return {
+    for (Transaction t in targets)
+      if (linked[t.transactionPk] case MoneyBack sum) t.transactionPk: netOf(t, sum),
+  };
+}
+
 // Links `row` to `target` as `type`. `copyCategory` copies the target's category, subcategory and budget exclusions to
 // money that takes them over (copiesCategoryOf). Returns false, and changes nothing, when the rules refuse the pair.
 Future<bool> linkTransaction(
@@ -899,7 +911,8 @@ class LinkCandidate {
 // else that is linked to it, so a purchase that is refunded in part fits a refund of the rest. What `row` itself gives
 // back doesn't count. The best matches are:
 // - for a fee, and for money that comes back for a transfer, the ones of the row's account and day;
-// - for other money that comes back, the ones of its category, as large as the row at least, within linkBestMatchDays.
+// - for other money that comes back, the ones of its category, as large as the row at least, within linkBestMatchDays. For
+//   a row without a category, the ones of exactly its amount.
 LinkCandidate _rated(Transaction row, Transaction t, TransactionLinkType type,
     {MoneyBack? back, MoneyBack? linked}) {
   DateTime day = DateTime(row.dateCreated.year, row.dateCreated.month, row.dateCreated.day);
@@ -910,6 +923,7 @@ LinkCandidate _rated(Transaction row, Transaction t, TransactionLinkType type,
   double returned = (original ? row.originalAmount! : row.amount).abs();
   // An income is hardly what an income gives money back for, so it is never a best match for one.
   bool likely = t.income != row.income;
+  bool same = (paid - returned).abs() < 0.005;
   return LinkCandidate(
     transaction: t,
     back: back,
@@ -917,10 +931,9 @@ LinkCandidate _rated(Transaction row, Transaction t, TransactionLinkType type,
     bestMatch: type == TransactionLinkType.fee || isTransferSide(t)
         ? t.walletFk == row.walletFk && !t.dateCreated.isBefore(day)
         : likely &&
-            t.categoryFk == row.categoryFk &&
-            paid >= returned - 0.005 &&
+            (row.categoryFk == noCategoryPk ? same : t.categoryFk == row.categoryFk && paid >= returned - 0.005) &&
             !t.dateCreated.isBefore(day.subtract(const Duration(days: linkBestMatchDays))),
-    sameAmount: (likely || isTransferSide(t)) && (paid - returned).abs() < 0.005,
+    sameAmount: (likely || isTransferSide(t)) && same,
   );
 }
 

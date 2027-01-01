@@ -660,6 +660,8 @@ Future<ReconcileCase> loadReconcileCase(
     }
     if (!isAsked) continue;
     for (SuggestionCard card in queue.suggested) {
+      // The fits by amount name these purchases already.
+      if (card.refundByAmount) continue;
       for (ReviewRow row in card.rows) {
         LookupRow? bank = rowOf(row.pk);
         if (bank == null) continue;

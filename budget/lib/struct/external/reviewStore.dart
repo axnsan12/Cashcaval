@@ -51,8 +51,8 @@ class ReviewQueues {
   final List<ReviewAccountQueue> queues;
   final Map<String, ExternalAccount> accounts;
 
-  // The cards of Suggested, each with the account whose queue it comes from, newest first. A transfer stands in the queues
-  // of both its accounts. Of those two cards, this has the one of the account that the money left.
+  // The cards of Suggested, each with the account whose queue it comes from, in the order of compareSuggestions. A transfer
+  // stands in the queues of both its accounts. Of those two cards, this has the one of the account that the money left.
   late final List<(ReviewAccountQueue, SuggestionCard)> suggested = () {
     Map<String, (ReviewAccountQueue, SuggestionCard)> cards = {};
     for (ReviewAccountQueue q in queues) {
@@ -60,7 +60,7 @@ class ReviewQueues {
         if (card.row.amount < 0 || !cards.containsKey(card.id)) cards[card.id] = (q, card);
       }
     }
-    return cards.values.toList()..sort((a, b) => b.$2.row.x.eventDate.compareTo(a.$2.row.x.eventDate));
+    return cards.values.toList()..sort((a, b) => compareSuggestions(a.$2, b.$2));
   }();
 
   // A transfer between two of the accounts counts once.

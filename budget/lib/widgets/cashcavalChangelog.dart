@@ -33,6 +33,11 @@ const List<CashcavalChange> nextVersionChanges = [
     "changelog-deleted-stay-deleted-description",
     Icons.delete_rounded,
   ),
+  CashcavalChange(
+    "changelog-refund-by-amount",
+    "changelog-refund-by-amount-description",
+    Icons.undo_rounded,
+  ),
 ];
 
 /// The releases after [cashewComparisonVersion] that have cards, newest first.
