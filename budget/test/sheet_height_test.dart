@@ -28,6 +28,7 @@ void main() {
     double height, {
     required bool fullSnap,
     bool settle = true,
+    double keyboard = 0,
     VoidCallback? onDismissPrevented,
   }) async {
     contentHeight.value = height;
@@ -35,6 +36,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 48);
     tester.view.padding = const FakeViewPadding(top: 24, bottom: 48);
+    tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
     addTearDown(tester.view.reset);
     late BuildContext page;
     await tester.pumpWidget(
@@ -77,6 +79,18 @@ void main() {
 
   double bottomOfButton(WidgetTester tester) =>
       tester.getRect(find.byKey(send)).bottom;
+
+  // The frames that the keyboard is still there for after the sheet has opened.
+  for (int frames in [0, 1, 2, 5]) {
+    testWidgets('a sheet that opens while the keyboard closes is as high as its content, $frames frames later',
+        (tester) async {
+      await open(tester, 400, fullSnap: true, settle: false, keyboard: 300);
+      for (int i = 0; i < frames; i++) await tester.pump(const Duration(milliseconds: 16));
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.byKey(top)).dy, closeTo(400, 2));
+    });
+  }
 
   testWidgets('a sheet that may not close asks on a drag, and not on a tap while its content grows', (
     tester,

@@ -843,6 +843,14 @@ class _SlidingSheetState extends State<SlidingSheet>
   // constraints change.
   void _adjustSnapForIncomingConstraints(double previousHeight) {
     if (previousHeight > 0.0 &&
+        previousHeight != availableHeight &&
+        !state.isShown &&
+        !dismissUnderway) {
+      // A dialog that is about to fly in takes up the new height on its way.
+      _updateSnappingsAndExtent();
+      return;
+    }
+    if (previousHeight > 0.0 &&
             previousHeight != availableHeight &&
             state.isShown &&
             dismissUnderway ==
