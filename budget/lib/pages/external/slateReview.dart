@@ -35,16 +35,19 @@ import 'package:provider/provider.dart';
 // it (EA-64), what the review queue shows above its segments (EA-65 to EA-67), and the card that suggests a
 // clean slate in a long queue (EA-63).
 
-// "Nov 30 – Dec 14", with the times when both clean slates are of one day, or "Before Dec 14" for the stretch
-// that starts with the first external transaction.
-String stretchTitle(SlateStretch stretch) {
-  DateTime end = stretch.slate.time;
-  DateTime? start = stretch.start?.time;
-  if (start == null) return "slate-before".tr(args: [balanceDayText(end)]);
+// The title of the stretch's page.
+String stretchTitle(SlateStretch stretch) => titleOfStretch(stretch.start?.time, stretch.slate.time);
+
+// "Nov 30 – Dec 14", only the times when both clean slates are of one day, or "Before Dec 14" for the stretch
+// that starts with the first external transaction. A page shows only the first word of a title of more than 20
+// characters, so the title has no year. The card below it has the whole date.
+String titleOfStretch(DateTime? start, DateTime end) {
+  String day(DateTime time) => getWordedDateShort(time, showTodayTomorrow: false);
+  if (start == null) return "slate-before".tr(args: [day(end)]);
   if (dayNumber(start) == dayNumber(end)) {
-    return externalDayAndTime(start) + " – " + getWordedTime(null, end);
+    return getWordedTime(null, start) + " – " + getWordedTime(null, end);
   }
-  return balanceDayText(start) + " – " + balanceDayText(end);
+  return day(start) + " – " + day(end);
 }
 
 // Opens the review of the stretch before a clean slate.

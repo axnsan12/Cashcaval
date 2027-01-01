@@ -150,6 +150,18 @@ void main() {
           .toList()
         ..sort((a, b) => a.eventDate.compareTo(b.eventDate)));
 
+  // A page shows only the first word of a longer title.
+  testWidgets("the title of a stretch of another year has at most 20 characters", (tester) async {
+    await openStatementDatabase(tester);
+    await openPage(tester, const SizedBox());
+    DateTime end = DateTime(2020, 12, 14, 21, 15);
+    expect(titleOfStretch(DateTime(2020, 11, 30), end), "Nov 30 – Dec 14");
+    expect(titleOfStretch(null, end), "Before Dec 14");
+    String times = titleOfStretch(DateTime(2020, 12, 14, 9, 30), end);
+    expect(times, allOf(contains("9:30"), contains(" – "), contains("9:15")));
+    expect(times.length, lessThanOrEqualTo(20));
+  });
+
   for (double scale in [1.0, 1.5]) {
     testWidgets("the account page opens the review between two clean slates at text scale $scale",
         (tester) async {
@@ -168,7 +180,7 @@ void main() {
       expect(find.text("2 to review"), findsNothing);
       await tapKey(tester, "slate-before-$newest");
       expect(tester.takeException(), isNull);
-      expect(find.text("${day(15)} – ${day(1)}"), findsWidgets);
+      expect(find.text(titleOfStretch(daysAgo(15), daysAgo(1))), findsWidgets);
       // The card compares the three numbers as of the clean slate.
       expect(inKey("balance-card-account", "≠ −1,284.71"), findsOneWidget);
       expect(inKey("balance-card-expected", "−1,297.21"), findsOneWidget);
