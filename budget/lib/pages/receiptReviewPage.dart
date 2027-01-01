@@ -118,6 +118,7 @@ class ReceiptReviewPage extends StatefulWidget {
     this.offerToAttach = true,
     this.offerExisting = false,
     this.categoryBefore,
+    this.keepDate = false,
     super.key,
   });
 
@@ -142,6 +143,8 @@ class ReceiptReviewPage extends StatefulWidget {
   final bool offerExisting;
   // The category that the user had picked for the new transaction. It wins over the one of a transaction that exists.
   final CategoryChoice? categoryBefore;
+  // Whether the date of the draft stays, because the user picked it.
+  final bool keepDate;
 
   @override
   State<ReceiptReviewPage> createState() => _ReceiptReviewPageState();
@@ -157,10 +160,10 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
   late bool compressPhoto = compressAttachmentsByDefault();
   late ReceiptDiscountMode receiptDiscounts = receiptDiscountModeFromSetting(
       appStateSettings[receiptScanReceiptDiscountsSetting]);
-  late DateTime date = existing
+  late DateTime date = existing || widget.keepDate
       ? draft.date
       : widget.result.dateTime(draft.date);
-  late bool dateFromReceipt = !existing && widget.result.date != null;
+  late bool dateFromReceipt = !existing && !widget.keepDate && widget.result.date != null;
 
   // The transaction that fits the receipt, and the draft that adds the items to it once the user takes it.
   Transaction? found;

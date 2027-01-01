@@ -93,11 +93,12 @@ class ReceiptForExisting {
 // the photos to attach; returns null when the user stops on the way. Nothing in the draft changes
 // before "Use Items". Calls `onPicked` once the scan has photos. With `startFrom`, the scan reads those
 // photos instead of asking for a source; a rescan asks. With `offerExisting`, the review can offer a saved transaction
-// that fits the receipt. That one takes `categoryBefore`, the category that the user had picked.
+// that fits the receipt. That one takes `categoryBefore`, the category that the user had picked. With `keepDate`, the
+// draft keeps its date and time, whatever the receipt says.
 Future<ReceiptScanOutcome?> scanReceiptInto(
     BuildContext context, CompositeDraft draft,
     {ReceiptPhotoSet? startFrom, VoidCallback? onPicked,
-    bool offerExisting = false, CategoryChoice? categoryBefore}) async {
+    bool offerExisting = false, CategoryChoice? categoryBefore, bool keepDate = false}) async {
   // The model of the last request, which a rescan starts from.
   String? lastModel;
   while (context.mounted) {
@@ -217,6 +218,7 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
         offerToAttach: !attached,
         offerExisting: offerExisting,
         categoryBefore: categoryBefore,
+        keepDate: keepDate,
       ),
     );
     if (review is! ReceiptReviewResult) return null;

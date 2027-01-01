@@ -102,6 +102,8 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
   TransactionWallet? getSelectedWallet({required bool listen});
   NoteLabels get noteLabels;
   FilesToAttach get filesToAttach;
+  // Whether the user picked the day of a new transaction. It stays when a receipt has another one.
+  bool get dateChosen;
 
   // Copies the total of the items, its direction, and what all items share to the page's fields.
   void showItems(TransactionItems items);
@@ -451,7 +453,7 @@ mixin PageItems<T extends StatefulWidget> on State<T> {
     try {
       ReceiptScanOutcome? outcome = await scanReceiptInto(context, target.draft,
           startFrom: photos, onPicked: () => _scanned = true,
-          offerExisting: offersExisting, categoryBefore: pickedChoice);
+          offerExisting: offersExisting, categoryBefore: pickedChoice, keepDate: dateChosen);
       if (!mounted) return;
       if (outcome?.existing != null) {
         if (await _carryReceipt(outcome!)) {

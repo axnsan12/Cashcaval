@@ -570,10 +570,14 @@ because its servers are overloaded is sent again by itself, up to five times
 ([ai-providers.md](ai-providers.md) §5.3). Any other failed request waits for the user. Each user brings their own Gemini key.
 
 Entry points: "Scan" in the box of the items, a scan icon at the end of the "Add attachment" row of the add and
-edit page, and one in the (+) sheet (in the Transaction row's header, next to the pin), which opens the add page.
+edit page, one in the (+) sheet (in the Transaction row's header, next to the pin), which opens the add page, and one
+beside the calendar on the sheet "Enter Title". That one closes the sheet, ends the steps of a new transaction and scans
+on the add page, which stays open with what was entered when the user stops the scan.
+
 The page stays open, and nothing is saved. Once the user takes over the reviewed receipt, the box opens with its
-items. A new transaction then takes the receipt's title and date where the page has none, and one that is saved
-already keeps its date and its total. A scan replaces the items that are there once the user agrees.
+items. A new transaction then takes the receipt's title when it has none, and the receipt's date unless the user picked
+one, on the page, on the sheet "Enter Title" or in the date step. One that is saved already keeps its date and its
+total. A scan replaces the items that are there once the user agrees.
 
 A photo or a PDF that another app shares with Cashcaval opens a sheet with Scan Receipt, which opens the add page
 with it ([share-target.md](share-target.md)).
@@ -616,7 +620,7 @@ Flow:
      it lives only while the page is open.
    - Header card: the icon and the name of the receipt's category, which follows the lines until a tap
      picks another one; merchant (becomes the title, see [The shop's name](#the-shops-name)), date and time read from the receipt (editable;
-     default to the existing transaction's date when scanning into one), the account, and the check
+     the transaction's own date when scanning into an existing one, or when the user picked it), the account, and the check
      line: "Items 84.20 = receipt total 84.20 ✓". The date shows its year when that isn't the current
      one, and it is orange when the day stands out.
    - Below the header card, a card can offer a saved transaction that fits the receipt

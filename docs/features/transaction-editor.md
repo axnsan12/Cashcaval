@@ -255,6 +255,7 @@ it is. A tap on Income turns everything around (§5.2): the parts become transfe
 |---|---|
 | "+", app links, home screen widgets, quick actions, pinned transactions, the pages of a budget, goal, account or day | The add page. "Split into Items" is under More Options |
 | "Scan Receipt" beside "+", a receipt shared from another app | The add page, with a scan. The box opens when the review returns items |
+| "Scan Receipt" beside the calendar on the sheet "Enter Title", which "+" opens as a step | The add page with what the steps have so far, and the scan over it. The other steps are left out |
 | Scan icon at the note, or on an attachment | The scan, over the page. It saves nothing, and the review fills the box |
 | Swipe on a row, "Split into Items" in the selection menu | The edit page, with the box open |
 | A tap on an itemized transaction or an item: lists, Scheduled, activity log, reminders, links, bank rows | The edit page, with the item's sheet when an item was tapped |

@@ -282,6 +282,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   DateTime selectedDate = DateTime.now();
   // Cashcaval: whether the date is still the one from an app link.
   late bool dateFromLink = widget.dateFromLink;
+  @override
+  bool dateChosen = false;
   // Cashcaval: the shared files that the save uploads.
   late final FilesToAttach filesToAttach = FilesToAttach(widget.sharedFiles);
   DateTime? selectedEndDate = null;
@@ -2342,6 +2344,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     switch (step) {
       case promptTitle:
         bool advanced = false;
+        bool scan = false;
         await openBottomSheet(
           context,
           // Only allow full snap when entering a title
@@ -2361,13 +2364,24 @@ class _AddTransactionPageState extends State<AddTransactionPage>
             noteLabels: noteLabels,
             setSelectedDateTime: (DateTime date) {
               setState(() {
-                if (date != selectedDate) dateFromLink = false;
+                if (date != selectedDate) {
+                  dateFromLink = false;
+                  dateChosen = true;
+                }
                 selectedDate = date;
               });
             },
             selectedDate: widget.selectedDate,
+            onScanReceipt: canHaveItems && canScanReceipts
+                ? () {
+                    scan = true;
+                  }
+                : null,
+            scanGreyed: filesToAttach.tooManyToScan,
           ),
         );
+        // Ends the steps on the page, which stays open when the user stops the scan.
+        if (scan && mounted) scanReceipt();
         return advanced;
       case promptCategory:
         MainAndSubcategory mainAndSubcategory =
@@ -2413,6 +2427,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         if (date == null) return false;
         setState(() {
           dateFromLink = false;
+          dateChosen = true;
           selectedDate = date.copyWith(
               hour: selectedDate.hour, minute: selectedDate.minute);
         });
@@ -2859,7 +2874,10 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                     standsOut: dateStandsOut,
                     setSelectedDate: (date) {
                       setState(() {
-                        if (date != selectedDate) dateFromLink = false;
+                        if (date != selectedDate) {
+                          dateFromLink = false;
+                          dateChosen = true;
+                        }
                         selectedDate = date;
                         // A new date moves the whole series.
                         if (repeatDayOn(date, selectedRepeatDay) !=
@@ -4099,6 +4117,8 @@ class SelectTitle extends StatefulWidget {
     this.disableAskForNote = false,
     this.nextLabel,
     this.customTitleInputWidgetBuilder,
+    this.onScanReceipt,
+    this.scanGreyed = false,
   }) : super(key: key);
   final Function(String) setSelectedTitle;
   final Function(String) setSelectedNote;
@@ -4117,6 +4137,10 @@ class SelectTitle extends StatefulWidget {
   final String? nextLabel;
   final Widget Function(FocusNode enterTitleFocus)?
       customTitleInputWidgetBuilder;
+  // Runs once the button that scans a receipt has closed the sheet. Without it, there is no such button.
+  final VoidCallback? onScanReceipt;
+  // Whether that button looks disabled. A tap still calls onScanReceipt, which says why.
+  final bool scanGreyed;
 
   @override
   _SelectTitleState createState() => _SelectTitleState();
@@ -4243,38 +4267,69 @@ class _SelectTitleState extends State<SelectTitle> {
     });
   }
 
+  // The buttons at the end of the title's line, or null without any.
+  Widget? titleButtons() {
+    bool outlined = appStateSettings["outlinedIcons"] == true;
+    List<Widget> buttons = [
+      if (widget.onScanReceipt != null)
+        Opacity(
+          opacity: widget.scanGreyed ? 0.45 : 1,
+          child: PopupTitleButton(
+            key: const ValueKey("title-sheet-scan-receipt"),
+            iconData: outlined
+                ? Icons.document_scanner_outlined
+                : Icons.document_scanner_rounded,
+            tooltip: "scan-receipt".tr(),
+            onPressed: () {
+              popRoute(context);
+              widget.onScanReceipt!();
+            },
+          ),
+        ),
+      if (!customDateTimeSelected &&
+          appStateSettings["askForDateTimeWithTitle"] != false)
+        PopupTitleButton(
+          key: const ValueKey("title-sheet-date"),
+          iconData: outlined
+              ? Icons.calendar_month_outlined
+              : Icons.calendar_month_rounded,
+          tooltip: "select-date".tr(),
+          onPressed: pickDateAndTime,
+        ),
+    ];
+    return buttons.isEmpty
+        ? null
+        : Row(mainAxisSize: MainAxisSize.min, spacing: 5, children: buttons);
+  }
+
+  Future<void> pickDateAndTime() async {
+    DateTime? dateTimeSelected =
+        await selectDateAndTimeSequence(context, selectedDateTime);
+    if (dateTimeSelected != null) {
+      setState(() {
+        customDateTimeSelected = true;
+        selectedDateTime = dateTimeSelected;
+      });
+      widget.setSelectedDateTime(selectedDateTime);
+    }
+    // Update the size of the bottom sheet
+    Future.delayed(Duration(milliseconds: 100), () {
+      bottomSheetControllerGlobal.snapToExtent(0);
+      enterTitleFocus.requestFocus();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopupFramework(
+      // The line of the title stays when it has a button.
       title: customDateTimeSelected == true &&
+              widget.onScanReceipt == null &&
               getPlatform() == PlatformOS.isAndroid &&
               getIsFullScreen(context)
           ? null
           : "enter-title".tr(),
-      outsideExtraWidget: customDateTimeSelected ||
-              appStateSettings["askForDateTimeWithTitle"] == false
-          ? null
-          : OutsideExtraWidgetIconButton(
-              iconData: appStateSettings["outlinedIcons"]
-                  ? Icons.calendar_month_outlined
-                  : Icons.calendar_month_rounded,
-              onPressed: () async {
-                DateTime? dateTimeSelected =
-                    await selectDateAndTimeSequence(context, selectedDateTime);
-                if (dateTimeSelected != null) {
-                  setState(() {
-                    customDateTimeSelected = true;
-                    selectedDateTime = dateTimeSelected;
-                  });
-                  widget.setSelectedDateTime(selectedDateTime);
-                }
-                // Update the size of the bottom sheet
-                Future.delayed(Duration(milliseconds: 100), () {
-                  bottomSheetControllerGlobal.snapToExtent(0);
-                  enterTitleFocus.requestFocus();
-                });
-              },
-            ),
+      titleAction: titleButtons(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center,

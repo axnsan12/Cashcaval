@@ -475,7 +475,7 @@ A user picks what AI does in Cashcaval. Each feature has a switch in the AI sett
 
 | Feature | Setting | Its buttons |
 |---|---|---|
-| Receipt Scanning | `receiptScan` | Scan Receipt on the add and edit pages, in the "+" sheet, on attachments, and for shared photos and PDFs |
+| Receipt Scanning | `receiptScan` | Scan Receipt on the add and edit pages, in the "+" sheet, on the sheet "Enter Title", on attachments, and for shared photos and PDFs |
 | Bank Statement Scanning | `statementScan` | "Ask AI" for a PDF statement that nothing reads, and "Ask AI for a New Format" |
 | Bank App Scanning | `appScan` | "Ask AI for a template" on the scan preview |
 | Balance Reconciliation | `reconcile` | "Ask AI" in the review queue, on a bank row and in the balance check, and the card with the suggestions |

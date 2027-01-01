@@ -4361,5 +4361,7 @@
   "changelog-awaiting-as-linked-description": "O plată care nu apare încă pe extras este acum Legată în tranzacțiile unui cont oglindă, ca oricare alta. Pagina ei spune până când ar trebui să apară pe extrasul următor.",
   "reminders-on": "{} din {} active",
   "changelog-reminder-lists": "Pagină de notificări mai scurtă",
-  "changelog-reminder-lists-description": "Mementourile pentru tranzacții programate și verificarea soldurilor sunt în liste care pornesc închise, cu numărul celor active."
+  "changelog-reminder-lists-description": "Mementourile pentru tranzacții programate și verificarea soldurilor sunt în liste care pornesc închise, cu numărul celor active.",
+  "changelog-scan-on-title-sheet": "Scanarea bonului la adăugarea unei tranzacții",
+  "changelog-scan-on-title-sheet-description": "Pasul „Introduceți titlul” are un buton care scanează un bon, lângă calendar. Data pe care ai ales-o rămâne și când bonul are alta."
 }
