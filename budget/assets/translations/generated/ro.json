@@ -4367,5 +4367,7 @@
   "changelog-history-periods": "Istoric mai lung în Rezumat",
   "changelog-history-periods-description": "Fila Istorie începe cu perioadele de la primele tale tranzacții, cel mult 24 în loc de ultimele 5",
   "changelog-future-collapsed": "Tranzacțiile viitoare pornesc ascunse",
-  "changelog-future-collapsed-description": "În fila Tranzacții și în Căutare, tranzacțiile de după ziua de azi sunt ascunse la deschidere când există și altele mai vechi. Căutarea unui titlu le arată."
+  "changelog-future-collapsed-description": "În fila Tranzacții și în Căutare, tranzacțiile de după ziua de azi sunt ascunse la deschidere când există și altele mai vechi. Căutarea unui titlu le arată.",
+  "changelog-account-transactions": "Tranzacțiile pe pagina contului",
+  "changelog-account-transactions-description": "Pagina unui cont arată tranzacțiile sub cifre, iar categoriile sunt restrânse deasupra lor. O atingere pe datele de la sfârșit schimbă perioada întregii pagini."
 }

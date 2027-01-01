@@ -4,6 +4,7 @@ import 'package:budget/pages/transactionFilters.dart';
 import 'package:budget/pages/walletDetailsPage.dart';
 import 'package:budget/struct/listenableSelector.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
+import 'package:budget/widgets/collapsibleBar.dart';
 import 'package:budget/widgets/countNumber.dart';
 import 'package:budget/widgets/dateDivider.dart';
 import 'package:budget/widgets/openContainerNavigation.dart';
@@ -766,36 +767,38 @@ class _TransactionEntriesState extends State<TransactionEntries> {
             totalCashFlowWidget = Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(
-                        start: 10,
-                        end: 10,
-                        top: 13,
-                        bottom: 8,
+                Flexible(
+                  child: Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(
+                          start: 10,
+                          end: 10,
+                          top: 13,
+                          bottom: 8,
+                        ),
+                        child: TextFont(
+                          text: "total-cash-flow".tr() +
+                              ": " +
+                              convertToMoney(
+                                  currencyKey: totalsCurrency,
+                                  decimals: widget.account?.decimals,
+                                  Provider.of<AllWallets>(context), totalSpent) +
+                              "\n" +
+                              totalNumberTransactions.toString() +
+                              " " +
+                              (totalNumberTransactions == 1
+                                  ? "transaction".tr().toLowerCase()
+                                  : "transactions".tr().toLowerCase()),
+                          fontSize: 13,
+                          textAlign: TextAlign.center,
+                          textColor: getColor(context, "textLight"),
+                        ),
                       ),
-                      child: TextFont(
-                        text: "total-cash-flow".tr() +
-                            ": " +
-                            convertToMoney(
-                                currencyKey: totalsCurrency,
-                                decimals: widget.account?.decimals,
-                                Provider.of<AllWallets>(context), totalSpent) +
-                            "\n" +
-                            totalNumberTransactions.toString() +
-                            " " +
-                            (totalNumberTransactions == 1
-                                ? "transaction".tr().toLowerCase()
-                                : "transactions".tr().toLowerCase()),
-                        fontSize: 13,
-                        textAlign: TextAlign.center,
-                        textColor: getColor(context, "textLight"),
-                      ),
-                    ),
-                    if (widget.totalCashFlowExtraWidget != null)
-                      widget.totalCashFlowExtraWidget!,
-                  ],
+                      if (widget.totalCashFlowExtraWidget != null)
+                        widget.totalCashFlowExtraWidget!,
+                    ],
+                  ),
                 ),
               ],
             );
@@ -1064,130 +1067,54 @@ class FutureTransactionsDivider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Color color = appStateSettings["materialYou"]
-        ? dynamicPastel(
-            context, Theme.of(context).colorScheme.secondaryContainer,
-            amountDark: 0.5, amountLight: 0)
-        : getColor(context, "canvasContainer");
+    bool collapsed = FutureRows.collapsedOf(context);
     return Padding(
       padding: const EdgeInsetsDirectional.only(bottom: 3),
-      child: Tappable(
-        onTap: () {
-          FutureRows.toggle(context);
-        },
-        color: color,
-        child: Padding(
-          padding: EdgeInsetsDirectional.symmetric(
-            horizontal: useHorizontalPaddingConstrained == false
-                ? 0
-                : getHorizontalPaddingConstrained(context),
-          ),
-          child: Padding(
-            padding: EdgeInsetsDirectional.only(start: 16),
-            child: Builder(
-                builder: (context) {
-                  bool collapsed = FutureRows.collapsedOf(context);
-                  return Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: TextFont(
-                                text: "future-transactions".tr(),
-                                maxLines: 1,
-                                textAlign: TextAlign.start,
-                                fontSize: 15,
-                              ),
-                            ),
-                            ValueListenableBuilder(
-                                valueListenable: globalSelectedID.select(
-                                    (controller) =>
-                                        (controller.value[listID] ?? [])
-                                            .length),
-                                builder: (context, _, __) {
-                                  int count = (globalSelectedID.value[listID] ??
-                                          [])
-                                      .where((item) =>
-                                          futureTransactionPks.contains(item))
-                                      .length;
-
-                                  return AnimatedOpacity(
-                                    key: ValueKey("HiddenText"),
-                                    duration: const Duration(milliseconds: 425),
-                                    opacity: collapsed ? 1 : 0,
-                                    child: AnimatedSizeSwitcher(
-                                      child: count > 0
-                                          ? TextFont(
-                                              key: ValueKey("SelectedText"),
-                                              text: addAmountToString(
-                                                "",
-                                                count,
-                                                extraText: "selected".tr(),
-                                                addCommaWithExtraText: false,
-                                              ),
-                                              maxLines: 1,
-                                              textAlign: TextAlign.start,
-                                              fontSize: 14,
-                                              textColor:
-                                                  getColor(context, "black"),
-                                            )
-                                          : TextFont(
-                                              text: addAmountToString(
-                                                "",
-                                                futureTransactionPks.length,
-                                                extraText: "hidden".tr(),
-                                                addCommaWithExtraText: false,
-                                              ),
-                                              maxLines: 1,
-                                              textAlign: TextAlign.start,
-                                              fontSize: 14,
-                                              textColor: getColor(
-                                                  context, "textLight"),
-                                            ),
-                                    ),
-                                  );
-                                }),
-                          ],
-                        ),
+      child: CollapsibleBar(
+        collapsed: collapsed,
+        onTap: () => FutureRows.toggle(context),
+        useHorizontalPaddingConstrained: useHorizontalPaddingConstrained,
+        child: Row(
+          children: [
+            Expanded(
+              child: TextFont(
+                text: "future-transactions".tr(),
+                maxLines: 1,
+                textAlign: TextAlign.start,
+                fontSize: 15,
+              ),
+            ),
+            ValueListenableBuilder(
+              valueListenable: globalSelectedID.select(
+                  (controller) => (controller.value[listID] ?? []).length),
+              builder: (context, _, __) {
+                int count = (globalSelectedID.value[listID] ?? [])
+                    .where((item) => futureTransactionPks.contains(item))
+                    .length;
+                return AnimatedOpacity(
+                  key: ValueKey("HiddenText"),
+                  duration: const Duration(milliseconds: 425),
+                  opacity: collapsed ? 1 : 0,
+                  child: AnimatedSizeSwitcher(
+                    child: TextFont(
+                      key: ValueKey(count > 0),
+                      text: addAmountToString(
+                        "",
+                        count > 0 ? count : futureTransactionPks.length,
+                        extraText: (count > 0 ? "selected" : "hidden").tr(),
+                        addCommaWithExtraText: false,
                       ),
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(
-                            top: 2, bottom: 2, start: 8, end: 2),
-                        child: Tappable(
-                          onTap: () {
-                            FutureRows.toggle(context);
-                          },
-                          color: Theme.of(context)
-                              .colorScheme
-                              .secondary
-                              .withOpacity(Theme.of(context).brightness ==
-                                      Brightness.dark
-                                  ? 0.1
-                                  : 0.2),
-                          borderRadius: 5,
-                          child: Padding(
-                            padding: const EdgeInsetsDirectional.symmetric(
-                                horizontal: 10),
-                            child: AnimatedRotation(
-                              turns: collapsed ? 0 : 0.5,
-                              duration: const Duration(milliseconds: 425),
-                              curve: Curves.fastOutSlowIn,
-                              child: Icon(
-                                appStateSettings["outlinedIcons"]
-                                    ? Icons.arrow_drop_down_outlined
-                                    : Icons.arrow_drop_down_rounded,
-                                size: 30,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
-                }),
-          ),
+                      maxLines: 1,
+                      textAlign: TextAlign.start,
+                      fontSize: 14,
+                      textColor: getColor(
+                          context, count > 0 ? "black" : "textLight"),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
         ),
       ),
     );

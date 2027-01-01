@@ -14,7 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'helpers/external_pages_harness.dart';
 import 'helpers/widget_harness.dart';
 
-// "View All Transactions" at the end of an account's page and of Summary. Data is invented.
+// "View All Transactions" at the end of Summary. Data is invented.
 
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -48,14 +48,6 @@ void main() {
         .widget<TransactionsSearchPage>(find.byType(TransactionsSearchPage))
         .initialFilters!;
   }
-
-  testWidgets("on an account's page opens the search over all time",
-      (tester) async {
-    SearchFilters filters = await viewAll(
-        tester, WalletDetailsPage(wallet: testAllWallets.list.first));
-    expect(filters.dateTimeRange, isNull);
-    expect(filters.walletPks, ["card"]);
-  });
 
   testWidgets("on Summary opens the search over the period of Summary",
       (tester) async {

@@ -12,7 +12,7 @@ import 'package:budget/widgets/bottomNavBar.dart';
 import 'package:budget/widgets/fab.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
-import 'package:budget/widgets/viewAllTransactionsButton.dart';
+import 'package:budget/widgets/transactionsDateRange.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -140,7 +140,7 @@ void main() {
 
     testWidgets("an account's page ends above $over", (tester) async {
       FinanceDatabase db = await openTestDatabase(tester);
-      // The page lists the categories of its transactions, enough of them to scroll.
+      // Enough transactions to scroll.
       await dbRun(tester, () async {
         for (int i = 0; i < 12; i++) {
           await db.into(db.categories).insert(CategoriesCompanion.insert(
@@ -158,7 +158,7 @@ void main() {
       );
       await toEnd(tester);
       expect(
-        tester.getRect(find.byType(ViewAllTransactionsButton)).bottom,
+        tester.getRect(find.byType(TransactionsDateRange)).bottom,
         lessThan(coveredFrom(tester, floatingBar: floatingBar) - 20),
       );
     });

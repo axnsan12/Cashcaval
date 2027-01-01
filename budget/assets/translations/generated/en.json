@@ -4367,5 +4367,7 @@
   "changelog-history-periods": "Longer Summary History",
   "changelog-history-periods-description": "The History tab starts with the periods since your first transactions, up to 24 instead of the last 5",
   "changelog-future-collapsed": "Future Transactions Start Collapsed",
-  "changelog-future-collapsed-description": "In the Transactions tab and in Search, transactions after today start collapsed when there are earlier ones too. A search for a title shows them."
+  "changelog-future-collapsed-description": "In the Transactions tab and in Search, transactions after today start collapsed when there are earlier ones too. A search for a title shows them.",
+  "changelog-account-transactions": "Transactions on an Account's Page",
+  "changelog-account-transactions-description": "An account's page lists its transactions below the numbers, with the categories collapsed above them. A tap on the dates at the end changes the period of the whole page."
 }

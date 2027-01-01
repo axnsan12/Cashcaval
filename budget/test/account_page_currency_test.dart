@@ -77,6 +77,10 @@ void main() {
       textScale: textScale,
       size: size,
     );
+    if (wallet != null) {
+      await settleIo(tester, until: appears(find.text("Categories")));
+      await tester.tap(find.text("Categories"));
+    }
     await settleIo(tester, until: appears(find.byType(CategoryEntry)));
     await tester.pump(const Duration(seconds: 3));
   }
@@ -98,7 +102,8 @@ void main() {
     expect(amountOf("Expense", "€42.50"), findsOneWidget);
     expect(amountOf("Balance Correction", "€2.50"), findsOneWidget);
     expect(amountOf("Lent", "€20"), findsOneWidget);
-    expect(find.textContaining("7.50"), findsOneWidget);
+    expect(find.descendant(of: find.byType(AmountSpentEntryRow), matching: find.textContaining("7.50")),
+        findsOneWidget);
     expect(find.descendant(of: find.byType(CategoryEntry), matching: find.text("€30")), findsOneWidget);
     expect(find.descendant(of: find.byType(CategoryEntry), matching: find.text("€12.50")), findsOneWidget);
     // The line under the total is the only amount in the main currency.

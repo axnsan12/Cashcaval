@@ -22,13 +22,13 @@ import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntries.dart';
 import 'package:budget/widgets/transactionEntry/futureRows.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
+import 'package:budget/widgets/transactionsDateRange.dart';
 import 'package:budget/widgets/util/debouncer.dart';
 import 'package:budget/widgets/util/longColumn.dart';
 import 'package:budget/widgets/util/scrollToRow.dart';
 import 'package:budget/widgets/util/showDatePicker.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
-import 'package:budget/colors.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 
 int roundToNearestNextFifthYear(int year) {
@@ -370,36 +370,11 @@ class TransactionsSearchPageState extends State<TransactionsSearchPage>
             ),
           ),
           Builder(builder: (context) {
-            Widget dateRangeWidget = Tappable(
-              borderRadius: 10,
+            Widget dateRangeWidget = TransactionsDateRange(
+              range: searchFilters.dateTimeRange,
               onTap: () {
                 selectDateRange(context);
               },
-              color: Colors.transparent,
-              child: Padding(
-                padding: const EdgeInsetsDirectional.only(
-                  start: 10,
-                  end: 10,
-                  top: 10,
-                  bottom: 8,
-                ),
-                child: TextFont(
-                  text: searchFilters.dateTimeRange == null
-                      ? "all-time".tr()
-                      : getWordedDateShortMore(
-                              searchFilters.dateTimeRange?.start ??
-                                  DateTime.now(),
-                              includeYear: true) +
-                          " – " +
-                          getWordedDateShortMore(
-                              searchFilters.dateTimeRange?.end ??
-                                  DateTime.now(),
-                              includeYear: true),
-                  fontSize: 13,
-                  textAlign: TextAlign.center,
-                  textColor: getColor(context, "textLight"),
-                ),
-              ),
             );
             return TransactionEntries(
               renderType:

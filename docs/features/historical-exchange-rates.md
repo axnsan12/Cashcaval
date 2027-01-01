@@ -293,13 +293,13 @@ reads "200.00 of 300.00 EUR" with "100.00 EUR left".
 
 The page of an account (`pages/walletDetailsPage.dart`) counts in the account's own currency, whatever
 account is the primary one: the total, the net total of the period, income and expenses, the other rows of
-that card, the graph, the categories, the day totals of a category's transactions and the total of selected
+that card, the graph, the categories, the totals of its list of transactions and the total of selected
 ones. The account's transactions don't convert, so they add up to the net total to the cent.
 
 - The total shows symbol and code, "€140 EUR". A smaller line under it gives it in the primary currency at
   today's rate, "lei714", in the user's number format. The line is missing when the account is in the primary
   currency, and when Cashcaval knows no rate for one of the two currencies.
-- The rows of a category's transactions have no small line in the primary currency.
+- The rows of its transactions have no small line in the primary currency.
 - Amounts have the decimals of the account.
 
 Summary and All Spending cover several accounts. They stay in the primary currency, and their net total,
