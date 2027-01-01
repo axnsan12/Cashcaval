@@ -11,6 +11,7 @@ import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/radioItems.dart';
+import 'package:budget/widgets/rateDifference.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -304,6 +305,13 @@ class _ExchangeRateSheetState extends State<ExchangeRateSheet> {
         : day;
     double? typedRate = storedRateFromLabel(_parse(rateController.text));
     double rateInEffect = useFixedRate && typedRate != null ? typedRate : dayRate;
+    // How far the fixed rate is from the day's, as the sheet writes them. Without a known rate, the day's is 1.
+    double? difference = typedRate != null &&
+            (useFixedRate || widget.transaction.exchangeRate != null) &&
+            rates.knows(widget.accountCurrency) &&
+            rates.knows(rateCurrency)
+        ? rateDifference(labelFromStoredRate(typedRate), labelFromStoredRate(dayRate))
+        : null;
     String sign = widget.transaction.amount < 0 ? "-" : "";
     String countsAs = widget.accountCurrency == widget.primary
         ? convertToMoney(allWallets, amount, currencyKey: widget.primary)
@@ -339,6 +347,9 @@ class _ExchangeRateSheetState extends State<ExchangeRateSheet> {
                                     : "nearest-available")
                                 .tr()
                         : ""),
+            getEndWidget: (fixed) => fixed && difference != null
+                ? RateDifference(difference, key: const ValueKey("rate-difference-fixed"))
+                : null,
             onChanged: (fixed) => setState(() => useFixedRate = fixed),
           ),
           SizedBox(height: 10),

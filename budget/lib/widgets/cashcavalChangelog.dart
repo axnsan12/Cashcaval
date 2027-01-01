@@ -38,6 +38,11 @@ const List<CashcavalChange> nextVersionChanges = [
     "changelog-refund-by-amount-description",
     Icons.undo_rounded,
   ),
+  CashcavalChange(
+    "changelog-rate-difference",
+    "changelog-rate-difference-description",
+    Icons.percent_rounded,
+  ),
 ];
 
 /// The releases after [cashewComparisonVersion] that have cards, newest first.

@@ -4352,5 +4352,7 @@
   "changelog-deleted-stay-deleted": "Deleted Bank Transactions Stay Away",
   "changelog-deleted-stay-deleted-description": "A deleted transaction of a shadow account counts in no balance, also when the bank reports it again. The Deleted filter finds it, with Restore",
   "changelog-matching-days": "Flags on Days That Match",
-  "changelog-matching-days-description": "A blue flag beside a date in the transactions of a shadow account marks a day that ended with the same balance in Cashcaval, and offers a clean slate there"
+  "changelog-matching-days-description": "A blue flag beside a date in the transactions of a shadow account marks a day that ended with the same balance in Cashcaval, and offers a clean slate there",
+  "changelog-rate-difference": "Compare a Rate with the Day's",
+  "changelog-rate-difference-description": "The Exchange Rate sheet shows by how many percent your rate, the amount charged or the bank's rate differs from the rate of the day."
 }

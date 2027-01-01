@@ -167,9 +167,13 @@ raw text stays as the bank wrote it.
   - **Rate of the day**: 1 EUR = 4.9700 RON on Today.
   - **My rate**, "Estimate". Typing in the rate field picks it.
   - **Amount charged**, "Final". Typing in the amount field picks it.
+- The end of a row says how far its rate is from the rate of the day, such as "+1.8%": for My rate and
+  Amount charged while they are picked, following each typed digit, and always for the bank's rate, pending or booked.
+  A plus means that the other currency cost more than that day. It is amber beyond 10 %, like the rate line. Without a
+  known rate of the day there is none.
 - Once the bank booked the payment (TC-05), the sheet starts with "Booked by the bank", selected, and offers only Amount
   charged besides. The rate field and "Use Rate of the Day" go, because no estimate is left to choose.
-- The sheet of a transaction without an original amount stays as it is.
+- The sheet of a transaction without an original amount stays as it is, and its fixed rate shows the same difference.
 
 ### 3.3 Lists and details (TC-06)
 
@@ -551,7 +555,7 @@ Decided within the design, because they follow from what exists:
 | Part | Code | Tests |
 |---|---|---|
 | TC1 Columns and showing | `struct/transactionCurrency.dart` (the writer and the repair), `database/datedRatesSql.dart`, `struct/currencyFunctions.dart`, `struct/syncRegistry.dart`, `widgets/transactionEntry/transactionEntryAmount.dart`, `widgets/totalConversionSheet.dart` | `test/transaction_currency_test.dart`, `test/dated_rates_sql_test.dart`, `test/shared_sync_test.dart`, `test/migration_test.dart` |
-| TC2 Entering | `pages/addTransactionPage.dart`, `widgets/selectAmount.dart`, `widgets/selectCurrencySheet.dart`, `widgets/paymentRateSheet.dart`, `struct/bulkEdit.dart`, `struct/upcomingTransactionsFunctions.dart`, `struct/appLinkRoutes.dart` | `test/payment_currency_page_test.dart`, `test/payment_currency_edits_test.dart` |
-| TC3 The bank | `struct/external/settlement.dart` (§5.3), `matching.dart`, `matchRunner.dart`, `merge.dart`, `decisions.dart` and `enableBanking/psd2Rows.dart` beside it, `widgets/externalMatchCard.dart`, `pages/external/reviewQueuePage.dart` | `test/external_settlement_test.dart`, `test/external_settlement_page_test.dart`, `test/external_settlement_sync_test.dart`, `test/cancelled_pairs_currency_test.dart`, `test/psd2_rows_test.dart` |
+| TC2 Entering | `pages/addTransactionPage.dart`, `widgets/selectAmount.dart`, `widgets/selectCurrencySheet.dart`, `widgets/paymentRateSheet.dart`, `widgets/rateDifference.dart`, `struct/bulkEdit.dart`, `struct/upcomingTransactionsFunctions.dart`, `struct/appLinkRoutes.dart` | `test/payment_currency_page_test.dart`, `test/payment_currency_edits_test.dart`, `test/rate_difference_test.dart` |
+| TC3 The bank | `struct/external/settlement.dart` (§5.3), `matching.dart`, `matchRunner.dart`, `merge.dart`, `decisions.dart` and `enableBanking/psd2Rows.dart` beside it, `widgets/externalMatchCard.dart`, `pages/external/reviewQueuePage.dart` | `test/external_settlement_test.dart`, `test/foreign_due_payment_test.dart`, `test/external_settlement_page_test.dart`, `test/external_settlement_sync_test.dart`, `test/cancelled_pairs_currency_test.dart`, `test/psd2_rows_test.dart` |
 | TC4 Receipts | `struct/compositeCurrency.dart` (the split), `struct/compositeTransactions.dart`, `pages/addTransactionPage.dart`, `struct/receiptScan.dart`, `pages/receiptReviewPage.dart` | `test/composite_currency_test.dart`, `test/composite_currency_page_test.dart`, `test/receipt_scan_flow_test.dart` |
 | TC5 Transfers, refunds, goals and loans | `struct/balanceTransfer.dart` (`TransferAmounts`, `followingLeg`), `pages/transferBalancePage.dart`, `struct/transactionLinks.dart` (`MoneyBack`), `widgets/transactionLinksSection.dart`, `database/datedRatesSql.dart` (`amountTowardObjective`), `struct/loansPage.dart` | `test/transfer_currency_test.dart`, `test/refund_currency_test.dart` |

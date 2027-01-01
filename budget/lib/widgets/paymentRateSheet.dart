@@ -10,6 +10,7 @@ import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/radioItems.dart';
+import 'package:budget/widgets/rateDifference.dart';
 import 'package:budget/widgets/selectAmount.dart' show getDecimalSeparator, removeTrailingZeroes;
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textInput.dart';
@@ -21,9 +22,6 @@ import 'package:provider/provider.dart';
 
 // The rate line and the Exchange Rate sheet of a payment in another currency (TC-03 to TC-05). The amounts are
 // unsigned: the page knows whether the payment is an expense or income.
-
-// A rate further than this from the rate of the day stands out: a typo, or a bank with a high markup.
-const double unusualRateShare = 0.10;
 
 // Returns the line below a payment's amount: what the account pays, "≈ lei59.64" while that is an estimate. Null while
 // no rate is known.
@@ -40,10 +38,7 @@ String? accountAmountLine(AllWallets allWallets, TransactionCurrency currency, S
 
 // Whether the payment's rate is far from the rate of its day.
 bool hasUnusualRate(TransactionCurrency currency, double? dayRate) =>
-    !currency.needsRate &&
-    currency.rate != 0 &&
-    dayRate != null &&
-    (currency.rate - dayRate).abs() / dayRate > unusualRateShare;
+    (rateDifference(currency.rate, dayRate)?.abs() ?? 0) > unusualRateShare;
 
 String _dayText(String day) => getWordedDateShort(DateTime.parse(day), includeYear: true);
 
@@ -279,6 +274,14 @@ class _PaymentRateSheetState extends State<PaymentRateSheet> {
     }
   }
 
+  // Returns how far the rate of a row is from the day's. The bank's rate always says it, and the user's own one while it is
+  // picked, because the fields hold no other rate.
+  double? _differenceOf(_RateChoice item, TransactionCurrency? picked, double? dayRate) => switch (item) {
+        _RateChoice.bank => rateDifference(widget.currency.rate, dayRate),
+        _RateChoice.typed || _RateChoice.charged when item == choice => rateDifference(picked?.rate, dayRate),
+        _ => null,
+      };
+
   void _showInFields(TransactionCurrency? picked, {bool rate = true, bool amount = true}) {
     if (picked == null) return;
     if (rate) rateController.text = _format(picked.rate, 4);
@@ -344,6 +347,10 @@ class _PaymentRateSheetState extends State<PaymentRateSheet> {
               _RateChoice.day => rateOf(atDay!),
               _RateChoice.typed => "rate-estimate".tr(),
               _RateChoice.charged => "rate-final".tr(),
+            },
+            getEndWidget: (item) => switch (_differenceOf(item, picked, dayRate)) {
+              double difference => RateDifference(difference, key: ValueKey("rate-difference-" + item.name)),
+              null => null,
             },
             onChanged: (item) => setState(() {
               choice = item;

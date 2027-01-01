@@ -4352,5 +4352,7 @@
   "changelog-deleted-stay-deleted": "Tranzacțiile bancare șterse nu mai revin",
   "changelog-deleted-stay-deleted-description": "O tranzacție ștearsă a unui cont oglindă nu contează în niciun sold, nici dacă banca o raportează din nou. Filtrul „Ștearsă” o găsește, cu opțiunea Restabiliți",
   "changelog-matching-days": "Steaguri pe zilele care se potrivesc",
-  "changelog-matching-days-description": "Un steag albastru lângă o dată, în tranzacțiile unui cont oglindă, marchează o zi încheiată cu același sold în Cashcaval și oferă un start curat de acolo"
+  "changelog-matching-days-description": "Un steag albastru lângă o dată, în tranzacțiile unui cont oglindă, marchează o zi încheiată cu același sold în Cashcaval și oferă un start curat de acolo",
+  "changelog-rate-difference": "Compară un curs cu cel al zilei",
+  "changelog-rate-difference-description": "Fereastra „Curs de schimb” arată cu câte procente diferă de cursul zilei cursul tău, suma debitată sau cursul băncii."
 }
