@@ -39,10 +39,11 @@ import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/editExternal.dart';
 import 'package:budget/struct/external/deletedRows.dart';
 import 'package:budget/struct/external/editedValues.dart';
-import 'package:budget/struct/external/linkState.dart' show loadLinkState, pendingAtBank, typedOnly;
+import 'package:budget/struct/external/linkState.dart' show AccountLinkState, loadLinkState, pendingAtBank, typedOnly;
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart' show MatchReason;
 import 'package:budget/struct/external/reviewQueue.dart' show ReviewEntry;
+import 'package:budget/struct/external/reviewStore.dart';
 import 'package:budget/struct/external/statementRates.dart';
 import 'package:budget/struct/renameRules.dart' show looksLikePerson;
 import 'package:budget/widgets/button.dart';
@@ -179,12 +180,14 @@ class _ExternalTransactionDetailState
     ExternalMatchDecision? decision = await dao.decisionOf(pk);
     ExternalTransaction? x = await dao.getTransaction(pk);
     bool edited = !editedValuesOf(decision?.rejectedEntryRefs).isEmpty;
+    AccountLinkState state = await loadLinkState(database, account);
     return _DetailMenu(
       ignored: decision?.kind == ExternalDecisionKind.ignored && !namesCounterpart(decision),
       deleted: isDeletedExternal(decision),
       inPair: await counterpartOf(database, pk) != null,
-      canBePaired: x != null && await canBePaired(database, await loadLinkState(database, account), x),
+      canBePaired: x != null && await canBePaired(database, state, x),
       canBeSplit: (await dao.watchRowsOf(pk).first).length > 1,
+      awaiting: state.isAwaiting(pk),
       values: edited ? await editableFrom(database, account, pk, decision) : null,
     );
   }
@@ -255,6 +258,7 @@ class _ExternalTransactionDetailState
                         ),
                         values: menu.data?.values,
                         deleted: menu.data?.deleted ?? false,
+                        awaiting: menu.data?.awaiting ?? false,
                       ),
                       ExternalSectionHeader(title: "external-transaction-seen-by".tr()),
                       for (ExternalSourceRow row in snapshot.data?.$1 ?? const [])
@@ -283,8 +287,8 @@ class _ExternalTransactionDetailState
 }
 
 // The merged values of an external transaction: the merchant and the amount, the original amount
-// in another currency, the dates, the sources' badges, the status, the raw text, and where the name
-// comes from. A payment that only notifications or the user reported has no status, and a name that only
+// in another currency, the dates, the sources' badges, the status, that the statement doesn't list it yet, the raw text,
+// and where the name comes from. A payment that only notifications or the user reported has no status, and a name that only
 // the user typed comes from no merchant text.
 class ExternalMergedCard extends StatelessWidget {
   const ExternalMergedCard({
@@ -293,6 +297,7 @@ class ExternalMergedCard extends StatelessWidget {
     required this.statementExtension,
     this.values,
     this.deleted = false,
+    this.awaiting = false,
     super.key,
   });
 
@@ -305,6 +310,9 @@ class ExternalMergedCard extends StatelessWidget {
 
   // What it shows and what its sources say, when the user edited it.
   final EditableExternal? values;
+
+  // Whether the last statement doesn't list it yet.
+  final bool awaiting;
 
   @override
   Widget build(BuildContext context) {
@@ -406,6 +414,7 @@ class ExternalMergedCard extends StatelessWidget {
                 ),
             ],
           ),
+          if (awaiting) _NextStatement(transaction: t),
           // Without a rule, ExternalNameSource shows the raw text instead. A name that the user typed has none.
           if (raw.isNotEmpty && raw != name && (t.renameRuleFk != null || typedName))
             Padding(
@@ -434,6 +443,46 @@ class ExternalMergedCard extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+// Says that the last statement doesn't list a payment yet, and by when the next one should (§7.7). Empty while nothing
+// waits for it, such as before the clean slate. It watches the review queue, so it is only for a payment that awaits its
+// statement.
+class _NextStatement extends StatefulWidget {
+  const _NextStatement({required this.transaction});
+
+  final ExternalTransaction transaction;
+
+  @override
+  State<_NextStatement> createState() => _NextStatementState();
+}
+
+class _NextStatementState extends State<_NextStatement> {
+  late final Stream<ReviewQueues> queues =
+      ReviewStore.of(database).watch(accountPk: widget.transaction.externalAccountFk);
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<ReviewQueues>(
+      stream: queues,
+      initialData: ReviewStore.of(database).last(accountPk: widget.transaction.externalAccountFk),
+      builder: (context, snapshot) {
+        DateTime? next =
+            snapshot.data?.queues.firstOrNull?.queue.nextStatementOf(widget.transaction.externalTransactionPk);
+        if (next == null) return SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsetsDirectional.only(top: 6),
+          child: TextFont(
+            key: ValueKey("external-merged-next-statement"),
+            text: "external-transaction-next-statement".tr(args: [externalDateText(next)]),
+            fontSize: 13,
+            maxLines: 3,
+            textColor: getColor(context, "textLight"),
+          ),
+        );
+      },
     );
   }
 }
@@ -1173,6 +1222,7 @@ class _DetailMenu {
     required this.inPair,
     required this.canBePaired,
     required this.canBeSplit,
+    required this.awaiting,
     this.values,
   });
   // What it shows and what its sources say. Null when the user edited nothing.
@@ -1184,6 +1234,8 @@ class _DetailMenu {
   final bool canBePaired;
   // Whether several source rows belong to it.
   final bool canBeSplit;
+  // Whether the last statement doesn't list it yet.
+  final bool awaiting;
 }
 
 // The actions of the detail: Edit, Rename merchant, linking a payment and its refund, Split sources, Ignore or Stop

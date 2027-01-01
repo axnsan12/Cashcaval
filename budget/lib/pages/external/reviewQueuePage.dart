@@ -51,7 +51,6 @@ enum ExternalMatchState {
   linked,
   suggested,
   unmatched,
-  awaiting,
   conflict,
   ignored,
   // A payment and the refund that cancels it out.
@@ -62,28 +61,20 @@ enum ExternalMatchState {
 
 // The match state of the external transactions of a queue's account. Voided ones have none.
 class ExternalMatchStates {
-  const ExternalMatchStates({required this.states, required this.linked});
+  const ExternalMatchStates({required this.states});
 
   final Map<String, ExternalMatchState> states;
-  // The rows that are linked to a Cashcaval entry, awaiting ones included.
-  final Set<String> linked;
 
-  static const ExternalMatchStates empty = ExternalMatchStates(
-    states: {},
-    linked: {},
-  );
+  static const ExternalMatchStates empty = ExternalMatchStates(states: {});
 }
 
 // Returns the match states of a queue's account. A deletion comes first, then a conflict; then cancelled out and ignored;
-// then awaiting the next statement; then linked, suggested and unmatched.
+// then linked, suggested and unmatched. A payment that waits for the next statement has the state that it has otherwise.
 ExternalMatchStates matchStatesOf(ReviewQueue queue) {
   Map<String, ExternalMatchState> states = {};
-  Set<String> awaiting = {};
-  Set<String> linked = {};
   for (ExternalTransaction x in queue.state.transactions.values) {
     String pk = x.externalTransactionPk;
     EffectiveLink? link = queue.state.links[pk];
-    if (link != null) linked.add(pk);
     if (isDeletedExternal(queue.state.decisions[pk])) {
       states[pk] = ExternalMatchState.deleted;
       continue;
@@ -99,43 +90,35 @@ ExternalMatchStates matchStatesOf(ReviewQueue queue) {
       }
       continue;
     }
-    if (queue.state.isAwaiting(pk)) awaiting.add(pk);
     ExternalMatchDecision? decision = queue.state.decisions[pk];
     if (queue.state.pairs.containsKey(pk)) {
       states[pk] = ExternalMatchState.cancelledOut;
     } else if (decision?.kind == ExternalDecisionKind.ignored) {
       states[pk] = ExternalMatchState.ignored;
-    } else if (awaiting.contains(pk)) {
-      states[pk] = ExternalMatchState.awaiting;
     } else if (link != null) {
       states[pk] = ExternalMatchState.linked;
     }
   }
   for (SuggestionCard card in queue.suggested) {
     for (ReviewRow row in card.rows) {
-      states[row.pk] = awaiting.contains(row.pk)
-          ? ExternalMatchState.awaiting
-          : ExternalMatchState.suggested;
+      states[row.pk] = ExternalMatchState.suggested;
     }
   }
   for (ReviewRow row in queue.unmatched) {
-    states[row.pk] = awaiting.contains(row.pk)
-        ? ExternalMatchState.awaiting
-        : ExternalMatchState.unmatched;
+    states[row.pk] = ExternalMatchState.unmatched;
   }
   for (ConflictCard card in queue.conflicts) {
     for (ReviewRow row in [card.row, ...card.groupRows]) {
       if (queue.covers(row.pk)) states[row.pk] = ExternalMatchState.conflict;
     }
   }
-  return ExternalMatchStates(states: states, linked: linked);
+  return ExternalMatchStates(states: states);
 }
 
 String externalMatchStateLabel(ExternalMatchState state) => switch (state) {
   ExternalMatchState.linked => "external-state-linked".tr(),
   ExternalMatchState.suggested => "external-state-suggested".tr(),
   ExternalMatchState.unmatched => "external-state-unmatched".tr(),
-  ExternalMatchState.awaiting => "external-state-awaiting".tr(),
   ExternalMatchState.conflict => "external-state-conflict".tr(),
   ExternalMatchState.ignored => "external-state-ignored".tr(),
   ExternalMatchState.cancelledOut => "external-state-cancelled-out".tr(),
@@ -151,7 +134,6 @@ Color externalMatchStateColor(BuildContext context, ExternalMatchState state) =>
       ExternalMatchState.linked => getColor(context, "incomeAmount"),
       ExternalMatchState.suggested => Theme.of(context).colorScheme.primary,
       ExternalMatchState.unmatched => getColor(context, "warningOrange"),
-      ExternalMatchState.awaiting => getColor(context, "unPaidUpcoming"),
       ExternalMatchState.conflict => getColor(context, "expenseAmount"),
       ExternalMatchState.ignored ||
       ExternalMatchState.cancelledOut ||

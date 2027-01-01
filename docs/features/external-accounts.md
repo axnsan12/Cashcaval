@@ -444,8 +444,8 @@ the next statement. Cashcaval handles this as follows (§7.7 has the rules):
   the period are replaced (§7.3).
 - An external transaction that only notifications or scans saw, dated within the statement's
   posting delay before the period's end, and not on the statement, is
-  **awaiting** the next statement: "◷ by Dec 5" in EA-42 and "◷ Awaiting statement" in EA-22. It
-  keeps its links and decisions.
+  **awaiting** the next statement: "◷ by Dec 5" in EA-42, and "Not on the statement yet · next one by Dec 5" in
+  EA-23. Nothing is to be done about it, so EA-22 doesn't mention it. It keeps its links and decisions.
 - The statement's balance checkpoint leaves those payments out of Cashcaval's balance on the closing
   day, since the closing balance doesn't include them yet (EA-42: −1,332.20 less 3 payments of
   −71.50 is −1,260.70, the closing balance).
@@ -989,17 +989,17 @@ A list per external account, grouped by day like the transactions list:
   its app; void rows struck through. Neither a notification nor the user tells whether the bank booked the
   payment, so a payment that only they reported carries no status.
 - **Right side**: the amount, and the match state: ✓ Linked, ? Suggested, • Unmatched,
-  ◷ Awaiting statement, ⚠ Conflict, – Ignored, – Cancelled out ([cancelled-pairs.md](cancelled-pairs.md)), – Deleted. Rows
+  ⚠ Conflict, – Ignored, – Cancelled out ([cancelled-pairs.md](cancelled-pairs.md)), – Deleted. Rows
   before the clean slate are faint. Nothing waits for the user there, so a row that isn't linked says – Ignored, as if the
   user had ignored it. Cancelled-out rows are as faint. A row that Cashcaval added a
-  transaction from says ✓ Linked too. The detail tells the two apart.
+  transaction from says ✓ Linked too. The detail tells the two apart. A payment that awaits its statement (§7.7) has the
+  state that it has otherwise.
 - **Balances** stand among the rows as lines (EA-49, §5.11). The date of a day that matches has a flag (EA-73, §5.11).
 - **Filters**: two rows of chips that scroll sideways, each to choose several from. The first has Balances while
   there are any, and one chip per source, outlined in the colour of its badge. The second has the match states that the
   rows have, in their colours, and Pending while the bank lists any payment as pending. A row shows when one of its sources and its state are chosen; a
   row of chips without a choice lets everything pass, but for the deleted rows, which show only under their own chip
-  (§5.11). A linked row that awaits its statement counts as both. Search by
-  merchant or amount.
+  (§5.11). Search by merchant or amount.
 - **Loading**: the rows wait for their states and the balances, so that nothing moves them (§7.10).
 - **Opened at a row**: "Go to Transaction" of the review queue (§5.6) opens the list scrolled to one row,
   which flashes. The account page opens it in the same way at a balance line that doesn't match. Without the row in the list, the list stops around its date.
@@ -1009,6 +1009,9 @@ A list per external account, grouped by day like the transactions list:
 - **Merged values**: event and booking dates, amount (with the original amount and rate for FX),
   merchant, note, status. "Edited" marks a transaction that shows something else than its sources say, because the
   user edited it (EA-72, §5.11).
+- **Awaiting its statement** (§7.7): one line in the card of the merged values, "Not on the statement yet · next one by
+  Dec 5". It doesn't show before the clean slate, or on an ignored or cancelled-out transaction, because nothing waits
+  there.
 - **Seen by**: one card per source row with its own values, its raw text (expandable) and when it
   arrived. Values that disagree are marked ("Notification said 23.00"). A notification's card shows no
   status.
@@ -3622,7 +3625,7 @@ statement row and no booked PSD2 row, with event day `e`:
 
 | State | Test | Shown as |
 |---|---|---|
-| Awaiting statement | A complete statement import has `e` inside its period, and its period ends before `e + D` | "◷ by <next statement's expected end>" in EA-42 and "◷ Awaiting statement" in EA-22 |
+| Awaiting statement | A complete statement import has `e` inside its period, and its period ends before `e + D` | "◷ by <next statement's expected end>" in EA-42, and "Not on the statement yet · next one by <the same day>" in EA-23 |
 | Not confirmed (conflict bit 1) | Complete imports, one after another without a gap, cover every day from `e` to `e + D`, and none has a row that fits `x` | "Not on the statements" (or "Not confirmed by the bank" when PSD2 covers it) in Conflicts |
 | Neither | No complete source covers `e` yet | Nothing |
 

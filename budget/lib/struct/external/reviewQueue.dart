@@ -146,6 +146,16 @@ class ReviewQueue {
   // Automatic links of the last 14 days, newest first. In a stretch before a clean slate, all of them.
   final List<(ReviewRow, ReviewEntry)> matched;
 
+  // Returns when the next statement should list an external transaction that the last one doesn't list yet (§7.7). Null
+  // for any other, and for one that the user ignored, that a refund cancels out, or that the queue isn't about.
+  DateTime? nextStatementOf(String externalTransactionPk) {
+    bool waits = state.isAwaiting(externalTransactionPk) &&
+        covers(externalTransactionPk) &&
+        !state.pairs.containsKey(externalTransactionPk) &&
+        state.decisions[externalTransactionPk]?.kind != ExternalDecisionKind.ignored;
+    return waits ? state.posting[externalTransactionPk]!.expectedBy : null;
+  }
+
   // Every external transaction of the account, in the order of its list.
   List<ExternalTransaction> get newestFirst => [...state.transactions.values]..sort((a, b) {
       int byDate = b.eventDate.compareTo(a.eventDate);

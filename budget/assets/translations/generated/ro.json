@@ -2185,10 +2185,8 @@
   "external-state-linked": "✓ Legată",
   "external-state-suggested": "? Sugerată",
   "external-state-unmatched": "• Fără pereche",
-  "external-state-awaiting": "◷ Așteaptă extrasul",
   "external-state-conflict": "⚠ Conflict",
   "external-state-ignored": "– Ignorată",
-  "external-transactions-in-cashcaval": "în Cashcaval ✓",
   "external-transaction-in-cashcaval": "În Cashcaval",
   "external-transaction-linked-automatically": "Legată automat: {}",
   "external-transaction-you-linked": "Ai legat-o pe {}",
@@ -4357,5 +4355,8 @@
   "changelog-day-rate-follows": "Cursul zilei sosește mai târziu",
   "changelog-day-rate-follows-description": "O plată programată în altă monedă preia cursul zilei sale când acesta este cunoscut. Una plătită înainte de asta se corectează o singură dată.",
   "changelog-statement-original": "Plățile mai vechi, în moneda lor",
-  "changelog-statement-original-description": "O plată pe care banca a făcut-o în altă monedă se deschide cu suma în acea monedă, așa cum o arată listele. Sumele din conturi nu se schimbă."
+  "changelog-statement-original-description": "O plată pe care banca a făcut-o în altă monedă se deschide cu suma în acea monedă, așa cum o arată listele. Sumele din conturi nu se schimbă.",
+  "external-transaction-next-statement": "Nu apare încă pe extras · următorul până pe {}",
+  "changelog-awaiting-as-linked": "Plăți care așteaptă extrasul",
+  "changelog-awaiting-as-linked-description": "O plată care nu apare încă pe extras este acum Legată în tranzacțiile unui cont oglindă, ca oricare alta. Pagina ei spune până când ar trebui să apară pe extrasul următor."
 }

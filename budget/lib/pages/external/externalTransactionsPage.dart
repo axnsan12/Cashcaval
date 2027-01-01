@@ -367,16 +367,11 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
     );
   }
 
-  // What the state chips go by: what the row of `t` says, and both for a linked row that awaits its statement.
-  Set<Object> statesOf(ExternalTransaction t) {
-    String pk = t.externalTransactionPk;
-    ExternalMatchState? state = states.states[pk];
-    return {
-      if (state != null) state,
-      if (state == ExternalMatchState.awaiting && states.linked.contains(pk)) ExternalMatchState.linked,
-      if (pendingAtBank(t)) _pendingFilter,
-    };
-  }
+  // What the state chips go by: the state on the row of `t`, and whether the bank lists it as pending.
+  Set<Object> statesOf(ExternalTransaction t) => {
+        ?states.states[t.externalTransactionPk],
+        if (pendingAtBank(t)) _pendingFilter,
+      };
 
   // A row of chips to choose several of.
   Widget filterChips({
@@ -480,10 +475,6 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
           statementExtension: statementExtension,
           beforeSlate: beforeSlate.contains(t.externalTransactionPk),
           state: states.states[t.externalTransactionPk],
-          inCashcaval:
-              states.states[t.externalTransactionPk] ==
-                  ExternalMatchState.awaiting &&
-              states.linked.contains(t.externalTransactionPk),
           selected: selected.contains(t.externalTransactionPk),
           onLongPress: () => toggle(t.externalTransactionPk),
           // While rows are selected, a tap adds or removes the row.
@@ -595,7 +586,6 @@ class ExternalTransactionRow extends StatelessWidget {
     required this.statementExtension,
     this.beforeSlate = false,
     this.state,
-    this.inCashcaval = false,
     this.selected = false,
     this.inSheet = false,
     this.onLongPress,
@@ -609,8 +599,6 @@ class ExternalTransactionRow extends StatelessWidget {
   final bool beforeSlate;
   // The match state, or null for none.
   final ExternalMatchState? state;
-  // Whether a row that awaits the next statement is linked to a Cashcaval entry already.
-  final bool inCashcaval;
   final bool selected;
   // Whether the row stands in a sheet that has no padding of its own. Its text then starts below the title of the sheet,
   // its highlight has round corners, and it names its day, which a list has above it.
@@ -694,15 +682,6 @@ class ExternalTransactionRow extends StatelessWidget {
                             color: Colors.grey,
                             name: "external-transactions-pending".tr(),
                             margin: EdgeInsetsDirectional.zero,
-                          ),
-                        ),
-                      if (inCashcaval)
-                        Padding(
-                          padding: const EdgeInsetsDirectional.only(start: 4),
-                          child: TextFont(
-                            text: "external-transactions-in-cashcaval".tr(),
-                            fontSize: 12,
-                            textColor: faint,
                           ),
                         ),
                     ],

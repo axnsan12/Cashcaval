@@ -2185,10 +2185,8 @@
   "external-state-linked": "✓ Linked",
   "external-state-suggested": "? Suggested",
   "external-state-unmatched": "• Unmatched",
-  "external-state-awaiting": "◷ Awaiting statement",
   "external-state-conflict": "⚠ Conflict",
   "external-state-ignored": "– Ignored",
-  "external-transactions-in-cashcaval": "in Cashcaval ✓",
   "external-transaction-in-cashcaval": "In Cashcaval",
   "external-transaction-linked-automatically": "Linked automatically: {}",
   "external-transaction-you-linked": "You linked it on {}",
@@ -4357,5 +4355,8 @@
   "changelog-day-rate-follows": "The Rate of the Day Arrives Later",
   "changelog-day-rate-follows-description": "A scheduled payment in another currency takes the rate of its day once it is known. One that was paid before that is corrected once.",
   "changelog-statement-original": "Older Payments in Their Own Currency",
-  "changelog-statement-original-description": "A payment that your bank made in another currency opens with the amount in that currency, as lists show it. Amounts of accounts don't change."
+  "changelog-statement-original-description": "A payment that your bank made in another currency opens with the amount in that currency, as lists show it. Amounts of accounts don't change.",
+  "external-transaction-next-statement": "Not on the statement yet · next one by {}",
+  "changelog-awaiting-as-linked": "Payments That Wait for a Statement",
+  "changelog-awaiting-as-linked-description": "A payment that isn't on a statement yet now says Linked in the transactions of a shadow account, like any other. Its own page says by when the next statement should list it."
 }
