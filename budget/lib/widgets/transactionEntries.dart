@@ -45,6 +45,7 @@ import 'package:sticky_and_expandable_list/sticky_and_expandable_list.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/util/keptRows.dart';
 import 'package:budget/widgets/util/scrollToRow.dart' show DaysAbove, PassedDays, dayExtent;
+import 'package:budget/widgets/util/skippingList.dart';
 import 'package:budget/widgets/util/tabStreamBuilder.dart';
 
 enum TransactionEntriesRenderType {
@@ -345,7 +346,8 @@ class _TransactionEntriesState extends State<TransactionEntries> {
 
   // Lists days with sticky headings. The places of the headings start anew with each call, so days of another height need
   // one.
-  Widget expandableDays(List<Section> days) => SliverExpandableList(
+  Widget expandableDays(List<Section> days) => SkippingExpandableList(
+        extentOf: (index) => dayExtent(days[index].items.length),
         builder: SliverExpandableChildDelegate<Widget, Section>(
           sectionList: days,
           headerBuilder: (context, sectionIndex, index) => days[sectionIndex].header,
@@ -883,7 +885,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
             ));
           } else if (widget.renderType ==
               TransactionEntriesRenderType.sliversNotSticky) {
-            return withFutureRows(SliverList(
+            return withFutureRows(SkippingSliverList(
               delegate: SliverChildBuilderDelegate(
                 (BuildContext context, int index) {
                   return widgetsOut[index];

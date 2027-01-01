@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:budget/widgets/util/skippingList.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/material.dart';
@@ -952,7 +953,7 @@ class SliverReorderableListState extends State<SliverReorderableList>
         prototypeItem: widget.prototypeItem!,
       );
     }
-    return SliverList(delegate: childrenDelegate);
+    return SkippingSliverList(delegate: childrenDelegate);
   }
 }
 

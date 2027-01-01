@@ -11,7 +11,6 @@ import 'package:budget/widgets/navigationButtonsShade.dart';
 import 'package:budget/widgets/navigationSidebar.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/scrollbarWrap.dart';
-import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/swipeToSelectTransactions.dart';
 import 'package:flutter/material.dart';
@@ -19,50 +18,16 @@ import 'package:flutter/rendering.dart';
 import 'package:budget/colors.dart';
 import 'package:budget/widgets/pullDownToRefreshSync.dart';
 import 'package:flutter/services.dart';
+import 'package:budget/widgets/framework/scrollButtons.dart';
+import 'package:budget/widgets/util/fastScroll.dart';
+
+export 'package:budget/widgets/util/fastScroll.dart' show scrollToVeryTop;
 
 ValueNotifier<bool> isSwipingToDismissPageDown = ValueNotifier<bool>(false);
 ValueNotifier<bool> callRefreshToPages = ValueNotifier<bool>(false);
 
 refreshPageFrameworks() async {
   callRefreshToPages.value = !callRefreshToPages.value;
-}
-
-// Scrolls the lists of `controller` to their start, also both lists of a
-// NestedScrollView.
-//
-// A list assumes the height of the rows it left behind. On the way up it lays
-// them out again, and moves its offset when they are higher than that. When this
-// happens in the last frame of the animation, the list stands a few rows below
-// its start. So it goes on until nothing moves it any more, or until the user
-// scrolls it. The curve doesn't pass the end, because a list stops its animation
-// there.
-Future<void> scrollToVeryTop(ScrollController controller,
-    {bool animate = true}) async {
-  if (animate) {
-    bool iOS = getPlatform() == PlatformOS.isIOS;
-    await controller.animateTo(
-      0,
-      duration: Duration(milliseconds: iOS ? 240 : 350),
-      curve: iOS ? Curves.easeInOut : Curves.easeOutCubic,
-    );
-  } else {
-    controller.jumpTo(0);
-  }
-  // Each round shows at least one more row.
-  for (int i = 0; i < 100; i++) {
-    await WidgetsBinding.instance.endOfFrame;
-    if (!controller.hasClients) return;
-    List<ScrollPosition> positions = [
-      ...controller.positions,
-      ...?controller.position.context.notificationContext
-          ?.findAncestorStateOfType<NestedScrollViewState>()
-          ?.innerController
-          .positions,
-    ];
-    if (positions.any((position) => position.isScrollingNotifier.value) ||
-        positions.every((position) => position.pixels <= 0)) return;
-    controller.jumpTo(0);
-  }
 }
 
 class PageFramework extends StatefulWidget {
@@ -191,54 +156,12 @@ class PageFrameworkState extends State<PageFramework>
     duration: Duration(milliseconds: 500),
   );
 
-  final double scrollingLimit = 50000;
+  // Whether the page has more below what it shows.
+  final ValueNotifier<bool> _canScrollDown = ValueNotifier<bool>(false);
 
-  double? getDistanceToBottom() {
-    try {
-      if (_scrollController.hasClients == false) return 0;
-      final double currentScrollPosition = _scrollController.position.pixels;
-      final double maxScrollExtent = _scrollController.position.maxScrollExtent;
-      final double distanceToEnd = maxScrollExtent - currentScrollPosition;
-      return distanceToEnd;
-    } catch (e) {
-      return null;
-    }
-  }
+  void scrollToTop() => scrollToVeryTop(_scrollController);
 
-  double? getDistanceToTop() {
-    try {
-      final double currentScrollPosition = _scrollController.position.pixels;
-      return currentScrollPosition;
-    } catch (e) {
-      return null;
-    }
-  }
-
-  void scrollToTop() {
-    scrollToVeryTop(
-      _scrollController,
-      animate: (getDistanceToTop() ?? double.infinity) <= scrollingLimit,
-    );
-  }
-
-  void scrollToBottom({int duration = 1200}) {
-    if (getDistanceToBottom() == null ||
-        (getDistanceToBottom() ?? 0) > scrollingLimit ||
-        duration == 0) {
-      _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
-      print("Scrolling via jump, list too long!");
-    } else {
-      _scrollController.animateTo(_scrollController.position.maxScrollExtent,
-          duration: Duration(
-              milliseconds: (getPlatform() == PlatformOS.isIOS
-                      ? duration * 0.2
-                      : duration)
-                  .round()),
-          curve: getPlatform() == PlatformOS.isIOS
-              ? Curves.easeInOut
-              : Curves.elasticOut);
-    }
-  }
+  void scrollToBottom() => scrollToVeryBottom(_scrollController);
 
   void scrollTo(double position, {int duration = 1200}) {
     _scrollController.animateTo(position,
@@ -315,11 +238,19 @@ class PageFrameworkState extends State<PageFramework>
             (getExpandedHeaderHeight(context, widget.expandedHeight) - 56));
       }
     }
-    if (_scrollController.offset > 400 &&
-        _scrollToTopAnimationController.value == 0) {
-      _scrollToTopAnimationController.forward();
-    } else if (_scrollController.offset < 400 &&
-        _scrollToTopAnimationController.value == 1) {
+    _updateScrollButtons();
+  }
+
+  // Runs when the page scrolls, and when its height changes.
+  void _updateScrollButtons() {
+    if (!_scrollController.hasClients) return;
+    ScrollPosition position = _scrollController.positions.last;
+    if (!position.hasPixels || !position.hasContentDimensions) return;
+    _canScrollDown.value = position.maxScrollExtent - position.pixels > 1;
+    if (position.pixels > 400) {
+      if (!_scrollToTopAnimationController.isForwardOrCompleted)
+        _scrollToTopAnimationController.forward();
+    } else if (_scrollToTopAnimationController.isForwardOrCompleted) {
       _scrollToTopAnimationController.reverse();
     }
   }
@@ -330,6 +261,7 @@ class PageFrameworkState extends State<PageFramework>
     _animationControllerOpacity.dispose();
     _animationControllerDragY.dispose();
     _scrollToTopAnimationController.dispose();
+    _canScrollDown.dispose();
 
     _scrollController.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -687,11 +619,6 @@ class PageFrameworkState extends State<PageFramework>
     Widget scrollToTopBottomButton = AnimatedBuilder(
       animation: _scrollToTopAnimationController,
       builder: (_, child) {
-        // Don't show scroll to bottom button if list is way too long!
-        if (getDistanceToBottom() == null ||
-            (getDistanceToBottom() ?? 0) > scrollingLimit) {
-          return scrollToTopButton;
-        }
         return IgnorePointer(
           ignoring: _scrollToTopAnimationController.value <= 0.1,
           child: Transform.translate(
@@ -713,83 +640,14 @@ class PageFrameworkState extends State<PageFramework>
             parent: _scrollToTopAnimationController, curve: Curves.easeInOut),
         child: Padding(
           padding: const EdgeInsetsDirectional.only(end: 7),
-          child: Builder(builder: (context) {
-            double size = 44;
-            double iconPadding = 24;
-            double iconInset = 7;
-            // same as the FAB height
-            double height = getIsFullScreen(context) == false ? 60 : 70;
-            double borderRadius = getPlatform() == PlatformOS.isIOS ? 10 : 15;
-            return Material(
-              elevation: 10,
-              shadowColor:
-                  Theme.of(context).colorScheme.shadow.withOpacity(0.8),
-              borderRadius: BorderRadiusDirectional.circular(borderRadius),
-              child: Container(
-                height: height,
-                width: size,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadiusDirectional.circular(
-                      getPlatform() == PlatformOS.isIOS ? 10 : 15),
-                  color: Theme.of(context).colorScheme.secondaryContainer,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox(
-                      width: size,
-                      height: height / 2,
-                      child: Tappable(
-                        color: Theme.of(context).colorScheme.secondaryContainer,
-                        borderRadius: borderRadius,
-                        onTap: scrollToTop,
-                        child: Padding(
-                          padding: EdgeInsetsDirectional.only(top: iconInset),
-                          child: Transform.rotate(
-                            angle: directionalityReverse(context) * pi / 2,
-                            child: Icon(
-                              appStateSettings["outlinedIcons"]
-                                  ? Icons.chevron_left_outlined
-                                  : Icons.chevron_left_rounded,
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSecondaryContainer,
-                              size: size - iconPadding,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    SizedBox(
-                      width: size,
-                      height: height / 2,
-                      child: Tappable(
-                        color: Theme.of(context).colorScheme.secondaryContainer,
-                        borderRadius: borderRadius,
-                        onTap: scrollToBottom,
-                        child: Padding(
-                          padding:
-                              EdgeInsetsDirectional.only(bottom: iconInset),
-                          child: Transform.rotate(
-                            angle: directionalityReverse(context) * -pi / 2,
-                            child: Icon(
-                              appStateSettings["outlinedIcons"]
-                                  ? Icons.chevron_left_outlined
-                                  : Icons.chevron_left_rounded,
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSecondaryContainer,
-                              size: size - iconPadding,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }),
+          child: ValueListenableBuilder<bool>(
+            valueListenable: _canScrollDown,
+            builder: (context, canScrollDown, _) => ScrollToEdgesButton(
+              canScrollDown: canScrollDown,
+              onUp: scrollToTop,
+              onDown: scrollToBottom,
+            ),
+          ),
         ),
       ),
     );
@@ -810,7 +668,14 @@ class PageFrameworkState extends State<PageFramework>
       ];
       child = Stack(
         children: [
-          dragDownToDismissScaffold ?? scaffold,
+          NotificationListener<ScrollMetricsNotification>(
+            onNotification: (notification) {
+              if (notification.metrics.axis == Axis.vertical)
+                _updateScrollButtons();
+              return false;
+            },
+            child: dragDownToDismissScaffold ?? scaffold,
+          ),
           Align(
             alignment: leftHanded
                 ? AlignmentDirectional.bottomStart

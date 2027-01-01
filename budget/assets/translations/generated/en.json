@@ -4369,5 +4369,7 @@
   "changelog-future-collapsed": "Future Transactions Start Collapsed",
   "changelog-future-collapsed-description": "In the Transactions tab and in Search, transactions after today start collapsed when there are earlier ones too. A search for a title shows them.",
   "changelog-account-transactions": "Transactions on an Account's Page",
-  "changelog-account-transactions-description": "An account's page lists its transactions below the numbers, with the categories collapsed above them. A tap on the dates at the end changes the period of the whole page."
+  "changelog-account-transactions-description": "An account's page lists its transactions below the numbers, with the categories collapsed above them. A tap on the dates at the end changes the period of the whole page.",
+  "changelog-fast-scroll": "Fast Scroll to Both Ends",
+  "changelog-fast-scroll-description": "Both arrows beside the “+” in Search show on lists of any length, and scroll through thousands of transactions in about a second"
 }

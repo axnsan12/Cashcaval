@@ -758,8 +758,7 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
                   } else {
                     loadLines(amountLoaded);
                     Future.delayed(Duration(milliseconds: 150), () {
-                      budgetHistoryKey.currentState!
-                          .scrollToBottom(duration: 4000);
+                      budgetHistoryKey.currentState!.scrollToBottom();
                     });
                   }
                 },

@@ -155,6 +155,10 @@ and balances. A screen with such a list builds only the rows near the visible pa
   The groups below the screen are built one by one while nothing moves.
 - A page that opens at a row far down, such as Search, has empty spaces in the place of the days above it (`DaysAbove` in
   `lib/widgets/util/scrollToRow.dart`) until it gets there. A list lays out everything that it scrolls past.
+- The arrows of a page and a tap on the open tab scroll to an end of the page with `lib/widgets/util/fastScroll.dart`. Its
+  speed is limited. On a long way, a picture of the rows that were on the screen flies by while the list builds those at
+  the end, a few in each frame. Only the lists of `lib/widgets/util/skippingList.dart` can do that, so a page with these
+  arrows and a list of its own that gets long uses `SkippingSliverList` in place of `SliverList`.
 - `AnimatedExpanded` builds what it hides when it first opens. Whatever has to work before that, such as a query that
   another widget waits for, stays outside it.
 - A write runs every stream that reads the table again, and each gives all of its data. A list leaves the rows alone whose
