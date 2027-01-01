@@ -37,6 +37,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/day_text.dart';
 import 'helpers/file_storage.dart';
 import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
@@ -425,9 +426,9 @@ void main() {
       closeOnTearDown(tester);
       await pumpCard(tester, [("refund", 40, "card"), ("cashback", 5, "savings")]);
       expect(find.text("Fees and Refunds"), findsOneWidget);
-      expect(find.text("Refund · Apr 4"), findsOneWidget);
+      expect(find.text("Refund · ${dayText(DateTime(2026, 4, 4))}"), findsOneWidget);
       // A row in another account names it.
-      expect(find.text("Cashback · Apr 5 · Savings"), findsOneWidget);
+      expect(find.text("Cashback · ${dayText(DateTime(2026, 4, 5))} · Savings"), findsOneWidget);
       expect(find.textContaining("Paid 120"), findsOneWidget);
       expect(find.textContaining("back 45"), findsOneWidget);
       expect(find.textContaining("net 75"), findsOneWidget);
@@ -490,7 +491,7 @@ void main() {
       await seed(tester);
       closeOnTearDown(tester);
       await pumpList(tester);
-      expect(find.text("↩ Mar 28"), findsOneWidget);
+      expect(find.text("↩ ${dayText(DateTime(2026, 3, 28))}"), findsOneWidget);
       expect(find.textContaining("counts in"), findsNothing);
       expect(find.text("↩ 40 USD back"), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -503,7 +504,7 @@ void main() {
       await pumpList(tester, sameDay: true);
       Finder child = find.byKey(const ValueKey("linked-child-back"));
       expect(child, findsOneWidget);
-      expect(find.text("↩ Mar 28"), findsNothing);
+      expect(find.text("↩ ${dayText(DateTime(2026, 3, 28))}"), findsNothing);
       double top(String text) => tester.getTopLeft(find.text(text)).dy;
       // Newest first would put the refund and the socks above the shoes; the refund follows them.
       expect(top("Socks"), lessThan(top("Running shoes")));
@@ -535,7 +536,7 @@ void main() {
           ),
         )));
         await tester.pump();
-        for (String text in ["Running shoes", "Mar 28", on ? "Refund for · counts in March" : "Refund for"]) {
+        for (String text in ["Running shoes", dayText(DateTime(2026, 3, 28)), on ? "Refund for · counts in March" : "Refund for"]) {
           expect(find.text(text), findsOneWidget);
         }
         expect(tester.takeException(), isNull);

@@ -14,6 +14,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart' hide Table;
 import 'package:flutter_test/flutter_test.dart';
 
+import 'helpers/day_text.dart';
 import 'helpers/external_pages_harness.dart';
 import 'helpers/linked_edits_harness.dart';
 import 'helpers/scheduled_rows.dart';
@@ -445,7 +446,7 @@ void main() {
           ])))!;
     });
     expect(types(tester).$2, ["Default"]);
-    for (String chip in ["↩ Jan 20, 2027", "% Jan 20, 2027"]) {
+    for (String chip in ["↩ ${dayText(DateTime(2027, 1, 20))}", "% ${dayText(DateTime(2027, 1, 20))}"]) {
       expect(find.text(chip), findsOneWidget);
     }
     await tap(tester, find.text("More Options"));

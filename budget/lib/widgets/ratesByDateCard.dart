@@ -68,7 +68,8 @@ class _RatesByDateCardState extends State<RatesByDateCard> {
       database,
       primary: primary,
       cachedCurrencyExchange: appStateSettings["cachedCurrencyExchange"],
-      gaps: loadRateGaps(),
+      gaps: loadRateGaps(now: updates.now()),
+      now: updates.now(),
     );
   }
 

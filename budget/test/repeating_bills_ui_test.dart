@@ -25,6 +25,7 @@ import 'package:flutter/material.dart' hide Table;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/day_text.dart';
 import 'helpers/external_pages_harness.dart';
 import 'helpers/scheduled_rows.dart';
 import 'helpers/settle_io.dart';
@@ -404,7 +405,7 @@ void main() {
       expect(find.text("Other Side"), findsOneWidget);
       Finder arrival = find.byKey(const ValueKey("refund-row-arrival"));
       expect(find.descendant(of: find.byKey(const ValueKey("other-side-card")), matching: arrival), findsOneWidget);
-      expect(find.descendant(of: arrival, matching: find.text("Fee · Jan 28, 2027")), findsOneWidget);
+      expect(find.descendant(of: arrival, matching: find.text("Fee · ${dayText(DateTime(2027, 1, 28))}")), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       // The card opens the page of the other side.
@@ -600,7 +601,7 @@ void main() {
     expect((draft.walletFk, draft.categoryFk, draft.type, draft.reoccurrence, draft.dateCreated.day, draft.paid),
         ("cash", "fees", TransactionSpecialType.repetitive, BudgetReoccurence.monthly, 28, false));
     Finder main = find.byKey(const ValueKey("main-transaction"));
-    for (String text in ["Fee for", "in", "Jan 28, 2027"]) {
+    for (String text in ["Fee for", "in", dayText(DateTime(2027, 1, 28))]) {
       expect(find.descendant(of: main, matching: find.text(text)), findsOneWidget, reason: text);
     }
     expect(tester.takeException(), isNull);

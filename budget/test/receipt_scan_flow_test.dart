@@ -48,6 +48,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers/category_picker.dart';
+import 'helpers/day_text.dart';
 import 'helpers/file_storage.dart';
 import 'helpers/itemized_page.dart';
 import 'helpers/settle_io.dart';
@@ -673,7 +674,7 @@ void main() {
       await seed(tester);
       await scanWith(tester, [receiptAnswer()]);
       expect(find.descendant(of: box(), matching: find.text("Add to Existing Transaction?")), findsOneWidget);
-      expect(find.descendant(of: box(), matching: find.text("Mar 4 · Card")), findsOneWidget);
+      expect(find.descendant(of: box(), matching: find.text("${dayText(DateTime(2026, 3, 4))} · Card")), findsOneWidget);
       await press(tester, "receipt-existing-take");
       expect(find.text("Adding to Existing"), findsOneWidget);
       await press(tester, "receipt-use-items");

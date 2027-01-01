@@ -11,6 +11,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'helpers/day_text.dart';
 import 'helpers/statement_harness.dart';
 import 'helpers/widget_harness.dart' show dismissSnackbars;
 
@@ -62,7 +63,7 @@ void main() {
         await runMatchingForAccount(db, account.externalAccountPk);
       });
       await pumpAndOpen(tester, (context) => openBalanceCheckPage(context, account), textScale: scale);
-      expect(find.text("Before Nov 1"), findsOneWidget);
+      expect(find.text("Before ${dayText(DateTime(2026, 11, 1))}"), findsOneWidget);
       expect(find.text("No statement for that time"), findsOneWidget);
       // The payment that was typed twice is exactly the difference, but the bank has no rows for September.
       expect(find.byType(BalanceCandidateTile), findsNothing);

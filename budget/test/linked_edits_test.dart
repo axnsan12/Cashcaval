@@ -21,6 +21,7 @@ import 'package:flutter/material.dart' hide Table;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 
+import 'helpers/day_text.dart';
 import 'helpers/external_pages_harness.dart';
 import 'helpers/linked_edits_harness.dart';
 import 'helpers/scheduled_rows.dart';
@@ -303,7 +304,7 @@ void main() {
       openRow(tester.element(find.byType(Scaffold).first), db, "in");
       await settle(tester);
       Finder other = key("other-side-card");
-      for (String text in ["Fee · Jan 28, 2027", "Refund · Jan 28, 2027", "Sent 1,000 RON · fees 2 RON · back 3 RON · net 999 RON"]) {
+      for (String text in ["Fee · ${dayText(DateTime(2027, 1, 28))}", "Refund · ${dayText(DateTime(2027, 1, 28))}", "Sent 1,000 RON · fees 2 RON · back 3 RON · net 999 RON"]) {
         expect(find.descendant(of: other, matching: find.text(text)), findsOneWidget);
       }
       await tap(tester, find.text("More Options"));
@@ -389,7 +390,7 @@ void main() {
     Finder inCard(Finder finder) => find.descendant(of: find.byType(LinkedCard), matching: finder);
     expect(find.text("Paid 65 RON · back 65 RON · net 0 RON"), findsOneWidget);
     expect(inCard(find.text("Goodwill")), findsOneWidget);
-    expect(inCard(find.text("Refund · Plan, TV · Jan 28, 2027")), findsOneWidget);
+    expect(inCard(find.text("Refund · Plan, TV · ${dayText(DateTime(2027, 1, 28))}")), findsOneWidget);
     expect(inCard(find.text("+65 RON")), findsOneWidget);
     // The card lines up with the box of the items.
     Rect item = tester.getRect(find.byType(TransactionItemRow).first);
@@ -411,7 +412,7 @@ void main() {
     // The sheet of an item has the part of it, and the title says already which item that is.
     await tap(tester, find.text("TV").first);
     Finder inSheet(Finder finder) => find.descendant(of: find.byType(CompositeItemSheet), matching: finder);
-    expect(inSheet(find.text("Refund · Jan 28, 2027")), findsOneWidget);
+    expect(inSheet(find.text("Refund · ${dayText(DateTime(2027, 1, 28))}")), findsOneWidget);
     expect(inSheet(find.text("+20 RON")), findsOneWidget);
     await tap(tester, inSheet(find.text("Done")));
 

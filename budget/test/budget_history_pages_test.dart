@@ -30,6 +30,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/day_text.dart';
 import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
 
@@ -554,7 +555,7 @@ void main() {
     if (cut.isCut) {
       expect(find.text(short(cut.range.start) + " – " + short(cut.range.end)), findsOneWidget);
     }
-    expect(shows(short(start) + " · Period month → 15 days"), findsOneWidget);
+    expect(shows(dayText(start) + " · Period month → 15 days"), findsOneWidget);
     await closePage(tester);
   });
 }
