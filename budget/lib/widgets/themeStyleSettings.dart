@@ -439,16 +439,30 @@ class _LeftHandedAccessSettingsState extends State<LeftHandedAccessSettings> {
 }
 
 /// A slider for the text size, from 60% to 150% in steps of 5%, as in Cashew.
-class FontScaleSetting extends StatelessWidget {
+/// The size beside the title follows the slider. The setting changes on release.
+class FontScaleSetting extends StatefulWidget {
   const FontScaleSetting({super.key});
 
   @override
+  State<FontScaleSetting> createState() => _FontScaleSettingState();
+}
+
+class _FontScaleSettingState extends State<FontScaleSetting> {
+  late double _value =
+      fontScaleOf(appStateSettings).clamp(minFontScale, maxFontScale);
+
+  String _percent(double value) =>
+      convertToPercent(value * 100, numberDecimals: 0);
+
+  @override
   Widget build(BuildContext context) {
-    double value = fontScaleOf(appStateSettings);
-    if (value < minFontScale) value = minFontScale;
-    if (value > maxFontScale) value = maxFontScale;
     return SettingsContainer(
       title: "font-scale".tr(),
+      titleWidget: _TitleWithValue(
+        title: "font-scale".tr(),
+        value: _percent(_value),
+        widestValue: _percent(8.88),
+      ),
       icon: _outlined ? Icons.format_size_outlined : Icons.format_size_rounded,
       descriptionWidget: Container(
         height: 28,
@@ -462,8 +476,8 @@ class FontScaleSetting extends StatelessWidget {
             min: minFontScale,
             max: maxFontScale,
             divisions: ((maxFontScale - minFontScale) / 0.05).round(),
-            initialValue: value,
-            onChange: (_) {},
+            initialValue: _value,
+            onChange: (double value) => setState(() => _value = value),
             onFinished: (double value) {
               updateSettings(
                 "fontScale",
@@ -471,12 +485,67 @@ class FontScaleSetting extends StatelessWidget {
                 updateGlobalState: true,
               );
             },
-            displayFilter: (double number) {
-              return convertToPercent(number * 100, numberDecimals: 0);
-            },
+            displayFilter: _percent,
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The title of a slider's row with the slider's value after it. The value moves
+/// below a title that leaves it no room. It always takes the width of
+/// [widestValue], so the row keeps its height while the value changes.
+class _TitleWithValue extends StatelessWidget {
+  const _TitleWithValue({
+    required this.title,
+    required this.value,
+    required this.widestValue,
+  });
+  final String title;
+  final String value;
+  final String widestValue;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget valueText(String text) => TextFont(
+          fixParagraphMargin: true,
+          text: text,
+          fontSize: 14,
+          maxLines: 1,
+          textColor: getColor(context, "textLight"),
+        );
+    Widget titleText(String text) => TextFont(
+          fixParagraphMargin: true,
+          text: text,
+          fontSize: 16,
+          fontWeight: FontWeight.bold,
+          maxLines: 5,
+        );
+    return Wrap(
+      spacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.end,
+      children: [
+        titleText(title),
+        // A screen reader reads the value from the slider.
+        ExcludeSemantics(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              // Gives the value the title's line, so both stand on one baseline.
+              titleText(""),
+              Stack(
+                children: [
+                  Opacity(opacity: 0, child: valueText(widestValue)),
+                  valueText(value),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

@@ -673,13 +673,14 @@ class SettingsContainer extends StatelessWidget {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      TextFont(
-                                        fixParagraphMargin: true,
-                                        text: title,
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.bold,
-                                        maxLines: 5,
-                                      ),
+                                      titleWidget ??
+                                          TextFont(
+                                            fixParagraphMargin: true,
+                                            text: title,
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.bold,
+                                            maxLines: 5,
+                                          ),
                                       if (description != null)
                                         Padding(
                                           padding:
