@@ -976,7 +976,7 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
         buttons = [
           (
             primary,
-            "review-mark-paid-with".tr(args: [externalRowAmountText(context, x, account: account)]),
+            "external-pick-mark-paid".tr(),
             () => act(link),
           ),
           others,
