@@ -32,6 +32,7 @@ import 'package:visibility_detector/visibility_detector.dart';
 import 'package:budget/widgets/transactionEntry/swipeToSelectTransactions.dart';
 import 'package:budget/widgets/transactionEntry/compositeRows.dart' show ChipLinePlaceholder, NameWithoutChips;
 import 'package:budget/widgets/transactionEntry/connectorLine.dart' show RowLineMark;
+import 'package:budget/widgets/transactionEntry/futureRows.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryAmount.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryNote.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
@@ -895,7 +896,6 @@ class TransactionEntry extends StatelessWidget {
         child: CollapseFutureTransactions(
           alwaysExpanded: enableFutureTransactionsDivider == false,
           dateToCompare: transaction.dateCreated,
-          listID: listID,
           child: ValueListenableBuilder(
             valueListenable: enableSelectionCheckmark
                 ? globalSelectedID.select((controller) =>
@@ -1115,39 +1115,6 @@ class TransactionEntry extends StatelessWidget {
         ),
       ),
       ),
-    );
-  }
-}
-
-class CollapseFutureTransactions extends StatelessWidget {
-  const CollapseFutureTransactions({
-    super.key,
-    required this.dateToCompare,
-    required this.child,
-    required this.listID,
-    required this.alwaysExpanded,
-  });
-  final Widget child;
-  final DateTime dateToCompare;
-  final String? listID;
-  final bool alwaysExpanded;
-  @override
-  Widget build(BuildContext context) {
-    return ValueListenableBuilder(
-      valueListenable: globalCollapsedFutureID
-          .select((controller) => controller.value[listID ?? "0"]),
-      builder: (context, _, __) {
-        bool isTransactionsCollapsed =
-            (globalCollapsedFutureID.value[listID ?? "0"] ?? false) &&
-                dateToCompare.justDay().isAfter(DateTime.now().justDay());
-        return AnimatedExpanded(
-          duration: const Duration(milliseconds: 425),
-          sizeCurve: Curves.fastOutSlowIn,
-          axis: Axis.vertical,
-          expand: alwaysExpanded || isTransactionsCollapsed == false,
-          child: child,
-        );
-      },
     );
   }
 }

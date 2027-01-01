@@ -20,6 +20,7 @@ import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntries.dart';
+import 'package:budget/widgets/transactionEntry/futureRows.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
 import 'package:budget/widgets/util/debouncer.dart';
 import 'package:budget/widgets/util/longColumn.dart';
@@ -135,6 +136,11 @@ class TransactionsSearchPageState extends State<TransactionsSearchPage>
       _animationControllerSearch.value = 1 - percent;
     }
   }
+
+  // Whether the page looks for a title. It may be the title of a future row.
+  bool get searchesTitle =>
+      (searchFilters.searchQuery ?? "").trim() != "" ||
+      (searchFilters.titleContains ?? "").trim() != "";
 
   Future<void> selectFilters(BuildContext context) async {
     await openBottomSheet(
@@ -409,6 +415,7 @@ class TransactionsSearchPageState extends State<TransactionsSearchPage>
               // rows open, because it may be one of them.
               limit: max(2500, (widget.scrollTo?.newerRows ?? 0) + 100),
               enableFutureTransactionsCollapse: widget.scrollTo == null,
+              futureRowsStart: searchesTitle ? FutureRowsStart.open : FutureRowsStart.collapsed,
               daysAbove: _daysAbove,
               noResultsExtraWidget: dateRangeWidget,
               totalCashFlowExtraWidget: Transform.translate(

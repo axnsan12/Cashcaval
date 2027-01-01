@@ -20,6 +20,7 @@ import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/chipLine.dart';
 import 'package:budget/widgets/transactionEntry/connectorLine.dart';
 import 'package:budget/widgets/transactionEntry/flashingPart.dart';
+import 'package:budget/widgets/transactionEntry/futureRows.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryAmount.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
@@ -311,7 +312,6 @@ class CompositeListEntry extends StatelessWidget {
       child: CollapseFutureTransactions(
         alwaysExpanded: enableFutureTransactionsDivider == false,
         dateToCompare: item.transaction.dateCreated,
-        listID: listID,
         child: content,
       ),
     );

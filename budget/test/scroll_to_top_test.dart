@@ -127,7 +127,8 @@ void main() {
               categoryFk: "food",
               walletFk: const Value("card"),
               paid: const Value(true),
-              dateCreated: Value(DateTime(now.year, now.month, 1 + i % 28, 12)),
+              // Up to today, because later rows start collapsed.
+              dateCreated: Value(DateTime(now.year, now.month, 1 + i % now.day, 12)),
             ));
       }
     });

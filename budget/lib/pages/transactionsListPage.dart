@@ -26,6 +26,7 @@ import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntries.dart';
+import 'package:budget/widgets/transactionEntry/futureRows.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -356,6 +357,7 @@ class TransactionsListPageState extends State<TransactionsListPage>
                                 new DateTime(startDate.year,
                                     startDate.month + 1, startDate.day - 1),
                                 listID: pageId,
+                                futureRowsStart: FutureRowsStart.collapsed,
                                 noResultsMessage: "no-transactions-for".tr() +
                                     " " +
                                     getMonth(startDate,

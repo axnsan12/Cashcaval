@@ -10,6 +10,7 @@ import 'package:budget/widgets/openContainerNavigation.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/transactionEntry/futureRows.dart';
 import 'package:budget/widgets/transactionEntry/incomeAmountArrow.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
 import 'package:budget/widgets/util/sliverWhenNear.dart';
@@ -95,6 +96,7 @@ class TransactionEntries extends StatefulWidget {
     this.showNumberOfDaysUntilForFutureDates = false,
     this.showExcludedBudgetTag,
     this.enableFutureTransactionsCollapse = true,
+    this.futureRowsStart = FutureRowsStart.asLeft,
     this.initialLoadLimit,
     this.sort,
     this.daysAbove,
@@ -142,6 +144,7 @@ class TransactionEntries extends StatefulWidget {
   final bool showNumberOfDaysUntilForFutureDates;
   final bool Function(Transaction transaction)? showExcludedBudgetTag;
   final bool enableFutureTransactionsCollapse;
+  final FutureRowsStart futureRowsStart;
   // Note this limit restricts the net total calculation for the list!
   final int? initialLoadLimit;
   // Orders the list; null keeps date created, newest first. Orders other than
@@ -177,6 +180,11 @@ class _TransactionEntriesState extends State<TransactionEntries> {
   Map<String, (Transaction?, Transaction?)> _neighbours = {};
 
   bool get groupsByDay => widget.sort?.groupsByDay ?? true;
+
+  // How the future rows of the data on the screen start. It follows the widget once the data of the new filters is there,
+  // so that the old rows don't open or collapse right before they go.
+  late FutureRowsStart _futureRowsStart = widget.futureRowsStart;
+  Object get _futureRowsKey => ("futureRows", widget.listID, widget.startDay);
 
   // Lists the neighbours of the transactions of one day, or of a whole flat list.
   void _noteNeighbours(List<TransactionWithCategory> entries) {
@@ -361,6 +369,11 @@ class _TransactionEntriesState extends State<TransactionEntries> {
       ),
       builder: (context, snapshot) {
         if (snapshot.data != null && snapshot.hasData) {
+          if (_futureRowsStart != widget.futureRowsStart &&
+              snapshot.connectionState != ConnectionState.waiting) {
+            _futureRowsStart = widget.futureRowsStart;
+            FutureRows.forget(context, _futureRowsKey);
+          }
           List<TransactionWithCategory> data = snapshot.data ?? [];
           int totalNumberTransactionsAll = data.length;
           if (loadAll == false)
@@ -410,7 +423,17 @@ class _TransactionEntriesState extends State<TransactionEntries> {
           bool enableFutureTransactionsDivider =
               widget.enableFutureTransactionsCollapse &&
                   (widget.sort?.newestFirst ?? true) &&
-                  futureTransactionPks.length >= 3;
+                  _futureRowsStart.showsHeader(
+                      future: futureTransactionPks.length,
+                      past: totalNumberTransactions - futureTransactionPks.length);
+          Widget withFutureRows(Widget list) => FutureRows(
+                start: _futureRowsStart,
+                listID: widget.listID,
+                storageKey: _futureRowsKey,
+                futurePks: futureTransactionPks,
+                hasPastRows: totalNumberTransactions > futureTransactionPks.length,
+                child: list,
+              );
           bool notYetAddedPastTransactionsDivider = true;
 
           if (totalNumberTransactions <= 0 &&
@@ -570,7 +593,6 @@ class _TransactionEntriesState extends State<TransactionEntries> {
                                     .isAfter(DateTime.now().justDay()) ==
                                 false
                         ? PastTransactionsDivider(
-                            listID: widget.listID,
                             useHorizontalPaddingConstrained:
                                 widget.useHorizontalPaddingConstrained,
                           )
@@ -586,7 +608,6 @@ class _TransactionEntriesState extends State<TransactionEntries> {
                         alwaysExpanded:
                             enableFutureTransactionsDivider == false,
                         dateToCompare: currentTransactionDate,
-                        listID: widget.listID,
                         child: DateDivider(
                             useHorizontalPaddingConstrained:
                                 widget.useHorizontalPaddingConstrained,
@@ -833,7 +854,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
             );
 
           if (widget.renderType == TransactionEntriesRenderType.slivers) {
-            return MultiSliver(
+            return withFutureRows(MultiSliver(
               children: [
                 SliverToBoxAdapter(child: futureTransactionsDivider),
                 if (daysAbove == null)
@@ -851,10 +872,10 @@ class _TransactionEntriesState extends State<TransactionEntries> {
                   child: viewAllTransactionsWidget,
                 ),
               ],
-            );
+            ));
           } else if (widget.renderType ==
               TransactionEntriesRenderType.sliversNotSticky) {
-            return SliverList(
+            return withFutureRows(SliverList(
               delegate: SliverChildBuilderDelegate(
                 (BuildContext context, int index) {
                   return widgetsOut[index];
@@ -862,13 +883,13 @@ class _TransactionEntriesState extends State<TransactionEntries> {
                 childCount: widgetsOut.length,
                 addAutomaticKeepAlives: false,
               ),
-            );
+            ));
           } else if (widget.renderType ==
               TransactionEntriesRenderType.implicitlyAnimatedSlivers) {
-            return MultiSliver(children: widgetsOut);
+            return withFutureRows(MultiSliver(children: widgetsOut));
           } else if (widget.renderType ==
               TransactionEntriesRenderType.implicitlyAnimatedNonSlivers) {
-            return ImplicitlyAnimatedList<Widget>(
+            return withFutureRows(ImplicitlyAnimatedList<Widget>(
               spawnIsolate: false,
               items: widgetsOut,
               itemKey: (item) => item.key,
@@ -887,16 +908,16 @@ class _TransactionEntriesState extends State<TransactionEntries> {
               },
               physics: ClampingScrollPhysics(),
               shrinkWrap: true,
-            );
+            ));
           } else if (widget.renderType ==
               TransactionEntriesRenderType.nonSlivers) {
-            return ListView(
+            return withFutureRows(ListView(
               scrollDirection: Axis.vertical,
               children: widgetsOut,
               shrinkWrap: true,
               physics: ClampingScrollPhysics(),
               padding: EdgeInsetsDirectional.zero,
-            );
+            ));
           }
         } else {
           Widget ghostTransactions = Column(
@@ -982,10 +1003,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
 
 class PastTransactionsDivider extends StatelessWidget {
   const PastTransactionsDivider(
-      {required this.listID,
-      required this.useHorizontalPaddingConstrained,
-      super.key});
-  final String? listID;
+      {required this.useHorizontalPaddingConstrained, super.key});
   final bool useHorizontalPaddingConstrained;
 
   @override
@@ -995,47 +1013,42 @@ class PastTransactionsDivider extends StatelessWidget {
             context, Theme.of(context).colorScheme.secondaryContainer,
             amountDark: 0.5, amountLight: 0)
         : getColor(context, "canvasContainer");
-    return ValueListenableBuilder(
-        valueListenable: globalCollapsedFutureID
-            .select((controller) => controller.value[listID ?? "0"]),
-        builder: (context, _, __) {
-          return AnimatedPadding(
-            duration: const Duration(milliseconds: 425),
-            curve: Curves.fastOutSlowIn,
-            padding: EdgeInsetsDirectional.only(
-              top: globalCollapsedFutureID.value[listID ?? "0"] == true ? 0 : 8,
+    return AnimatedPadding(
+      duration: const Duration(milliseconds: 425),
+      curve: Curves.fastOutSlowIn,
+      padding: EdgeInsetsDirectional.only(
+        top: FutureRows.collapsedOf(context) ? 0 : 8,
+      ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(bottom: 3),
+        child: Tappable(
+          color: color,
+          child: Padding(
+            padding: EdgeInsetsDirectional.symmetric(
+              horizontal: useHorizontalPaddingConstrained == false
+                  ? 0
+                  : getHorizontalPaddingConstrained(context),
             ),
             child: Padding(
-              padding: const EdgeInsetsDirectional.only(bottom: 3),
-              child: Tappable(
-                color: color,
-                child: Padding(
-                  padding: EdgeInsetsDirectional.symmetric(
-                    horizontal: useHorizontalPaddingConstrained == false
-                        ? 0
-                        : getHorizontalPaddingConstrained(context),
-                  ),
-                  child: Padding(
-                    padding: EdgeInsetsDirectional.symmetric(
-                        horizontal: 16, vertical: 8),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: TextFont(
-                            text: "past-transactions".tr(),
-                            maxLines: 1,
-                            textAlign: TextAlign.start,
-                            fontSize: 15,
-                          ),
-                        ),
-                      ],
+              padding: EdgeInsetsDirectional.symmetric(
+                  horizontal: 16, vertical: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextFont(
+                      text: "past-transactions".tr(),
+                      maxLines: 1,
+                      textAlign: TextAlign.start,
+                      fontSize: 15,
                     ),
                   ),
-                ),
+                ],
               ),
             ),
-          );
-        });
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -1060,7 +1073,7 @@ class FutureTransactionsDivider extends StatelessWidget {
       padding: const EdgeInsetsDirectional.only(bottom: 3),
       child: Tappable(
         onTap: () {
-          toggleFutureTransactionsSection(listID);
+          FutureRows.toggle(context);
         },
         color: color,
         child: Padding(
@@ -1071,10 +1084,9 @@ class FutureTransactionsDivider extends StatelessWidget {
           ),
           child: Padding(
             padding: EdgeInsetsDirectional.only(start: 16),
-            child: ValueListenableBuilder(
-                valueListenable: globalCollapsedFutureID
-                    .select((controller) => controller.value[listID ?? "0"]),
-                builder: (context, _, __) {
+            child: Builder(
+                builder: (context) {
+                  bool collapsed = FutureRows.collapsedOf(context);
                   return Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -1104,11 +1116,7 @@ class FutureTransactionsDivider extends StatelessWidget {
                                   return AnimatedOpacity(
                                     key: ValueKey("HiddenText"),
                                     duration: const Duration(milliseconds: 425),
-                                    opacity: globalCollapsedFutureID
-                                                .value[listID ?? "0"] ==
-                                            true
-                                        ? 1
-                                        : 0,
+                                    opacity: collapsed ? 1 : 0,
                                     child: AnimatedSizeSwitcher(
                                       child: count > 0
                                           ? TextFont(
@@ -1149,7 +1157,7 @@ class FutureTransactionsDivider extends StatelessWidget {
                             top: 2, bottom: 2, start: 8, end: 2),
                         child: Tappable(
                           onTap: () {
-                            toggleFutureTransactionsSection(listID);
+                            FutureRows.toggle(context);
                           },
                           color: Theme.of(context)
                               .colorScheme
@@ -1163,11 +1171,7 @@ class FutureTransactionsDivider extends StatelessWidget {
                             padding: const EdgeInsetsDirectional.symmetric(
                                 horizontal: 10),
                             child: AnimatedRotation(
-                              turns: globalCollapsedFutureID
-                                          .value[listID ?? "0"] ==
-                                      true
-                                  ? 0
-                                  : 0.5,
+                              turns: collapsed ? 0 : 0.5,
                               duration: const Duration(milliseconds: 425),
                               curve: Curves.fastOutSlowIn,
                               child: Icon(
