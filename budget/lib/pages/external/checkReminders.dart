@@ -10,6 +10,7 @@ import 'package:budget/struct/external/balanceReminders.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/balanceDueMark.dart';
+import 'package:budget/widgets/collapsibleSettings.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/notificationsSettings.dart' show initializeNotificationsPlatform;
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -126,7 +127,7 @@ class CheckReminderSetting extends StatelessWidget {
       );
 }
 
-// The block of the Notifications page: the switch, the time of day, and a row per shadow account.
+// The block of the Notifications page: the switch, the time of day, and a closed list with a row per shadow account.
 class BalanceChecksNotificationsSettings extends StatefulWidget {
   const BalanceChecksNotificationsSettings({super.key});
 
@@ -190,7 +191,6 @@ class _BalanceChecksNotificationsSettingsState extends State<BalanceChecksNotifi
 
   @override
   Widget build(BuildContext context) {
-    double radius = getPlatform() == PlatformOS.isIOS ? 10 : 15;
     return BalanceDuesWatch(
       builder: (context, dues) {
         List<BalanceDue> accounts = inDueOrder([
@@ -226,19 +226,15 @@ class _BalanceChecksNotificationsSettingsState extends State<BalanceChecksNotifi
             ),
             // How often each account is due stands on its own: the clocks and the banner go by it without notifications
             // too.
-            Container(
-              margin: const EdgeInsetsDirectional.symmetric(horizontal: 20, vertical: 10),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadiusDirectional.circular(radius),
-                color: appStateSettings["materialYou"]
-                    ? dynamicPastel(context, Theme.of(context).colorScheme.secondaryContainer,
-                        amountLight: 0, amountDark: 0.6)
-                    : getColor(context, "lightDarkAccent"),
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadiusDirectional.circular(radius),
-                child: Column(children: [for (BalanceDue due in accounts) _row(due)]),
-              ),
+            CollapsibleSettingsBox(
+              key: const ValueKey("balance-checks-list"),
+              title: "accounts".tr(),
+              description: "reminders-on".tr(args: [
+                accounts.where((due) => checkDaysOf(due.account) > 0).length.toString(),
+                accounts.length.toString(),
+              ]),
+              count: accounts.length,
+              rows: () => [for (BalanceDue due in accounts) _row(due)],
             ),
           ],
         );

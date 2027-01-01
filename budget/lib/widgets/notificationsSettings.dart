@@ -13,12 +13,14 @@ import 'package:budget/struct/notificationsGlobal.dart';
 import 'package:budget/struct/scheduledEntries.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
+import 'package:budget/widgets/collapsibleSettings.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/radioItems.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/transactionEntry/transactionLabel.dart';
 import 'package:budget/widgets/util/showTimePicker.dart';
+import 'package:budget/widgets/watchAllWallets.dart' show CategoryBuilder;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -189,6 +191,36 @@ class _UpcomingTransactionsNotificationsSettingsState
     extends State<UpcomingTransactionsNotificationsSettings> {
   bool notificationsEnabled =
       appStateSettings["notificationsUpcomingTransactions"];
+  final Stream<List<Transaction>> _transactions = database
+      .watchAllOverdueUpcomingTransactions(false)
+      .asyncMap((rows) => transactionsToRemind(database, rows));
+
+  bool _hasReminder(Transaction transaction) =>
+      transaction.upcomingTransactionNotification ?? true;
+
+  Widget _row(Transaction transaction) => CategoryBuilder(
+        key: ValueKey("upcoming-reminder-" + transaction.transactionPk),
+        categoryPk: transaction.categoryFk,
+        builder: (context, category) {
+          return SettingsContainerSwitch(
+            onLongPress: () => openStoredTransaction(context, transaction),
+            onTap: () => openStoredTransaction(context, transaction),
+            icon: getTransactionTypeIcon(transaction.type),
+            title: getTransactionLabelSync(transaction, category),
+            description: getWordedDateShortMore(transaction.dateCreated) +
+                ", " +
+                getWordedTime(null, transaction.dateCreated),
+            onSwitched: (value) async {
+              await setReminder(database, transaction, value);
+              await initializeNotificationsPlatform();
+              if (mounted) await setUpcomingNotifications(this.context);
+              // The switch follows the stored value, as the count in the header does.
+              return false;
+            },
+            initialValue: _hasReminder(transaction),
+          );
+        },
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -215,81 +247,23 @@ class _UpcomingTransactionsNotificationsSettingsState
               ? Icons.calendar_month_outlined
               : Icons.calendar_month_rounded,
         ),
-        IgnorePointer(
-          ignoring: !notificationsEnabled,
-          child: AnimatedOpacity(
-            opacity: notificationsEnabled ? 1 : 0,
-            duration: Duration(milliseconds: 300),
-            child: Container(
-              padding:
-                  EdgeInsetsDirectional.symmetric(horizontal: 0, vertical: 0),
-              margin:
-                  EdgeInsetsDirectional.symmetric(horizontal: 20, vertical: 10),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadiusDirectional.circular(
-                    getPlatform() == PlatformOS.isIOS ? 10 : 15),
-                color: appStateSettings["materialYou"]
-                    ? dynamicPastel(context,
-                        Theme.of(context).colorScheme.secondaryContainer,
-                        amountLight: 0, amountDark: 0.6)
-                    : getColor(context, "lightDarkAccent"),
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadiusDirectional.circular(
-                    getPlatform() == PlatformOS.isIOS ? 10 : 15),
-                child: StreamBuilder<List<Transaction>>(
-                  stream: database
-                      .watchAllOverdueUpcomingTransactions(false)
-                      .asyncMap((rows) => transactionsToRemind(database, rows)),
-                  builder: (context, snapshot) {
-                    if (snapshot.hasData) {
-                      return Column(
-                        children: [
-                          for (Transaction transaction in snapshot.data!)
-                            StreamBuilder<TransactionCategory>(
-                              stream: database
-                                  .getCategory(transaction.categoryFk)
-                                  .$1,
-                              builder: (context, snapshot) {
-                                if (snapshot.hasData) {
-                                  return SettingsContainerSwitch(
-                                    onLongPress: () => openStoredTransaction(
-                                        context, transaction),
-                                    onTap: () => openStoredTransaction(
-                                        context, transaction),
-                                    icon: getTransactionTypeIcon(
-                                        transaction.type),
-                                    title: getTransactionLabelSync(
-                                        transaction, snapshot.data!),
-                                    description: getWordedDateShortMore(
-                                            transaction.dateCreated) +
-                                        ", " +
-                                        getWordedTime(
-                                            null, transaction.dateCreated),
-                                    onSwitched: (value) async {
-                                      await setReminder(
-                                          database, transaction, value);
-                                      await initializeNotificationsPlatform();
-                                      await setUpcomingNotifications(context);
-                                      return;
-                                    },
-                                    syncWithInitialValue: false,
-                                    initialValue: transaction
-                                            .upcomingTransactionNotification ??
-                                        true,
-                                  );
-                                }
-                                return Container();
-                              },
-                            )
-                        ],
-                      );
-                    }
-                    return SizedBox.shrink();
-                  },
-                ),
-              ),
-            ),
+        AnimatedExpanded(
+          expand: notificationsEnabled,
+          child: StreamBuilder<List<Transaction>>(
+            stream: _transactions,
+            builder: (context, snapshot) {
+              List<Transaction> transactions = snapshot.data ?? [];
+              return CollapsibleSettingsBox(
+                key: const ValueKey("upcoming-transactions-list"),
+                title: "transactions".tr(),
+                description: "reminders-on".tr(args: [
+                  transactions.where(_hasReminder).length.toString(),
+                  transactions.length.toString(),
+                ]),
+                count: transactions.length,
+                rows: () => [for (Transaction t in transactions) _row(t)],
+              );
+            },
           ),
         ),
       ],

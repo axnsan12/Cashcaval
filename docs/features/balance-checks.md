@@ -209,8 +209,14 @@ It opens from the banner on Home, the notification, the Shadow Accounts page and
 ### BC-10 and BC-11: Reminders
 
 Notifications gets a third block, Balance Checks, once there is a shadow account: a switch, the time of day (Check Time,
-because the first block has an Alert Time), and a row per shadow account with its own switch and how often. A tap on the row opens BC-11, which the account's settings open too. The choices are Off, every day,
-every week, every two weeks, every month and every three months.
+because the first block has an Alert Time), and a list with a row per shadow account, with its own switch and how often. A
+tap on the row opens BC-11, which the account's settings open too. The choices are Off, every day, every week, every two
+weeks, every month and every three months.
+
+The list starts closed each time the page opens, under a header that counts the accounts with checks: "Accounts" over
+"2 of 4 on". A tap on the header opens and closes it. The scheduled transactions of the block above are in a list of the same
+kind. A list with one row has no header. The switch of Balance Checks leaves the accounts in place, because how often a check
+is due counts without notifications too.
 
 - One notification covers all checks that become due on a day: "2 balances to check", with the names of the accounts. It comes
   once. The banner and the clock stay until the balance is recorded.
@@ -573,6 +579,6 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | BC3 The page without bank transactions, and working back | `pages/external/externalAccountPage.dart` (the sections and `LastBalances`), `widgets/balanceCheckCard.dart` (`byHand`), `pages/external/slateReview.dart` (`StretchBalances`), `pages/external/reviewQueuePage.dart`, `pages/external/linkExternalAccountSheet.dart`, `pages/settingsSearch/settingsEntries.dart` | `test/account_by_hand_test.dart` |
 | BC4 Reminders: due dates | `database/externalAccountsDao.dart` (`watchLastBalances`, `setCheckDays`), `struct/external/balanceDue.dart` (§5.4), `struct/syncRegistry.dart` | `test/balance_due_test.dart`, `test/migration_test.dart` |
 | BC4 Reminders: the Balance Checks page | `pages/external/balanceChecksPage.dart` | `test/balance_checks_page_test.dart` |
-| BC4 Reminders: the banner, the clocks and the settings | `pages/homePage/homePageBanners.dart`, `widgets/balanceDueMark.dart`, `widgets/balanceCheckCard.dart` (`BalanceMark`, `BalanceCheckLine`), `pages/external/checkReminders.dart`, `pages/external/externalAccountsPage.dart` | `test/check_reminders_test.dart` |
+| BC4 Reminders: the banner, the clocks and the settings | `pages/homePage/homePageBanners.dart`, `widgets/balanceDueMark.dart`, `widgets/balanceCheckCard.dart` (`BalanceMark`, `BalanceCheckLine`), `pages/external/checkReminders.dart`, `widgets/collapsibleSettings.dart`, `pages/external/externalAccountsPage.dart` | `test/check_reminders_test.dart`, `test/reminder_lists_test.dart` |
 | BC4 Reminders: notifications | `struct/external/balanceReminders.dart`, `struct/notificationPlans.dart` | `test/balance_due_test.dart`, `test/balance_reminders_app_test.dart` |
 | BC5 Order on Home and the Review Queue section | `struct/external/accountOrder.dart`, `database/externalAccountsDao.dart` (`reorderAccounts`); `pages/homePage/homeExternalSettings.dart` (both sheets), `pages/homePage/homePageExternalAccounts.dart`, `pages/homePage/homePageReviewQueue.dart`, `pages/external/externalAccountsPage.dart` | `test/shadow_accounts_order_test.dart`, `test/home_review_queue_test.dart`, `test/home_external_accounts_test.dart` |

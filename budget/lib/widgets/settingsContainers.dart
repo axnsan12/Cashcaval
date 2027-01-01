@@ -87,7 +87,9 @@ class _SettingsContainerSwitchState extends State<SettingsContainerSwitch> {
     setState(() {
       waiting = true;
     });
-    if (await widget.onSwitched(!value) != false) {
+    bool follow = await widget.onSwitched(!value) != false;
+    if (!mounted) return;
+    if (follow) {
       setState(() {
         value = !value;
         waiting = false;

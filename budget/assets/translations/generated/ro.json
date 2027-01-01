@@ -4358,5 +4358,8 @@
   "changelog-statement-original-description": "O plată pe care banca a făcut-o în altă monedă se deschide cu suma în acea monedă, așa cum o arată listele. Sumele din conturi nu se schimbă.",
   "external-transaction-next-statement": "Nu apare încă pe extras · următorul până pe {}",
   "changelog-awaiting-as-linked": "Plăți care așteaptă extrasul",
-  "changelog-awaiting-as-linked-description": "O plată care nu apare încă pe extras este acum Legată în tranzacțiile unui cont oglindă, ca oricare alta. Pagina ei spune până când ar trebui să apară pe extrasul următor."
+  "changelog-awaiting-as-linked-description": "O plată care nu apare încă pe extras este acum Legată în tranzacțiile unui cont oglindă, ca oricare alta. Pagina ei spune până când ar trebui să apară pe extrasul următor.",
+  "reminders-on": "{} din {} active",
+  "changelog-reminder-lists": "Pagină de notificări mai scurtă",
+  "changelog-reminder-lists-description": "Mementourile pentru tranzacții programate și verificarea soldurilor sunt în liste care pornesc închise, cu numărul celor active."
 }

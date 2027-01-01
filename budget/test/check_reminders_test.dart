@@ -12,6 +12,7 @@ import 'package:budget/struct/external/matchRunner.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/balanceCheckCard.dart' show BalanceMark;
 import 'package:budget/widgets/balanceDueMark.dart';
+import 'package:budget/widgets/collapsibleSettings.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
@@ -137,6 +138,8 @@ void main() {
           textScale: scale,
           size: const Size(360, 1400));
       String row(ExternalAccount a) => "check-reminder-" + a.externalAccountPk;
+      await settleIo(tester, until: appears(find.byType(CollapsibleHeader)));
+      await tester.tap(find.byType(CollapsibleHeader));
       await settleIo(tester, until: appears(byKey(row(old))));
       expect(tester.takeException(), isNull);
       expect(inKey(row(old), "Every 2 weeks · last ${balanceDueDayText(daysAgo(20))}"), findsOneWidget);
