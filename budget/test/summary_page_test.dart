@@ -7,7 +7,7 @@ import 'package:budget/struct/periodHistory.dart';
 import 'package:budget/widgets/periodHistoryCard.dart';
 import 'package:budget/widgets/pieChart.dart';
 import 'package:budget/widgets/stackedBarGraph.dart';
-import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:drift/drift.dart' hide Column, isNull, isNotNull;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -16,6 +16,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/external_pages_harness.dart' show phoneScreen, pumpExternalApp;
 import 'helpers/widget_harness.dart';
 
 TransactionWallet wallet(String pk) {
@@ -728,6 +729,77 @@ void main() {
       await db.close();
       await tester.pump(const Duration(seconds: 1));
     });
+  });
+
+  // Last, because the translations stay loaded for the tests after it.
+  group('Total and Average rows', () {
+    for (String language in ["en", "ro"])
+      for (double textScale in [1.0, 1.5])
+        for (double average in [-7.5, -1234567.89])
+          testWidgets(
+            'both amounts of the card end at its padding '
+            '($language, text scale $textScale, average $average)',
+            (tester) async {
+              await tester.runAsync(loadAppFonts);
+              await loadTestSettings({"selectedWalletPk": "card"});
+              phoneScreen(tester, width: 360, height: 800);
+              await pumpExternalApp(
+                tester,
+                Scaffold(
+                  body: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 13),
+                    child: Column(
+                      children: [
+                        PeriodHistoryStatsCard(
+                          range: null,
+                          periodsLoaded: 5,
+                          onPeriodsLoadedChanged: (_) {},
+                          stats: PeriodHistoryStats(
+                            total: 50,
+                            average: average,
+                            averagedPeriods: 4,
+                          ),
+                          showStats: true,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                textScale: textScale,
+                locale: Locale(language),
+              );
+              expect(tester.takeException(), isNull);
+
+              Rect card = tester.getRect(find.byType(PeriodHistoryStatsCard));
+              void expectRow(String key, String label, {Finder? afterLabel}) {
+                Finder inRow(Finder finder) => find.descendant(
+                  of: find.byKey(ValueKey(key)),
+                  matching: finder,
+                );
+                Rect amount = tester.getRect(
+                  inRow(find.textContaining(RegExp(r"\d"))),
+                );
+                Rect line = tester.getRect(inRow(find.byType(ColoredBox)));
+                Rect beforeLine = tester.getRect(
+                  inRow(afterLabel ?? find.text(label)),
+                );
+                expect(
+                  tester.getRect(inRow(find.text(label))).left,
+                  closeTo(card.left + 20, 0.01),
+                );
+                expect(amount.right, closeTo(card.right - 20, 0.01));
+                expect(line.left, closeTo(beforeLine.right + 10, 0.01));
+                expect(line.right, closeTo(amount.left - 10, 0.01));
+              }
+
+              expectRow("period-history-total", "Total");
+              expectRow(
+                "period-history-average",
+                language == "ro" ? "Medie" : "Average",
+                afterLabel: find.byKey(ValueKey("average-info-button")),
+              );
+            },
+          );
   });
 }
 

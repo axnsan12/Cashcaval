@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
@@ -271,6 +273,9 @@ class _PeriodHistoryStatRow extends StatelessWidget {
   final double amount;
   final Widget? afterLabel;
 
+  /// The space on each side of the line between the label and the amount.
+  static const double _lineMargin = 10;
+
   @override
   Widget build(BuildContext context) {
     return Padding(
@@ -278,35 +283,75 @@ class _PeriodHistoryStatRow extends StatelessWidget {
         horizontal: 20,
         vertical: 4,
       ),
-      child: Row(
+      child: LayoutBuilder(
+        builder: (context, row) => Row(
+          children: [
+            Expanded(child: _labelAndLine(context)),
+            // An amount too long for its share shrinks, so the label keeps some
+            // room with large text.
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: row.maxWidth * 2 / 3),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: TextFont(
+                  text: convertToMoney(
+                    Provider.of<AllWallets>(context),
+                    amount,
+                  ),
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  textAlign: TextAlign.end,
+                  textColor: periodNetTotalColor(context, amount),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // The label takes the width it needs, and the line takes the rest. Flexible
+  // and Expanded in one Row would split the width evenly and leave what a short
+  // label doesn't use empty, after the line.
+  Widget _labelAndLine(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) => Row(
         children: [
-          Flexible(
-            child: TextFont(
-              text: label,
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              maxLines: 1,
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: max(0, constraints.maxWidth - 2 * _lineMargin),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: TextFont(
+                    text: label,
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    maxLines: 1,
+                  ),
+                ),
+                if (afterLabel != null)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(start: 4),
+                    child: afterLabel!,
+                  ),
+              ],
             ),
           ),
-          if (afterLabel != null)
-            Padding(
-              padding: const EdgeInsetsDirectional.only(start: 4),
-              child: afterLabel!,
-            ),
           Expanded(
             child: Container(
-              margin: EdgeInsetsDirectional.only(start: 10, end: 10, top: 1),
+              margin: EdgeInsetsDirectional.only(
+                start: _lineMargin,
+                end: _lineMargin,
+                top: 1,
+              ),
               height: 2,
               color: Theme.of(context).colorScheme.secondaryContainer
                   .withValues(alpha: 0.5),
             ),
-          ),
-          TextFont(
-            text: convertToMoney(Provider.of<AllWallets>(context), amount),
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            textAlign: TextAlign.end,
-            textColor: periodNetTotalColor(context, amount),
           ),
         ],
       ),
