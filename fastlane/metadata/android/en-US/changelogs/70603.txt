@@ -1,0 +1,8 @@
+• Deleted bank transactions stay deleted and count in no balance
+• Refunds are suggested when their amount matches an older purchase exactly
+• Payments in another currency take the amounts of the bank and the rate of their day
+• Search lists every match, and its arrows scroll quickly to both ends
+• An account's page lists its transactions
+• Future transactions start collapsed
+• Scan a receipt from the first step of a new transaction
+• Shorter lists on the Notifications page
