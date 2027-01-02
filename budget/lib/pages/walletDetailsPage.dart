@@ -1987,6 +1987,7 @@ class _WalletDetailsCategorySelectionState
             ? TransactionEntriesRenderType.sliversNotSticky
             : TransactionEntriesRenderType.slivers,
         futureRowsStart: FutureRowsStart.collapsed,
+        limit: null,
         categoryFks:
             selectedCategory == null ? null : [selectedCategory!.categoryPk],
         walletFks: widget.walletPks ?? [],

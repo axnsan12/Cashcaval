@@ -25,11 +25,13 @@ import 'package:budget/pages/pastBudgetsPage.dart';
 import 'package:budget/pages/pinnedTransactionsPage.dart';
 import 'package:budget/pages/subscriptionsPage.dart';
 import 'package:budget/pages/transactionsListPage.dart';
+import 'package:budget/pages/transactionFilters.dart';
 import 'package:budget/pages/transactionsSearchPage.dart';
 import 'package:budget/pages/transferBalancePage.dart';
 import 'package:budget/pages/upcomingOverdueTransactionsPage.dart';
 import 'package:budget/pages/walletDetailsPage.dart';
 import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
+import 'package:drift/drift.dart' show OrderingTerm;
 
 import 'helpers/large_data_harness.dart';
 
@@ -48,6 +50,16 @@ void main() {
   );
   largePage("Transactions", (_) => TransactionsListPage());
   largePage("Search", (_) => const TransactionsSearchPage());
+  largePage("Search at an old transaction", (db) async {
+    Transaction old = await (db.select(db.transactions)
+          ..orderBy([(t) => OrderingTerm.desc(t.dateCreated)])
+          ..limit(1, offset: 5000))
+        .getSingle();
+    return TransactionsSearchPage(
+      initialFilters: SearchFilters(),
+      scrollTo: SearchPageTarget(date: old.dateCreated, transactionPks: [old.transactionPk]),
+    );
+  });
   largePage("Budgets", (_) => const BudgetsListPage(enableBackButton: true));
   largePage("Goals", (_) => const ObjectivesListPage(backButton: true));
   largePage("Accounts (All Spending)", (_) => const AccountsPage());

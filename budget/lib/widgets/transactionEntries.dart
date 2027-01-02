@@ -8,7 +8,6 @@ import 'package:budget/widgets/collapsibleBar.dart';
 import 'package:budget/widgets/countNumber.dart';
 import 'package:budget/widgets/dateDivider.dart';
 import 'package:budget/widgets/openContainerNavigation.dart';
-import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/futureRows.dart';
@@ -16,21 +15,13 @@ import 'package:budget/widgets/transactionEntry/incomeAmountArrow.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
 import 'package:budget/widgets/util/sliverWhenNear.dart';
 import 'package:budget/widgets/viewAllTransactionsButton.dart';
-import 'package:budget/struct/compositeTransactions.dart';
-import 'package:budget/pages/openTransaction.dart';
-import 'package:budget/struct/listGrouping.dart';
-import 'package:budget/widgets/transactionEntry/compositeRows.dart';
-import 'package:budget/widgets/transactionEntry/connectorLine.dart';
-import 'package:budget/widgets/transactionEntry/swipeToSplit.dart';
 import 'package:budget/struct/transactionSort.dart';
-import 'package:budget/widgets/transactionEntry/transferPairHeader.dart';
+import 'package:budget/widgets/transactionEntry/pagedTransactions.dart';
+import 'package:budget/widgets/transactionEntry/transactionRows.dart';
 import 'package:flutter/material.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/widgets/noResults.dart';
 import 'package:budget/functions.dart';
-import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
-import 'package:budget/widgets/ghostTransactions.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter_sticky_header/flutter_sticky_header.dart';
 import 'package:implicitly_animated_reorderable_list/implicitly_animated_reorderable_list.dart';
@@ -40,11 +31,9 @@ import 'package:sliver_tools/sliver_tools.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/datedRates.dart';
 import 'package:budget/widgets/watchAllWallets.dart';
-import 'package:budget/struct/randomConstants.dart';
 import 'package:sticky_and_expandable_list/sticky_and_expandable_list.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
-import 'package:budget/widgets/util/keptRows.dart';
-import 'package:budget/widgets/util/scrollToRow.dart' show DaysAbove, PassedDays, dayExtent;
+import 'package:budget/widgets/util/scrollToRow.dart' show ListOpening, dayExtent;
 import 'package:budget/widgets/util/skippingList.dart';
 import 'package:budget/widgets/util/tabStreamBuilder.dart';
 
@@ -81,7 +70,7 @@ class TransactionEntries extends StatefulWidget {
     this.noSearchResultsVariation = false,
     this.noResultsMessage,
     this.searchFilters,
-    this.limit = 2500,
+    this.limit = defaultLimit,
     this.limitPerDay = 250,
     this.pastDaysLimitToShow,
     this.includeDateDivider = true,
@@ -101,7 +90,7 @@ class TransactionEntries extends StatefulWidget {
     this.futureRowsStart = FutureRowsStart.asLeft,
     this.initialLoadLimit,
     this.sort,
-    this.daysAbove,
+    this.opening,
     super.key,
   });
   final TransactionEntriesRenderType renderType;
@@ -125,7 +114,11 @@ class TransactionEntries extends StatefulWidget {
   final Color? transactionBackgroundColor;
   final Color? categoryTintColor;
   final bool useHorizontalPaddingConstrained;
-  final int limit;
+  // How many transactions the list has at most, or null for all. Without a limit, a list of the render types slivers and
+  // sliversNotSticky that has the newest day first, and no budget, reads only the transactions around the screen
+  // (PagedTransactions). Other lists then have [defaultLimit].
+  final int? limit;
+  static const int defaultLimit = 2500;
   final bool showNoResults;
   final bool noSearchResultsVariation;
   final String? noResultsMessage;
@@ -152,34 +145,23 @@ class TransactionEntries extends StatefulWidget {
   // Orders the list; null keeps date created, newest first. Orders other than
   // date created draw one flat list without date banners or day totals.
   final TransactionSort? sort;
-  // The days that the page passes on its way to the row it opens at (scrollToRow), in a list of the render types slivers
-  // and sliversNotSticky.
-  final DaysAbove? daysAbove;
+  // Where the page opens the list, in a list without a limit that reads only the transactions around the screen.
+  final ListOpening? opening;
 
   @override
   State<TransactionEntries> createState() => _TransactionEntriesState();
 }
 
-class _TransactionEntriesState extends State<TransactionEntries> {
+class _TransactionEntriesState extends State<TransactionEntries> with TransactionRows<TransactionEntries> {
+  @override
+  TransactionEntries get list => widget;
+
   late bool loadAll =
       appStateSettings["restrictAmountOfInitiallyLoadedTransactions"] == true
           ? widget.initialLoadLimit == null
               ? true
               : false
           : true;
-
-  // How each entry of the lists being built renders, by transaction key: as a
-  // transfer leg, a composite's header or item, or a single row.
-  Map<String, ListGroupedEntry<TransactionWithCategory>> groupedRoles = {};
-  // The single rows with linked rows under them, by transaction key.
-  Map<String, ListGroupedEntry<TransactionWithCategory>> rowsWithLinked = {};
-  AllComposites composites = const AllComposites.empty();
-
-  // The rows by transaction key.
-  final KeptRows _keptRows = KeptRows();
-  // The transactions listed right before and after each one in its day, by transaction key. The animated lists build a
-  // row at its old place once more before they move it, so its place doesn't tell its neighbours.
-  Map<String, (Transaction?, Transaction?)> _neighbours = {};
 
   // The order of the data on the screen. It follows the widget once the data in the new order is there: rows by amount that
   // are split into days would have the same day many times.
@@ -192,158 +174,6 @@ class _TransactionEntriesState extends State<TransactionEntries> {
   late FutureRowsStart _futureRowsStart = widget.futureRowsStart;
   Object get _futureRowsKey => ("futureRows", widget.listID, widget.startDay);
 
-  // Lists the neighbours of the transactions of one day, or of a whole flat list.
-  void _noteNeighbours(List<TransactionWithCategory> entries) {
-    for (int i = 0; i < entries.length; i++) {
-      _neighbours[entries[i].transaction.transactionPk] = (
-        nullIfIndexOutOfRange(entries, i - 1)?.transaction,
-        nullIfIndexOutOfRange(entries, i + 1)?.transaction,
-      );
-    }
-  }
-
-  Widget createTransactionEntry(
-    TransactionWithCategory item,
-    bool enableFutureTransactionsDivider,
-  ) {
-    String pk = item.transaction.transactionPk;
-    // Everything that _buildTransactionEntry reads apart from the widget and the composites.
-    Object from = (
-      item,
-      _neighbours[pk],
-      groupedRoles[pk],
-      rowsWithLinked[pk],
-      enableFutureTransactionsDivider,
-    );
-    return _keptRows.row(
-        pk, from, () => _buildTransactionEntry(item, enableFutureTransactionsDivider));
-  }
-
-  Widget _buildTransactionEntry(
-    TransactionWithCategory item,
-    bool enableFutureTransactionsDivider,
-  ) {
-    ListGroupedEntry<TransactionWithCategory>? grouped =
-        groupedRoles[item.transaction.transactionPk];
-    if (grouped != null && grouped.isCompositeRow) {
-      return CompositeListEntry(
-        key: ValueKey(item.transaction.transactionPk),
-        entry: grouped,
-        composites: composites,
-        listID: widget.listID,
-        allowSelect: widget.allowSelect,
-        onSelected: (Transaction transaction, bool selected) {
-          widget.onSelected?.call(transaction, selected);
-        },
-        useHorizontalPaddingConstrained: widget.useHorizontalPaddingConstrained,
-        enableFutureTransactionsDivider: enableFutureTransactionsDivider,
-        containerColor: widget.transactionBackgroundColor,
-        showMainCurrency: widget.account == null,
-        onHeaderTap: () => openCompositeEditor(context, grouped.compositePk!),
-        openItem: (TransactionWithCategory entry) => openCompositeEditor(
-            context, grouped.compositePk!,
-            itemPk: entry.transaction.transactionPk),
-      );
-    }
-    // A lone item opens its composite's editor with its sheet, and a leg with its item's sheet.
-    String? compositePk = grouped?.compositePk;
-    String? itemPk = item.transaction.compositeFk != null
-        ? item.transaction.transactionPk
-        : composites.itemByLegPk[item.transaction.transactionPk]?.transactionPk;
-    bool transferLeg = grouped?.isTransferRow ?? false;
-    bool linkedChild = grouped?.role == ListEntryRole.linkedChild;
-    Widget row = TransactionEntry(
-      nestedUnderTarget: linkedChild,
-      namesItem: grouped?.namesItem ?? false,
-      transferLinkedRow: grouped?.role == ListEntryRole.transferLinked,
-      linkedPks: (grouped ?? rowsWithLinked[item.transaction.transactionPk])?.linkedPks ?? const [],
-      showMainCurrency: widget.account == null,
-      customPadding: linkedChild
-          ? const EdgeInsetsDirectional.only(
-              start: 13 + compositeLeadingWidth, end: 13)
-          : null,
-      transferLegRow: transferLeg,
-      transferPairEnd: transferLeg && grouped!.lastItem,
-      transferPartner: transferLeg ? grouped?.partner?.transaction : null,
-      aboveWidget: grouped?.role == ListEntryRole.transferFirst
-          ? TransferPairHeader(
-              outgoing: item.transaction,
-              incoming: grouped!.partner!.transaction,
-              category: item.category,
-              showIcon: false,
-            )
-          : null,
-      aboveLeading: grouped?.role == ListEntryRole.transferFirst
-          ? transferPairIcon(item.transaction, item.category)
-          : null,
-      receiptChip: grouped == null
-          ? null
-          : receiptChipLabel(context, grouped, composites, item.transaction),
-      onOpen: compositePk == null
-          ? null
-          : () => openCompositeEditor(context, compositePk, itemPk: itemPk),
-      transactionBefore: _neighbours[item.transaction.transactionPk]?.$1,
-      transactionAfter: _neighbours[item.transaction.transactionPk]?.$2,
-      categoryTintColor: widget.categoryTintColor,
-      useHorizontalPaddingConstrained: widget.useHorizontalPaddingConstrained,
-      containerColor: widget.transactionBackgroundColor,
-      key: ValueKey(item.transaction.transactionPk),
-      category: item.category,
-      subCategory: item.subCategory,
-      budget: item.budget,
-      objective: item.objective,
-      objectiveLoan: item.objectiveLoan,
-      openPage: AddTransactionPage(
-        transaction: item.transaction,
-        routesToPopAfterDelete: RoutesToPopAfterDelete.One,
-      ),
-      transaction: item.transaction,
-      onSelected: (Transaction transaction, bool selected) {
-        widget.onSelected?.call(transaction, selected);
-      },
-      listID: widget.listID,
-      allowSelect: widget.allowSelect,
-      showObjectivePercentage: widget.showObjectivePercentage,
-      allowOpenIntoObjectiveLoanPage: widget.allowOpenIntoObjectiveLoanPage,
-      showExcludedBudgetTag: widget.showExcludedBudgetTag,
-      enableFutureTransactionsDivider: enableFutureTransactionsDivider,
-    );
-    // Draws the line of linked rows in the column under the icon of a plain row: the row's 13 of padding, the 8
-    // inside it and the middle of the icon.
-    Widget withLine(String key, LinkedRowPart part) => LinkedRowLine(
-          key: ValueKey(key + item.transaction.transactionPk),
-          part: part,
-          start: getHorizontalPaddingConstrained(context,
-                  enabled: widget.useHorizontalPaddingConstrained) +
-              13 +
-              8 +
-              compositeLeadingWidth / 2,
-          child: row,
-        );
-    // A linked row hangs from the row it is linked to, right above it.
-    if (linkedChild) {
-      return withLine("linked-child-",
-          grouped!.lastItem ? LinkedRowPart.lastLinked : LinkedRowPart.linked);
-    }
-    if (rowsWithLinked.containsKey(item.transaction.transactionPk)) {
-      row = withLine("linked-main-", LinkedRowPart.main);
-    }
-    // A plain row slides towards its start edge to reveal Split.
-    if (grouped == null && canSplit(item.transaction)) {
-      return SwipeToSplit(
-        key: ValueKey("split-" + item.transaction.transactionPk),
-        listID: widget.listID,
-        enabled: widget.allowSelect,
-        horizontalPadding: getHorizontalPaddingConstrained(context,
-                enabled: widget.useHorizontalPaddingConstrained) +
-            13,
-        onSplit: () => openSplitEditor(context, item.transaction),
-        child: row,
-      );
-    }
-    return row;
-  }
-
   // Lists days with sticky headings. The places of the headings start anew with each call, so days of another height need
   // one.
   Widget expandableDays(List<Section> days) => SkippingExpandableList(
@@ -355,7 +185,15 @@ class _TransactionEntriesState extends State<TransactionEntries> {
         ),
       );
 
+  bool get _readsInPages =>
+      widget.limit == null &&
+      widget.budget == null &&
+      (widget.sort?.newestFirst ?? true) &&
+      (widget.renderType == TransactionEntriesRenderType.slivers ||
+          widget.renderType == TransactionEntriesRenderType.sliversNotSticky);
+
   Widget transactionEntryListBuilder(double? initialNetValue) {
+    if (_readsInPages) return PagedTransactions(list: widget, netBefore: initialNetValue);
     return TabStreamBuilder<List<TransactionWithCategory>>(
       stream: database.getTransactionCategoryWithDay(
         widget.startDay,
@@ -370,7 +208,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
         onlyShowTransactionsBelongingToBudgetPk:
             widget.onlyShowTransactionsBelongingToBudgetPk,
         searchFilters: widget.searchFilters,
-        limit: widget.limit,
+        limit: widget.limit ?? TransactionEntries.defaultLimit,
         budget: widget.budget,
         sort: widget.sort,
       ),
@@ -446,32 +284,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
 
           if (totalNumberTransactions <= 0 &&
               (widget.showNoResults || widget.noResultsExtraWidget != null)) {
-            Widget noResults = Column(
-              children: [
-                if (widget.showNoResults)
-                  NoResults(
-                    message: widget.noResultsMessage ??
-                        "no-transactions-within-time-range".tr() +
-                            "." +
-                            (widget.budget != null
-                                ? ("\n" +
-                                    "(" +
-                                    getWordedDateShortMore(
-                                        widget.startDay ?? DateTime.now()) +
-                                    " – " +
-                                    getWordedDateShortMore(
-                                        widget.endDay ?? DateTime.now()) +
-                                    ")")
-                                : ""),
-                    tintColor:
-                        Theme.of(context).colorScheme.primary.withOpacity(0.6),
-                    noSearchResultsVariation: widget.noSearchResultsVariation,
-                    padding: widget.noResultsPadding,
-                  ),
-                if (widget.noResultsExtraWidget != null)
-                  widget.noResultsExtraWidget!,
-              ],
-            );
+            Widget noResults = noRows();
             if (widget.renderType == TransactionEntriesRenderType.slivers ||
                 widget.renderType ==
                     TransactionEntriesRenderType.implicitlyAnimatedSlivers ||
@@ -496,20 +309,12 @@ class _TransactionEntriesState extends State<TransactionEntries> {
           }
           int currentTotalIndex = 0;
 
-          groupedRoles = {};
-          rowsWithLinked = {};
-          _neighbours = {};
-          AllComposites newComposites = allCompositesOf(context);
-          if (!identical(newComposites, composites)) _keptRows.clear();
-          composites = newComposites;
-          _keptRows.keepOnly(data.map((entry) => entry.transaction.transactionPk));
+          startRows(data);
           List<TransactionWithCategory> transactionListForDay = [];
           double totalSpentForDay = 0;
           double totalSpentForDayWithBalanceCorrection = 0;
           DateTime? currentDate;
           int totalPastUniqueDays = 0;
-          DaysAbove? daysAbove = widget.daysAbove;
-          PassedDays passedDays = PassedDays();
 
           // Returns the group of an entry: its day, or one shared group for
           // the whole flat list.
@@ -563,30 +368,9 @@ class _TransactionEntriesState extends State<TransactionEntries> {
               // the items of a composite, stay together in every order, at the
               // place of the entry that sorts first.
               if (transactionListForDay.length > 0) {
-                List<ListGroupedEntry<TransactionWithCategory>> grouped =
-                    groupListEntries<TransactionWithCategory>(
-                  transactionListForDay,
-                  (item) => item.transaction,
-                  composites,
-                  groupTransfers:
-                      appStateSettings["balanceTransferGroupTransfers"] != false,
-                );
-                transactionListForDay = [
-                  for (ListGroupedEntry<TransactionWithCategory> entry
-                      in grouped)
-                    entry.item
-                ];
-                for (ListGroupedEntry<TransactionWithCategory> entry
-                    in grouped) {
-                  if (entry.role != ListEntryRole.single ||
-                      entry.compositePk != null)
-                    groupedRoles[entry.item.transaction.transactionPk] = entry;
-                  if (entry.role == ListEntryRole.single && entry.linkedBelow)
-                    rowsWithLinked[entry.item.transaction.transactionPk] = entry;
-                }
+                transactionListForDay = groupDay(transactionListForDay);
               }
               if (transactionListForDay.length > 0) {
-                _noteNeighbours(transactionListForDay);
                 if (oldestFirst) {
                   netSpent += totalSpentForDayWithBalanceCorrection;
                 }
@@ -648,16 +432,10 @@ class _TransactionEntriesState extends State<TransactionEntries> {
                                         : ""),
                       );
 
-                bool isAbove = daysAbove?.contains(currentTransactionDate) ?? false;
-                List<TransactionWithCategory> entriesOfDay = transactionListForDay;
-                List<Widget> rowsOfDay() => [
-                      for (TransactionWithCategory item in entriesOfDay)
-                        createTransactionEntry(item, enableFutureTransactionsDivider),
-                    ];
-                // The rows of a day above are only created when the day is built.
-                late final List<Widget> items = isAbove
-                    ? [Builder(builder: (context) => Column(children: rowsOfDay()))]
-                    : rowsOfDay();
+                List<Widget> items = [
+                  for (TransactionWithCategory item in transactionListForDay)
+                    createTransactionEntry(item, enableFutureTransactionsDivider),
+                ];
 
                 if (widget.renderType == TransactionEntriesRenderType.slivers) {
                   if (pastTransactionsDivider != null) {
@@ -675,30 +453,14 @@ class _TransactionEntriesState extends State<TransactionEntries> {
                         offset: Offset(0, -1),
                         child: dateDividerWidget,
                       )
-                      ..items = items
-                      ..passed = isAbove
-                          ? (Section()
-                            ..expanded = true
-                            ..header = SizedBox.shrink()
-                            ..items = [passedDays.next(transactionListForDay.length)])
-                          : null,
+                      ..items = items,
                   );
                 } else if (widget.renderType ==
                     TransactionEntriesRenderType.sliversNotSticky) {
                   if (pastTransactionsDivider != null) {
                     widgetsOut.add(pastTransactionsDivider);
                   }
-                  // A day above is one child of the list, also once it is built, so that the others keep their index.
-                  if (isAbove) {
-                    Widget passed = passedDays.next(transactionListForDay.length);
-                    widgetsOut.add(ValueListenableBuilder(
-                      valueListenable: daysAbove!,
-                      builder: (context, passing, child) => passing ? passed : child!,
-                      child: Column(children: [dateDividerWidget, ...items]),
-                    ));
-                  } else {
-                    widgetsOut.addAll([dateDividerWidget, ...items]);
-                  }
+                  widgetsOut.addAll([dateDividerWidget, ...items]);
                 } else if (widget.renderType ==
                     TransactionEntriesRenderType.implicitlyAnimatedSlivers) {
                   if (pastTransactionsDivider != null)
@@ -771,44 +533,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
           }
 
           if (widget.showTotalCashFlow) {
-            totalCashFlowWidget = Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Flexible(
-                  child: Column(
-                    children: [
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(
-                          start: 10,
-                          end: 10,
-                          top: 13,
-                          bottom: 8,
-                        ),
-                        child: TextFont(
-                          text: "total-cash-flow".tr() +
-                              ": " +
-                              convertToMoney(
-                                  currencyKey: totalsCurrency,
-                                  decimals: widget.account?.decimals,
-                                  Provider.of<AllWallets>(context), totalSpent) +
-                              "\n" +
-                              totalNumberTransactions.toString() +
-                              " " +
-                              (totalNumberTransactions == 1
-                                  ? "transaction".tr().toLowerCase()
-                                  : "transactions".tr().toLowerCase()),
-                          fontSize: 13,
-                          textAlign: TextAlign.center,
-                          textColor: getColor(context, "textLight"),
-                        ),
-                      ),
-                      if (widget.totalCashFlowExtraWidget != null)
-                        widget.totalCashFlowExtraWidget!,
-                    ],
-                  ),
-                ),
-              ],
-            );
+            totalCashFlowWidget = totalCashFlow(totalSpent, totalNumberTransactions, totalsCurrency);
             if (widget.renderType != TransactionEntriesRenderType.slivers) {
               widgetsOut.add(totalCashFlowWidget);
             }
@@ -867,14 +592,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
             return withFutureRows(MultiSliver(
               children: [
                 SliverToBoxAdapter(child: futureTransactionsDivider),
-                if (daysAbove == null)
-                  expandableDays(sectionsOut)
-                else
-                  ValueListenableBuilder(
-                    valueListenable: daysAbove,
-                    builder: (context, passing, _) => expandableDays(
-                        passing ? [for (Section day in sectionsOut) day.passed ?? day] : sectionsOut),
-                  ),
+                expandableDays(sectionsOut),
                 SliverToBoxAdapter(
                   child: totalCashFlowWidget,
                 ),
@@ -930,16 +648,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
             ));
           }
         } else {
-          Widget ghostTransactions = Column(
-            children: [
-              for (int i = 0; i < 5 + random.nextInt(5); i++)
-                GhostTransactions(
-                  i: random.nextInt(100),
-                  useHorizontalPaddingConstrained:
-                      widget.useHorizontalPaddingConstrained,
-                ),
-            ],
-          );
+          Widget ghostTransactions = loadingRows();
           if (widget.renderType == TransactionEntriesRenderType.slivers ||
               widget.renderType ==
                   TransactionEntriesRenderType.implicitlyAnimatedSlivers ||
@@ -960,7 +669,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
 
   @override
   Widget build(BuildContext context) {
-    _keptRows.clear();
+    forgetRows();
     if (appStateSettings["netSpendingDayTotal"] == false ||
         widget.sort?.groupsByDay == false) return transactionEntryListBuilder(null);
     return TabStreamBuilder<double?>(
@@ -991,7 +700,6 @@ class _TransactionEntriesState extends State<TransactionEntries> {
         onlyShowTransactionsBelongingToBudgetPk:
             widget.onlyShowTransactionsBelongingToBudgetPk,
         searchFilters: widget.searchFilters,
-        limit: widget.limit,
         budget: widget.budget,
       ),
       builder: (context, snapshotNetTotal) {
@@ -1132,8 +840,6 @@ class Section implements ExpandableListSection<Widget> {
   late bool expanded;
   late List<Widget> items;
   late Widget header;
-  // What stands in the place of the section while the list passes it (DaysAbove).
-  Section? passed;
 
   @override
   List<Widget> getItems() {

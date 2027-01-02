@@ -8,7 +8,6 @@ import 'package:budget/pages/transactionsSearchPage.dart';
 import 'package:budget/struct/compositeTransactions.dart' show itemsOf;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
-import 'package:drift/drift.dart' hide Column;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
@@ -41,20 +40,6 @@ Future<void> goToTransactions(
   String? walletPk,
   String? compositePk,
 }) async {
-  Expression<int> count = database.transactions.transactionPk.count();
-  int newer =
-      await (database.selectOnly(database.transactions)
-            ..addColumns([count])
-            ..where(
-              // The whole day, so that its total and its transfers are complete.
-              database.transactions.dateCreated.isBiggerOrEqualValue(date.justDay()) &
-                  (walletPk == null
-                      ? const Constant(true)
-                      : database.transactions.walletFk.equals(walletPk)),
-            ))
-          .map((row) => row.read(count) ?? 0)
-          .getSingle();
-  if (!context.mounted) return;
   await pushRoute(
     context,
     TransactionsSearchPage(
@@ -62,7 +47,6 @@ Future<void> goToTransactions(
       scrollTo: SearchPageTarget(
         date: date,
         transactionPks: pks,
-        newerRows: newer,
         compositePk: compositePk,
       ),
     ),

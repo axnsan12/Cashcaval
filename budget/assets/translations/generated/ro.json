@@ -4371,5 +4371,7 @@
   "changelog-account-transactions": "Tranzacțiile pe pagina contului",
   "changelog-account-transactions-description": "Pagina unui cont arată tranzacțiile sub cifre, iar categoriile sunt restrânse deasupra lor. O atingere pe datele de la sfârșit schimbă perioada întregii pagini.",
   "changelog-fast-scroll": "Derulare rapidă la ambele capete",
-  "changelog-fast-scroll-description": "Ambele săgeți de lângă „+” din Căutare apar la liste de orice lungime și parcurg mii de tranzacții în aproximativ o secundă"
+  "changelog-fast-scroll-description": "Ambele săgeți de lângă „+” din Căutare apar la liste de orice lungime și parcurg mii de tranzacții în aproximativ o secundă",
+  "changelog-search-all": "Toate rezultatele în Căutare",
+  "changelog-search-all-description": "Căutarea listează toate tranzacțiile potrivite, nu doar cele mai noi 2.500, iar totalul și numărul lor le includ pe toate"
 }

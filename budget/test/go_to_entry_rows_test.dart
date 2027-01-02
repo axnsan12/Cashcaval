@@ -323,9 +323,7 @@ void main() {
       expect(built, contains("e230.1"));
       expect(built.length, lessThan(100));
       await expectFlash(tester, rowOf("e230.1"));
-      SearchPageTarget target = tester.widget<TransactionsSearchPage>(find.byType(TransactionsSearchPage)).scrollTo!;
       // The day is complete, so its total is too.
-      expect(target.newerRows, 231 * 4);
       expect([for (int i = 0; i < 4; i++) rowOf("e230.$i").evaluate().length], [1, 1, 1, 1]);
 
       // The days above it are there, in their order, up to the newest.

@@ -10,8 +10,9 @@ import 'package:sticky_and_expandable_list/sticky_and_expandable_list.dart';
 // of rows that frame takes seconds. The lists here leave out the rows in between when the page skips to another offset.
 //
 // A slow phone needs most of a frame to build one row of transactions, so it can't build new rows as fast as a fast
-// scroll passes them either. On a flight to one end of the page, a list draws a picture of the rows that were on the
-// screen, over and over, and meanwhile builds the rows at that end, a few in each frame.
+// scroll passes them either. On a flight to one end of the page, a list draws pictures of the rows on the way
+// (PassingSections), or else of those that were on the screen, over and over. Meanwhile it builds the rows at that end, a few
+// in each frame.
 
 /// The lists of a scroll view that can skip rows.
 class ScrollSkips {
@@ -66,6 +67,9 @@ class ScrollSkips {
 
   bool get flying => _flight != null;
 
+  /// Whether the page around [context] is on a flight.
+  static bool flyingAround(BuildContext context) => _skipsOf(context, listen: false)?.flying ?? false;
+
   /// How many rows the last frame of the flight built.
   int get builtRows => _flight?.built ?? 0;
 
@@ -79,11 +83,29 @@ class ScrollSkips {
     _flier?.markNeedsLayout();
   }
 
+  /// Whether the rows at one end of the page can be built, or still wait for their data. Asks for it in that case.
+  bool isReady({required bool toEnd}) => _lists.every((list) => list._endIsReady(toEnd: toEnd));
+
   /// Ends the flight where the page stands, and shows the rows that belong there.
   void land() {
     _flier?._land();
     _flier = null;
   }
+}
+
+/// A picture of a section that flies by, [height] high.
+class PassingSection {
+  PassingSection(this.picture, this.height);
+  final ui.Picture picture;
+  final double height;
+}
+
+/// What flies by on the way to an end of a list.
+abstract interface class PassingSections {
+  /// Returns the next section, or null when none is ready.
+  PassingSection? next();
+
+  void dispose();
 }
 
 /// The way of a list to one of its ends.
@@ -95,6 +117,7 @@ class _Flight {
     required this.height,
     required this.whole,
     required this.needed,
+    required this.passing,
   });
 
   final bool toEnd;
@@ -110,7 +133,39 @@ class _Flight {
   /// The height of the rows that the end needs: those that stay on the screen, and the last ones that fly by.
   final double needed;
 
+  /// What follows the rows that were on the screen. Without it, or while it has nothing ready, these come again.
+  final PassingSections? passing;
+
+  /// The sections that fly by, in the direction of the flight, with the way from the first picture to each. Those that
+  /// have left the screen are gone. A null section is the picture of the rows that were on the screen.
+  final List<(double, double, PassingSection?)> sections = [];
+  double _sectionsEnd = 0;
+
+  /// Gets sections for the way up to [end], and drops those that have left a screen of the height [screen].
+  void extend(double end, {required double screen}) {
+    double gone = end - screen - max(screen, top + height);
+    while (sections.isNotEmpty && sections.first.$1 + sections.first.$2 < gone) {
+      sections.removeAt(0).$3?.picture.dispose();
+    }
+    while (_sectionsEnd < end) {
+      PassingSection? next = passing?.next();
+      double height = max(1, next?.height ?? this.height);
+      sections.add((_sectionsEnd, height, next));
+      _sectionsEnd += height;
+    }
+  }
+
+  void dispose() {
+    picture.dispose();
+    for (var (_, _, PassingSection? section) in sections) section?.picture.dispose();
+    passing?.dispose();
+  }
+
   double travelled = 0;
+
+  /// The offset of the list when it came to its last screens.
+  double? approachedAt;
+  int count = 0;
   int rows = 1;
   int built = 0;
   bool started = false;
@@ -118,7 +173,7 @@ class _Flight {
   bool approaching = false;
 
   /// The section that hasn't built all of its rows yet.
-  _SectionRowsState? growing;
+  _GradualRowsState? growing;
 }
 
 /// A [SliverList] that can leave out the rows that a skip passes ([ScrollSkips]).
@@ -140,7 +195,14 @@ class SkippingSliverList extends SliverList {
 
 /// A [SliverExpandableList] that can leave out the sections that a skip passes ([ScrollSkips]).
 class SkippingExpandableList extends SliverExpandableList {
-  SkippingExpandableList({super.key, required super.builder, this.extentOf}) {
+  SkippingExpandableList({
+    super.key,
+    required super.builder,
+    this.extentOf,
+    this.isReady,
+    this.passing,
+    this.startAt,
+  }) {
     builder.sectionBuilder = (context, info) => ExpandableSectionContainer(
           info: info
             ..header = builder.headerBuilder!(
@@ -148,7 +210,7 @@ class SkippingExpandableList extends SliverExpandableList {
               info.sectionIndex,
               info.sectionRealIndexes[info.sectionIndex],
             )
-            ..content = _SectionRows(
+            ..content = GradualRows(
               children: [
                 for (int i = 0; i < (info.childDelegate!.childCount ?? 0); i++)
                   info.childDelegate!.builder(context, i) ?? const SizedBox.shrink(),
@@ -160,6 +222,16 @@ class SkippingExpandableList extends SliverExpandableList {
   /// Returns about the height of a section that wasn't laid out yet.
   final double Function(int index)? extentOf;
 
+  /// Returns whether the data of a section is there, and asks for it when it isn't.
+  final bool Function(int index)? isReady;
+
+  /// Returns the sections to draw on the way from the section [from] to the section [to].
+  final PassingSections Function({required int from, required int to})? passing;
+
+  /// The section that stands at the offset of the page when the list is built for the first time. The sections above it come
+  /// when the page scrolls to them.
+  final int? startAt;
+
   // The places of the sections, which the headings stick by.
   void _forgetPlaces() => builder.controller?.containerOffsets.clear();
 
@@ -169,7 +241,10 @@ class SkippingExpandableList extends SliverExpandableList {
         ..expandStateList = [for (ExpandableListSection section in builder.sectionList) section.isSectionExpanded()]
         ..skips = _skipsOf(context)
         ..pixelRatio = MediaQuery.devicePixelRatioOf(context)
+        ..startAt = startAt
         ..extentOf = extentOf
+        ..isReady = isReady
+        ..passing = passing
         ..onMoved = _forgetPlaces;
 
   @override
@@ -179,21 +254,23 @@ class SkippingExpandableList extends SliverExpandableList {
       ..skips = _skipsOf(context)
       ..pixelRatio = MediaQuery.devicePixelRatioOf(context)
       ..extentOf = extentOf
+      ..isReady = isReady
+      ..passing = passing
       ..onMoved = _forgetPlaces;
   }
 }
 
-/// The rows of a section. During a flight they come a few in each frame, because a day can have dozens.
-class _SectionRows extends StatefulWidget {
-  const _SectionRows({required this.children});
+/// A column with the rows of a section. During a flight they come a few in each frame, because a day can have dozens.
+class GradualRows extends StatefulWidget {
+  const GradualRows({required this.children, super.key});
 
   final List<Widget> children;
 
   @override
-  State<_SectionRows> createState() => _SectionRowsState();
+  State<GradualRows> createState() => _GradualRowsState();
 }
 
-class _SectionRowsState extends State<_SectionRows> {
+class _GradualRowsState extends State<GradualRows> {
   // How many rows are there, or null for all.
   int? _shown;
   _Flight? _flight;
@@ -254,7 +331,10 @@ class _RenderSkippingExpandableList extends RenderExpandableSliverList with _Ski
 
 mixin _SkipsRows on RenderSliverList {
   double Function(int index)? extentOf;
+  bool Function(int index)? isReady;
+  PassingSections Function({required int from, required int to})? passing;
   VoidCallback? onMoved;
+  int? startAt;
 
   // The heights of the rows that were laid out, by their index. They only say about where a row is, so those of a list
   // whose data has changed since do as well.
@@ -313,6 +393,13 @@ mixin _SkipsRows on RenderSliverList {
       if (!flight.approaching || !_fillsScreen(flight)) return _layOutFlight(flight);
       _land(inLayout: true);
     }
+    int? start = startAt;
+    startAt = null;
+    if (start != null && start < childManager.childCount && constraints.scrollOffset > 0) {
+      _startIndex = start;
+      _startOffset = constraints.scrollOffset;
+      _moved = true;
+    }
     if ((_skipping || _landed) && _skip()) {
       _onlyScreen = constraints.copyWith(cacheOrigin: 0, remainingCacheExtent: constraints.remainingPaintExtent);
     }
@@ -354,7 +441,7 @@ mixin _SkipsRows on RenderSliverList {
     if (!nearEnd && offset > start - screen) return false;
 
     double average = (end - start) / (indexOf(last) - indexOf(first!) + 1);
-    double extent(int i) => _extents[i] ?? extentOf?.call(i) ?? average;
+    double extent(int i) => _extentOf(i, average);
     int index;
     double place;
     if (nearEnd) {
@@ -416,6 +503,27 @@ mixin _SkipsRows on RenderSliverList {
   // The screens that the rows at the end of a flight fill beyond the last one.
   static const double _screensAhead = 0.8;
 
+  double _extentOf(int index, double average) {
+    double? estimate = extentOf?.call(index);
+    // A collapsed section has no height, whatever it had before.
+    return estimate == 0 ? 0 : _extents[index] ?? estimate ?? average;
+  }
+
+  // Whether the rows that fill a screen at one end of the list have their data.
+  bool _endIsReady({required bool toEnd}) {
+    bool Function(int index)? isReady = this.isReady;
+    if (isReady == null || geometry == null) return true;
+    int count = childManager.childCount;
+    double height = 0;
+    bool ready = true;
+    for (int i = 0; i < count && height < 1.5 * constraints.viewportMainAxisExtent; i++) {
+      int index = toEnd ? count - 1 - i : i;
+      if (!isReady(index)) ready = false;
+      height += extentOf?.call(index) ?? 50;
+    }
+    return ready;
+  }
+
   bool _takeOff({required bool toEnd}) {
     SliverGeometry? shown = geometry;
     ContainerLayer? rows = layer;
@@ -433,6 +541,10 @@ mixin _SkipsRows on RenderSliverList {
       height: height,
       whole: shown.scrollExtent,
       needed: screen * (1 + _screensAhead),
+      passing: passing?.call(
+        from: indexOf(toEnd ? lastChild! : firstChild!),
+        to: toEnd ? childManager.childCount - 1 : 0,
+      ),
     );
     return true;
   }
@@ -440,7 +552,7 @@ mixin _SkipsRows on RenderSliverList {
   void _land({bool inLayout = false}) {
     _Flight? flight = _flight;
     if (flight == null) return;
-    flight.picture.dispose();
+    flight.dispose();
     _flight = null;
     _landed = true;
     _moved = true;
@@ -475,7 +587,18 @@ mixin _SkipsRows on RenderSliverList {
       flight.started = true;
       onMoved?.call();
       collectGarbage(childCount, 0);
-      _startIndex = flight.toEnd ? max(0, count - 1) : 0;
+      if (flight.count != 0 && flight.count != count && extentOf != null) {
+        flight.whole = 0;
+        for (int i = 0; i < count; i++) flight.whole += _extentOf(i, 0);
+      }
+      flight.count = count;
+      int index = flight.toEnd ? max(0, count - 1) : 0;
+      if (count > 0 && isReady?.call(index) == false) {
+        flight.started = false;
+        flight.ready = false;
+        return _endFlightLayout(flight);
+      }
+      _startIndex = index;
       _startOffset = 0;
       bool any = count > 0 && addInitialChild();
       _startIndex = 0;
@@ -493,7 +616,13 @@ mixin _SkipsRows on RenderSliverList {
       height += paintExtentOf(child);
     }
     bool all = false;
+    bool waits = false;
     while (height < flight.needed && flight.growing == null && flight.built < flight.rows) {
+      int index = flight.toEnd ? indexOf(firstChild!) - 1 : indexOf(lastChild!) + 1;
+      if (index >= 0 && index < count && isReady?.call(index) == false) {
+        waits = true;
+        break;
+      }
       RenderBox? next = flight.toEnd
           ? insertAndLayoutLeadingChild(box, parentUsesSize: true)
           : insertAndLayoutChild(box, after: lastChild, parentUsesSize: true);
@@ -501,10 +630,11 @@ mixin _SkipsRows on RenderSliverList {
         all = true;
         break;
       }
-      flight.built++;
+      // A section without a height, such as a collapsed one, has built next to nothing.
+      if (paintExtentOf(next) > 0) flight.built++;
       height += paintExtentOf(next);
     }
-    flight.ready = flight.growing == null && (all || height >= flight.needed);
+    flight.ready = !waits && flight.growing == null && (all || height >= flight.needed);
 
     flight.whole = max(flight.whole, height);
     double place = flight.toEnd ? flight.whole - height : 0;
@@ -512,6 +642,10 @@ mixin _SkipsRows on RenderSliverList {
       (child.parentData! as SliverMultiBoxAdaptorParentData).layoutOffset = place;
       place += paintExtentOf(child);
     }
+    _endFlightLayout(flight);
+  }
+
+  void _endFlightLayout(_Flight flight) {
     geometry = SliverGeometry(
       scrollExtent: flight.whole,
       paintExtent: calculatePaintOffset(constraints, from: 0, to: flight.whole),
@@ -528,32 +662,44 @@ mixin _SkipsRows on RenderSliverList {
     if (flight == null) return super.paint(context, offset);
     double top = 0;
     double bottom = geometry!.paintExtent;
-    // Where one copy of the picture starts.
-    double start = flight.top + (flight.toEnd ? -flight.travelled : flight.travelled);
+    double travelled = flight.travelled;
     if (flight.approaching && firstChild != null) {
       super.paint(context, offset);
+      travelled += (constraints.scrollOffset - (flight.approachedAt ??= constraints.scrollOffset)).abs();
       if (flight.toEnd) {
         bottom = min(bottom, childScrollOffset(firstChild!)! - constraints.scrollOffset);
-        start = bottom;
       } else {
         top = max(top, childScrollOffset(lastChild!)! + paintExtentOf(lastChild!) - constraints.scrollOffset);
-        start = top;
       }
     }
     if (bottom <= top) return;
-    // The first copy that shows.
-    start = top - (top - start) % flight.height;
     Canvas canvas = context.canvas;
     canvas.save();
     canvas.clipRect(Rect.fromLTRB(0, top, constraints.crossAxisExtent, bottom).shift(offset));
-    Rect picture = Rect.fromLTWH(0, 0, flight.picture.width.toDouble(), flight.picture.height.toDouble());
-    for (double y = start; y < bottom; y += flight.height) {
+    void drawRows(double y) {
+      if (y >= bottom || y + flight.height <= top) return;
       canvas.drawImageRect(
         flight.picture,
-        picture,
+        Rect.fromLTWH(0, 0, flight.picture.width.toDouble(), flight.picture.height.toDouble()),
         Rect.fromLTWH(0, y, constraints.crossAxisExtent, flight.height).shift(offset),
         Paint(),
       );
+    }
+
+    drawRows(flight.toEnd ? flight.top - travelled : flight.top + travelled);
+    flight.extend(travelled + geometry!.paintExtent, screen: geometry!.paintExtent);
+    for (var (double way, double height, PassingSection? section) in flight.sections) {
+      double y = flight.toEnd
+          ? flight.top + flight.height + way - travelled
+          : flight.top + travelled - way - height;
+      if (section == null) {
+        drawRows(y);
+      } else if (y < bottom && y + height > top) {
+        canvas.save();
+        canvas.translate(offset.dx, offset.dy + y);
+        canvas.drawPicture(section.picture);
+        canvas.restore();
+      }
     }
     canvas.restore();
   }

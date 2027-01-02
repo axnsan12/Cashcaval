@@ -100,27 +100,53 @@ double transactionAmountIn(
   required String? to,
   Map<String, dynamic>? appStateSettingsPassed,
   DatedRates? rates,
+}) =>
+    amountOfDayIn(
+      transaction.amount,
+      date: transaction.dateCreated,
+      originalAmount: transaction.originalAmount,
+      originalCurrency: transaction.originalCurrency,
+      exchangeRate: transaction.exchangeRate,
+      exchangeRateCurrency: transaction.exchangeRateCurrency,
+      accountCurrency: accountCurrency,
+      to: to,
+      appStateSettingsPassed: appStateSettingsPassed,
+      rates: rates,
+    );
+
+// transactionAmountIn for a transaction whose values were read by themselves.
+double amountOfDayIn(
+  double amount, {
+  required DateTime date,
+  required double? originalAmount,
+  required String? originalCurrency,
+  required double? exchangeRate,
+  required String? exchangeRateCurrency,
+  required String? accountCurrency,
+  required String? to,
+  Map<String, dynamic>? appStateSettingsPassed,
+  DatedRates? rates,
 }) {
   if (accountCurrency == null || to == null || accountCurrency == to) {
-    return transaction.amount;
+    return amount;
   }
   if (!exchangeRatesByDateOn(appStateSettingsPassed)) {
-    return transaction.amount *
+    return amount *
         todaysRatio(accountCurrency, to,
             appStateSettingsPassed: appStateSettingsPassed);
   }
-  if (transaction.originalAmount != null && transaction.originalCurrency == to) {
-    return transaction.originalAmount!;
+  if (originalAmount != null && originalCurrency == to) {
+    return originalAmount;
   }
   DatedRates dated = rates ?? currentDatedRates;
-  String day = dayOf(transaction.dateCreated);
-  if (transaction.exchangeRate != null &&
-      transaction.exchangeRateCurrency != null) {
-    return transaction.amount *
-        transaction.exchangeRate! *
-        dated.rateOn(day, transaction.exchangeRateCurrency!, to);
+  String day = dayOf(date);
+  if (exchangeRate != null &&
+      exchangeRateCurrency != null) {
+    return amount *
+        exchangeRate *
+        dated.rateOn(day, exchangeRateCurrency, to);
   }
-  return transaction.amount * dated.rateOn(day, accountCurrency, to);
+  return amount * dated.rateOn(day, accountCurrency, to);
 }
 
 // Returns a transaction's amount in `to`, the primary currency unless given, converted as

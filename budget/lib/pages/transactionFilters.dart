@@ -106,6 +106,31 @@ class SearchFilters {
   String? titleContains;
   String? noteContains;
 
+  /// A copy that stays as it is when this one changes.
+  SearchFilters copy() => SearchFilters(
+        walletPks: List.of(walletPks),
+        categoryPks: List.of(categoryPks),
+        subcategoryPks: subcategoryPks == null ? null : List.of(subcategoryPks!),
+        budgetPks: List.of(budgetPks),
+        excludedBudgetPks: List.of(excludedBudgetPks),
+        objectivePks: List.of(objectivePks),
+        objectiveLoanPks: List.of(objectiveLoanPks),
+        expenseIncome: List.of(expenseIncome),
+        positiveCashFlow: positiveCashFlow,
+        paidStatus: List.of(paidStatus),
+        transactionTypes: List.of(transactionTypes),
+        budgetTransactionFilters: List.of(budgetTransactionFilters),
+        methodAdded: List.of(methodAdded),
+        tagPks: List.of(tagPks),
+        personPks: List.of(personPks),
+        linkedToBank: linkedToBank,
+        amountRange: amountRange,
+        dateTimeRange: dateTimeRange,
+        searchQuery: searchQuery,
+        titleContains: titleContains,
+        noteContains: noteContains,
+      );
+
   SearchFilters copyWith({
     List<String>? walletPks,
     List<String>? categoryPks,

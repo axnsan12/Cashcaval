@@ -999,6 +999,51 @@ class TransactionWithCategory {
   int get hashCode => transaction.transactionPk.hashCode;
 }
 
+/// What the totals of a list need of one of its transactions.
+typedef TransactionInList = ({
+  String pk,
+  DateTime date,
+  double amount,
+  String walletFk,
+  String categoryFk,
+  bool paid,
+  double? originalAmount,
+  String? originalCurrency,
+  double? exchangeRate,
+  String? exchangeRateCurrency,
+});
+
+/// Which transactions a list has. Every part that is given narrows it down.
+class TransactionListFilter {
+  const TransactionListFilter({
+    this.start,
+    this.end,
+    this.search = "",
+    this.categoryFks,
+    this.categoryFksExclude,
+    this.walletFks = const [],
+    this.budgetTransactionFilters,
+    this.memberTransactionFilters,
+    this.member,
+    this.onlyShowTransactionsBelongingToBudgetPk,
+    this.searchFilters,
+    this.budget,
+  });
+
+  final DateTime? start;
+  final DateTime? end;
+  final String search;
+  final List<String>? categoryFks;
+  final List<String>? categoryFksExclude;
+  final List<String> walletFks;
+  final List<BudgetTransactionFilters>? budgetTransactionFilters;
+  final List<String>? memberTransactionFilters;
+  final String? member;
+  final String? onlyShowTransactionsBelongingToBudgetPk;
+  final SearchFilters? searchFilters;
+  final Budget? budget;
+}
+
 class TransactionActivityLog {
   final DateTime dateTime;
   final Transaction? transaction;
@@ -2603,80 +2648,41 @@ class FinanceDatabase extends _$FinanceDatabase {
     Budget? budget,
     // Orders the list; null keeps date created, newest first.
     TransactionSort? sort,
-  }) {
-    final $CategoriesTable subCategories = alias(categories, 'subCategories');
-    final $ObjectivesTable objectiveLoans = alias(objectives, 'objectiveLoans');
-    JoinedSelectStatement<HasResultSet, dynamic> query;
-
-    query = select(transactions).join([
-      innerJoin(
-          categories, categories.categoryPk.equalsExp(transactions.categoryFk)),
-      leftOuterJoin(
-        budgets,
-        budgets.budgetPk.equalsExp(transactions.sharedReferenceBudgetPk),
-      ),
-      leftOuterJoin(
-        objectives,
-        objectives.objectivePk.equalsExp(transactions.objectiveFk),
-      ),
-      leftOuterJoin(
-        objectiveLoans,
-        objectiveLoans.objectivePk.equalsExp(transactions.objectiveLoanFk),
-      ),
-      leftOuterJoin(subCategories,
-          subCategories.categoryPk.equalsExp(transactions.subCategoryFk)),
-    ])
-      ..limit(limit ?? DEFAULT_LIMIT, offset: null)
-      ..orderBy([
-        // This will bring unpaid transactions to the top of the list
-        // Before it brought it to the top of the day, but now
-        // This returns all transactions within a time range
-        // (t) => OrderingTerm(
-        //       expression: (t.type
-        //                   .equalsValue(TransactionSpecialType.repetitive) |
-        //               t.type.equalsValue(
-        //                   TransactionSpecialType.subscription) |
-        //               t.type.equalsValue(TransactionSpecialType.upcoming)) &
-        //           t.paid.equals(false),
-        //       mode: OrderingMode.desc,
-        //     ),
-        ...transactionListOrder(sort ?? TransactionSort.defaultSort),
-      ])
-      ..where(
-        // Should match that of getTransactionCategoryWithDay
-        onlyShowTransactionBasedOnSearchQuery(transactions, search,
-                withCategories: true,
-                joinedWithSubcategoriesTable: subCategories,
-                withBudgets: true,
-                withObjectives: true,
-                joinedWithObjectiveLoans: objectiveLoans) &
-            // Pass in the subcategories table so we can search name based on subcategory
-            onlyShowIfFollowsSearchFilters(
-              transactions,
-              searchFilters,
-              joinedWithSubcategoriesTable: subCategories,
-              joinedWithBudgets: true,
-              joinedWithCategories: true,
-              joinedWithObjectives: true,
-              joinedWithObjectiveLoans: objectiveLoans,
-            ) &
-            onlyShowIfFollowsFilters(transactions,
-                budget: budget,
-                budgetTransactionFilters: budgetTransactionFilters,
-                memberTransactionFilters: memberTransactionFilters) &
-            onlyShowBasedOnTimeRange(transactions, start, end, budget) &
-            onlyShowBasedOnExcludedCategoryFks(
-                transactions, categoryFksExclude) &
-            (onlyShowBasedOnCategoryFks(
-                    transactions, categoryFks, categoryFksExclude) |
-                onlyShowBasedOnSubcategoryFks(transactions, categoryFks)) &
-            onlyShowBasedOnWalletFks(transactions, walletFks) &
-            onlyShowIfMember(transactions, member) &
-            //onlyShowIfNotExcludedFromBudget(transactions, budget?.budgetPk) &
-            onlyShowIfCertainBudget(
-                transactions, onlyShowTransactionsBelongingToBudgetPk),
+  }) =>
+      watchTransactionList(
+        TransactionListFilter(
+          start: start,
+          end: end,
+          search: search,
+          categoryFks: categoryFks,
+          categoryFksExclude: categoryFksExclude,
+          walletFks: walletFks,
+          budgetTransactionFilters: budgetTransactionFilters,
+          memberTransactionFilters: memberTransactionFilters,
+          member: member,
+          onlyShowTransactionsBelongingToBudgetPk:
+              onlyShowTransactionsBelongingToBudgetPk,
+          searchFilters: searchFilters,
+          budget: budget,
+        ),
+        limit: limit,
+        sort: sort,
       );
 
+  // The transactions that pass [filter], with what their rows show. With
+  // [days], only those from the first to the last day of one of these ranges.
+  Stream<List<TransactionWithCategory>> watchTransactionList(
+    TransactionListFilter filter, {
+    int? limit,
+    TransactionSort? sort,
+    List<DateTimeRange>? days,
+  }) {
+    final Budget? budget = filter.budget;
+    final $CategoriesTable subCategories = alias(categories, 'subCategories');
+    final $ObjectivesTable objectiveLoans = alias(objectives, 'objectiveLoans');
+    final query = _transactionListQuery(
+        filter, subCategories, objectiveLoans, sort, days)
+      ..limit(limit ?? DEFAULT_LIMIT, offset: null);
     return query.watch().map((rows) => rows.map((row) {
           Transaction transaction = row.readTable(transactions);
           if (budget?.budgetPk != null &&
@@ -2694,6 +2700,169 @@ class FinanceDatabase extends _$FinanceDatabase {
             objectiveLoan: row.readTableOrNull(objectiveLoans),
           );
         }).toList());
+  }
+
+  // Reads what the totals of a list need of each transaction that passes
+  // [filter], newest first, without building its objects. With [chunk], each
+  // query reads about that many, and a page can draw in between.
+  Future<List<TransactionInList>> readTransactionsInList(
+      TransactionListFilter filter,
+      {int? chunk}) async {
+    List<TransactionInList> entries = [];
+    DateTime? until;
+    int? limit = chunk;
+    while (true) {
+      final query = _transactionListQuery(
+          filter,
+          alias(categories, 'subCategories'),
+          alias(objectives, 'objectiveLoans'),
+          null,
+          null,
+          columns: [
+            transactions.transactionPk,
+            transactions.dateCreated,
+            transactions.amount,
+            transactions.walletFk,
+            transactions.categoryFk,
+            transactions.paid,
+            transactions.originalAmount,
+            transactions.originalCurrency,
+            transactions.exchangeRate,
+            transactions.exchangeRateCurrency,
+          ]);
+      if (until != null)
+        query.where(transactions.dateCreated.isSmallerOrEqualValue(until));
+      if (limit != null) query.limit(limit);
+      // Plain values: drift takes ten times as long as the query to turn each
+      // of them into its type.
+      final GenerationContext context = query.constructQuery();
+      final List<QueryRow> rows = await customSelect(context.sql, variables: [
+        for (Object? value in context.boundVariables) Variable(value),
+      ]).get();
+      List<TransactionInList> read = [
+        for (QueryRow row in rows)
+          (
+            pk: row.data["transactions.transaction_pk"] as String,
+            date: DateTime.fromMillisecondsSinceEpoch(
+                (row.data["transactions.date_created"] as int) * 1000),
+            amount: (row.data["transactions.amount"] as num).toDouble(),
+            walletFk: row.data["transactions.wallet_fk"] as String,
+            categoryFk: row.data["transactions.category_fk"] as String,
+            paid: row.data["transactions.paid"] == 1,
+            originalAmount:
+                (row.data["transactions.original_amount"] as num?)?.toDouble(),
+            originalCurrency:
+                row.data["transactions.original_currency"] as String?,
+            exchangeRate:
+                (row.data["transactions.exchange_rate"] as num?)?.toDouble(),
+            exchangeRateCurrency:
+                row.data["transactions.exchange_rate_currency"] as String?,
+          ),
+      ];
+      if (limit == null || read.length < limit) return entries..addAll(read);
+      // More transactions can have the time of the last one, so the next query
+      // starts with that time.
+      await Future<void>.delayed(Duration.zero);
+      DateTime last = read.last.date;
+      int whole = read.indexWhere((entry) => entry.date == last);
+      if (whole == 0) {
+        limit *= 2;
+        continue;
+      }
+      entries.addAll(read.take(whole));
+      until = last;
+      limit = chunk;
+    }
+  }
+
+  // The query of a list. With [columns], it reads only these.
+  JoinedSelectStatement<HasResultSet, dynamic> _transactionListQuery(
+    TransactionListFilter filter,
+    $CategoriesTable subCategories,
+    $ObjectivesTable objectiveLoans,
+    TransactionSort? sort,
+    List<DateTimeRange>? days, {
+    List<Expression>? columns,
+  }) {
+    final List<Join> joins = [
+      innerJoin(
+          categories, categories.categoryPk.equalsExp(transactions.categoryFk)),
+      leftOuterJoin(
+        budgets,
+        budgets.budgetPk.equalsExp(transactions.sharedReferenceBudgetPk),
+      ),
+      leftOuterJoin(
+        objectives,
+        objectives.objectivePk.equalsExp(transactions.objectiveFk),
+      ),
+      leftOuterJoin(
+        objectiveLoans,
+        objectiveLoans.objectivePk.equalsExp(transactions.objectiveLoanFk),
+      ),
+      leftOuterJoin(subCategories,
+          subCategories.categoryPk.equalsExp(transactions.subCategoryFk)),
+    ];
+    return (columns == null
+        ? select(transactions).join(joins)
+        : (selectOnly(transactions)
+          ..join(joins)
+          ..addColumns(columns)))
+      ..orderBy([
+        // This will bring unpaid transactions to the top of the list
+        // Before it brought it to the top of the day, but now
+        // This returns all transactions within a time range
+        // (t) => OrderingTerm(
+        //       expression: (t.type
+        //                   .equalsValue(TransactionSpecialType.repetitive) |
+        //               t.type.equalsValue(
+        //                   TransactionSpecialType.subscription) |
+        //               t.type.equalsValue(TransactionSpecialType.upcoming)) &
+        //           t.paid.equals(false),
+        //       mode: OrderingMode.desc,
+        //     ),
+        ...transactionListOrder(sort ?? TransactionSort.defaultSort),
+      ])
+      ..where((days == null
+              ? const Constant(true)
+              : Expression.or([
+                  // Plain bounds, so that the index on the dates finds the days.
+                  for (DateTimeRange range in days)
+                    transactions.dateCreated.isBiggerOrEqualValue(range.start.justDay()) &
+                        transactions.dateCreated.isSmallerThanValue(range.end.justDay(dayOffset: 1)),
+                ])) &
+        // Should match that of getTransactionCategoryWithDay
+        onlyShowTransactionBasedOnSearchQuery(transactions, filter.search,
+                withCategories: true,
+                joinedWithSubcategoriesTable: subCategories,
+                withBudgets: true,
+                withObjectives: true,
+                joinedWithObjectiveLoans: objectiveLoans) &
+            // Pass in the subcategories table so we can search name based on subcategory
+            onlyShowIfFollowsSearchFilters(
+              transactions,
+              filter.searchFilters,
+              joinedWithSubcategoriesTable: subCategories,
+              joinedWithBudgets: true,
+              joinedWithCategories: true,
+              joinedWithObjectives: true,
+              joinedWithObjectiveLoans: objectiveLoans,
+            ) &
+            onlyShowIfFollowsFilters(transactions,
+                budget: filter.budget,
+                budgetTransactionFilters: filter.budgetTransactionFilters,
+                memberTransactionFilters: filter.memberTransactionFilters) &
+            onlyShowBasedOnTimeRange(transactions, filter.start, filter.end, filter.budget) &
+            onlyShowBasedOnExcludedCategoryFks(
+                transactions, filter.categoryFksExclude) &
+            (onlyShowBasedOnCategoryFks(
+                    transactions, filter.categoryFks, filter.categoryFksExclude) |
+                onlyShowBasedOnSubcategoryFks(transactions, filter.categoryFks)) &
+            onlyShowBasedOnWalletFks(transactions, filter.walletFks) &
+            onlyShowIfMember(transactions, filter.member) &
+            //onlyShowIfNotExcludedFromBudget(transactions, budget?.budgetPk) &
+            onlyShowIfCertainBudget(
+                transactions, filter.onlyShowTransactionsBelongingToBudgetPk),
+      );
   }
 
   // Returns the ordering terms of getTransactionCategoryWithDay for [sort].

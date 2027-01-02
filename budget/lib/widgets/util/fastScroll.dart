@@ -82,6 +82,8 @@ class FastScrollActivity extends ScrollActivity {
   // The seconds after which a flight builds the rows that are still missing in one frame, such as when the data of the list
   // keeps changing.
   static const double _longestFlight = 1.5;
+  // The seconds after which the page goes to its end without its rows, when the database doesn't answer.
+  static const double _longestWait = 10;
   static const double _beforeSkip = 0.15;
   static const double _afterSkip = 0.1;
   // The seconds in which a page whose rows can't be skipped covers the way before the last screens.
@@ -126,6 +128,11 @@ class FastScrollActivity extends ScrollActivity {
       return;
     }
     if (!animate || left < 0) {
+      // Without an animation, the page stays where it is until the rows at its end are read.
+      if (!animate && !_skips.isReady(toEnd: toEnd) && _time < _longestWait) {
+        _time += max(seconds, 1 / 120);
+        return;
+      }
       // Each round shows at least one more row.
       if (++_jumps > 100) return delegate.goIdle();
       _moveBy(left, skip: true);
@@ -166,6 +173,12 @@ class FastScrollActivity extends ScrollActivity {
   }
 
   void _fly(double seconds, double screens, double screen) {
+    if (_time > _longestWait) {
+      _flying = false;
+      _skips.land();
+      _moveBy((screens - brakingScreens) * screen, skip: true);
+      return;
+    }
     if (_time > _shortestFlight && _skips.canApproach) {
       _flying = false;
       _speed = fullSpeed;

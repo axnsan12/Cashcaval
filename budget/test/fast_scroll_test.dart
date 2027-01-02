@@ -55,7 +55,7 @@ class _Row extends StatelessWidget {
   }
 }
 
-Widget _list(Lists kind, int rows) {
+Widget _list(Lists kind, int rows, {bool Function(int day)? isReady, PassingSections Function()? passing}) {
   switch (kind) {
     case Lists.flat:
       return SkippingSliverList(
@@ -74,6 +74,8 @@ Widget _list(Lists kind, int rows) {
       ];
       return SkippingExpandableList(
         extentOf: (i) => 30.0 + 70 * days[i].items.length,
+        isReady: isReady,
+        passing: passing == null ? null : ({required from, required to}) => passing(),
         builder: SliverExpandableChildDelegate<Widget, Section>(
           sectionList: days,
           headerBuilder: (context, section, _) => days[section].header,
@@ -83,13 +85,33 @@ Widget _list(Lists kind, int rows) {
   }
 }
 
+/// Sections of one color, one of which comes late now and then.
+class _Passing implements PassingSections {
+  int drawn = 0;
+  int asked = 0;
+  bool disposed = false;
+
+  @override
+  PassingSection? next() {
+    if (++asked % 7 == 0) return null;
+    drawn++;
+    double height = 60.0 + 25 * (drawn % 5);
+    ui.PictureRecorder recorder = ui.PictureRecorder();
+    Canvas(recorder).drawRect(Rect.fromLTWH(0, 0, 360, height), Paint()..color = _rowColor);
+    return PassingSection(recorder.endRecording(), height);
+  }
+
+  @override
+  void dispose() => disposed = true;
+}
+
 int _lastRow(Lists kind, int rows) {
   if (kind == Lists.flat) return rows - 1;
   int day = (rows - 1) ~/ kind.rowsPerDay;
   return day * kind.rowsPerDay + (day % 4 == 3 ? 0 : kind.rowsPerDay - 1);
 }
 
-Future<void> _pump(WidgetTester tester, Widget list, {double width = 360}) async {
+Future<void> _pump(WidgetTester tester, Widget list, {double width = 360, double below = 0}) async {
   tester.view.physicalSize = Size(width, _screen);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -102,7 +124,7 @@ Future<void> _pump(WidgetTester tester, Widget list, {double width = 360}) async
       scrollToBottomButton: true,
       dragDownToDismiss: true,
       floatingActionButton: const SizedBox(width: 60, height: 60),
-      slivers: [const SliverToBoxAdapter(child: SizedBox(height: 120, child: Text("Above"))), list],
+      slivers: [const SliverToBoxAdapter(child: SizedBox(height: 120, child: Text("Above"))), list, SliverToBoxAdapter(child: SizedBox(height: below))],
     ),
   ));
   await tester.pumpAndSettle();
@@ -382,6 +404,58 @@ void main() {
         // A screen of rows, in days that come whole.
         for (_Frame frame in [...down, ...up]) expect(frame.built, lessThanOrEqualTo(20 + 2 * kind.rowsPerDay));
       });
+    });
+  }
+
+  testWidgets("other sections fly by between the two ends, without a gap", (tester) async {
+    _Passing? passing;
+    // At its end, the list fills only half of the screen.
+    double below = _screen / 2;
+    await _pump(tester, _list(Lists.days, _rows, passing: () => passing = _Passing()), below: below);
+    await _dragUp(tester, times: 2);
+    for (bool up in [false, true]) {
+      await tester.tap(_arrow(up: up));
+      do {
+        await tester.pump(const Duration(milliseconds: 16));
+        // The space at the end of the page, and what stands above the list.
+        bool atEdge = _position(tester).pixels < 400 || _position(tester).extentAfter < below + 60;
+        if (!atEdge) expect(await _emptyHeight(tester), lessThan(25), reason: "at ${_position(tester).pixels}");
+      } while (_position(tester).isScrollingNotifier.value);
+      expect(_position(tester).pixels, up ? 0 : _position(tester).maxScrollExtent);
+      expect(passing!.drawn, greaterThan(10));
+      expect(passing!.disposed, isTrue);
+      await tester.pumpAndSettle();
+    }
+  });
+
+  for (AppAnimations animations in [AppAnimations.all, AppAnimations.minimal]) {
+    testWidgets("the end waits for rows that aren't read yet, with ${animations.name} animations", (tester) async {
+      appStateSettings["appAnimations"] = animations.index;
+      int last = (_rows - 1) ~/ Lists.days.rowsPerDay;
+      bool read = false;
+      Set<int> asked = {};
+      await _pump(
+        tester,
+        _list(
+          Lists.days,
+          _rows,
+          isReady: (day) {
+            asked.add(day);
+            return read || day < last - 50;
+          },
+        ),
+      );
+      await _dragUp(tester);
+      await tester.tap(_arrow(up: false));
+      for (int i = 0; i < 60; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(find.text("Row ${_lastRow(Lists.days, _rows)}"), findsNothing);
+      }
+      expect(asked, contains(last));
+      read = true;
+      await _watch(tester);
+      expect(_position(tester).pixels, _position(tester).maxScrollExtent);
+      expect(find.text("Row ${_lastRow(Lists.days, _rows)}").hitTestable(), findsOneWidget);
     });
   }
 

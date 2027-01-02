@@ -269,7 +269,7 @@ void main() {
       await seed(tester);
       await openSearch(
         tester,
-        scrollTo: SearchPageTarget(date: noon(2), transactionPks: const ["Later 1"], newerRows: 2),
+        scrollTo: SearchPageTarget(date: noon(2), transactionPks: const ["Later 1"]),
       );
       expect(shownRows(tester), contains("Later 1"));
     });

@@ -153,12 +153,18 @@ and balances. A screen with such a list builds only the rows near the visible pa
 - A page with a list for each group, such as a day, puts each into a `SliverWhenNear`
   (`lib/widgets/util/sliverWhenNear.dart`). A sliver list always lays out its first row, however far down the page it is.
   The groups below the screen are built one by one while nothing moves.
-- A page that opens at a row far down, such as Search, has empty spaces in the place of the days above it (`DaysAbove` in
-  `lib/widgets/util/scrollToRow.dart`) until it gets there. A list lays out everything that it scrolls past.
+- A list lays out everything that it scrolls past. Search opens at a row far down by starting its list at the day of that
+  row (`ListOpening` in `lib/widgets/util/scrollToRow.dart`). The rows above come when the page scrolls to them.
 - The arrows of a page and a tap on the open tab scroll to an end of the page with `lib/widgets/util/fastScroll.dart`. Its
-  speed is limited. On a long way, a picture of the rows that were on the screen flies by while the list builds those at
-  the end, a few in each frame. Only the lists of `lib/widgets/util/skippingList.dart` can do that, so a page with these
-  arrows and a list of its own that gets long uses `SkippingSliverList` in place of `SliverList`.
+  speed is limited. On a long way, pictures fly by while the list builds the rows at the end, a few in each frame: in
+  Search, days from all over the way, drawn by `lib/widgets/transactionEntry/passingRows.dart`, and elsewhere the rows that
+  were on the screen, over and over. Only the lists of `lib/widgets/util/skippingList.dart` can do that, so a page with
+  these arrows and a list of its own that gets long uses `SkippingSliverList` in place of `SliverList`.
+- A `TransactionEntries` with `limit: null`, such as the one of Search, lists any number of transactions
+  (`lib/widgets/transactionEntry/pagedTransactions.dart`). `lib/struct/transactionDays.dart` reads the days of the whole
+  list in the background, each with its count and total, and the transactions themselves in pages of about 120 around the
+  screen. What concerns the whole list, such as the total, the count or Select All, comes from the days. It needs the newest
+  day first. A list in another order has a limit.
 - `AnimatedExpanded` builds what it hides when it first opens. Whatever has to work before that, such as a query that
   another widget waits for, stays outside it.
 - A write runs every stream that reads the table again, and each gives all of its data. A list leaves the rows alone whose

@@ -1299,8 +1299,9 @@ around it. The option is in the sheet of the row, or under ⋮ on a card:
 - **Go to Linked Transaction**, under Matched and Conflicts, opens Search at the entry the row is linked to, in the same
   way.
 
-Both lists build their rows only near the screen, so the page moves down by the dates of the day dividers
-until the row is built (`scrollToRow.dart`), puts it in the upper third of the screen and flashes it. A list
+Both pages put the row in the upper third of the screen and flash it (`scrollToRow.dart`). The list of an external
+account builds its rows only near the screen, so the page moves down by the dates of the day dividers until the row
+is built. Search starts its list at the day of the entry, and reads only the transactions around it. A list
 of all accounts draws some entries together with others, and only the entry itself flashes:
 
 - one side of a transfer: its line, and not the line of the other side;
@@ -1308,9 +1309,8 @@ of all accounts draws some entries together with others, and only the entry itse
 - a receipt, or a purchase that several accounts paid: its header as a whole;
 - what one account paid of such a purchase: the line of that account in the header.
 
-Search has empty spaces in the place of the days above the entry until it gets there (`DaysAbove`), because
-building the rows of some years takes seconds. The correction of a clean slate opens in Search too, but only
-with its own account, because it is about that account's balance.
+The correction of a clean slate opens in Search too, but only with its own account, because it is about that
+account's balance.
 
 **Rows from people.** Balances with friends live in the pending reimbursements account (§4), so a
 row whose counterparty looks like a person offers, before a plain Add:
