@@ -239,14 +239,17 @@ class _CorrectBalancePageState extends State<CorrectBalancePage>
                             maxLines: 2,
                           ),
                           if (difference != null)
-                            AmountWithColorAndArrow(
-                              showIncomeArrow: true,
-                              totalSpent: difference,
-                              fontSize: 14,
-                              iconSize: 18,
-                              iconWidth: 12,
-                              currencyKey: widget.wallet.currency,
-                              decimals: widget.wallet.decimals,
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: AmountWithColorAndArrow(
+                                showIncomeArrow: true,
+                                totalSpent: difference,
+                                fontSize: 14,
+                                iconSize: 18,
+                                iconWidth: 12,
+                                currencyKey: widget.wallet.currency,
+                                decimals: widget.wallet.decimals,
+                              ),
                             ),
                         ],
                       ),
@@ -254,17 +257,26 @@ class _CorrectBalancePageState extends State<CorrectBalancePage>
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        TextFont(
-                          text: money(total),
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                          textColor: getColor(context, "textLight"),
-                        ),
-                        Icon(
-                          appStateSettings["outlinedIcons"]
-                              ? Icons.arrow_downward_outlined
-                              : Icons.arrow_downward_rounded,
-                          color: getColor(context, "textLight"),
+                        // In line with the amount in the box below.
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(end: 9),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              TextFont(
+                                text: money(total),
+                                fontSize: 24,
+                                fontWeight: FontWeight.bold,
+                                textColor: getColor(context, "textLight"),
+                              ),
+                              Icon(
+                                appStateSettings["outlinedIcons"]
+                                    ? Icons.arrow_downward_outlined
+                                    : Icons.arrow_downward_rounded,
+                                color: getColor(context, "textLight"),
+                              ),
+                            ],
+                          ),
                         ),
                         SizedBox(height: 3),
                         Tappable(

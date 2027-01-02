@@ -39,6 +39,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     global.sharedPreferences = await SharedPreferences.getInstance();
     currenciesJSON = jsonDecode(File("assets/static/generated/currencies.json").readAsStringSync());
+    await loadAppFonts();
   });
   tearDownAll(() => currenciesJSON = {});
 
@@ -204,6 +205,23 @@ void main() {
     // The difference from an empty account, and the new total.
     expect(amount("€12.55"), findsNWidgets(2));
   });
+
+  for (double textScale in [1, 1.5]) {
+    testWidgets("both totals of the Correct Balance page end in line at text scale $textScale", (tester) async {
+      phoneScreen(tester, width: 360);
+      await openTestDatabase(tester);
+      await pumpAndOpen(
+          tester,
+          textScale: textScale,
+          allWallets: wallets,
+          (context) => pushRoute(context, CorrectBalancePage(wallet: card, initialNewTotal: 1250.55)));
+      await tester.pump(const Duration(seconds: 1));
+      double end(String text) =>
+          tester.getRect(find.byWidgetPredicate((w) => w is TextFont && w.text == text && w.fontSize == 24)).right;
+      expect(end("€0"), end("€1,250.55"));
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets("the total of selected bank rows", (tester) async {
     phoneScreen(tester);
