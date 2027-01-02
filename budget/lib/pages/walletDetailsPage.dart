@@ -1381,6 +1381,9 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
         scrollController: _scrollController,
         key: pageState,
         listID: listID,
+        // The page of an account ends with a list as long as the one of Search.
+        scrollToTopButton: widget.wallet != null,
+        scrollToBottomButton: widget.wallet != null,
         floatingActionButton: AnimateFABDelayed(
           fab: AddFAB(
             tooltip: "add-transaction".tr(),
@@ -1539,6 +1542,38 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
               ),
             );
           }
+          // Cashcaval: an account has no second tab, so its page is one list, which the arrows scroll to both ends.
+          if (widget.wallet != null) {
+            return ScrollbarWrap(
+              child: CustomScrollView(
+                controller: scrollController,
+                physics: scrollPhysics,
+                slivers: [
+                  sliverAppBar,
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsetsDirectional.only(
+                        start: getHorizontalPaddingConstrained(context),
+                        end: getHorizontalPaddingConstrained(context),
+                        top: 8,
+                      ),
+                      child: totalNetContainer,
+                    ),
+                  ),
+                  // Cashcaval: the external account's status card, or the offer to link one (EA-01).
+                  SliverToBoxAdapter(
+                    child: ExternalAccountStatusCard(wallet: widget.wallet!),
+                  ),
+                  // Cashcaval: the linked external account's review count (EA-01).
+                  SliverToBoxAdapter(
+                    child: ExternalReviewCountButton(
+                        walletPk: widget.wallet!.walletPk),
+                  ),
+                  ...currentTabPage,
+                ],
+              ),
+            );
+          }
           return Stack(
             children: [
               NestedScrollView(
@@ -1552,36 +1587,9 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
                       sliver: MultiSliver(
                         children: [
                           sliverAppBar,
-                          if (widget.wallet != null)
-                            SliverToBoxAdapter(
-                              child: Padding(
-                                padding: EdgeInsetsDirectional.symmetric(
-                                  horizontal:
-                                      getHorizontalPaddingConstrained(context),
-                                ),
-                                child: Padding(
-                                  padding:
-                                      const EdgeInsetsDirectional.only(top: 8),
-                                  child: totalNetContainer,
-                                ),
-                              ),
-                            ),
-                          // Cashcaval: the external account's status card, or the offer to link one (EA-01).
-                          if (widget.wallet != null)
-                            SliverToBoxAdapter(
-                              child: ExternalAccountStatusCard(
-                                  wallet: widget.wallet!),
-                            ),
-                          // Cashcaval: the linked external account's review count (EA-01).
-                          if (widget.wallet != null)
-                            SliverToBoxAdapter(
-                              child: ExternalReviewCountButton(
-                                  walletPk: widget.wallet!.walletPk),
-                            ),
-                          if (widget.wallet == null)
-                            SliverToBoxAdapter(
-                                child: tabDateFilterSelectorHeader),
-                          if (searchFilters != null && widget.wallet == null)
+                          SliverToBoxAdapter(
+                              child: tabDateFilterSelectorHeader),
+                          if (searchFilters != null)
                             SliverToBoxAdapter(child: appliedFilterChipsWidget),
                         ],
                       ),
@@ -1605,19 +1613,18 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
                             ],
                           ),
                         ),
-                        if (widget.wallet == null)
-                          ScrollbarWrap(
-                            child: CustomScrollView(
-                              slivers: [
-                                SliverPinnedOverlapInjector(
-                                  handle: NestedScrollView
-                                      .sliverOverlapAbsorberHandleFor(
-                                          contextPageView),
-                                ),
-                                ...historyTabPage,
-                              ],
-                            ),
+                        ScrollbarWrap(
+                          child: CustomScrollView(
+                            slivers: [
+                              SliverPinnedOverlapInjector(
+                                handle: NestedScrollView
+                                    .sliverOverlapAbsorberHandleFor(
+                                        contextPageView),
+                              ),
+                              ...historyTabPage,
+                            ],
                           ),
+                        ),
                       ],
                     );
                   },
@@ -1630,9 +1637,7 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
                   double animationProgress = _tabController.animation!.value;
                   return SelectedPeriodAppBar(
                     scrollController: _scrollController,
-                    // It would cover the day headings of an account's transactions.
-                    forceHide:
-                        selectedDateTimeRange == null || widget.wallet != null,
+                    forceHide: selectedDateTimeRange == null,
                     animationProgress: animationProgress,
                     selectPeriodContent: Padding(
                       padding:

@@ -5,6 +5,7 @@ import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/categoryEntry.dart';
 import 'package:budget/widgets/collapsibleBar.dart';
+import 'package:budget/widgets/framework/scrollButtons.dart';
 import 'package:budget/widgets/periodCyclePicker.dart';
 import 'package:budget/widgets/selectedTransactionsAppBar.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
@@ -283,6 +284,38 @@ void main() {
     await settle(tester, rounds: 12);
     expect(globalTransactionsListedOnPageID[page(tester).listID], hasLength(1000));
     expect(find.byType(TransactionEntry, skipOffstage: false).evaluate().length, lessThan(60));
+  });
+
+  testWidgets("the arrows scroll to the last transaction of all time and back to the top", (tester) async {
+    await openAccount(
+      tester,
+      height: 800,
+      rows: [for (int i = 0; i < 2000; i++) row("Row $i", -(i ~/ 2), -10)],
+    );
+    page(tester).selectedAllTime = true;
+    page(tester).refreshState();
+    await settle(tester, rounds: 12);
+    Finder arrow(int place) => find.descendant(of: find.byType(ScrollToEdgesButton), matching: find.byType(Icon)).at(place);
+    Future<void> fly(int place) async {
+      await tester.tap(arrow(place));
+      for (int i = 0; i < 300; i++) await tester.pump(const Duration(milliseconds: 16));
+      await settle(tester, rounds: 12);
+    }
+
+    ScrollPosition position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+    for (int i = 0; i < 2; i++) {
+      await tester.dragFrom(const Offset(200, 600), const Offset(0, -400));
+      await settle(tester, rounds: 12);
+    }
+    expect(position.pixels, greaterThan(400));
+
+    await fly(1);
+    expect(position.extentAfter, lessThan(1));
+    expect(shownRows(tester), contains("Row 1999"));
+    expect(totals("2000 transactions").hitTestable(), findsOneWidget);
+
+    await fly(0);
+    expect(position.pixels, 0);
   });
 
   for (double scale in [1.0, 1.5]) {
