@@ -51,6 +51,13 @@ class _RadioItemsState<T> extends State<RadioItems<T>> {
     currentValue = widget.initial;
   }
 
+  // The page can change the choice itself, such as when the user types into a field that belongs to one.
+  @override
+  void didUpdateWidget(RadioItems<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initial != oldWidget.initial) currentValue = widget.initial;
+  }
+
   @override
   Widget build(BuildContext context) {
     List<Widget> children = [];
