@@ -55,7 +55,6 @@ class _CorrectBalancePageState extends State<CorrectBalancePage>
     with SavesOnce {
   // The new total; null until the user enters one.
   late double? newTotal = widget.initialNewTotal;
-  late bool isNegative = (widget.initialNewTotal ?? 0) < 0;
   late DateTime selectedDate = widget.initialDate ?? DateTime.now();
   late String title = widget.initialTitle ?? "";
   double currentTotal = 0;
@@ -78,7 +77,17 @@ class _CorrectBalancePageState extends State<CorrectBalancePage>
   }
 
   Future<void> selectNewTotal() async {
-    double? total = newTotal;
+    // What the number pad shows, which has a sign only while it calculates.
+    double? entered = newTotal?.abs();
+    bool isNegative = (newTotal ?? currentTotal) < 0;
+    // Another number makes a new pad, which starts with the amount without its sign.
+    int pad = 0;
+    void update() {
+      if (entered case double amount) {
+        setState(() => newTotal = isNegative ? -amount.abs() : amount);
+      }
+    }
+
     await openBottomSheet(
       context,
       fullSnap: true,
@@ -87,38 +96,39 @@ class _CorrectBalancePageState extends State<CorrectBalancePage>
         subtitle: "new-total-description".tr(),
         hasPadding: false,
         underTitleSpace: false,
-        child: SelectAmount(
-          padding: EdgeInsetsDirectional.symmetric(horizontal: 18),
-          extraWidgetAboveNumbers: SettingsContainerSwitch(
-            title: "negative-amount".tr(),
-            onSwitched: (value) {
-              isNegative = value;
-              if (total != null) {
-                total = value ? -total!.abs() : total!.abs();
-                setState(() {
-                  newTotal = total;
-                });
+        child: StatefulBuilder(
+          builder: (context, setPad) => SelectAmount(
+            key: ValueKey(pad),
+            padding: EdgeInsetsDirectional.symmetric(horizontal: 18),
+            extraWidgetAboveNumbers: SettingsContainerSwitch(
+              title: "negative-amount".tr(),
+              onSwitched: (value) {
+                isNegative = value;
+                update();
+              },
+              enableBorderRadius: true,
+              initialValue: isNegative,
+              syncWithInitialValue: false,
+              icon: appStateSettings["outlinedIcons"]
+                  ? Icons.exposure_outlined
+                  : Icons.exposure_rounded,
+            ),
+            walletPkForCurrency: widget.wallet.walletPk,
+            amountPassed: entered?.toString() ?? "",
+            allowZero: true,
+            setSelectedAmount: (amount, calculation) {
+              entered = amount;
+              // The switch takes the sign of a pasted number, or of a minus typed first.
+              if (amount < 0 && double.tryParse(calculation) != null) {
+                entered = amount.abs();
+                isNegative = true;
+                setPad(() => pad++);
               }
+              update();
             },
-            enableBorderRadius: true,
-            initialValue: newTotal != null ? newTotal! < 0 : currentTotal < 0,
-            syncWithInitialValue: false,
-            runOnSwitchedInitially: true,
-            icon: appStateSettings["outlinedIcons"]
-                ? Icons.exposure_outlined
-                : Icons.exposure_rounded,
+            next: () => popRoute(context),
+            nextLabel: "set-amount".tr(),
           ),
-          walletPkForCurrency: widget.wallet.walletPk,
-          amountPassed: newTotal == null ? "" : newTotal!.abs().toString(),
-          allowZero: true,
-          setSelectedAmount: (amount, _) {
-            total = isNegative ? -amount.abs() : amount.abs();
-            setState(() {
-              newTotal = total;
-            });
-          },
-          next: () => popRoute(context),
-          nextLabel: "set-amount".tr(),
         ),
       ),
     );
